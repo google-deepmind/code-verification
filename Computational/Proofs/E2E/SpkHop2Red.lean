@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Session.SpkHop2Red
-public import ProofLib.Lemmas
 
 /-!
 # Shallow Reference Reductions for Hop 2

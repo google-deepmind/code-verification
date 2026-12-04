@@ -221,15 +221,15 @@ private theorem AllLeaves_of_mem_support {ι : Type} {spec : OracleSpec.{0, 0} �
 
 private theorem hkdfRoC_allLeaves {K : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (sec : Expr pqxdhOps Δ (B 192)) (env : Env Δ)
-    (hRo : (valRoCache (env.get (h.wk st))).length ≤ K) :
-    AllLeaves (fun p => CacheStepAtMostOne (valRoCache (env.get (h.wk st))) p.2)
+    (hRo : (valRoCache (env.get (h.wk st) :)).length ≤ K) :
+    AllLeaves (fun p => CacheStepAtMostOne (valRoCache (env.get (h.wk st) :)) p.2)
       ((hkdfRoC K st sec).eval env) :=
   AllLeaves_of_mem_support (hkdfRoC_step st sec env hRo)
 
 private theorem rootRoC_allLeaves {K : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (rk dh : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hRoot : (valRootRoCache (env.get (h.wk st))).length ≤ K) :
-    AllLeaves (fun p => CacheStepAtMostOne (valRootRoCache (env.get (h.wk st))) p.2)
+    (hRoot : (valRootRoCache (env.get (h.wk st) :)).length ≤ K) :
+    AllLeaves (fun p => CacheStepAtMostOne (valRootRoCache (env.get (h.wk st) :)) p.2)
       ((rootRoC K st rk dh).eval env) :=
   AllLeaves_of_mem_support (rootRoC_step st rk dh env hRoot)
 

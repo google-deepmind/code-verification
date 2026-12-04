@@ -15,7 +15,7 @@ public import Mathlib.Data.Fintype.BigOperators
 public import Mathlib.Data.FinEnum
 public import LibsignalBinary.Proofs.SpqrV1Sync.InSyncCalib -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch -- proof-setup: allow-public-import
-public import LibsignalBinary.Specifications.AsmConstants
+public import LibsignalBinary.Proofs.AsmConstants -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
@@ -36,10 +36,7 @@ public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessio
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.RootKdfDefs
 public import LibsignalBinary.Specifications.HkdfSalt
 public import LibsignalBinary.Specifications.LibsignalAesCbc
-public import LibsignalBinary.Specifications.LibsignalHmac
 public import LibsignalBinary.Proofs.ProtoCodecKat
-public import LibsignalBinary.Specifications.LibsignalSession
-public import LibsignalBinary.Specifications.LibsignalSessionRepr
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.LibsignalSpqr
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
@@ -61,8 +58,6 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
 public import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst
 public import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
-public import LibsignalBinary.Specifications.RustHeap.Alloc
-public import LibsignalBinary.Specifications.RustHeap.Vec
 
 /-!
 # Uniform Coin Bijections for `spqrV1SessionUniformCoins`

@@ -546,9 +546,10 @@ theorem finalizeAuthFixedKDsl_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
   have hLenN := hEcLen ecPks hec
   have hEc1 : ecPks.length ≤ 4 * min K₁ S.N_dh := by omega
   have hEc2 : ecPks.length ≤ 4 * min K₂ S.N_dh := by omega
-  let envBody : Env (.list (B 32) :: authStateTy :: authHybridStateTy :: .bool :: .bool :: Γ) :=
+  let envBody : Env (.list (B 32) :: _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy ::
+      authHybridStateTy :: .bool :: .bool :: Γ) :=
     Env.cons (t := .list (B 32)) ecPks
-      (Env.cons (t := authStateTy) hst.1
+      (Env.cons (t := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) hst.1
         (Env.cons (t := authHybridStateTy) hst
           (Env.cons (t := .bool) b'
             (Env.cons (t := .bool) secb env))))

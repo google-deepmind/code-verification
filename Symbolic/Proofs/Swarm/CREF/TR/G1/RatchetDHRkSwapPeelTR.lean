@@ -17,9 +17,9 @@ import Symbolic.Specifications.Model.EquationalTheory.X25519
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeIdInv -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.RkInvCons
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
 
 /-!
 # DH-Pack and Non-Honest Ratchet-Key Peel Lemmas
@@ -57,10 +57,8 @@ section UnsealedPeelHelpers
 unseal DY.Bytes
 
 private theorem pack_inj_peel {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
-    {x₁ x₂ : SubF DY.Bytes} (h : BytesView.pack x₁ = BytesView.pack x₂) : x₁ = x₂ := by
-  have h1 : DY.Bytes.view? (BytesView.pack x₁) SubF = some x₁ := DY.BytesView.view_pack (SubF := SubF) x₁
-  have h2 : DY.Bytes.view? (BytesView.pack x₂) SubF = some x₂ := DY.BytesView.view_pack (SubF := SubF) x₂
-  rw [h, h2] at h1; injection h1 with h1; exact h1.symm
+    {x₁ x₂ : SubF DY.Bytes} (h : BytesView.pack x₁ = BytesView.pack x₂) : x₁ = x₂ :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.pack_inj_rk h
 
 private theorem dhPk_inj_peel {sk₁ sk₂ : DY.Bytes}
     (h : DiffieHellman.dhPk sk₁ = DiffieHellman.dhPk sk₂) : sk₁ = sk₂ := by
@@ -128,7 +126,7 @@ theorem kdfRkSafeS_of_attackerKnows_reachable {T : ExecTrace} (hT : ReachableTra
 unseal DY.Bytes in
 private instance subLit0Peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 /-- Non-honest-ephemeral DH public key shape property: either `(gamma' i S g k).shape` is not
 `dhPk _`, or `k = dhPk a₀` where `(gamma' i S g a₀).shape` is not `randTerm _ 32`. -/

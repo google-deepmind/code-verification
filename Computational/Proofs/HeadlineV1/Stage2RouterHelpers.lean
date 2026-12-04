@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.SessionAuthBridge -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
 public import Computational.Proofs.SessionCostedHalt -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.FSAEAD.HybridRedBase
 import Computational.Proofs.GameHop.Rnd

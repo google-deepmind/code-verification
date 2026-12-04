@@ -15,7 +15,7 @@ public import Symbolic.Proofs.Swarm.CREF.TR.SrHonestVer -- proof-setup: allow-pu
 import Batteries.Data.UInt
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 public import Symbolic.Proofs.Swarm.CREF.TR.PureCanon -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.SpqrSemDef -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.TRREF.B3DefsPure -- proof-setup: allow-public-import
@@ -113,7 +113,7 @@ theorem honestSend_pqRatchet_witness_of_pqFromHonest_tr (interpretation : Extern
   refine ⟨st, ts + 1, coinsLen, hst_avail, hpq_kn, hpq_gam, ?_⟩
   dsimp only [DY.Spqr.spqrEmptyMsg, DY.Literal.bytesToLiteral, DY.Literal.CanMkLiteral.bytesToLiteral,
     DY.Spqr.spqrSend, DY.Spqr.SendMsg.SubF.pack]
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF]
+  rw [DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF]
 
 theorem length_gamma_hmac_tr_g1 (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (k m : DY.Bytes) :
@@ -210,13 +210,13 @@ theorem forged_decrypt_rep_of_seedKnown_with_sendMsg_tr_at
     hforged mac' hmac'_kn hmac'_len hmac'_gam (by
       dsimp only [mac', DY.Libsignal.TripleRatchet.computeMac, DY.Trunc.trunc8, DY.Trunc.CanTrunc8.trunc8,
         DY.Trunc.Trunc8.SubF.pack, spqrHeaded]
-      rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF,
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF,
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF,
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF,
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF,
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF,
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]
+      rw [DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF,
+          DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF,
+          DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF,
+          DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF,
+          DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF,
+          DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF,
+          DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]
       rfl)
   refine ⟨Concat.concat wire' mac', _, pqSalt, ptTerm, hmem_fn hpq_gam, hpqSalt_kn, ht'_kn,
     hparse', (UInt8.ext (hver'.trans hver₀_nat.symm)).trans hver₀, hrk'.trans hrk₀,

@@ -445,7 +445,7 @@ def isModDenied (pats : Array DenyPattern) (m? : Option Name) : Bool :=
 
 /-- True on forbidden projections, recursors, and auxiliaries of inert environment types (`Oracle`,
 `Timespec`, `MremapRefusal`, `SchedAffinityResult`, `AuxvConfig`, `ProcessInit`, and unsigned
-`ProcessInputs` fields). Only the type constructors, `.mk` / data constructors, and
+`ProcessInputs` fields). Only the type constructors, `.mk` / inert constructors, and
 `ProcessInputs.{files,dirs,stdin}` are permitted. -/
 def isForbiddenInertConst (c : Name) : Bool :=
   let u := (Lean.privateToUserName? c).getD c

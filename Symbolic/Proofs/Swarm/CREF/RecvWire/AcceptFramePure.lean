@@ -23,18 +23,19 @@ public import Symbolic.Proofs.Swarm.CREF.Xpl.InvRecv -- proof-setup: allow-publi
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.Monad
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.Monad
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionApi
 import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Accepting `session_recv_wire` Trace Frame and Bookkeeping Preservation
@@ -155,25 +156,25 @@ structure rcvFx (Inv : ExecTrace → Prop) (p : Participant) (tr₀ : ExecTrace)
 theorem rcvFrameFx (p : Participant) (tr₀ : ExecTrace) : rcvFx (rcvFrame p tr₀) p tr₀ where
   send _ := by
     intro _ h
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact rcvFrame_append_other rfl rfl rfl h
   rand _ := by
     intro _ h
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact rcvFrame_append_other rfl rfl rfl h
   tr _ hev := by
     intro _ h
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact rcvFrame_append (fun _ hp => by cases hp)
       (fun _ hp => by rw [CompTrace.proj_inj_eq] at hp; cases hp; exact hev) rfl h
   store _ := by
     intro _ h
-    simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact rcvFrame_append
       (fun _ hp => by rw [CompTrace.proj_inj_eq] at hp; cases hp; rfl) (fun _ hp => by cases hp) rfl h
 
@@ -197,14 +198,14 @@ theorem rcv_logMKStore {Inv : ExecTrace → Prop} {p : Participant} {tr₀ : Exe
 theorem rcv_dhRatchetStep {Inv : ExecTrace → Prop} {p : Participant} {tr₀ : ExecTrace}
     (fx : rcvFx Inv p tr₀) (st : TRState) (pk : DY.Bytes) :
     CompTrace.Preserves Inv (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ =>
     CompTrace.Preserves.bind (fx.rand 32) fun _ => CompTrace.Preserves.pure _
 
 theorem rcv_ensureReceiverChain {Inv : ExecTrace → Prop} {p : Participant} {tr₀ : ExecTrace}
     (fx : rcvFx Inv p tr₀) (st₀ : TRState) (pk : DY.Bytes) :
     CompTrace.Preserves Inv (ensureReceiverChain st₀ pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact CompTrace.Preserves.pure _
   · exact CompTrace.Preserves.bind (rcv_dhRatchetStep fx st₀ pk) fun _ =>
@@ -215,7 +216,7 @@ theorem rcv_messageDecrypt {Inv : ExecTrace → Prop} {p : Participant} {tr₀ :
     (fx : rcvFx Inv p tr₀) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     CompTrace.Preserves Inv
       (DY.Libsignal.TripleRatchet.messageDecrypt p stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr p stateIdx) fun st =>
     CompTrace.Preserves.bind (CompTrace.Preserves.receiveSignalMsg msgIdx) fun msg =>
     CompTrace.Preserves.bind (rcv_ensureReceiverChain fx st msg.ratchetKey) fun r => ?_
@@ -248,7 +249,7 @@ theorem rcv_getEntry_tr_at {Inv : ExecTrace → Prop} {α : Type}
     (hf : ∀ e : CompTrace.TREntry,
       (tr.at? skIdx : Option CompTrace.TREntry) = some e → Inv ((f e).run tr).2.val) :
     Inv (((DY.getEntry skIdx >>= f).run tr).2.val) := by
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.getEntry_eq_1]
   rw [CompTrace.run_bind_snd, Traceful.run_mk]
   dsimp only
   rcases he : (tr.at? skIdx : Option CompTrace.TREntry) with _ | e
@@ -357,7 +358,7 @@ theorem rcvFrame_isCurrentSnapshot {p : Participant} {tr₀ tr : ExecTrace} (h :
     have := Trace.at?_eq_some_implies_length_le (EntryT := CompTrace.TRStEntry) tr₀ i
     rw [he] at this; exact this
   have hlen := Trace.length_le tr₀ tr h.1
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
   rw [CompTrace.at?_le_some h.1 he]
   rw [he] at hcur
   dsimp only at hcur ⊢
@@ -379,7 +380,7 @@ theorem rcvFrame_isCurrentSnapshot {p : Participant} {tr₀ tr : ExecTrace} (h :
 
 theorem rcvFrame_eventLoggedAt {p : Participant} {tr₀ tr : ExecTrace} (h : rcvFrame p tr₀ tr)
     {ev : TREvent} {i : Nat} (hl : tr₀.EventLoggedAt ev i) : tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hl ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hl ⊢
   exact CompTrace.at?_le_some h.1 hl
 
 theorem rcvFrame_someEventOnTraceB {p : Participant} {tr₀ tr : ExecTrace} (h : rcvFrame p tr₀ tr)
@@ -418,7 +419,7 @@ theorem rcvFrame_skippedKeyUsedB {p : Participant} {tr₀ tr : ExecTrace} (h : r
       subst heq
       have hlog' : (tr₀.at? k' : Option CompTrace.TREntry) =
           some ⟨.SkippedKeyStored (st_q.sessionInfo q) pk_q n_q seed_q rIdx_q srcIdx_q⟩ := by
-        rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog
+        rwa [DY.Trace.EventLoggedAt_eq_1] at hlog
       rw [hk'] at hlog'
       injection hlog' with hE
       injection hE with hEv
@@ -447,7 +448,7 @@ theorem rcvFrame_receiverKeyUsedB {p : Participant} {tr₀ tr : ExecTrace} (h : 
 theorem rcvFrame_getMessageSentAt {p : Participant} {tr₀ tr : ExecTrace} (h : rcvFrame p tr₀ tr)
     {i : Nat} {x : DY.Bytes} (hi : tr₀.getMessageSentAt i = some x) :
     tr.getMessageSentAt i = some x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hi ⊢
+  simp only [DY.Trace.getMessageSentAt_eq_1] at hi ⊢
   have hlt : i < tr₀.length := by
     by_contra hge
     rw [PureXplQuiet.at?_none_of_ge (EntryT := DY.Network.ExecEntryT) (by omega : tr₀.length ≤ i)] at hi

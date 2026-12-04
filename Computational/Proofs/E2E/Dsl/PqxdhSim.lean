@@ -303,7 +303,7 @@ attribute [local dsl_cost] PNat.val_ofNat List.length_replicate
 @[local dsl_cost] private theorem cost_pbytesLit (w : PNat) (bs : Bytes) :
     E2EPureOp.cost ℓ (.pbytesLit w bs) = w.val + bs.length := rfl
 @[local dsl_cost] private theorem cost_pbytesLen (w : PNat) :
-    E2EPureOp.cost ℓ (.pbytesLen w) = bits w.val + 1 := rfl
+    E2EPureOp.cost ℓ (.pbytesLen w) = (w.val + 31) / 32 + bits w.val + 1 := rfl
 
 variable {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
 
@@ -862,7 +862,7 @@ variable {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
     compCostUB (acceptKeysC (I := stepAIface ℓ I₀)
       (mkStepAPqxdhHooks ℓ P C K decT encT I₀) ikBSk spkBSk opkBSk? pqspkBSk tp rp hdr) =
       exprCostUB ikBSk + exprCostUB spkBSk + exprCostUB opkBSk? +
-        exprCostUB pqspkBSk + exprCostUB tp + exprCostUB rp + exprCostUB hdr + 2095 := by
+        exprCostUB pqspkBSk + exprCostUB tp + exprCostUB rp + exprCostUB hdr + 2146 := by
   unfold acceptKeysC
   simp only [dsl_cost]; omega
 

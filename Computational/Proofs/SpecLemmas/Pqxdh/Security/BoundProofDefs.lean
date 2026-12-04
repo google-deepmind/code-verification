@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Pqxdh.Bound
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline
 public import LibsignalBinary.Specifications.SignalPqxdh.Model
 public import Computational.Specifications.Pqxdh.Game
 public import Computational.Specifications.Assumptions.Assumptions

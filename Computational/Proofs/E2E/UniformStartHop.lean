@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.SpecLemmas.Session.UniformStart -- proof-setup: allow-public-import
 public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalSim
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.Theorem8And12Statements
-import ProofLib.Lemmas
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
 import Computational.Proofs.CryptoGames.SM.LibsignalGameProofDefs
 

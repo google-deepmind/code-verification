@@ -28,17 +28,18 @@ import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Composed-Trace Preservation of `SpqrInitA2BKdf`
@@ -86,7 +87,7 @@ private theorem spqrInitA2BKdf_spqrSend_fst (st coins : DY.Bytes) :
   intro _ _ hview
   unfold DY.Spqr.spqrSend at hview
   dsimp only at hview
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview
+  rw [DY.BytesView.view?_pack_eq_none _ _] at hview
   cases hview
 
 private theorem spqrInitA2BKdf_of_spqrRecv {st msg spqr' key : DY.Bytes} {idx : UInt32}
@@ -95,7 +96,7 @@ private theorem spqrInitA2BKdf_of_spqrRecv {st msg spqr' key : DY.Bytes} {idx : 
   have hst' := DY.Spqr.spqrRecv_state st msg idx (spqr', key) h
   dsimp only at hst'; subst hst'
   intro _ _ hview
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview
+  rw [DY.BytesView.view?_pack_eq_none _ _] at hview
   cases hview
 
 private theorem tracefulPKdf_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
@@ -120,8 +121,8 @@ private theorem tracefulPKdf_verifyMacAndDecrypt (st : TRState) (msg : TRSignalM
 private theorem tracefulPKdf_logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
     TracefulPKdf (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_pure, DY.Traceful.run_mk]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
@@ -143,14 +144,14 @@ private theorem tracefulPKdf_receiveSignalMsg (msgIdx : Nat) :
 
 private theorem tracefulPKdf_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     TracefulPKdf (fun _ => True) (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact TracefulP.bind (TracefulP.guardP _) fun _ _ =>
     TracefulP.bind (TracefulP.genRand 32) fun _ _ =>
     TracefulP.pure trivial
 
 private theorem tracefulPKdf_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     TracefulPKdf (fun _ => True) (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact TracefulP.pure trivial
   · exact TracefulP.bind (tracefulPKdf_dhRatchetStep st pk) fun _ _ =>
@@ -175,7 +176,7 @@ private theorem tracefulPKdf_messageEncrypt (me : Participant) (stateIdx coinsLe
 private theorem tracefulPKdf_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) :
     TracefulPKdf (fun _ => True) (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine TracefulP.bind (TracefulP.getLocalState me stateIdx) fun st₀ _ =>
     TracefulP.bind (tracefulPKdf_receiveSignalMsg msgIdx) fun msg _ =>
     TracefulP.bind (tracefulPKdf_ensureReceiverChain st₀ msg.ratchetKey) fun x _ => ?_
@@ -316,7 +317,7 @@ private theorem tracefulPKdf_aliceStart (a b : Participant) (idStateIdx regIdxB 
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     TracefulPKdf (fun _ => True)
       (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TracefulP.bind (tracefulPKdf_aliceHandshake a b idStateIdx regIdxB h) fun o ho => ?_
   refine TracefulP.bind (TracefulP.genRand 32) fun dhsA _ => ?_
   rcases createChain o.keys.rk o.spk dhsA with ⟨rkA, cksA⟩
@@ -358,7 +359,7 @@ private theorem tracefulPKdf_bobStart (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     TracefulPKdf (fun _ => True)
       (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine TracefulP.bind (tracefulPKdf_bobHandshake b a kh regIdxA mh.ek mh.ct) fun o _ =>
     TracefulP.bind (tracefulPKdf_receiveSignalMsg mh.msg) fun msg _ => ?_
   refine TracefulP.bind (tracefulPKdf_ensureReceiverChain _ msg.ratchetKey) fun x _ => ?_

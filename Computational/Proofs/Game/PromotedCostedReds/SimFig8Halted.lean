@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInitCost
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedSendCorrSub -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedSendCorrCost
@@ -742,7 +743,7 @@ private theorem stepKemFailSendFig8C_queries (q : ℕ) {Γ : List (Ty ASig)}
 private theorem stepKemFailSendFig8C_cost (q : ℕ) {Γ : List (Ty ASig)}
     (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool) (rqE : Expr AOps Γ BV512) :
     (stepKemFailSendFig8C q trE qBE rqE).cost ≤
-      trE.cost + qBE.cost + rqE.cost + 4 * q + 15100000 := by
+      trE.cost + qBE.cost + rqE.cost + 4 * q + 15180000 := by
   unfold stepKemFailSendFig8C; rw [liftCoinToFig8C_cost]
   exact stepKemFailSendAtomicC_cost q trE qBE rqE
 
@@ -1180,6 +1181,9 @@ theorem simFig8RedProgHalted_gRedBounded_of_le (ℓ : ℕ) (C : Crypto) (K : MlK
     · rw [dummyBoolSessionRed_totalQueries]; exact Nat.zero_le q
   · exact atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam
   · exact atomicSamplers_sizeHonest ℓ Pt
+  · exact ReductionDsl.atomicSig_ioCapSound ℓ Pt
+  · exact ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam
+  · exact ReductionDsl.fig8SmIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam
 
 /-- `GRedBounded` bound for `simFig8RedProgHalted` at `ratchetCostBudget q (qep + 1)`. -/
 theorem simFig8RedProgHalted_gRedBounded (ℓ : ℕ) (C : Crypto) (K : MlKem)

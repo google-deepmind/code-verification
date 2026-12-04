@@ -11,25 +11,25 @@ module
 
 public import Arm64
 public import Arm64.Trusted.Process
-public import Arm64.Trusted.Spec.RustHeap
-public import Arm64.Trusted.Spec.GlobalAlloc
 
 /-!
-# ASCII Literal Macros and Decimal Integer Formatting/Parsing Tests
+# ASCII Literal Macros & Decimal Integer Formatting/Parsing Tests (`Arm64.Testing.AsciiTests`)
 
-Positive `decide +kernel` and negative `#guard_msgs` tests for `ascii!`, `asciic!`, `asciiCode!`
-(`Arm64.Trusted.Surface.Ascii`) and decimal formatting/parsing (`Arm64.Trusted.Spec.AsciiNum`),
-plus definitional equality checks between `Init`-only `Spec` records in `RustHeap` / `GlobalAlloc`
-and `rust_spec` expansion.
+- **Layer / Role**: Untrusted specification regression suite (`Lib::Arm64Testing`, `Role::Test`).
+- **Purpose & Key Exports**: Kernel-checked (`decide +kernel`) positive and `#guard_msgs` negative
+  tests for `Arm64.Trusted.Surface.Ascii` (`ascii!`, `asciic!`, `asciiCode!`) and
+  `Arm64.Trusted.Spec.AsciiNum` (`natToDigits10`, `formatDecimalNat`, `formatDecimalInt`,
+  `parseDecimalNat`, `parseDecimalUInt`, `parseDecimalU64`, `parseDecimalU32`, `parseDecimalInt`,
+  `parseDecimalSInt`, `parseDecimalI64`).
 -/
 
 @[expose] public section
 
 namespace Arm64.Testing.AsciiTests
 
-open Arm64 Arm64.Process Arm64.Rust
+open Arm64 Arm64.Process
 
-/-! ## `ascii!`, `asciic!`, and `asciiCode!` -/
+/-! ## 1. `ascii!`, `asciic!`, and `asciiCode!` -/
 
 example : ascii!"" = [] := by decide +kernel
 example : ascii!"0" = [0x30#8] := by decide +kernel
@@ -54,6 +54,7 @@ example : asciiCode!"9" = 57 := by decide +kernel
 example : asciiCode!"A" = 65 := by decide +kernel
 example : asciiCode!"\x7f" = 127 := by decide +kernel
 
+-- Agreement with `Arm64.Process.bytesOfString` on ASCII strings
 example : ascii!"" = bytesOfString "" := by decide +kernel
 example : ascii!"insert 42 99\n" = bytesOfString "insert 42 99\n" := by decide +kernel
 example : ascii!"error: invalid command\n" = bytesOfString "error: invalid command\n" := by
@@ -90,7 +91,7 @@ private def badAsciiCodeEmpty := asciiCode!""
 #guard_msgs in
 private def badAsciiCodeTwo := asciiCode!"01"
 
-/-! ## `natToDigits10`, `formatDecimalNat`, and `formatDecimalInt` -/
+/-! ## 2. `natToDigits10`, `formatDecimalNat`, and `formatDecimalInt` -/
 
 example : natToDigits10 0 = [0] := by decide +kernel
 example : natToDigits10 9 = [9] := by decide +kernel
@@ -115,13 +116,14 @@ example : formatDecimalInt (-42) = ascii!"-42" := by decide +kernel
 example : formatDecimalInt (-(2 ^ 63 : Int)) = ascii!"-9223372036854775808" := by decide +kernel
 example : formatDecimalInt ((2 ^ 63 : Int) - 1) = ascii!"9223372036854775807" := by decide +kernel
 
-/-! ## `parseDecimalNat`, `parseDecimalUInt`, `parseDecimalU64`, and `parseDecimalU32` -/
+/-! ## 3. `parseDecimalNat`, `parseDecimalUInt`, `parseDecimalU64`, and `parseDecimalU32` -/
 
 example : parseDecimalNat ascii!"0" = some 0 := by decide +kernel
 example : parseDecimalNat ascii!"00042" = some 42 := by decide +kernel
 example : parseDecimalNat ascii!"18446744073709551615" = some (2 ^ 64 - 1) := by decide +kernel
 example : parseDecimalNat ascii!"18446744073709551616" = some (2 ^ 64) := by decide +kernel
 
+-- Empty and non-digit boundaries (`'/' = 0x2f`, `':' = 0x3a`, whitespace, signs, letters)
 example : parseDecimalNat [] = none := by decide +kernel
 example : parseDecimalNat ascii!"" = none := by decide +kernel
 example : parseDecimalNat ascii!"/" = none := by decide +kernel
@@ -160,7 +162,7 @@ example : parseDecimalUInt 8 ascii!"256" = none := by decide +kernel
 example : parseDecimalUInt 0 ascii!"0" = some 0#0 := by decide +kernel
 example : parseDecimalUInt 0 ascii!"1" = none := by decide +kernel
 
-/-! ## `parseDecimalInt`, `parseDecimalSInt`, and `parseDecimalI64` -/
+/-! ## 4. `parseDecimalInt`, `parseDecimalSInt`, and `parseDecimalI64` -/
 
 example : parseDecimalInt ascii!"0" = some 0 := by decide +kernel
 example : parseDecimalInt ascii!"-0" = some 0 := by decide +kernel
@@ -173,6 +175,7 @@ example : parseDecimalInt ascii!"-9223372036854775808" = some (-(2 ^ 63 : Int)) 
 example : parseDecimalInt ascii!"9223372036854775807" = some ((2 ^ 63 : Int) - 1) := by
   decide +kernel
 
+-- Malformed signed inputs
 example : parseDecimalInt [] = none := by decide +kernel
 example : parseDecimalInt ascii!"-" = none := by decide +kernel
 example : parseDecimalInt ascii!"+" = none := by decide +kernel
@@ -207,7 +210,7 @@ example : parseDecimalSInt 1 ascii!"0" = some 0#1 := by decide +kernel
 example : parseDecimalSInt 1 ascii!"1" = none := by decide +kernel
 example : parseDecimalSInt 0 ascii!"0" = none := by decide +kernel
 
-/-! ## Concrete Round-Trip Checks -/
+/-! ## 5. Concrete Round-Trip Checks -/
 
 example :
     [0, 1, 9, 10, 42, 99999, 2 ^ 32 - 1, 2 ^ 64 - 1, 2 ^ 128].all
@@ -227,124 +230,5 @@ example :
         parseDecimalU64 (formatDecimalNat v.toNat) == some v &&
         parseDecimalI64 (formatDecimalInt v.toInt) == some v) = true := by
   decide +kernel
-
-/-! ## `RustHeap` and `GlobalAlloc` `Init`-Only `Spec` Equivalence with `rust_spec` -/
-
-rust_spec allocSpecDsl (ctx A : Arm64.Rust.Allocator) (ctx zeroed : Bool)
-    (n : u64) (_ : u64 := 1#64) (sp : sp) : (ret : u64)
-  requires_cond n ≠ 0 ∧ SmallLen n.toNat
-  preserves     A.pool ∗ hookFrame sp
-  ensures       if ret = 0 then emp
-                else A.live ret n.toNat ∗
-                  (if zeroed then (ret ↦ₛ List.replicate n.toNat 0#8)
-                   else memRegion ret n.toNat)
-
-rust_spec deallocSpecDsl (ctx A : Arm64.Rust.Allocator)
-    (p : ptr) (n : u64) (_ : u64 := 1#64) (sp : sp)
-  preserves A.pool
-  requires  A.live p n.toNat ∗ memRegion p n.toNat
-  preserves hookFrame sp
-
-rust_spec shimSpecDsl (sp : sp)
-  preserves hookFrame sp
-
-example : @Arm64.Rust.allocSpec = @allocSpecDsl := rfl
-example : @Arm64.Rust.deallocSpec = @deallocSpecDsl := rfl
-example : @Arm64.Rust.shimSpec = @shimSpecDsl := rfl
-
-rust_spec globalAllocSpecDsl
-    (ctx Heap : Nat → Nat → State → SepProp)
-    (ctx Block : BitVec 64 → Nat → Nat → SepProp)
-    (ctx stackBytes maxGuaranteedAlign maxLiveBytes maxLiveBlocks : Nat)
-    (size : u64) (align : u64) (sp : sp)
-    (ghost liveBytes liveBlocks : Nat) : (ret : u64)
-  requires_cond LayoutOk size align
-  requires      Heap liveBytes liveBlocks s0 ∗
-                memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes
-  ensures_pure  AllocStatePreserved s0 sf
-  ensures       memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes ∗
-                (if ret = 0#64 then
-                   ⌜¬ BudgetOk maxGuaranteedAlign maxLiveBytes maxLiveBlocks
-                       liveBytes liveBlocks size.toNat align.toNat⌝ ∗
-                   Heap liveBytes liveBlocks sf
-                 else
-                   ⌜ret.toNat % align.toNat = 0 ∧ ret.toNat + size.toNat < 2 ^ 64⌝ ∗
-                   Heap (liveBytes + size.toNat) (liveBlocks + 1) sf ∗
-                   Block ret size.toNat align.toNat ∗
-                   memRegion ret size.toNat)
-  oom_when      True
-
-rust_spec globalAllocZeroedSpecDsl
-    (ctx Heap : Nat → Nat → State → SepProp)
-    (ctx Block : BitVec 64 → Nat → Nat → SepProp)
-    (ctx stackBytes maxGuaranteedAlign maxLiveBytes maxLiveBlocks : Nat)
-    (size : u64) (align : u64) (sp : sp)
-    (ghost liveBytes liveBlocks : Nat) : (ret : u64)
-  requires_cond LayoutOk size align
-  requires      Heap liveBytes liveBlocks s0 ∗
-                memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes
-  ensures_pure  AllocStatePreserved s0 sf
-  ensures       memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes ∗
-                (if ret = 0#64 then
-                   ⌜¬ BudgetOk maxGuaranteedAlign maxLiveBytes maxLiveBlocks
-                       liveBytes liveBlocks size.toNat align.toNat⌝ ∗
-                   Heap liveBytes liveBlocks sf
-                 else
-                   ⌜ret.toNat % align.toNat = 0 ∧ ret.toNat + size.toNat < 2 ^ 64⌝ ∗
-                   Heap (liveBytes + size.toNat) (liveBlocks + 1) sf ∗
-                   Block ret size.toNat align.toNat ∗
-                   (ret ↦ₛ List.replicate size.toNat 0#8))
-  oom_when      True
-
-rust_spec globalDeallocSpecDsl
-    (ctx Heap : Nat → Nat → State → SepProp)
-    (ctx Block : BitVec 64 → Nat → Nat → SepProp)
-    (ctx stackBytes : Nat)
-    (p : ptr) (size : u64) (align : u64) (sp : sp)
-    (ghost liveBytes liveBlocks : Nat)
-  requires_cond LayoutOk size align
-  requires      Heap liveBytes liveBlocks s0 ∗
-                Block p size.toNat align.toNat ∗
-                memRegion p size.toNat ∗
-                memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes
-  ensures_pure  AllocStatePreserved s0 sf
-  ensures       Heap (liveBytes - size.toNat) (liveBlocks - 1) sf ∗
-                memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes
-
-rust_spec globalReallocSpecDsl
-    (ctx Heap : Nat → Nat → State → SepProp)
-    (ctx Block : BitVec 64 → Nat → Nat → SepProp)
-    (ctx stackBytes maxGuaranteedAlign maxLiveBytes maxLiveBlocks : Nat)
-    (p : ptr) (oldSize : u64) (align : u64) (newSize : u64) (sp : sp)
-    (ghost bs : List (BitVec 8))
-    (ghost liveBytes liveBlocks : Nat) : (ret : u64)
-  requires_cond LayoutOk oldSize align ∧ LayoutOk newSize align ∧
-                bs.length ≤ oldSize.toNat ∧ bs.length ≤ newSize.toNat
-  requires      Heap liveBytes liveBlocks s0 ∗
-                Block p oldSize.toNat align.toNat ∗
-                (p ↦ₛ bs) ∗
-                memRegion (p + BitVec.ofNat 64 bs.length) (oldSize.toNat - bs.length) ∗
-                memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes
-  ensures_pure  AllocStatePreserved s0 sf
-  ensures       memRegion (sp - BitVec.ofNat 64 stackBytes) stackBytes ∗
-                (if ret = 0#64 then
-                   ⌜¬ BudgetOk maxGuaranteedAlign maxLiveBytes maxLiveBlocks
-                       liveBytes liveBlocks newSize.toNat align.toNat⌝ ∗
-                   Heap liveBytes liveBlocks sf ∗
-                   Block p oldSize.toNat align.toNat ∗
-                   (p ↦ₛ bs) ∗
-                   memRegion (p + BitVec.ofNat 64 bs.length) (oldSize.toNat - bs.length)
-                 else
-                   ⌜ret.toNat % align.toNat = 0 ∧ ret.toNat + newSize.toNat < 2 ^ 64⌝ ∗
-                   Heap (liveBytes - oldSize.toNat + newSize.toNat) liveBlocks sf ∗
-                   Block ret newSize.toNat align.toNat ∗
-                   (ret ↦ₛ bs) ∗
-                   memRegion (ret + BitVec.ofNat 64 bs.length) (newSize.toNat - bs.length))
-  oom_when      True
-
-example : @Arm64.Rust.globalAllocSpec = @globalAllocSpecDsl := rfl
-example : @Arm64.Rust.globalAllocZeroedSpec = @globalAllocZeroedSpecDsl := rfl
-example : @Arm64.Rust.globalDeallocSpec = @globalDeallocSpecDsl := rfl
-example : @Arm64.Rust.globalReallocSpec = @globalReallocSpecDsl := rfl
 
 end Arm64.Testing.AsciiTests

@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets
 
 /-!
 # Program-Size Bounds in Headline Reduction Predicates

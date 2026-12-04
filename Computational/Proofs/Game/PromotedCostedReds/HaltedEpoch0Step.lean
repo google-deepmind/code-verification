@@ -740,7 +740,7 @@ theorem sendOrChallTrackC_cost (q Δ qep : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (epoch0HaltedStTy ℓ Pt)) (reqE : Expr AOps Γ (sendReqATy ℓ Pt)) :
     (sendOrChallTrackC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) q Δ qep stE reqE).cost ≤
-      stE.cost + reqE.cost + 17350000 + 320 * (ℓ / 32 + 1) + 4330 * q +
+      stE.cost + reqE.cost + 17430000 + 320 * (ℓ / 32 + 1) + 4330 * q +
         96 * bits Δ + 32 * bits qep := by
   let hooks := spqrDslHooks ℓ zeroPqxdhPrims C K decT encT
   let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) (coinOnlyIface ℓ Pt)

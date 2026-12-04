@@ -9,9 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith -- proof-setup: allow-public-import
@@ -38,12 +36,10 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Ntt
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   Poly Poly16 mlkemQ fipsZetas zetasTimesMontgomeryR
   neonBarrettReduce16 neonMontgomeryMul16 nttStage polyNtt
 )
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables (zetaTableAt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane16 lane32 lane64 pack8x16 pack2x64 dup8x16
   lane16_pack8x16 lane16_dup8x16 lane16_append64_lo lane16_append64_hi
@@ -55,7 +51,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith (
   fipsZetaAt fipsZetas_getD
-  zetaTableAt_eq_zetasTimesMontgomeryR zetasTimesMontgomeryR_bounds
+  zetaTableAt zetaTableAt_eq_zetasTimesMontgomeryR zetasTimesMontgomeryR_bounds
   zetasTimesMontgomeryR_ne_0x8000 zetasTimesMontgomeryR_mod_3329
   toInt_eq_of_emod_65536 toInt_mul_emod_65536 toInt_add_of_bounds toInt_sub_of_bounds
   neonBarrettReduce16_spec neonMontgomeryMul16_spec
@@ -423,12 +419,12 @@ theorem lane16_of_lane32 (v : BitVec 128) (i : Fin 8) :
   let t := simdMontMul8h vb (dup8x16 (zetaTableAt k))
   (simdAdd8h va t, simdSub8h va t)
 
-theorem lane16_nttLayer8hVecPair {k : Nat} (hk : k < 128) (va vb : BitVec 128) (i : Fin 8) :
+theorem lane16_nttLayer8hVecPair {k : Nat} (_hk : k < 128) (va vb : BitVec 128) (i : Fin 8) :
     let z := zetasTimesMontgomeryR.getD k 0#16
     lane16 (nttLayer8hVecPair va vb k).1 i = lane16 va i + neonMontgomeryMul16 (lane16 vb i) z ∧
     lane16 (nttLayer8hVecPair va vb k).2 i = lane16 va i - neonMontgomeryMul16 (lane16 vb i) z := by
   dsimp [nttLayer8hVecPair]
-  simp [zetaTableAt_eq_zetasTimesMontgomeryR hk]
+  simp [zetaTableAt_eq_zetasTimesMontgomeryR _hk]
 
 /-- Layer `len = 4` NEON 2-vector butterfly (`zip1.2d`/`zip2.2d` via `pack2x64`, `B03 +0x4398..+0x43f8`). -/
 @[expose] def nttLayer4VecPair (vLo vHi : BitVec 128) (k : Nat) : BitVec 128 × BitVec 128 :=

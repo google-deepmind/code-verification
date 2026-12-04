@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK -- proof-setup: allow-public-import
 public import Computational.Specifications.Pqxdh.Bound
-public import Computational.Specifications.Pqxdh.Security.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
 
 /-!
 # Per-Query-Kind Costed Reduction Family for One-Key PQXDH `Auth`

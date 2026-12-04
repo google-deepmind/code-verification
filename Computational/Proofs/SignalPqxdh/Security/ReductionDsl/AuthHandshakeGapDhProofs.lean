@@ -216,7 +216,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
     (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     (fgSendC (Δ := Δ) S K true pa sim x).costUB =
-      13018 + 6856 * K + 1169 * min K S.N_dh + bits (nSendOpkEff S) := by
+      91263 + 6856 * K + 1169 * min K S.N_dh + bits (nSendOpkEff S) := by
   simp only [fgSendC, sendGuardE, findHonestC_costUB, koskBundleOkPowsC_costUB,
     resolveSigPkC_costUB, lookupSpkSkC_costUB, twoSideC_costUB, twoSideOptC_costUB,
     patchC_costUB, mkSecretPosC_costUB, rootPatchC_costUB, firstMsgADE_costUB, sidEq_costUB,
@@ -230,14 +230,15 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
     hdMk, aNone, aSendFresh, aSendUnfresh,
     costUB_encEC, costUB_encKEM, costUB_bytesLen, costUB_bytesBeq, costUB_litBytes,
     costUB_sampleBytes32C, costUB_queryPrimC,
-    Ty.wd, PNat.val_ofNat, List.length_nil, bits_32, ite_true, costUB_v, Comp.costUB, Expr.costUB]
+    authMaxMsgLen_val, authMaxWireLen_val, bits_4096,
+    Ty.wd, PNat.val_ofNat, List.length_nil, ite_true, costUB_v, Comp.costUB, Expr.costUB]
   omega
 
 @[simp] theorem fgSendC_false_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
     (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     (fgSendC (Δ := Δ) S K false pa sim x).costUB =
-      13019 + 6856 * K + 1169 * min K S.N_dh + bits (nSendNoOpkEff S) + bits S.N_send_opk_tot := by
+      91264 + 6856 * K + 1169 * min K S.N_dh + bits (nSendNoOpkEff S) + bits S.N_send_opk_tot := by
   simp only [fgSendC, sendGuardE, findHonestC_costUB, koskBundleOkPowsC_costUB,
     resolveSigPkC_costUB, lookupSpkSkC_costUB, twoSideC_costUB, twoSideOptC_costUB,
     patchC_costUB, mkSecretPosC_costUB, rootPatchC_costUB, firstMsgADE_costUB, sidEq_costUB,
@@ -251,13 +252,14 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
     hdMk, aNone, aSendFresh, aSendUnfresh,
     costUB_encEC, costUB_encKEM, costUB_bytesLen, costUB_bytesBeq, costUB_litBytes,
     costUB_sampleBytes32C, costUB_queryPrimC,
-    Ty.wd, PNat.val_ofNat, List.length_nil, bits_32, Bool.false_eq_true, ite_false,
+    authMaxMsgLen_val, authMaxWireLen_val, bits_4096,
+    Ty.wd, PNat.val_ofNat, List.length_nil, Bool.false_eq_true, ite_false,
     costUB_v, Comp.costUB, Expr.costUB]
   omega
 
 @[simp] theorem fgRecvC_true_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvC (Δ := Δ) S K true sim x).costUB = 11017 + 3511 * K + 412 * min K S.N_dh := by
+    (fgRecvC (Δ := Δ) S K true sim x).costUB = 76836 + 3511 * K + 412 * min K S.N_dh := by
   simp only [fgRecvC, findHonestC_costUB, koskSenderOkPowsC_costUB, optU32Eq_costUB,
     kyberCheckE_costUB, twoSideC_costUB, twoSideOptC_costUB, patchC_costUB, rootPatchC_costUB,
     firstMsgADE_costUB,
@@ -272,12 +274,13 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
     hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt,
     aNone, aRecvHonest, aRecvUnfresh,
     costUB_bytesLen, costUB_litBytes, costUB_u32OfNat, costUB_u32Beq, costUB_queryPrimC,
+    authMaxWireLen_val,
     Ty.wd, PNat.val_ofNat, List.length_nil, bits_32, ite_true, costUB_v, Comp.costUB, Expr.costUB]
   omega
 
 @[simp] theorem fgRecvC_false_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvC (Δ := Δ) S K false sim x).costUB = 10988 + 3446 * K + 412 * min K S.N_dh := by
+    (fgRecvC (Δ := Δ) S K false sim x).costUB = 76807 + 3446 * K + 412 * min K S.N_dh := by
   simp only [fgRecvC, findHonestC_costUB, koskSenderOkPowsC_costUB, optU32Eq_costUB,
     kyberCheckE_costUB, twoSideC_costUB, twoSideOptC_costUB, patchC_costUB, rootPatchC_costUB,
     firstMsgADE_costUB,
@@ -291,29 +294,34 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
     hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt,
     aNone, aRecvHonest, aRecvUnfresh,
     costUB_bytesLen, costUB_litBytes, costUB_u32OfNat, costUB_u32Beq, costUB_queryPrimC,
+    authMaxWireLen_val,
     Ty.wd, PNat.val_ofNat, List.length_nil, bits_32, Bool.false_eq_true, ite_false,
     costUB_v, Comp.costUB, Expr.costUB]
   omega
 
 @[simp] theorem fgRecvB_true_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvB (Δ := Δ) S K true sim x).costUB = 11081 + 3511 * K + 412 * min K S.N_dh := by
-  simp only [fgRecvB, fgRecvC_true_costUB, letV, Comp.costUB_letC,
+    (fgRecvB (Δ := Δ) S K true sim x).costUB = 76951 + 3511 * K + 412 * min K S.N_dh := by
+  simp only [fgRecvB, fgRecvC_true_costUB, letV, Comp.iteC, Comp.costUB_letC,
+    Expr.boolNot, Expr.boolAnd, Expr.litNat, natEq, aNone,
     fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, fsMk, fsUpd,
-    pmHdr, hdIkAPk, hdEkAPk, costUB_v, Expr.costUB]
+    pmHdr, hdIkAPk, hdEkAPk, costUB_bytesLen,
+    PNat.val_ofNat, bits_32, costUB_v, Comp.costUB, Expr.costUB]
   omega
 
 @[simp] theorem fgRecvB_false_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvB (Δ := Δ) S K false sim x).costUB = 11052 + 3446 * K + 412 * min K S.N_dh := by
-  simp only [fgRecvB, fgRecvC_false_costUB, letV, Comp.costUB_letC,
+    (fgRecvB (Δ := Δ) S K false sim x).costUB = 76922 + 3446 * K + 412 * min K S.N_dh := by
+  simp only [fgRecvB, fgRecvC_false_costUB, letV, Comp.iteC, Comp.costUB_letC,
+    Expr.boolNot, Expr.boolAnd, Expr.litNat, natEq, aNone,
     fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, fsMk, fsUpd,
-    pmHdr, hdIkAPk, hdEkAPk, costUB_v, Expr.costUB]
+    pmHdr, hdIkAPk, hdEkAPk, costUB_bytesLen,
+    PNat.val_ofNat, bits_32, costUB_v, Comp.costUB, Expr.costUB]
   omega
 
 @[simp] theorem fgRoC_costUB (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (sec : Var Γ₂ (B 192)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRoC (Δ := Δ) K sim sec).costUB = 3593 + 2933 * K := by
+    (fgRoC (Δ := Δ) K sim sec).costUB = 3621 + 2933 * K := by
   simp only [fgRoC, mkSecretPosC_costUB, patchC_costUB, slice32,
     letV, bindV, caseOptV, eFind, Comp.costUB_letC, natEq,
     fsBase, fsL, fsRootL, fsRaw, fsResp, fsPows, fsMk, fsUpd,
@@ -334,7 +342,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
 
 @[simp] theorem fgRegisterC_costUB {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (sk : Var Γ₂ (B 32)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRegisterC (Δ := Δ) sim sk).costUB = 409 := by
+    (fgRegisterC (Δ := Δ) sim sk).costUB = 411 := by
   simp only [fgRegisterC, bindV, natEq,
     stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
     stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv, stMk, stUpd,
@@ -367,7 +375,7 @@ private theorem bits_le_log2_N_dh_add_one {m : ℕ} {S : Setup} (h : m ≤ S.N_d
 
 set_option maxRecDepth 50000 in
 theorem fg_handle_cost_le_clamped (S : Setup) (K : Nat) :
-    (fgAuthGapDhProg S K).handle.cost ≤ 63000 + 25000 * K + 9000 * min K S.N_dh := by
+    (fgAuthGapDhProg S K).handle.cost ≤ 352000 + 25000 * K + 9000 * min K S.N_dh := by
   dsimp only [fgAuthGapDhProg, authCodec]
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   simp only [
@@ -388,7 +396,7 @@ theorem fg_handle_cost_le_clamped (S : Setup) (K : Nat) :
     hdMk, aNone, aInitPrin, aBundle, aSendFresh, aSendUnfresh,
     costUB_encEC, costUB_encKEM, costUB_bytesLen, costUB_bytesBeq, costUB_litBytes, costUB_u32OfNat,
     costUB_sampleBytes32C, costUB_sampleRandom64C, costUB_queryPrimC,
-    Ty.wd, PNat.val_ofNat, List.length_nil, bits_32,
+    Ty.wd, PNat.val_ofNat, List.length_nil, authMaxMsgLen_val, authMaxWireLen_val, bits_4096,
     Bool.false_eq_true, ite_true, ite_false,
     costUB_v, Comp.costUB, Expr.costUB]
   omega
@@ -638,7 +646,8 @@ theorem fg_init_cost_le_clamped (S : Setup) (K : Nat) :
 @[simp] theorem fgRecvB_prim (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (fgRecvB (Δ := Δ) S K opk sim x).queries gdhPrimW gdhWS = 19 + 4 * min K S.N_dh := by
-  simp [fgRecvB, letV]
+  simp only [fgRecvB, fgRecvC_prim, letV, Comp.queries_letC, Comp.queries]
+  omega
 
 @[simp] theorem fgRoC_prim (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (sec : Var Γ₂ (B 192)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
@@ -823,7 +832,8 @@ theorem fg_init_prim (S : Setup) (K : Nat) :
 @[simp] theorem fgRecvB_chal (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (fgRecvB (Δ := Δ) S K opk sim x).queries gdhChalW gdhWS = 5 * K := by
-  simp [fgRecvB, letV]
+  simp only [fgRecvB, fgRecvC_chal, letV, Comp.queries_letC, Comp.queries]
+  omega
 
 @[simp] theorem fgRoC_chal (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (sec : Var Γ₂ (B 192)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :

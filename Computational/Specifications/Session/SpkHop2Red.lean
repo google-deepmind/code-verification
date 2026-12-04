@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Specifications.LibsignalE2E.State
 public import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
 public import LibsignalBinary.Specifications.CryptoGames.SM.Game
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBoundNative
 
 /-!
 # Leaked-pre-key game configuration and the terms of its hop 2

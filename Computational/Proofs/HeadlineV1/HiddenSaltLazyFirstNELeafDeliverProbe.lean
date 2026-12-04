@@ -16,7 +16,6 @@ import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple8
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNELeafDeliver
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit4
 import Computational.Specifications.Pqxdh.Game
-import ProofLib.SepLogic.WP.StepsCore
 
 /-!
 # Lazy-Probe `deliver` Query Step

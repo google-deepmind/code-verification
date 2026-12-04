@@ -23,17 +23,18 @@ public import Symbolic.Proofs.Swarm.CREF.Initiate.EntryPure -- proof-setup: allo
 import Symbolic.Proofs.Swarm.CREF.Initiate.EntryPureA
 import Symbolic.Proofs.Swarm.CREF.Initiate.ModelPure
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.InitiateDefs -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `init` Coin-Cut Determinism and Failed-Move State Invariance
@@ -99,26 +100,26 @@ private theorem aliceStart_next_eq_iniAliceStartTr_of_aliceDone {tr : ExecTrace}
       ∃ o, t = Symbolic.Swarm.CREF.iniAliceStartTr tr a b o
   have hInv : Inv ((Move.aliceStart a b idIdx regIdx h shown).next tr) := by
     change Inv (((aliceStart a b idIdx regIdx h >>= fun _ => Pure.pure ()).run tr).2.val)
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+    sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
     rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd]
     apply Symbolic.Swarm.COMPOSED.CompTrace.bind_aliceHandshake_at a b idIdx regIdx h tr
       (Or.inl rfl) (Or.inr (Or.inl rfl))
     intro ikA ikB _ spk _ pqpk _ opk _ _ _ _ _ _ _ _ _ _ _ _
     refine Or.inr (Or.inr ⟨Symbolic.Swarm.COMPOSED.CompTrace.aliceOut tr ikA ikB spk pqpk opk, ?_⟩)
-    simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1,
-      Symbolic.DYBridge.DY.Random.genRand_eq_1,
-      Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
+    simp only [DY.Traceful.run_eq_1,
+      DY.Random.genRand_eq_1,
+      DY.Network.sendMessage_eq_1,
       _root_.DY.Libsignal.TripleRatchet.traceLength,
-      Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1,
+      DY.ProtocolEvent.logEvent_eq_1,
+      DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1,
       Symbolic.Swarm.CREF.iniAliceStartTr,
       Symbolic.Swarm.CREF.iniAliceStartState]
     dsimp only [Bind.bind, Pure.pure]
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2, Nat.add_assoc]
+    simp only [DY.Trace.append_eq_1,
+      DY.Trace.length_eq_2, Nat.add_assoc]
     rfl
   rcases hInv with h0 | h1 | ho
   · rw [h0] at hdone
@@ -128,15 +129,15 @@ private theorem aliceStart_next_eq_iniAliceStartTr_of_aliceDone {tr : ExecTrace}
         (((tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).at? tr.length :
           Option (_root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsignal.PQXDH.PQXDHEvent))) =
           none := by
-      simp only [_root_.DY.Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2]
+      simp only [_root_.DY.Trace.at?, DY.Trace.append_eq_1, DY.Trace.at_eq_2]
       split
       · rfl
       · rfl
     have hlen1 : (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).length = tr.length + 1 := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     unfold eventIdx newIndices at hdone
     rw [hlen1, Nat.add_sub_cancel_left] at hdone
-    simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hat] at hdone
+    simp [DY.Trace.getEventAt_eq_1, hat] at hdone
   · exact ho
 
 private theorem aliceStart_vis_eq_of_aliceDone {tr : ExecTrace} {a b : Participant}

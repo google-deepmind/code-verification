@@ -21,8 +21,9 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvFreshLinkPureA
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TROpen
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 
 /-!
 # No-Ratchet Decrypt Step Lemmas at General Traces
@@ -233,10 +234,10 @@ theorem a2b_skippedOk_existing_decTail
     have hlt_tr : skIdx_k < tr.length := by
       have := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr skIdx_k
       have hlog' := hlog
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog'
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
       rw [hlog'] at this; exact this
     have hlt_pre : skIdx_k < tr_pre.length := by
-      simp only [tr_pre, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [tr_pre, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       omega
     have hne_cnt : ¬ (seed = seed_k ∧ ctr = UInt32.ofBitVec k.1 ∧ c.rIdx = rIdx_k) :=
       not_consumed_of_skippedKeyStored_tr hF hc_mem hIdxLe hlog
@@ -260,7 +261,7 @@ theorem a2b_skippedOk_existing_decTail
         ctr hjLt
     · rw [skippedKeyUsedB_decTailTr, skippedKeyUsedB_append_non_tr_a2 _ _ rfl]
       have hge : tr.length ≤ tr_pre.length + j := by
-        simp only [tr_pre, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [tr_pre, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         omega
       rw [skippedKeyUsedB_of_ge_length_tr hreach hge]; rfl
     · rw [receiverKeyUsedB_decTailTr]

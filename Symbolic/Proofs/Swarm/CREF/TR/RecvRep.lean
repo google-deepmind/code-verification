@@ -40,19 +40,19 @@ import Symbolic.Proofs.Refinement.TripleRatchet.WireCovered
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 /-!
 # Canonical Symbolic Representations for Parsed Whisper Messages
@@ -149,7 +149,7 @@ def x25519KeyTerm (b : HwBytes) : DY.Bytes := x25519Variant (canonKeyLit b) (key
 
 theorem x25519Key_canonKeyLit (b : HwBytes) : normalizeX25519Key (canonKeyLit b) = canonKeyLit b := by
   unfold normalizeX25519Key canonKeyLit litOf
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+  rw [DY.BytesView.view?_pack_eq_none _ _]
 
 /-! ## Composed `gamma` and `AttackerKnows` Helpers -/
 
@@ -157,13 +157,13 @@ unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_litOf (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : HwBytes) :
     gamma interpretation S g (litOf b) = b := by
@@ -194,13 +194,13 @@ unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_concat (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (l r : DY.Bytes) :
@@ -407,13 +407,13 @@ theorem decrypt_recvRepresentations_nonempty_of_tryFrom
             by
               dsimp only [msg, mac_term]
               unfold spqrHeaded litOf
-              rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF,
-                  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF,
-                  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF,
-                  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF,
-                  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF,
-                  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF,
-                  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]
+              rw [DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF,
+                  DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF,
+                  DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF,
+                  DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF,
+                  DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF,
+                  DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF,
+                  DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]
               rfl,
             fun m hm_try => ?_⟩
     have hm_parsed : m = parsed := by rw [hTryFrom] at hm_try; exact (Except.ok.inj hm_try).symm

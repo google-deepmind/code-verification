@@ -46,14 +46,15 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepSkippedProvTR
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import Symbolic.Proofs.Swarm.CREF.TR.TrStateRkCkIk
 import Symbolic.Proofs.Swarm.CREF.TROpen
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
 import Symbolic.Proofs.Swarm.CREF.OpkRelC
 import Symbolic.Proofs.Swarm.CREF.TR.RecvCol
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Raw Witness Assembly for Session-Promote Pre-Key `recv`
@@ -149,18 +150,8 @@ theorem prom_tag_ne_wireWhisperTag_of_parsePreKeyWire
   simp at hpf
 
 private theorem prom_tryFrom_serialized_eq {body : HwBytes} {m : SignalMessage}
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body := by
-  simp only [SignalMessage.tryFrom, bind, Except.bind, Pure.pure, Except.pure,
-    throw, throwThe, MonadExceptOf.throw] at htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  rfl
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.tryFrom_serialized_eq htry
 
 private theorem prom_gamma_randTerm32_eq
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (idx : Nat) :
@@ -190,24 +181,24 @@ private theorem prom_two_attackerSend_setup
   have htr_a1 : runTraceMoves r₀ ms_a1 = tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT) := by
     rw [TR.runTrace_snoc]
     dsimp only [Move.next, Move.act, tr₀]
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1,
       _root_.DY.Traceful.run_bind, _root_.DY.Traceful.run_mk, _root_.DY.Traceful.run_pure]
   have htr_a2 : runTraceMoves r₀ ms_a2 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
     rw [TR.runTrace_snoc, htr_a1]
     dsimp only [Move.next, Move.act]
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1,
       _root_.DY.Traceful.run_bind, _root_.DY.Traceful.run_mk, _root_.DY.Traceful.run_pure]
   have hmp2 := RecvDec.matchedPrefix_attackerSend (RecvDec.matchedPrefix_attackerSend hmp hpq_kn)
     (by rw [htr_a1]; exact attackerKnows_append_g1 ht_kn)
-  refine ⟨htr_a2, by rw [htr_a2]; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀], hmp2, ?_, ?_, ?_⟩
+  refine ⟨htr_a2, by rw [htr_a2]; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀], hmp2, ?_, ?_, ?_⟩
   · rw [htr_a2, RecvDec.isCurrentSnapshot_append_non_st _ _ rfl, RecvDec.isCurrentSnapshot_append_non_st _ _ rfl]; exact hcur
   · rw [TR.runTrace_snoc, getLocalState_attackerSend, TR.runTrace_snoc, getLocalState_attackerSend]; exact hst
   · rw [TR.runTrace_snoc, htr_a1]
     have hlen1 : (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length =
         (runTraceMoves r₀ ms₁).length + 1 := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]
     rw [← hlen1]
     exact RecvDec.getMessageSentAt_attackerSend _ t
 
@@ -398,9 +389,9 @@ private theorem prom_rawKn_skipped
   have hpqSalt₂ : (((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr₂,
         RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]; omega),
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
         RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]; omega)]
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hnext := decryptSkipped_next_eq (wrapped := true) hst₂ hmsg₂ hparse' hver' hsk₂ hunused₂ hspqr_step hpqSalt₂ hmac' hdec' (by rw [hrk']; exact hfind_pk)
   refine ⟨g, stateIdx₀, spqrMsgIdx, pqSalt, t_m,
@@ -509,9 +500,9 @@ private theorem prom_rawKn_noRatchet
   have hpqSalt₂ : (((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr₂,
         RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]; omega),
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
         RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]; omega)]
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hnext := decrypt_next_noRatchet_eq (wrapped := true) hst₂ hmsg₂ hparse' hver' (hrk' ▸ hfind₀) ((hctr'.trans hctr₁) ▸ hcons₀) hspqr_step hpqSalt₂ hmac' hdec'
   have hpre_pt : receivedPlaintext (runTraceMoves r ms₂) ((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)) = none := by
@@ -525,7 +516,7 @@ private theorem prom_rawKn_noRatchet
   refine ⟨hmp₂.1, RecvDec.modelRun_snoc_decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true hmp₂.2.1 hcur₂, ?_⟩
   rw [TR.runVis_snoc, vis_decrypt hnext, decVis_true, hmsg₂, newRandoms_decNoRatchet,
       receivedPlaintext_decTailTr
-        (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)
+        (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)
         hpre_pt, exposures_decNoRatchet]
   refine RecvDec.forall₂_append hmp₂.2.2.2.2.2 (List.Forall₂.cons ?_ (List.Forall₂.cons ?_ List.Forall₂.nil))
   · unfold EventMatchesEntry; dsimp only; exact ⟨rfl, t_m, pf, rfl, hC.out.hpf, hbk, ht_m_gam.symm⟩
@@ -683,11 +674,11 @@ private theorem prom_rawKn_ratchetDH
       Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr₂,
         RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]; omega),
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
         RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]; omega),
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
         RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, tr₀]; omega)]
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hcons₂ : consumeMessageKey (trDhRatchetState st₀ msg'.ratchetKey (runTraceMoves r ms₂).length).2 msg'.counter = some (seed_c, c'_c) := by rw [hlen₂]; exact hrk' ▸ hcons_c
   have hspqr₂ : Spqr.spqrRecv (trDhRatchetState st₀ msg'.ratchetKey (runTraceMoves r ms₂).length).1.spqr msg'.pqRatchet spqrMsgIdx = some (spqr', key) := by rw [hlen₂]; exact hrk' ▸ hspqr_step
@@ -707,7 +698,7 @@ private theorem prom_rawKn_ratchetDH
   refine ⟨hmp₂.1, RecvDec.modelRun_snoc_decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true hmp₂.2.1 hcur₂, ?_⟩
   rw [TR.runVis_snoc, vis_decrypt hnext, decVis_true, hmsg₂, newRandoms_decRatchet,
       receivedPlaintext_decTailTr
-        (by unfold decRatchetPreTr; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)
+        (by unfold decRatchetPreTr; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)
         (receivedPlaintext_decRatchetPreTr ..),
       exposures_decRatchet]
   refine RecvDec.forall₂_append hmp₂.2.2.2.2.2 (List.Forall₂.cons ?_ (List.Forall₂.cons ?_ (List.Forall₂.cons ?_ List.Forall₂.nil)))

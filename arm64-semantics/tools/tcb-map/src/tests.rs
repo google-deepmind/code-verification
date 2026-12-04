@@ -222,20 +222,24 @@ fn spec_may_only_import_spec() {
 }
 
 #[test]
-fn external_iris_imports_forbidden_everywhere() {
+fn unvendored_external_libraries_and_excluded_ipm_forbidden() {
     let v = check(&[
         ("Arm64.lean", "def Base := Nat\n"),
         (
+            "third_party/iris-lean-391b22c6/Iris/BI.lean",
+            "def biOk := 1\n",
+        ),
+        (
             "Arm64/Trusted/Spec/SepLogic.lean",
-            "import Iris.BI\ndef X := 1\n",
+            "import Qq\nimport Iris.BI\ndef X := 1\n",
         ),
         (
             "CaseStudies/Alpha/Spec.lean",
-            "import Arm64\nimport Iris.BI\n",
+            "import Arm64\nimport Qq\nimport Iris.BI\n",
         ),
         (
             "CaseStudies/Alpha/Theorems.lean",
-            "import CaseStudies.Alpha.Spec\nimport Iris.BI\n",
+            "import CaseStudies.Alpha.Spec\nimport Qq\n",
         ),
         (
             "CaseStudies/Alpha.lean",
@@ -243,11 +247,11 @@ fn external_iris_imports_forbidden_everywhere() {
         ),
         (
             "ProofLib/SepLogic/Basic.lean",
-            "import Arm64\nimport Iris.BI\nimport Iris.ProofMode\n",
+            "import Arm64\nimport Qq\nimport Iris.BI\nimport Iris.ProofMode\n",
         ),
         (
             "ProofLib/Testing/UnitTests.lean",
-            "import Iris.BI\n",
+            "import Qq\nimport Iris.BI\n",
         ),
     ]);
     for path in [
@@ -258,10 +262,26 @@ fn external_iris_imports_forbidden_everywhere() {
         "ProofLib/Testing/UnitTests.lean",
     ] {
         assert!(
-            has(&v, path, "import of unknown library `Iris.BI`"),
-            "expected `{path}` to reject `Iris.BI`, got {v:#?}"
+            has(&v, path, "import of unknown library `Qq`"),
+            "expected `{path}` to reject unvendored external `Qq`, got {v:#?}"
         );
     }
+    assert!(
+        has(
+            &v,
+            "ProofLib/SepLogic/Basic.lean",
+            "unresolved import `Iris.ProofMode`"
+        ),
+        "expected unvendored `Iris.ProofMode` to fail resolution: {v:#?}"
+    );
+    assert!(
+        has(&v, "Arm64/Trusted/Spec/SepLogic.lean", "layering:"),
+        "expected `Arm64` to reject `Iris.BI`: {v:#?}"
+    );
+    assert!(
+        has(&v, "CaseStudies/Alpha/Spec.lean", "Spec module"),
+        "expected `Spec` to reject `Iris.BI`: {v:#?}"
+    );
     assert!(
         !v.iter().any(|x| x.path == "CaseStudies/Alpha.lean"),
         "{v:#?}"
@@ -1160,8 +1180,7 @@ fn package_passes() {
     let rendered = tree.render();
     assert!(
         rendered.contains("Arm64/")
-            && rendered.contains("[mixed: tcb + testing + infra + doc]")
-            && !rendered.contains("Arm64/Legacy/"),
+            && rendered.contains("[mixed: tcb + testing + infra + doc]"),
         "{rendered}"
     );
     assert!(
@@ -1174,15 +1193,15 @@ fn package_passes() {
     );
     assert!(
         rendered.contains("CaseStudies/")
-            && rendered.contains("[mixed: case-studies-tcb + proof + testing + infra + doc]"),
+            && rendered.contains("[mixed: case-studies-tcb + proof +"),
         "{rendered}"
     );
     assert!(!rendered.contains("Examples/"), "{rendered}");
     assert!(
         rendered.contains("tools/rust-obj2lean/src/")
             && rendered.contains("tools/rust-obj2lean/src/trusted_common/")
-            && rendered.contains("tools/rust-obj2lean/src/untrusted_lemmas/")
-            && rendered.contains("tools/rust-obj2lean/src/test_infra/"),
+            && rendered.contains("tools/rust-obj2lean/src/untrusted_atoms/")
+            && rendered.contains("tools/rust-obj2lean/src/tests.rs"),
         "{rendered}"
     );
 }
@@ -1260,6 +1279,14 @@ fn trust_category_classification() {
         ("tools/rust-obj2lean/src/trusted_common/mod.rs", Some(Tcb)),
         ("tools/rust-obj2lean/src/trusted_extractor/mod.rs", Some(Tcb)),
         ("tools/rust-obj2lean/src/trusted_extractor/extracted_obj.rs", Some(Tcb)),
+        ("tools/rust-obj2lean/src/untrusted_atoms/mod.rs", Some(Proof)),
+        ("tools/arm64-decompile/src/lib.rs", Some(Proof)),
+        ("tools/arm64-decompile/src/main.rs", Some(Proof)),
+        ("tools/arm64-decompile/Cargo.toml", Some(Proof)),
+        ("tools/arm64-decompile/tests/lib_api.rs", Some(Proof)),
+        ("tools/bv-smt/src/lib.rs", Some(Proof)),
+        ("tools/bv-smt/src/main.rs", Some(Proof)),
+        ("tools/bv-smt/Cargo.toml", Some(Proof)),
         ("tools/rust-obj2lean/src/lib.rs", Some(Tcb)),
         ("tools/arm64-verification-engine/src/lib.rs", None),
         ("tools/proc-snapshot/src/untrusted_foo.rs", Some(Infra)),
@@ -1284,7 +1311,8 @@ fn trust_category_classification() {
         ("CaseStudies/Widget/Implementation/tests/harness.c", Some(CaseStudiesTcb)),
         ("CaseStudies/Widget/Implementation/tests/harness.h", Some(CaseStudiesTcb)),
         ("VerifiedLibraries/Widget/Implementation/src/tests/helper.c", Some(CaseStudiesTcb)),
-        ("third_party/widget-1.0/widget.c", Some(CaseStudiesTcb)),
+        ("third_party/hashbrown-0.17.1/src/lib.rs", Some(CaseStudiesTcb)),
+        ("third_party/unknown-pkg/foo.c", None),
         // Testing
         ("Arm64/Testing/UnitTests.lean", Some(Testing)),
         ("ProofLib/Testing/SpecAudit.lean", Some(Testing)),
@@ -1304,8 +1332,9 @@ fn trust_category_classification() {
         ("tools/unicorn-aarch64/Cargo.toml", Some(Testing)),
         ("tools/tcb-map/src/lib.rs", Some(Testing)),
         ("tools/tcb-map/Cargo.toml", Some(Testing)),
-        ("tools/rust-obj2lean/src/test_infra/placed_lld_diff.rs", Some(Testing)),
+        ("tools/rust-obj2lean/src/untrusted_dwarf/tests.rs", Some(Testing)),
         ("tools/rust-obj2lean/src/tests.rs", Some(Testing)),
+        ("tools/rust-obj2lean/src/untrusted_atoms/tests.rs", Some(Testing)),
         ("tools/rust-obj2lean/src/trusted_common/reloc_tests.rs", Some(Testing)),
         ("tools/rust-obj2lean/src/trusted_extractor/test_util.rs", Some(Testing)),
         ("tools/rust-obj2lean/src/trusted_common/attestation.rs", Some(Tcb)),
@@ -1314,6 +1343,9 @@ fn trust_category_classification() {
         ("scripts/dev/check-trust-guards.sh", Some(Testing)),
         ("ProofLib/TrustedClosure.lean", Some(Testing)),
         // Proof
+        ("Arm64/Legacy.lean", Some(Proof)),
+        ("Arm64/Legacy/Object/LinkedImage.lean", Some(Proof)),
+        ("Arm64/Legacy/Spec/Library.lean", Some(Proof)),
         ("ProofLib.lean", Some(Proof)),
         ("ProofLib/Placed/LabelsCheck.lean", Some(Proof)),
         ("ProofLib/Placed/LabelsCoverage.lean", Some(Proof)),
@@ -1321,15 +1353,20 @@ fn trust_category_classification() {
         ("VerifiedLibraries/Common.lean", Some(Proof)),
         ("CaseStudies/Widget.lean", Some(Proof)),
         ("CaseStudies/Widget/Proofs/ParseProof.lean", Some(Proof)),
+        ("CaseStudies/Widget/Proofs/Build/translation.toml", Some(Proof)),
+        ("CaseStudies/Widget/Proofs/Build/build_atoms.sh", Some(Proof)),
         ("CaseStudies/Widget/Proofs/ParseSym.lean", Some(Proof)),
         ("CaseStudies/Widget/Witness/ParseWitness.lean", Some(Proof)),
         ("CaseStudies/Widget/Generated/WidgetObj.lean", Some(Proof)),
+        ("CaseStudies/Widget/Generated/WidgetObj.code.bin", Some(Proof)),
+        ("CaseStudies/Widget/Generated/WidgetObj.data.bin", Some(Proof)),
         ("CaseStudies/Widget/Generated/WidgetCode.lean", Some(Proof)),
         ("CaseStudies/Widget/Generated/WidgetElfFacts.lean", Some(Proof)),
-        ("tools/rust-obj2lean/src/untrusted_lemmas/mod.rs", Some(Proof)),
+        ("tools/rust-obj2lean/src/untrusted_atoms/elf_placement.rs", Some(Proof)),
         // Infra
         ("tools/dev/repo-common/src/discovery.rs", Some(Infra)),
-        ("tools/rust-obj2lean/src/untrusted_placed/facts.rs", Some(Infra)),
+        ("tools/rust-obj2lean/src/untrusted_dwarf/mod.rs", Some(Infra)),
+        ("tools/rust-obj2lean/src/untrusted_index/mod.rs", Some(Infra)),
         ("tools/dev/arm-asl-extract/src/lib.rs", Some(Infra)),
         ("tools/dev/repo-lints/src/lib.rs", Some(Infra)),
         ("tools/dev/repo-lints/Cargo.toml", Some(Infra)),
@@ -1343,7 +1380,7 @@ fn trust_category_classification() {
         ("lake-manifest.json", Some(Infra)),
         ("Arm64/lakefile.toml", Some(Infra)),
         ("Arm64/lake-manifest.json", Some(Infra)),
-        ("Arm64/Testing/lakefile.lean", Some(Infra)),
+        ("Arm64/Testing/lakefile.toml", Some(Infra)),
         ("Arm64/Testing/lake-manifest.json", Some(Infra)),
         ("ProofLib/lakefile.toml", Some(Infra)),
         ("ProofLib/lake-manifest.json", Some(Infra)),
@@ -1365,6 +1402,7 @@ fn trust_category_classification() {
         ("Arm64/Trusted/README.md", Some(Doc)),
         ("CaseStudies/Widget/Implementation/README.md", Some(Doc)),
         ("tools/rust-obj2lean/README.md", Some(Doc)),
+        ("tools/arm64-decompile/README.md", Some(Doc)),
         ("tools/tcb-map/README.md", Some(Doc)),
         // Unknown / fail-closed
         ("unknown_top_level/foo.txt", None),
@@ -1403,10 +1441,10 @@ fn trust_tree_mixed_and_homogeneous_leaves_and_json() {
             80,
         ),
         (
-            "tools/rust-obj2lean/src/untrusted_lemmas/mod.rs".to_string(),
+            "tools/rust-obj2lean/src/untrusted_atoms/mod.rs".to_string(),
             120,
         ),
-        ("tools/rust-obj2lean/src/test_infra/lld.rs".to_string(), 70),
+        ("tools/rust-obj2lean/src/tests.rs".to_string(), 70),
         ("tools/tcb-map/src/lib.rs".to_string(), 90),
     ]);
     assert!(report.violations.is_empty(), "{:#?}", report.violations);
@@ -1496,13 +1534,13 @@ fn trust_tree_reports_unclassified_path() {
 #[test]
 fn tcb_rust_import_allows_module_declarations_and_external_crates() {
     use crate::tcb_rust_import::check_source;
-    let ok = "//! Docs may mention `untrusted_lemmas::decode` and `repo_common::lean_scan`.\n\
+    let ok = "//! Docs may mention `untrusted_atoms::extract` and `repo_common::lean_scan`.\n\
               /// `crate::untrusted_driver::extract` feeds this. // and so does test_infra::x\n\
               #[cfg(test)]\n\
               mod test_infra;\n\
               pub mod trusted_common;\n\
               pub mod untrusted_driver;\n\
-              pub mod untrusted_lemmas;\n\
+              pub mod untrusted_atoms;\n\
               use object::read::elf::ElfFile64; // ELF parsing via the `object` crate\n\
               use crate::trusted_common::{ObjObject, RelocType};\n\
               use sha2::Sha256;\n\
@@ -1517,8 +1555,8 @@ fn tcb_rust_import_rejects_untrusted_modules_and_non_tcb_crates() {
     let bad = "use crate::untrusted_driver::{Cli, Toolchain};\n\
                use repo_common::discovery::walk_lean_files;\n\
                extern crate repo_common;\n\
-               pub fn g() { let _ = super::untrusted_lemmas::code::func_ranges; }\n\
-               pub fn h() { let _ = test_infra::placed_lld_diff::helper(); }\n\
+               pub fn g() { let _ = super::untrusted_atoms::extract::extract_atoms; }\n\
+               pub fn h() { let _ = test_infra::mock_harness::helper(); }\n\
                pub fn t1() { let _ = crate::tests::helper(); }\n\
                pub fn t2() { let _ = self::reloc_tests::helper(); }\n\
                pub fn ok() { let _ = repo_common_like::thing; }\n";
@@ -1617,18 +1655,40 @@ fn spec_allowlists_have_no_stale_entries() {
             "`{path}` is permitted to define macros/syntax/notations, so it must actually use one (move pure definitions to `Arm64/Trusted/Spec/` or remove stale `SPEC_MACRO_SYNTAX_ALLOWLIST` entries)"
         );
     }
+    assert!(
+        crate::policy::LEGACY_LINKED_IMAGE_IMPORTERS
+            .windows(2)
+            .all(|w| w[0] < w[1]),
+        "LEGACY_LINKED_IMAGE_IMPORTERS must be strictly sorted"
+    );
+    for &mod_name in crate::policy::LEGACY_LINKED_IMAGE_IMPORTERS {
+        let rel = format!("{}.lean", mod_name.replace('.', "/"));
+        let full = root.join(&rel);
+        assert!(
+            full.exists(),
+            "stale allowlist entry `{mod_name}` (`{rel}`): file does not exist; remove it from LEGACY_LINKED_IMAGE_IMPORTERS"
+        );
+        let source = fs::read_to_string(&full).unwrap();
+        let code = strip_comments_and_strings(&source);
+        let imports = crate::lex::extract_imports_from_str(&code, &source);
+        assert!(
+            imports.iter().any(|e| {
+                e.imported == "Arm64.Legacy" || e.imported.starts_with("Arm64.Legacy.")
+            }),
+            "`{mod_name}` (`{rel}`) no longer directly imports `Arm64.Legacy*`; remove it from LEGACY_LINKED_IMAGE_IMPORTERS"
+        );
+    }
 }
 
 #[test]
 fn surface_macro_exemption_is_direct_children_only() {
     use crate::policy::is_spec_macro_syntax_allowed;
-    assert!(is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/Abi.lean"));
-    assert!(is_spec_macro_syntax_allowed("Arm64/Trusted/Spec/SepLogic.lean"));
+    assert!(is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/Ascii.lean"));
     // Nested files would escape the non-recursive self-audit above, so they are never exempt.
     assert!(!is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/Sub/X.lean"));
     assert!(!is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/"));
     assert!(!is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/README.md"));
-    assert!(!is_spec_macro_syntax_allowed("Arm64/Trusted/Spec/Hoare.lean"));
+    assert!(!is_spec_macro_syntax_allowed("ProofLib/Logic/Hoare.lean"));
     assert!(!is_spec_macro_syntax_allowed("CaseStudies/Alpha/Spec/Surface/X.lean"));
     // The real tree has no nested `Surface/` directories (keep it that way).
     let root = crate::discovery::default_repo_root();
@@ -2133,7 +2193,7 @@ fn trusted_tcb_directory_classification_fails_closed_on_unclassified_modules() {
 
     for core in [
         "Arm64.Trusted.ISA.Syntax",
-        "Arm64.Trusted.Object.Placed",
+        "Arm64.Trusted.Object.Reloc",
         "Arm64.Trusted.Process.Types",
         "Arm64.Trusted.Syscalls",
         "Arm64.Trusted.Syscalls.Common",
@@ -2171,8 +2231,6 @@ fn trusted_tcb_directory_classification_fails_closed_on_unclassified_modules() {
         ("Arm64/Trusted/Surface/NewMacro.lean", "import Lean.Elab.Term\ndef m := 0\n"),
         ("Arm64/Trusted/Spec/NewSemanticSpec.lean", "import Lean.Elab.Term\ndef s := 0\n"),
         ("Arm64/NewRoot.lean", "def r := 0\n"),
-        ("Arm64/Legacy.lean", "def l := 0\n"),
-        ("Arm64/Legacy/Object/LinkedImage.lean", "def li := 0\n"),
         ("Arm64/Trusted/NewTop.lean", "def t := 0\n"),
         ("Arm64/Trusted/Surface.lean", "def u := 0\n"),
         ("Arm64/Trusted/Unknown/Foo.lean", "def f := 0\n"),
@@ -2195,8 +2253,6 @@ fn trusted_tcb_directory_classification_fails_closed_on_unclassified_modules() {
     );
     for unclassified in [
         "Arm64/NewRoot.lean",
-        "Arm64/Legacy.lean",
-        "Arm64/Legacy/Object/LinkedImage.lean",
         "Arm64/Trusted/NewTop.lean",
         "Arm64/Trusted/Surface.lean",
         "Arm64/Trusted/Unknown/Foo.lean",
@@ -2218,7 +2274,9 @@ fn no_case_studies_excludes_case_study_paths_from_tree_and_totals() {
     assert!(is_case_study_path("CaseStudies/Alpha/Spec/Top.lean"));
     assert!(is_case_study_path("CaseStudies/Alpha/Theorems/Top.lean"));
     assert!(is_case_study_path("CaseStudies/Alpha/Implementation/src/lib.rs"));
-    assert!(is_case_study_path("third_party/alpha/foo.c"));
+    assert!(is_case_study_path("third_party/hashbrown-0.17.1/src/lib.rs"));
+    assert!(!is_case_study_path("third_party/iris-lean-391b22c6/Iris/Algebra/Auth.lean"));
+    assert!(!is_case_study_path("third_party/batteries-f2effa3d/Batteries/Data/List/Perm.lean"));
     assert!(is_case_study_path("tools/proc-snapshot/src/lib.rs"));
     assert!(!is_case_study_path("Arm64/Trusted/ISA/Syntax.lean"));
     assert!(!is_case_study_path("ProofLib/SepLogic.lean"));
@@ -2369,6 +2427,120 @@ fn canonical_convention_table_in_readme_and_policy_matches_live_classifier() {
             }
         }
     }
+}
+
+#[test]
+fn specs_codec_modules_and_layering() {
+    use crate::policy::{Scope, TrustCategory, classify_path, is_case_study_path};
+    assert_eq!(Lib::Specs.as_str(), "Specs");
+    assert!(Lib::Arm64 < Lib::Specs && Lib::Specs < Lib::ProofLib);
+    for module in [
+        "Specs.Codec",
+        "Specs.Codec.Codec",
+        "Specs.Codec.Cli",
+        "Specs.Dsl",
+        "Specs.Dsl.SepLogic",
+        "Specs.Dsl.Core",
+        "Specs.Dsl.Linux",
+        "Specs.Dsl.RustAbi",
+        "Specs.Dsl.Abi",
+        "Specs.Dsl.CType",
+    ] {
+        assert_eq!(
+            classify(module),
+            Some(ModuleClass {
+                lib: Lib::Specs,
+                role: Role::Spec,
+            }),
+            "{module}"
+        );
+    }
+    for unknown in ["Specs", "Specs.Abi", "Specs.Abi.Aapcs"] {
+        assert_eq!(classify(unknown), None, "{unknown}");
+    }
+    assert_eq!(
+        classify_path("Specs/Codec.lean"),
+        Some(TrustCategory::CaseStudiesTcb)
+    );
+    assert_eq!(
+        classify_path("Specs/Codec/Cli.lean"),
+        Some(TrustCategory::CaseStudiesTcb)
+    );
+    assert_eq!(
+        classify_path("Specs/Dsl.lean"),
+        Some(TrustCategory::CaseStudiesTcb)
+    );
+    assert_eq!(
+        classify_path("Specs/Dsl/Core.lean"),
+        Some(TrustCategory::CaseStudiesTcb)
+    );
+    assert_eq!(
+        classify_path("Specs/Dsl/Linux.lean"),
+        Some(TrustCategory::CaseStudiesTcb)
+    );
+    assert_eq!(classify_path("Specs/Codec/README.md"), Some(TrustCategory::Doc));
+    assert_eq!(classify_path("Specs/Dsl/README.md"), Some(TrustCategory::Doc));
+    assert_eq!(classify_path("Specs/Abi.lean"), None);
+    assert_eq!(classify_path("Specs/stray.txt"), None);
+    assert!(discovery::is_spec_path("Specs/Codec.lean"));
+    assert!(discovery::is_spec_path("Specs/Codec/Cli.lean"));
+    assert!(discovery::is_spec_path("Specs/Dsl.lean"));
+    assert!(discovery::is_spec_path("Specs/Dsl/Core.lean"));
+    assert!(discovery::is_spec_path("Specs/Dsl/Linux.lean"));
+    assert!(is_case_study_path("Specs/Codec.lean"));
+    assert!(is_case_study_path("Specs/Codec/Cli.lean"));
+    assert!(is_case_study_path("Specs/Dsl.lean"));
+    assert!(is_case_study_path("Specs/Dsl/Core.lean"));
+    assert!(is_case_study_path("Specs/Dsl/Linux.lean"));
+    assert!(Scope::Examples.applies(ModuleClass {
+        lib: Lib::Specs,
+        role: Role::Spec,
+    }));
+    assert!(!Lib::Arm64.may_import(Lib::Specs));
+    assert!(Lib::Specs.may_import(Lib::Arm64));
+    assert!(Lib::Specs.may_import(Lib::Specs));
+    assert!(!Lib::Specs.may_import(Lib::ProofLib));
+    for importer in [
+        Lib::ProofLib,
+        Lib::Equivalence,
+        Lib::Arm64Testing,
+        Lib::VerifiedLibraries,
+        Lib::FormalRfcs,
+        Lib::Examples,
+        Lib::Testing,
+        Lib::Theorems,
+    ] {
+        assert!(importer.may_import(Lib::Specs), "{importer:?}");
+    }
+
+    let v = check(&[
+        ("Arm64.lean", "def a := 1\n"),
+        (
+            "Arm64/Trusted/BadSpecsImport.lean",
+            "import Specs.Codec.Codec\ndef bad := 1\n",
+        ),
+        ("Specs/Codec/Codec.lean", "import Arm64\ndef c := 1\n"),
+        (
+            "Specs/Codec/BadTheorem.lean",
+            "theorem not_allowed : True := trivial\n",
+        ),
+        ("ProofLib/Core.lean", "import Specs.Codec.Codec\ntheorem p : True := trivial\n"),
+        ("CaseStudies/Alpha/Spec.lean", "import Specs.Codec.Codec\ndef s := 1\n"),
+        (
+            "CaseStudies/Alpha/Theorems.lean",
+            "import Specs.Codec.Codec\nimport CaseStudies.Alpha.Spec\ntheorem t : True := trivial\n",
+        ),
+    ]);
+    for ok in [
+        "Specs/Codec/Codec.lean",
+        "ProofLib/Core.lean",
+        "CaseStudies/Alpha/Spec.lean",
+        "CaseStudies/Alpha/Theorems.lean",
+    ] {
+        assert!(!v.iter().any(|x| x.path == ok), "{ok}: {v:#?}");
+    }
+    assert!(has(&v, "Arm64/Trusted/BadSpecsImport.lean", "layering"));
+    assert!(has(&v, "Specs/Codec/BadTheorem.lean", "theorem"));
 }
 
 #[test]
@@ -2533,29 +2705,68 @@ fn no_case_studies_exempts_filtered_equivalence_imports_from_unresolved() {
     );
 }
 
-/// Engine fixture for `whole-process-no-library-specs`: a `Process` barrel over the loader plus
-/// the library-spec modules `Process.OverrideWellBehaved -> Spec.Hoare -> Spec.SepLogic`.
-fn whole_process_engine(barrel_reexports_owb: bool) -> Vec<(&'static str, &'static str)> {
-    vec![
-        ("Arm64/Trusted/Process/Loader.lean", "def load := 0\n"),
-        ("Arm64/Trusted/Spec/SepLogic.lean", "def sep := 0\n"),
+#[test]
+fn legacy_linked_image_import_allowlist_enforced() {
+    let v = check(&[
+        ("Arm64/Legacy.lean", "def l := 0\n"),
         (
-            "Arm64/Trusted/Spec/Hoare.lean",
-            "import Arm64.Trusted.Spec.SepLogic\ndef hoare := 0\n",
+            "Arm64/Legacy/Object/LinkedImage.lean",
+            "import Arm64.Legacy\ndef li := 0\n",
         ),
         (
-            "Arm64/Trusted/Process/OverrideWellBehaved.lean",
-            "import Arm64.Trusted.Spec.Hoare\ndef wb := 0\n",
+            "ProofLib/ObjectLoad.lean",
+            "import Arm64.Legacy\ndef ok := 0\n",
+        ),
+        (
+            "ProofLib/NewUnlisted.lean",
+            "import Arm64.Legacy\ndef bad := 0\n",
+        ),
+        (
+            "CaseStudies/Alpha/Proofs/Main.lean",
+            "import Arm64.Legacy\ndef bad2 := 0\n",
+        ),
+    ]);
+    assert!(
+        !v.iter().any(|x| x.path == "Arm64/Legacy/Object/LinkedImage.lean"),
+        "{v:#?}"
+    );
+    assert!(
+        has(&v, "ProofLib/ObjectLoad.lean", "legacy-linked-image-import"),
+        "{v:#?}"
+    );
+    assert!(
+        has(&v, "ProofLib/NewUnlisted.lean", "legacy-linked-image-import"),
+        "{v:#?}"
+    );
+    assert!(
+        has(
+            &v,
+            "CaseStudies/Alpha/Proofs/Main.lean",
+            "legacy-linked-image-import"
+        ),
+        "{v:#?}"
+    );
+}
+
+/// Engine fixture for `whole-process-no-library-specs`: a `Process` barrel over the loader plus
+/// the relocatable-object modules `Object.Labels -> Object.Placed`.
+fn whole_process_engine(barrel_reexports_placed: bool) -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("Arm64/Trusted/Process/Loader.lean", "def load := 0\n"),
+        ("Arm64/Trusted/Object/Placed.lean", "def placed := 0\n"),
+        (
+            "Arm64/Trusted/Object/Labels.lean",
+            "import Arm64.Trusted.Object.Placed\ndef lbls := 0\n",
         ),
         (
             "Arm64/Trusted/Process.lean",
-            if barrel_reexports_owb {
-                "import Arm64.Trusted.Process.Loader\nimport Arm64.Trusted.Process.OverrideWellBehaved\n"
+            if barrel_reexports_placed {
+                "import Arm64.Trusted.Process.Loader\nimport Arm64.Trusted.Object.Labels\n"
             } else {
                 "import Arm64.Trusted.Process.Loader\n"
             },
         ),
-        ("ProofLib/Hoare.lean", "import Arm64.Trusted.Spec.Hoare\n"),
+        ("ProofLib/Hoare.lean", "import Arm64.Trusted.Object.Placed\n"),
     ]
 }
 
@@ -2569,11 +2780,11 @@ fn whole_process_violations(sources: &[(&str, &str)]) -> Vec<Violation> {
 fn whole_process_no_library_specs_accepts_process_barrel() {
     let mut sources = whole_process_engine(false);
     sources.extend([
-        ("CaseStudies/Cp/Spec.lean", "import Arm64.Trusted.Process\n"),
+        ("CaseStudies/UbpfJit/Spec.lean", "import Arm64.Trusted.Process\n"),
         // `Theorems` imports `Proof` privately: that edge is not trusted and is not followed.
         (
-            "CaseStudies/Cp/Theorems.lean",
-            "module\npublic import CaseStudies.Cp.Spec\nimport ProofLib.Hoare\n",
+            "CaseStudies/UbpfJit/Theorems.lean",
+            "module\npublic import CaseStudies.UbpfJit.Spec\nimport ProofLib.Hoare\n",
         ),
         // Generated `*ElfObj` modules are followed through their emitted header.
         (
@@ -2584,6 +2795,15 @@ fn whole_process_no_library_specs_accepts_process_barrel() {
     let v = whole_process_violations(&sources);
     assert!(v.is_empty(), "{v:#?}");
     let ws = Workspace::from_sources(sources.iter().copied()).unwrap();
+    let ubpf_closure = ws.whole_process_trusted_closure("UbpfJit");
+    assert!(
+        ubpf_closure.contains_key("Arm64.Trusted.Process.Loader"),
+        "{ubpf_closure:#?}"
+    );
+    assert!(
+        !ubpf_closure.contains_key("ProofLib.Hoare"),
+        "{ubpf_closure:#?}"
+    );
     let closure = ws.whole_process_trusted_closure("Hashbrown");
     assert!(closure.contains_key("Arm64.Trusted.Process.Loader"), "{closure:#?}");
     assert!(!closure.contains_key("ProofLib.Hoare"), "{closure:#?}");
@@ -2591,96 +2811,145 @@ fn whole_process_no_library_specs_accepts_process_barrel() {
 }
 
 #[test]
-fn whole_process_no_library_specs_rejects_barrel_leak() {
-    let mut sources = whole_process_engine(true);
-    sources.extend([
-        ("CaseStudies/Cp/Spec.lean", "import Arm64.Trusted.Process\n"),
-        (
-            "CaseStudies/Wasmi/Spec.lean",
-            "import CaseStudies.Wasmi.Generated.WasmiElfObj\n",
-        ),
-    ]);
-    let v = whole_process_violations(&sources);
-    for (pkg, path) in [
-        ("Cp", "Arm64/Trusted/Process.lean"),
-        ("Wasmi", "Arm64/Trusted/Process.lean"),
-    ] {
-        for lib_mod in [
-            "Arm64.Trusted.Process.OverrideWellBehaved",
-            "Arm64.Trusted.Spec.Hoare",
-            "Arm64.Trusted.Spec.SepLogic",
-        ] {
-            assert!(
-                v.iter().any(|x| x.rule == policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE
-                    && x.text.contains(&format!("`CaseStudies/{pkg}`"))
-                    && x.text.contains(&format!("`{lib_mod}`"))
-                    && (lib_mod != "Arm64.Trusted.Process.OverrideWellBehaved"
-                        || x.path == path)),
-                "{pkg} {lib_mod}: {v:#?}"
-            );
-        }
-    }
-    // The violation names the import chain.
-    assert!(
-        v.iter().any(|x| x.text.contains(
-            "CaseStudies.Cp.Spec -> Arm64.Trusted.Process -> Arm64.Trusted.Process.OverrideWellBehaved -> Arm64.Trusted.Spec.Hoare"
-        )),
-        "{v:#?}"
-    );
-    // Library-style packages are not checked.
-    let mut lib_sources = whole_process_engine(true);
-    lib_sources.push(("CaseStudies/Widget/Spec.lean", "import Arm64.Trusted.Spec.Hoare\n"));
-    assert!(whole_process_violations(&lib_sources).is_empty());
-}
-
-#[test]
-fn whole_process_no_library_specs_direct_import_and_list_sync() {
-    let mut sources = whole_process_engine(false);
-    sources.push((
-        "CaseStudies/Hashbrown/Spec/Top.lean",
-        "import Arm64.Trusted.Process\nimport Arm64.Trusted.Spec.SepLogic\n",
-    ));
-    sources.push((
-        "CaseStudies/IndexMap/Spec/Top.lean",
-        "import Arm64.Trusted.Process\nimport Arm64.Trusted.Spec.Hoare\n",
-    ));
-    sources.push((
-        "FormalRfcs/Rfc4648/Rust/Spec/Top.lean",
-        "import Arm64.Trusted.Process\nimport Arm64.Trusted.Spec.SepLogic\n",
-    ));
-    let v = whole_process_violations(&sources);
-    assert!(
-        has(&v, "CaseStudies/Hashbrown/Spec/Top.lean", "whole-process-no-library-specs"),
-        "{v:#?}"
-    );
-    assert!(
-        has(
-            &v,
-            "CaseStudies/IndexMap/Spec/Top.lean",
-            "whole-process-no-library-specs"
-        ),
-        "{v:#?}"
-    );
-    assert!(
-        has(
-            &v,
-            "FormalRfcs/Rfc4648/Rust/Spec/Top.lean",
-            "whole-process-no-library-specs"
-        ),
-        "{v:#?}"
-    );
-    assert_eq!(policy::LIBRARY_SPEC_MODULES.len(), 12);
-    for m in policy::LIBRARY_SPEC_MODULES {
-        assert!(policy::classify_trusted_tcb_module(m).is_some(), "{m}");
-    }
+fn whole_process_no_library_specs_blocks_dsl_and_list_sync() {
     assert_eq!(
-        policy::generated_spec_imports("CaseStudies.Cp.Generated.CpElfObj"),
+        policy::LIBRARY_SPEC_MODULES,
+        &[
+            "Specs.Dsl",
+            "Specs.Dsl.Abi",
+            "Specs.Dsl.CType",
+            "Specs.Dsl.Core",
+            "Specs.Dsl.Linux",
+            "Specs.Dsl.RustAbi",
+            "Specs.Dsl.SepLogic",
+        ]
+    );
+    assert_eq!(
+        policy::generated_spec_imports("CaseStudies.Alpha.Generated.AlphaElfObj"),
         Some(&["Arm64.Trusted.Process"][..])
     );
     assert_eq!(
-        policy::generated_spec_imports("CaseStudies.Cp.Generated.CpPlacedWitness"),
+        policy::generated_spec_imports("CaseStudies.Alpha.Generated.AlphaPlacedWitness"),
         None
     );
+
+    let ws = Workspace::from_sources([
+        ("Arm64.lean", "def a := 1\n"),
+        ("Specs/Dsl/SepLogic.lean", "import Arm64\ndef d := 1\n"),
+        ("Specs/Dsl.lean", "import Specs.Dsl.SepLogic\n"),
+        (
+            "CaseStudies/UpperCli/Spec/Top.lean",
+            "import Specs.Dsl\ndef bad := 1\n",
+        ),
+        (
+            "CaseStudies/UbpfJit/Spec/Top.lean",
+            "import Specs.Dsl\ndef bad := 1\n",
+        ),
+        (
+            "CaseStudies/FormalRfcsCbor/Spec/Top.lean",
+            "import Specs.Dsl.SepLogic\ndef bad := 1\n",
+        ),
+        (
+            "CaseStudies/Alpha/Spec/Top.lean",
+            "import Specs.Dsl\ndef ok := 1\n",
+        ),
+        (
+            "FormalRfcs/Widget/Spec/Top.lean",
+            "import Specs.Dsl.SepLogic\ndef bad := 1\n",
+        ),
+    ])
+    .unwrap();
+    let v = ws.check_whole_process_no_library_specs();
+    assert!(
+        has(&v, "CaseStudies/UpperCli/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
+        "expected whole-process violation for UpperCli: {v:#?}"
+    );
+    assert!(
+        has(&v, "CaseStudies/UbpfJit/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
+        "expected whole-process violation for UbpfJit: {v:#?}"
+    );
+    assert!(
+        has(
+            &v,
+            "CaseStudies/FormalRfcsCbor/Spec/Top.lean",
+            policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE
+        ),
+        "expected whole-process violation for FormalRfcsCbor: {v:#?}"
+    );
+    assert!(
+        has(&v, "FormalRfcs/Widget/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
+        "expected whole-process violation for FormalRfcs: {v:#?}"
+    );
+    assert!(
+        !v.iter().any(|x| x.path == "CaseStudies/Alpha/Spec/Top.lean"),
+        "non-whole-process package should be allowed to import Specs.Dsl: {v:#?}"
+    );
+}
+
+#[test]
+fn whole_process_packages_and_library_spec_modules_match_live_repo() {
+    assert!(
+        policy::WHOLE_PROCESS_PACKAGES
+            .windows(2)
+            .all(|w| w[0] < w[1]),
+        "WHOLE_PROCESS_PACKAGES must be strictly sorted"
+    );
+    assert!(
+        policy::LIBRARY_SPEC_MODULES
+            .windows(2)
+            .all(|w| w[0] < w[1]),
+        "LIBRARY_SPEC_MODULES must be strictly sorted"
+    );
+
+    let root = crate::discovery::default_repo_root();
+    for &lib_mod in policy::LIBRARY_SPEC_MODULES {
+        let rel = format!("{}.lean", lib_mod.replace('.', "/"));
+        assert!(
+            root.join(&rel).exists(),
+            "stale LIBRARY_SPEC_MODULES entry `{lib_mod}` (`{rel}`): file does not exist"
+        );
+    }
+
+    let live_ws = Workspace::load(&root).unwrap();
+    for &pkg in policy::WHOLE_PROCESS_PACKAGES {
+        assert!(
+            root.join("CaseStudies").join(pkg).is_dir(),
+            "stale WHOLE_PROCESS_PACKAGES entry `{pkg}`: `CaseStudies/{pkg}` does not exist"
+        );
+        let closure = live_ws.whole_process_trusted_closure(pkg);
+        assert!(
+            !closure.is_empty(),
+            "WHOLE_PROCESS_PACKAGES entry `{pkg}` has no `Spec`/`Theorems` modules"
+        );
+    }
+
+    // Every active `CaseStudies/<Pkg>` directory with trusted `Spec`/`Theorems` modules must
+    // either be guarded in `WHOLE_PROCESS_PACKAGES` or explicitly depend on opt-in library-spec
+    // (`Specs.Dsl*`) or program-equivalence (`Equivalence.*`) vocabulary.
+    for entry in fs::read_dir(root.join("CaseStudies")).unwrap() {
+        let entry = entry.unwrap();
+        if !entry.file_type().unwrap().is_dir() {
+            continue;
+        }
+        let pkg = entry.file_name().to_string_lossy().to_string();
+        if policy::WHOLE_PROCESS_PACKAGES.contains(&pkg.as_str()) {
+            continue;
+        }
+        let closure = live_ws.whole_process_trusted_closure(&pkg);
+        if closure.is_empty() {
+            continue;
+        }
+        let uses_library_spec = policy::LIBRARY_SPEC_MODULES
+            .iter()
+            .any(|m| closure.contains_key(*m));
+        let uses_equivalence = closure.keys().any(|m| {
+            classify(m).is_some_and(|c| c.lib == Lib::Equivalence)
+        });
+        assert!(
+            uses_library_spec || uses_equivalence,
+            "active `CaseStudies/{pkg}` has whole-process trusted modules (no `Specs.Dsl*` or `Equivalence.*` imports) but is missing from `WHOLE_PROCESS_PACKAGES` in `tools/tcb-map/src/policy.rs`"
+        );
+    }
 }
 
 #[test]
@@ -3129,4 +3398,151 @@ fn formal_rfcs_trusted_impl_imports_are_own_rfc_only() {
             "expected package-isolation violation in `{bad}`: {v_f3:#?}"
         );
     }
+}
+
+#[test]
+fn vendored_third_party_classification_and_import_guards() {
+    use crate::discovery::{module_name_of_path, walk_lean_files};
+    use crate::policy::{TrustCategory, classify_path, is_case_study_path};
+
+    // (a) Allowlisted case-study C/Rust upstream sources stay `CaseStudiesTcb` (`is_case_study_path = true`).
+    assert_eq!(
+        classify_path("third_party/hashbrown-0.17.1/src/lib.rs"),
+        Some(TrustCategory::CaseStudiesTcb)
+    );
+    assert!(is_case_study_path("third_party/hashbrown-0.17.1/src/lib.rs"));
+
+    // (b) Vendored Lean proof libraries map to `Iris.*` / `Batteries.*` (`ProofLib:Proof`, `Proof`)
+    //     and are part of engine proof infrastructure (`is_case_study_path = false`).
+    let iris_auth = "third_party/iris-lean-391b22c6/Iris/Algebra/Auth.lean";
+    assert_eq!(classify_path(iris_auth), Some(TrustCategory::Proof));
+    assert!(!is_case_study_path(iris_auth));
+    assert_eq!(module_name_of_path(iris_auth), "Iris.Algebra.Auth");
+    assert_eq!(
+        classify("Iris.Algebra.Auth"),
+        Some(ModuleClass {
+            lib: Lib::ProofLib,
+            role: Role::Proof,
+        })
+    );
+    let bat_perm = "third_party/batteries-f2effa3d/Batteries/Data/List/Perm.lean";
+    assert_eq!(classify_path(bat_perm), Some(TrustCategory::Proof));
+    assert!(!is_case_study_path(bat_perm));
+    assert_eq!(module_name_of_path(bat_perm), "Batteries.Data.List.Perm");
+    assert_eq!(
+        classify("Batteries.Data.List.Perm"),
+        Some(ModuleClass {
+            lib: Lib::ProofLib,
+            role: Role::Proof,
+        })
+    );
+
+    // (c) Non-`.lean`, non-`.md` metadata in vendored Lean proof libraries is `Infra`; `.md` is `Doc`;
+    //     unexpected files inside a vendored Lean library fail closed (`None`).
+    assert_eq!(
+        classify_path("third_party/iris-lean-391b22c6/NOTICE"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("third_party/iris-lean-391b22c6/LICENSE"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("third_party/batteries-f2effa3d/LICENSE"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("third_party/iris-lean-391b22c6/MODIFICATIONS.md"),
+        Some(TrustCategory::Doc)
+    );
+    assert_eq!(classify_path("third_party/iris-lean-391b22c6/foo.c"), None);
+    assert_eq!(
+        classify_path("third_party/iris-lean-391b22c6/UnexpectedRoot.lean"),
+        None
+    );
+
+    // (d) `Role::Spec` (`Arm64/Trusted/**`, `**/Spec*`) importing `Iris.*` or `Batteries.*` is
+    //     rejected by `check_imports`, while `ProofLib` and `Proofs` importing them is allowed.
+    let v = check(&[
+        (
+            "third_party/batteries-f2effa3d/Batteries/Data/List/Perm.lean",
+            "theorem perm_ok : True := trivial\n",
+        ),
+        (
+            "third_party/iris-lean-391b22c6/Iris/Algebra/Auth.lean",
+            "import Batteries.Data.List.Perm\ntheorem auth_ok : True := trivial\n",
+        ),
+        (
+            "ProofLib/Logic/World.lean",
+            "import Iris.Algebra.Auth\ntheorem world_ok : True := trivial\n",
+        ),
+        (
+            "CaseStudies/Alpha/Proofs/Main.lean",
+            "import Iris.Algebra.Auth\ntheorem main_ok : True := trivial\n",
+        ),
+        (
+            "Arm64/Trusted/ISA/BadIris.lean",
+            "import Iris.Algebra.Auth\ndef x := 1\n",
+        ),
+        (
+            "CaseStudies/Alpha/Spec/Top.lean",
+            "import Iris.Algebra.Auth\ndef topSpec : Prop := True\n",
+        ),
+        (
+            "VerifiedLibraries/Alpha/Spec/Top.lean",
+            "import Batteries.Data.List.Perm\ndef libSpec : Prop := True\n",
+        ),
+    ]);
+    assert!(
+        !v.iter()
+            .any(|x| x.path == "ProofLib/Logic/World.lean"
+                || x.path == "CaseStudies/Alpha/Proofs/Main.lean"),
+        "expected ProofLib and Proofs imports of Iris.* to pass: {v:#?}"
+    );
+    assert!(
+        has(&v, "Arm64/Trusted/ISA/BadIris.lean", "layering:"),
+        "expected Arm64/Trusted import of Iris.* to be rejected: {v:#?}"
+    );
+    assert!(
+        has(&v, "CaseStudies/Alpha/Spec/Top.lean", "Spec module"),
+        "expected CaseStudies Spec import of Iris.* to be rejected: {v:#?}"
+    );
+    assert!(
+        has(&v, "VerifiedLibraries/Alpha/Spec/Top.lean", "Spec module"),
+        "expected VerifiedLibraries Spec import of Batteries.* to be rejected: {v:#?}"
+    );
+
+    // (e) Unknown `third_party/<dir>` fails closed (`None`), and `walk_lean_files` / `Workspace::load`
+    //     scans vendored Lean proof libraries (catching `unsafe` / `sorry`) while skipping case-study C/Rust dirs.
+    assert_eq!(classify_path("third_party/unknown-pkg/foo.c"), None);
+    assert_eq!(classify_path("third_party/unknown-pkg/README.md"), None);
+    assert_eq!(classify_path("third_party/unknown-pkg/Iris/Foo.lean"), None);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let iris_dir = root.join("third_party/iris-lean-391b22c6/Iris/Algebra");
+    let hb_dir = root.join("third_party/hashbrown-0.17.1/src");
+    fs::create_dir_all(&iris_dir).unwrap();
+    fs::create_dir_all(&hb_dir).unwrap();
+    fs::write(
+        iris_dir.join("Auth.lean"),
+        "unsafe def badHelper : Nat := 0\n",
+    )
+    .unwrap();
+    fs::write(hb_dir.join("ignored.lean"), "axiom ignored : False\n").unwrap();
+
+    let walked = walk_lean_files(root).unwrap();
+    assert_eq!(
+        walked,
+        vec!["third_party/iris-lean-391b22c6/Iris/Algebra/Auth.lean"]
+    );
+    let loaded_v = Workspace::load(root).unwrap().check_all();
+    assert!(
+        has(
+            &loaded_v,
+            "third_party/iris-lean-391b22c6/Iris/Algebra/Auth.lean",
+            "unsafe"
+        ),
+        "expected Workspace::load to scan vendored Iris files for unsafe: {loaded_v:#?}"
+    );
 }

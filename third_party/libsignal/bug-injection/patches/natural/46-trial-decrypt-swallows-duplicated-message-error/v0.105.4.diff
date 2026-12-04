@@ -1,0 +1,20 @@
+diff --git a/rust/protocol/src/session_management.rs b/rust/protocol/src/session_management.rs
+index d1b18fb..4047fc3 100644
+--- a/rust/protocol/src/session_management.rs
++++ b/rust/protocol/src/session_management.rs
+@@ -429,7 +429,6 @@ pub(crate) fn try_decrypt_from_record<R: Rng + CryptoRng>(
+                     record.set_session_state(current_state);
+                     return Ok(ptext);
+                 }
+-                Err(e @ SignalProtocolError::DuplicatedMessage(_, _)) => return Err(e),
+                 Err(e) => {
+                     log_failure("Current", &current_state, &e);
+                     errs.push(e);
+@@ -511,7 +510,6 @@ pub(crate) fn try_decrypt_from_record<R: Rng + CryptoRng>(
+                 promoted = Some((ptext, idx, previous));
+                 break;
+             }
+-            Err(e @ SignalProtocolError::DuplicatedMessage(_, _)) => return Err(e),
+             Err(e) => {
+                 log_failure("Previous", &previous, &e);
+                 errs.push(e);

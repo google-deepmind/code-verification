@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Chain
-public import ProofLib.Lemmas
 import Symbolic.Proofs.Swarm.SHARED.SpqrX.Prost.MessageMerge.AppendX
 import Symbolic.Proofs.Swarm.SHARED.StateSizePure
 import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- shake: keep
@@ -310,10 +309,8 @@ theorem mergeBytes_length_le {wt : Proto.WireType} {bs rest v : Bytes}
       exact ⟨by omega, by rw [hvlen]; exact len.isLt⟩
 
 private theorem except_bind_eq_ok {ε α β : Type} {m : Except ε α} {f : α → Except ε β} {b : β}
-    (h : (m >>= f) = Except.ok b) : ∃ a, m = Except.ok a ∧ f a = Except.ok b := by
-  cases m with
-  | error _ => contradiction
-  | ok a => exact ⟨a, rfl, h⟩
+    (h : (m >>= f) = Except.ok b) : ∃ a, m = Except.ok a ∧ f a = Except.ok b :=
+  _root_.CryptoVerification.SpqrV1.Top.StateSize.SymP3.except_bind_eq_ok h
 
 theorem keyAdvanceLoop_ooo_length_le (hkdf : HkdfFn) (ed : ChainEpochDirection)
     (atIdx : BitVec 32) (params : ChainParamsPB) {ed' : ChainEpochDirection}

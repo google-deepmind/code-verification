@@ -29,6 +29,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
 import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
 import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials
 import Symbolic.Proofs.Swarm.CREF.Stage1Trials
+import Symbolic.Proofs.Swarm.CREF.TR.G1.CanonLocal
 
 /-!
 # Canonical Ratchet-Key Representations (`ShapeRigid` and `CaseA'`)
@@ -951,24 +952,14 @@ private theorem dh_not_mem_ptAtoms_tr (r₀ : ProtocolSetup) (ms : List Move) (p
 private theorem mem_memo_kdfExtract_left_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
     (hs : e ∈ (gamma' i S g salt).memo) :
-    e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo := by
-  unfold gamma' at hs ⊢
-  rw [show DY.KdfExtract.kdfExtract salt ikm =
-      ({ salt := salt, ikm := ikm } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack from rfl,
-      DY.Bytes.rec_eq (concretizeKdf i) (concretizeAll i S g)]
-  simp only [concretizeKdf, node, List.mem_cons, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-  exact Or.inr (Or.inl hs)
+    e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.Spine.memo_mem_of_kdfExtract_left i S g salt ikm hs
 
 private theorem mem_memo_kdfExtract_right_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
     (hi : e ∈ (gamma' i S g ikm).memo) :
-    e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo := by
-  unfold gamma' at hi ⊢
-  rw [show DY.KdfExtract.kdfExtract salt ikm =
-      ({ salt := salt, ikm := ikm } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack from rfl,
-      DY.Bytes.rec_eq (concretizeKdf i) (concretizeAll i S g)]
-  simp only [concretizeKdf, node, List.mem_cons, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-  exact Or.inr (Or.inr hi)
+    e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.Spine.memo_mem_of_kdfExtract_right i S g salt ikm hi
 
 private theorem createChain_snd_mem_whisperTrialTerms_tr
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)

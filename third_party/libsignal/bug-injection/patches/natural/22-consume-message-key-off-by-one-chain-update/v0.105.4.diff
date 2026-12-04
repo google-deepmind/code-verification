@@ -1,0 +1,14 @@
+diff --git a/rust/protocol/src/double_ratchet.rs b/rust/protocol/src/double_ratchet.rs
+index aa49bfe..78035b9 100644
+--- a/rust/protocol/src/double_ratchet.rs
++++ b/rust/protocol/src/double_ratchet.rs
+@@ -246,8 +246,7 @@ impl RatchetState {
+             chain_key = chain_key.next_chain_key();
+         }
+ 
+-        // Update the receiver chain to the next key past the one we're returning.
+-        self.set_receiver_chain_key(their_ephemeral, chain_key.next_chain_key());
++        self.set_receiver_chain_key(their_ephemeral, chain_key.clone());
+ 
+         Ok(chain_key.message_keys())
+     }

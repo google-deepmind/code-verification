@@ -63,14 +63,10 @@ fn native_object_must_be_relocatable_aarch64_elf() {
     let x86 = check_native_object(&obj_with_globals(Architecture::X86_64, &["shim"]));
     assert!(format!("{:#}", x86.unwrap_err()).contains("AArch64"));
     assert!(check_native_object(b"not an object").is_err());
-    // A linked executable is not a native object.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let elf = std::fs::read_dir(root.join("VerifiedLibraries/RustStd/Testing/empty"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|p| p.extension().is_some_and(|x| x == "elf"))
-        .expect("committed empty std ELF fixture");
-    let e = check_native_object(&std::fs::read(elf).unwrap()).unwrap_err();
+    // A linked executable (`ET_EXEC`) is not a relocatable native object (`ET_REL`).
+    let mut exec_elf = obj_with_globals(Architecture::Aarch64, &["shim"]);
+    exec_elf[16..18].copy_from_slice(&object::elf::ET_EXEC.to_le_bytes());
+    let e = check_native_object(&exec_elf).unwrap_err();
     assert!(format!("{e:#}").contains("ET_REL"), "{e:#}");
 }
 

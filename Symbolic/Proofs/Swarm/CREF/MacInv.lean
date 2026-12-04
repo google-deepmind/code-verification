@@ -45,20 +45,21 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk
 import Symbolic.Proofs.Swarm.CREF.TR.G1.RkSpine -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkK -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 import Symbolic.Proofs.Swarm.CREF.Stage1Kyber
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Whisper and Pre-Key MAC Inversion and Spine Lemmas
@@ -385,6 +386,13 @@ theorem exists_honestSalt_of_not_bobOwnSaltMacCollision
     interpretation S g (fun u => u.AttackerKnows (runTraceMoves r ms)) (honestSalts r ms)
     msg (bobTrials r (runTraceMoves r ms) p x msg) _ seed own hmem_ctx rfl hown_mem hnot_ak hmac_gamma hnog
 
+theorem not_kyberMismatchOn_of_noBobStartCollision
+    {i : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
+    {ms : List Move} {p : PreKeyFields} {x : PreKeyRep}
+    (hnc : ¬ BobSessionStartCollidesOrImplicitRejects i r S g ms p x) :
+    ¬ KyberMismatchOn i r S g p x :=
+  fun hkm => hnc (.inl hkm)
+
 theorem not_memoCollision_of_noBobStartCollision
     {i : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms : List Move} {p : PreKeyFields} {x : PreKeyRep} {msg₀ : TRSignalMsg}
@@ -397,7 +405,7 @@ theorem not_memoCollision_of_noBobStartCollision
   apply hnc
   unfold BobSessionStartCollidesOrImplicitRejects
   rw [hparse]
-  exact .inl hm
+  exact .inr (.inl hm)
 
 theorem not_ownSaltMacCollision_of_noBobStartCollision
     {i : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
@@ -410,7 +418,7 @@ theorem not_ownSaltMacCollision_of_noBobStartCollision
   apply hnc
   unfold BobSessionStartCollidesOrImplicitRejects
   rw [hparse]
-  exact .inr ho
+  exact .inr (.inr ho)
 
 /-- Under `¬ MemoCollisionOn`, `notSpqrHeaded msg₀.mac`, `msg₀.mac ∉ plaintextTerms (runVis r₀ ms)`,
 and byte equality between `msg₀.mac` and Bob's `computeMac` under `(salt₁, seed₁)`, their shapes agree. -/
@@ -727,10 +735,8 @@ private theorem bobChain_chainKey_eq (r : ProtocolSetup) (keys : HandshakeKeys) 
 
 private theorem at?_some_of_le {E : Type} [ExecTraceTypes.Has E] {t T : ExecTrace}
     (hle : t ≤ T) {j : Nat} {x : E} (h : (t.at? j : Option E) = some x) :
-    (T.at? j : Option E) = some x := by
-  by_cases hj : j < t.length
-  · rw [← h, at?_of_le hle hj]
-  · simp [Trace.at?, hj] at h
+    (T.at? j : Option E) = some x :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_le_some hle h
 
 local macro "peel_setup_at" : tactic => `(tactic|
   (simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
@@ -745,8 +751,8 @@ theorem runTrace_at?_9 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List 
   cases r.withOpk <;> (
     simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat (first
-      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-      | exact TR.at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+      | exact TR.at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
 theorem runTrace_at?_13 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) :
     (runTraceMoves r ms).at? 13 = some (TR.StE r.bob { kind := .signedPrekey, sk := setupSecret r 2 }) := by
@@ -755,8 +761,8 @@ theorem runTrace_at?_13 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List
   cases r.withOpk <;> (
     simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat (first
-      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-      | exact TR.at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+      | exact TR.at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
 theorem runTrace_at?_24 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move)
     (hopk : r.withOpk = true) :
@@ -765,8 +771,8 @@ theorem runTrace_at?_24 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List
   rw [(TR.setupSecret_eq r hne).2.2.2.2 hopk, TR.setupTrace_eq r hne, hopk]
   simp only [↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
   repeat (first
-    | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-    | exact TR.at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]))
+    | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+    | exact TR.at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]))
 
 theorem runTrace_at?_2 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) :
     (runTraceMoves r ms).at? 2 = some (TR.NetE (setupPublic r 0)) := by
@@ -777,8 +783,8 @@ theorem runTrace_at?_2 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List 
   cases r.withOpk <;> (
     simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat (first
-      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-      | exact TR.at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+      | exact TR.at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
 theorem setupPublic_0_attackerKnows (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) :
     (setupPublic r 0).AttackerKnows (runTraceMoves r ms) :=
@@ -855,7 +861,7 @@ private theorem kemLeaf_ne_concat_raw {ss l r : DY.Bytes} (hss : ShapeModKem.Kem
     have hnone : DY.Bytes.view?
         (({ pk := pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack)
         DY.Concat.Concat.SubF = none :=
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+      DY.BytesView.view?_pack_eq_none _ _
     rw [hnone, hsome] at hv
     cases hv
   · rw [(Stage1Kyber.view?_kemRejKey_disjoint sk ct).1, hsome] at hv
@@ -912,7 +918,7 @@ private theorem aliceDone_kemSS_of_loggedIkmRk
     obtain ⟨pk', ent', a₁, b₁, e₁, d₁, _, hikm₁, hkeys₁, hroles₁⟩ := hdone
     have hevA : T.EventLoggedAt
         (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a₀ b₀ ikA₀ ikB₀ spk₀ pqpk₀ opk₀ ek₀ ct₀ keys₀) j := by
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+      rw [DY.Trace.EventLoggedAt_eq_1]
       cases e; dsimp only at hev; subst hev; exact hat
     obtain ⟨t, sA, rfl, hs, -, -, -, hag, -⟩ := hinv.aliceDone _ _ _ _ _ _ _ _ _ _ _ hevA
     have hkeys₂ : ∃ (a₂ b₂ e₂ : DY.Bytes) (d₂ : Option DY.Bytes),
@@ -966,7 +972,7 @@ private theorem bobSide_kemSS_of_loggedOrBobIkmRk
       obtain ⟨ss₂, a₂, b₂, e₂, d₂, hleaf₂, hikm₂, hkeys₁, hroles₂⟩ := hdone
       have hevB : (runTraceMoves r ms).EventLoggedAt
           (DY.Libsignal.PQXDH.PQXDHEvent.BobDone b₁ a₁ ikB₁ ikA₁ spk₁ pqpk₁ opk₁ ek₁ ct₁ keys₁) j := by
-        rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+        rw [DY.Trace.EventLoggedAt_eq_1]
         cases e; dsimp only at hev; subst hev; exact hat
       obtain ⟨sB, sS, pqsk, o, ss₀, -, -, -, -, -, -, -, -, -, hss₀, hkeys₀, -⟩ :=
         hinv.bobDone _ _ _ _ _ _ _ _ _ _ j hevB

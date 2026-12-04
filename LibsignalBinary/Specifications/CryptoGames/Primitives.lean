@@ -15,9 +15,8 @@ public import VCVio.OracleComp.SimSemantics.Append.Core
 /-!
 # Deterministic AEAD and its one-time CCA game
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use only `AEADScheme`, `otccaSpec`,
-`OTCCAState` from this file: read them. Everything else here is checked by Lean. See
-`Computational/docs/TRUSTED_BASE.md`.
+**Checked by Lean.** No promoted theorem of `Computational/Theorems/` or `Symbolic/Theorems/`
+unfolds definitions from this file. See `Computational/docs/TRUSTED_BASE.md`.
 
 Defines deterministic AEAD (`AEADScheme`, ACD19 §2.2 Def. 1) and its one-time chosen-ciphertext
 hidden-bit game (`OTCCAAdversary`, `otccaEncrypt`, `otccaDecrypt`, `otccaGame`, `otccaAdvantage`,

@@ -9,11 +9,9 @@ limitations under the License.
 
 module
 
-import LibsignalBinary.Proofs.SignalSession.Cli.Run.Proofs.DecryptPrekey.S0
 public import LibsignalBinary.Proofs.SignalSession.Cli.Run.Proofs.PksmTryFrom.Model -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.EncodeWithCovered
-public import Symbolic.Specifications.Refinement.TraceExplanation
-import LibsignalBinary.Proofs.SignalSession.Cli.Run.Proofs.DecryptPrekey.S0Lemmas.Ok -- shake: keep
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 
 /-!
 # Equivalence of `Pksm.pksmParse` and `parsePreKey`
@@ -243,7 +241,7 @@ theorem pksmParse_parsePreKey_cases (body : List (BitVec 8)) :
                             identityKey_take33_eq := hik33
                             inner_eq := rfl
                             tryFrom_message_eq := htry
-                            message_serialized_eq := DecPkS0.tryFrom_serialized htry
+                            message_serialized_eq := Pksm.tryFrom_serialized htry
                             serialized_eq := rfl }
 
 section RecordAliceBaseKey

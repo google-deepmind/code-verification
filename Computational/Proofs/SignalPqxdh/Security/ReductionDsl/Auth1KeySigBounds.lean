@@ -80,31 +80,40 @@ theorem extractC_queries_prim {Γa Γb Γc Γd : List (Ty pqSig)}
     primW, Comp.queries]
   omega
 
+theorem extractB5C_queries_prim {Γa Γb Γc Γd : List (Ty pqSig)}
+    [Ext Γa Δ] [Ext Γb Δ] [Ext Γc Δ] [Ext Γd Δ]
+    (tp : Var Γa .nat) (tpk : Var Γb (B 32)) (st : Var Γc authStateTy) (bu : Var Γd preKeyBundleTy) :
+    (extractB5C S K (Δ := Δ) tp tpk st bu).queries KeyIndGapDh.wPrimBase KeyIndGapDh.wsZeroBase =
+      2 * min K S.N_dh + 2 := by
+  simp [extractB5C, Comp.iteC, extractC_queries_prim, Comp.queries]
+
 theorem a1sSendCheckC_sigQueries [Ext Γ₁ Δ] [Ext Γ₂ Δ] (s : Var Γ₁ a1sStTy) (x : Var Γ₂ sendQTy) :
     (a1sSendCheckC S K (Δ := Δ) s x).queries
       SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight
       SignalPqxdh.LegacyCosted.samplerZeroQueryWeight = 0 := by
-  simp [a1sSendCheckC, bindV, letV, Comp.letC, Comp.queries]
+  simp [a1sSendCheckC, extractB5C, Comp.iteC, bindV, letV, Comp.letC, Comp.queries]
 
 theorem a1sSendCheckC_ddhQueries [Ext Γ₁ Δ] [Ext Γ₂ Δ] (s : Var Γ₁ a1sStTy) (x : Var Γ₂ sendQTy) :
     (a1sSendCheckC S K (Δ := Δ) s x).queries
       SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight
       SignalPqxdh.LegacyCosted.samplerZeroQueryWeight = 0 := by
-  simp [a1sSendCheckC, bindV, letV, Comp.letC, Comp.queries]
+  simp [a1sSendCheckC, extractB5C, Comp.iteC, bindV, letV, Comp.letC, Comp.queries]
 
 theorem a1sSendCheckC_primQueries [Ext Γ₁ Δ] [Ext Γ₂ Δ] (s : Var Γ₁ a1sStTy) (x : Var Γ₂ sendQTy) :
     (a1sSendCheckC S K (Δ := Δ) s x).queries
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
       SignalPqxdh.LegacyCosted.samplerZeroQueryWeight =
       2 * min K S.N_dh + 2 := by
-  simp [a1sSendCheckC, bindV, letV, Comp.letC, Comp.queries, extractC_queries_prim]
+  simp [a1sSendCheckC, bindV, letV, Comp.letC, Comp.queries, extractB5C_queries_prim]
 
 theorem a1sPreC_costUB_le_tight [Ext Γ₁ Δ] [Ext Γ₂ Δ] (s : Var Γ₁ a1sStTy) (q : Var Γ₂ authQueryTy) :
     (a1sPreC S K (Δ := Δ) s q).costUB ≤ 25000 + 412 * min K S.N_dh + 8000 * K := by
+  have hb64 : bits 64 = 7 := by decide
+  have hb1568 : bits 1568 = 11 := by decide
   simp only [a1sPreC, a1sSendCheckC, a1sTp, a1sTpk, a1sBase, a1sG, a1sMk, fsBase,
-    KeyIndGapDh.liftBase_costUB, extractC, honestPeerC_costUB,
-    bindV, letV, caseSumV, eAny, eCaseOpt,
-    natEq, isSomeE, aNone,
+    KeyIndGapDh.liftBase_costUB, extractB5C, bundleLenOkE, extractC, honestPeerC_costUB,
+    bindV, letV, caseSumV, eAny, eCaseOpt, Comp.iteC,
+    natEq, isSomeE, aNone, Expr.boolAnd, Expr.bytesLen, Expr.litNat, Expr.noneE,
     stSpks, sbSpkPk, sbPqspkPk,
     buIkB, buSpkB, buSpkSig, buPqspkB, buPqspkSig,
     Comp.letC,
@@ -112,6 +121,8 @@ theorem a1sPreC_costUB_le_tight [Ext Γ₁ Δ] [Ext Γ₂ Δ] (s : Var Γ₁ a1s
     costUB_queryPrim,
     Ty.wd, v, Comp.costUB, Expr.costUB,
     PNat.val_ofNat]
+  simp only [pqxdhOps, Ops.sum, Sum.elim_inl, pqBytesOps, PNat.val_ofNat,
+    bits_32, hb64, hb1568]
   omega
 
 theorem a1sPreC_costUB_le [Ext Γ₁ Δ] [Ext Γ₂ Δ] (s : Var Γ₁ a1sStTy) (q : Var Γ₂ authQueryTy) :

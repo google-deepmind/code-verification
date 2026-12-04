@@ -457,34 +457,40 @@ private theorem agreeS2_cliDrvStartM {bad : Inputs → Prop} {run run₀ : CliRu
               | some entry =>
                 rcases entry with ⟨_, oe⟩
                 dsimp only
-                refine AgreeS2.bind_same _ fun opkSk? => ?_
-                cases opkSk? with
-                | none => exact AgreeS2.pure _
-                | some opkOpt =>
-                  dsimp only
-                  cases mkMeEStrict u_init.val initPrinEntry.secIKA0 with
+                cases hcons : oe.consumed with
+                | true =>
+                  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind]
+                  exact AgreeS2.pure _
+                | false =>
+                  simp only [Bool.not_false, ↓reduceIte]
+                  refine AgreeS2.bind_same _ fun opkSk? => ?_
+                  cases opkSk? with
                   | none => exact AgreeS2.pure _
-                  | some meA =>
+                  | some opkOpt =>
                     dsimp only
-                    cases mkMeEStrict u_resp.val respPrinEntry.secIKA0 with
+                    cases mkMeEStrict u_init.val initPrinEntry.secIKA0 with
                     | none => exact AgreeS2.pure _
-                    | some meB =>
+                    | some meA =>
                       dsimp only
-                      cases mkKeysEStrict j_resp.val respSpkEntry opkOpt with
+                      cases mkMeEStrict u_resp.val respPrinEntry.secIKA0 with
                       | none => exact AgreeS2.pure _
-                      | some keysB =>
+                      | some meB =>
                         dsimp only
-                        cases mkBundleEStrict u_resp.val bnd with
+                        cases mkKeysEStrict j_resp.val respSpkEntry opkOpt with
                         | none => exact AgreeS2.pure _
-                        | some bundleE =>
+                        | some keysB =>
                           dsimp only
-                          refine AgreeS2.bind (AgreeS2.lift2 (AgreeW.map _ (AgreeW.cliRunLogged hrun _)))
-                            fun stA0? => ?_
-                          cases stA0? with
+                          cases mkBundleEStrict u_resp.val bnd with
                           | none => exact AgreeS2.pure _
-                          | some stA0 =>
-                            dsimp only [SMSchemeRM.initState, cliPqSchemeM]
-                            exact AgreeS2.refl _
+                          | some bundleE =>
+                            dsimp only
+                            refine AgreeS2.bind (AgreeS2.lift2 (AgreeW.map _ (AgreeW.cliRunLogged hrun _)))
+                              fun stA0? => ?_
+                            cases stA0? with
+                            | none => exact AgreeS2.pure _
+                            | some stA0 =>
+                              dsimp only [SMSchemeRM.initState, cliPqSchemeM]
+                              exact AgreeS2.refl _
 
 private theorem cliDrvImplM_agree {bad : Inputs → Prop} {run run₀ : CliRun}
     (hrun : ∀ i, ¬ bad i → run i = run₀ i) (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}

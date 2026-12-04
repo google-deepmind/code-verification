@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.StepSim -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh -- proof-setup: allow-public-import
@@ -984,59 +984,47 @@ theorem extract1KeyActiveC_sim (S : Setup) {K₁ K₂ : Nat}
       (eqB a₁ b₁).eval ρa = (eqB a₂ b₂).eval ρb :=
     fun _ _ _ _ _ _ ha hb => congrArg (pqxdhOps.eval (Sum.inl (.eq _ _))) (Prod.ext ha hb)
   simp only [Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs.extract1KeyActiveC,
-    letV_eval]
-  refine bind_congr' (liftBase_eval_congr _ _ _ _ ?_) fun peer => ?_
-  · simp only [letV_eval]
-    exact honestPeerC_sim S .zero _ .zero _ _ _
-      (by simp [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
-        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, smBase, Expr.eval, hsm])
-      (by simp [Expr.eval, hbu])
-      (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
-        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, smBase, Expr.eval] using hPrin) hLe
-  · refine bind_congr' (liftBase_eval_congr _ _ _ _
-      (qSigVerify_eval_congr 33 _ _ _ _ (by
-        simp only [buSpkB, Expr.eval, v_eval_cons, v_zero_eval]
-        refine Prod.ext (by simp [hpk])
-          (Prod.ext (hEncEc _ _ _ _ (by simp [Expr.eval, hbu]))
-            (by simp [hbu]))))) fun v1 => ?_
-    refine bind_congr' (liftBase_eval_congr _ _ _ _
-      (qSigVerify_eval_congr 1569 _ _ _ _ (by
-        simp only [buPqspkB, Expr.eval, v_eval_cons, v_zero_eval]
-        refine Prod.ext (by simp [hpk])
-          (Prod.ext (hEncKem _ _ _ _ (by simp [Expr.eval, hbu]))
-            (by simp [hbu]))))) fun v2 => ?_
-    simp only [Comp.eval, eCaseOpt,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Forgery,
-      Expr.eval, v_eval_cons, v_zero_eval, hfg]
-    cases ((v st₂).eval env₂).2.2.2.2.2 with
-    | some fg => rfl
-    | none =>
-      cases peer with
-      | none => rfl
-      | some k =>
-        congr 1
-        refine if_congr
-          (Eq.to_iff (congrArg (· = true) (by
-            simp only [Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs.optNatMatchesE,
-              Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs.saTP,
-              _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eLet2, eLet, eCaseOpt, natEq,
-              Expr.eval, v_eval_cons, v_zero_eval, htp]; rfl)))
-          (if_congr
-            (Eq.to_iff (congrArg (· = true) (congrArg₂ Bool.and rfl (congrArg Bool.not
-              (eAny_congr_le _ _ _ _ _ _
-                (by simp [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
-                  _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, smBase, Expr.eval, hsm])
-                (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
-                  _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, stSpks, stSpksList, smBase,
-                  Expr.eval] using hSpks) hLe
-                (fun x => by
-                  simp only [natEq, Expr.eval, v_eval_cons, v_zero_eval]
-                  exact congrArg₂ Bool.and rfl (hEqB _ _ _ _ _ _
-                    (by simp [Expr.eval])
-                    (by simp [Expr.eval, hbu]))))))))
-            (congrArg Option.some
-              (Prod.ext (hWidenEc _ _ _ _ (hEncEc _ _ _ _ (by simp [Expr.eval, hbu])))
-                (by simp [hbu])))
+    letV_eval, Comp.eval]
+  refine if_congr (Eq.to_iff (congrArg (· = true) ?_)) ?_ ?_
+  · have hLen : ∀ {w : ℕ+} {Γ₀ : List PT} (e : Expr pqxdhOps Γ₀ (B w)) (ρ₀ : Env Γ₀),
+        (lenB e).eval ρ₀ = (e.eval ρ₀).length := fun _ _ => rfl
+    simp [hLen, Expr.eval, hbu]
+  · refine bind_congr' (liftBase_eval_congr _ _ _ _ ?_) fun peer => ?_
+    · simp only [letV_eval]
+      exact honestPeerC_sim S .zero _ .zero _ _ _
+        (by simp [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
+          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, smBase, Expr.eval, hsm])
+        (by simp [Expr.eval, hbu])
+        (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
+          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, smBase, Expr.eval] using hPrin) hLe
+    · refine bind_congr' (liftBase_eval_congr _ _ _ _
+        (qSigVerify_eval_congr 33 _ _ _ _ (by
+          simp only [buSpkB, Expr.eval, v_eval_cons, v_zero_eval]
+          refine Prod.ext (by simp [hpk])
+            (Prod.ext (hEncEc _ _ _ _ (by simp [Expr.eval, hbu]))
+              (by simp [hbu]))))) fun v1 => ?_
+      refine bind_congr' (liftBase_eval_congr _ _ _ _
+        (qSigVerify_eval_congr 1569 _ _ _ _ (by
+          simp only [buPqspkB, Expr.eval, v_eval_cons, v_zero_eval]
+          refine Prod.ext (by simp [hpk])
+            (Prod.ext (hEncKem _ _ _ _ (by simp [Expr.eval, hbu]))
+              (by simp [hbu]))))) fun v2 => ?_
+      simp only [Comp.eval, eCaseOpt,
+        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Forgery,
+        Expr.eval, v_eval_cons, v_zero_eval, hfg]
+      cases ((v st₂).eval env₂).2.2.2.2.2 with
+      | some fg => rfl
+      | none =>
+        cases peer with
+        | none => rfl
+        | some k =>
+          congr 1
+          refine if_congr
+            (Eq.to_iff (congrArg (· = true) (by
+              simp only [Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs.optNatMatchesE,
+                Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs.saTP,
+                _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eLet2, eLet, eCaseOpt, natEq,
+                Expr.eval, v_eval_cons, v_zero_eval, htp]; rfl)))
             (if_congr
               (Eq.to_iff (congrArg (· = true) (congrArg₂ Bool.and rfl (congrArg Bool.not
                 (eAny_congr_le _ _ _ _ _ _
@@ -1051,10 +1039,28 @@ theorem extract1KeyActiveC_sim (S : Setup) {K₁ K₂ : Nat}
                       (by simp [Expr.eval])
                       (by simp [Expr.eval, hbu]))))))))
               (congrArg Option.some
-                (Prod.ext (hEncKem _ _ _ _ (by simp [Expr.eval, hbu]))
+                (Prod.ext (hWidenEc _ _ _ _ (hEncEc _ _ _ _ (by simp [Expr.eval, hbu])))
                   (by simp [hbu])))
-              rfl))
-          rfl
+              (if_congr
+                (Eq.to_iff (congrArg (· = true) (congrArg₂ Bool.and rfl (congrArg Bool.not
+                  (eAny_congr_le _ _ _ _ _ _
+                    (by simp [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
+                      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, smBase, Expr.eval, hsm])
+                    (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Base,
+                      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Fg, stSpks, stSpksList, smBase,
+                      Expr.eval] using hSpks) hLe
+                    (fun x => by
+                      simp only [natEq, Expr.eval, v_eval_cons, v_zero_eval]
+                      exact congrArg₂ Bool.and rfl (hEqB _ _ _ _ _ _
+                        (by simp [Expr.eval])
+                        (by simp [Expr.eval, hbu]))))))))
+                (congrArg Option.some
+                  (Prod.ext (hEncKem _ _ _ _ (by simp [Expr.eval, hbu]))
+                    (by simp [hbu])))
+                rfl))
+            rfl
+  · simp only [eCaseOpt, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Forgery,
+      Expr.eval, v_zero_eval, hfg]
 
 private theorem BaseOnlineLenInv_bump_online {S : Setup} {c : Fin 3 → ℕ} {t : KeyIndQuery S}
     {bSt : keyIndStateTy.denote}

@@ -14,7 +14,7 @@ public import Computational.Proofs.E2E.SignedAdv -- proof-setup: allow-public-im
 public import Computational.Proofs.E2E.SpkLeakRedModel -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.SpkHop2Red -- proof-setup: allow-public-import
 public import Computational.Specifications.Session.StatementIdsModel
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
 import Computational.Proofs.SignalWireRoundTrip
 import Computational.Proofs.SpqrV1Sync.SendTotalExtras

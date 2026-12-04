@@ -15,7 +15,6 @@ public import Computational.Specifications.Assumptions.KeyInd1KeyReal
 import Computational.Proofs.LibsignalCli.CliPqRetainedDirEq
 import Computational.Proofs.GameHop.Advantage
 import Computational.Proofs.GameHop.StateSim
-import ProofLib.BV.WidthNorm
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -132,6 +131,8 @@ theorem CliAdapterDrvRel.mono_qs_rem {S : SignalPqxdh.Setup} {ℓ : ℕ}
   base_ad_eq := hRel.base_ad_eq
   corrPrins_eq := hRel.corrPrins_eq
   revealedSpks_eq := hRel.revealedSpks_eq
+  consumedOpks_eq := hRel.consumedOpks_eq
+  opk_consumed_agree := hRel.opk_consumed_agree
   insts_len_le := hRel.insts_len_le
   insts_len_eq := hRel.insts_len_eq
   meta_cli_len_eq := hRel.meta_cli_len_eq

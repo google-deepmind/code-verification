@@ -12,8 +12,8 @@ module
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyStatements
 import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyFinal
 public import Computational.Specifications.Pqxdh.Game
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.HeadlineDelta
 
 /-!

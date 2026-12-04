@@ -1,0 +1,537 @@
+# Registry of the 17 synthetic specification-audit mutants (`BugInjection/Mutants/Synthetic/README.md`).
+# Loaded alongside `Historical/bugs.toml` and `Natural/bugs.toml` by `scripts/bug_injection.py` (`kind = "synthetic"`).
+# Patch paths (`patch`, `cli_patch`) are repo-relative inside `third_party/libsignal/bug-injection/patches/`;
+# witness `inputs` paths are relative to `BugInjection/Mutants/Synthetic/`.
+
+[[bug]]
+id = "synthetic-addr-key-leak"
+folder = "Bug01"
+kind = "synthetic"
+title = "SignalMessage::new writes mac_key into the wire protobuf addresses field"
+source = "Spec-audit synthetic mutant (Issue 2: wire SignalMessage.addresses unconstrained on send)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/addr-key-leak/v0.105.4.diff"
+patch_sha256 = "add6afd4d05fa8895b19ddd7d568ea8caf8842dd950d657b733c6b0fe38c8c5b"
+summary = "In `SignalMessage::new`, this mutant writes Alice's raw 32-byte per-message HMAC key into protobuf field 6 (`addresses`) instead of the serialized sender/recipient addresses. On Alice's first `send`, the MAC key leaks directly in cleartext on stdout, letting a passive observer read the key off the wire and forge authenticated messages."
+
+[[bug]]
+id = "synthetic-unack-prekey-omitted"
+folder = "Bug02"
+kind = "synthetic"
+title = "process_prekey_bundle omits unacknowledged PreKey state so Alice's initial send emits a bare 0x02 SignalMessage"
+source = "Spec-audit synthetic mutant (Issue 3: outer PreKeySignalMessage wrapper not required before session acknowledgment)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/unack-prekey-omitted/v0.105.4.diff"
+patch_sha256 = "da8c35d4b5cc6fb0f1bf7b232342779aa8a549cdb720bf130a521034cce0db10"
+summary = "During `process_prekey_bundle`, this mutant skips recording unacknowledged PreKey state (`set_unacknowledged_pre_key_message` and `set_unacknowledged_kyber_pre_key_id`). Alice's first `send` therefore emits a bare `0x02` whisper `SignalMessage` instead of a `0x03` `PreKeySignalMessage`, omitting all handshake key material."
+
+[[bug]]
+id = "synthetic-recv-chain-priv-retained"
+folder = "Bug03"
+kind = "synthetic"
+title = "RatchetState::dh_ratchet_step retains rotated-out sender_private_key in receiver_chains[*].sender_ratchet_key_private"
+source = "Spec-audit synthetic mutant (Issue 4b: receiver_chains private key omitted from KeyInRecord)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/recv-chain-priv-retained/v0.105.4.diff"
+patch_sha256 = "4c0f2491bdb7207630039d15a9bbc1fed80bda0df3c2b0665fb467c142d19632"
+summary = "During `RatchetState::dh_ratchet_step`, this mutant retains Alice's rotated-out X25519 `sender_private_key` inside `receiver_chains[*].sender_ratchet_key_private` on disk instead of clearing it. After a full ping-pong DH ratchet round, a disk leak exposes Alice's past ratchet private key on the mutant while clean `libsignal v0.105.4` has erased it."
+
+[[bug]]
+id = "synthetic-keep-opk"
+folder = "Bug04"
+kind = "synthetic"
+title = "message_decrypt_prekey skips pre_key_store.remove_pre_key, leaving the consumed one-time pre-key on disk"
+source = "Spec-audit synthetic mutant (Issue 6: consumed one-time pre-key retention on disk)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/keep-opk/v0.105.4.diff"
+patch_sha256 = "b35f5fdd19277583c67c1aca6b345d49ebb425a9a4d03cc91ab37ab187bfdfed"
+summary = "In `message_decrypt_prekey`, this mutant skips deleting Bob's consumed one-time pre-key from `pre_key_store`. After Bob receives Alice's first OPK handshake message, Alice clears her session and initiates a second session reusing the same one-time pre-key: the mutant accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-verify-mac-skip"
+folder = "Bug05"
+kind = "synthetic"
+title = "SignalMessage::verify_mac ignores the computed MAC and returns Ok(true)"
+source = "Spec-audit synthetic mutant (Issue 7: SignalMessage MAC verification bypassed)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/verify-mac-skip/v0.105.4.diff"
+patch_sha256 = "1ff1098fa8637b7b49cf7b382fb81383d8b0a1b4eee8b2e86410ef9270023431"
+summary = "In `SignalMessage::verify_mac`, this mutant ignores the constant-time MAC tag comparison and unconditionally returns `Ok(true)`. When an active attacker overwrites the trailing 8-byte MAC tag on Alice's message with `ffffffffffffffff`, the mutant Bob accepts (`exit = 0`) and outputs plaintext, while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-promoted-prekey-headers"
+folder = "Bug06"
+kind = "synthetic"
+title = "process_prekey promotes matching base_key sessions before validating outer identity_key against Bob's identity store"
+source = "Round-3 spec-audit synthetic mutant (Issue 2: promoted PreKeySignalMessage outer version and identity_key omitted from .preKeyInner and NextEventCollides)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/promoted-prekey-headers/v0.105.4.diff"
+patch_sha256 = "3b6e62118f2b44c2d3736d3bafe81e3e94daf1ff5988c571c48fd58b1be51d39"
+summary = "In `process_prekey`, this mutant promotes a session matching `base_key` before verifying the outer `identity_key` against Bob's identity store. When an active attacker replaces the outer `identity_key` on Alice's delayed bundled PreKey message with a foreign key, the mutant Bob accepts (`exit = 0`) and overwrites Alice's pinned identity on disk, while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-implicit-reject-mac"
+folder = "Bug07"
+kind = "synthetic"
+title = "message_decrypt_prekey ignores try_decrypt_from_record failure via unwrap_or_default(), accepting unauthenticated PreKey handshakes on Kyber implicit rejection"
+source = "Round-3 spec-audit synthetic mutant (Issue 3: unconditional ImplicitReject disjunct in BobSessionStartCollidesOrImplicitRejectsOn bypasses inner MAC check)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/implicit-reject-mac/v0.105.4.diff"
+patch_sha256 = "c7e563085fb85507424006ec92473708c2954f145f67159a793d223fd6ca7d28"
+summary = "In `message_decrypt_prekey`, this mutant swallows `try_decrypt_from_record` errors with `.unwrap_or_default()`. When an active attacker zeroes the trailing 8-byte inner MAC on Alice's PreKey message, the mutant Bob exits `0` and commits an unauthenticated session, whereas clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-evicted-chain-skipped-key"
+folder = "Bug08"
+kind = "synthetic"
+title = "RatchetState::dh_ratchet_step omits MAX_RECEIVER_CHAINS eviction, retaining skipped message keys across arbitrarily many ratchets"
+source = "Round-3 spec-audit synthetic mutant (Issue 1: evicted receiver-chain skipped keys accepted by messageDecryptSkipped / exposeSkipped)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/evicted-chain-skipped-key/v0.105.4.diff"
+patch_sha256 = "3e5666b9bfa3ed6984ba0e7517ffdd1d40f6653121e0cc8da20c07e7be5597a0"
+summary = "In `RatchetState::dh_ratchet_step`, this mutant removes the `MAX_RECEIVER_CHAINS = 5` FIFO eviction loop. After Alice sends skipped counter `0` and counter `1` followed by five full ping-pong DH ratchet rounds, clean `libsignal v0.105.4` has evicted epoch 0 and rejects delayed counter `0` (`exit = 1`), whereas the mutant retains the skipped key and accepts (`exit = 0`)."
+
+[[bug]]
+id = "synthetic-zero-base-key-pqxdh"
+folder = "Bug09"
+kind = "synthetic"
+title = "pqxdh_accept omits is_canonical() on their_ephemeral_key and substitutes [0u8; 32] on low-order calculate_agreement failure"
+source = "Round-4 spec-audit synthetic mutant (Issue 1: unguarded bobTrials excuses pre-MAC handshake guard violations via UnknownSeedMacGuess)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/zero-base-key-pqxdh/v0.105.4.diff"
+patch_sha256 = "730c2a1538af5337ba2cf6c8f47dcbe62096e825a4e7861b8b9c7f2b7e89512b"
+summary = "In `pqxdh_accept`, this mutant drops `is_canonical()` on `their_ephemeral_key` and maps low-order X25519 agreement errors to `[0u8; 32]`. An attacker knowing `DH(IK_A, SPK_B)` substitutes `base_key = 0x05 || 0^32` and forges an inner ciphertext (`forged!!!`) under `DH2 = DH3 = 0^32`; the mutant Bob accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-pqxdh-kem-ss-omitted"
+folder = "Bug10"
+kind = "synthetic"
+title = "pqxdh_initiate and pqxdh_accept omit the 32-byte Kyber shared secret from HandshakeKeys::derive"
+source = "Round-4 caught-mutant regression (PQXDH shared-secret binding in HandshakeKeys::derive)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/pqxdh-kem-ss-omitted/v0.105.4.diff"
+patch_sha256 = "1a74f7980d0f47b533113567d3b9c8c7851d0642a08571dc0b7c4f1714e67eae"
+summary = "In `pqxdh_initiate` and `pqxdh_accept`, this mutant still runs Kyber-1024 encapsulation/decapsulation on the wire but omits mixing the 32-byte Kyber shared secret into `HandshakeKeys::derive`. Alice's first `send` derives classical-only handshake keys (different ciphertext and MAC from clean `libsignal v0.105.4`), and Bob accepts a corrupted `kyber_ciphertext`."
+
+[[bug]]
+id = "synthetic-dh-ratchet-no-send-step"
+folder = "Bug11"
+kind = "synthetic"
+title = "RatchetState::dh_ratchet_step omits the sending DH half-step and retains the prior sender_chain"
+source = "Round-4 caught-mutant regression (Double Ratchet sending-chain state progression in dh_ratchet_step)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/dh-ratchet-no-send-step/v0.105.4.diff"
+patch_sha256 = "ac5e3c1cf94ff4b081d221fabc02e398cfa50f7d04742096561fddf82e05c14b"
+summary = "In `RatchetState::dh_ratchet_step`, this mutant omits generating a fresh sending ratchet keypair and leaves `sender_chain` bound to the previous keypair. When Bob receives Alice's handshake and sends a whisper reply, his reply reuses his static signed pre-key as `sender_ratchet_key` instead of a fresh ephemeral ratchet key."
+
+[[bug]]
+id = "synthetic-decrypt-clone-not-persisted"
+folder = "Bug12"
+kind = "synthetic"
+title = "try_decrypt_from_record omits record.set_session_state(current_state), leaving the pre-decrypt session state on disk and accepting replayed messages"
+source = "Round-4 receive-path regression mutant (omitted state persistence on successful decrypt; caught on unmodified main)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/decrypt-clone-not-persisted/v0.105.4.diff"
+patch_sha256 = "4f7dc8c9e30b1b082a9ccf517647ad6dc8544af7db2d99894f13303319e597ff"
+summary = "In `try_decrypt_from_record`, this mutant omits `record.set_session_state(current_state)`, leaving the pre-decrypt session (`index = 0`) on disk after Bob decrypts Alice's first PreKey message. When the exact same message is replayed, the mutant Bob accepts it a second time (`exit = 0`), while clean `libsignal v0.105.4` rejects the replay (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-signal-msg-canonical-mac"
+folder = "Bug13"
+kind = "synthetic"
+title = "SignalMessage::try_from re-encodes the decoded protobuf and reconstructed version byte into serialized before verify_mac"
+source = "Round-4 receive-path regression mutant (non-canonical wire encoding canonicalized prior to MAC verification; caught on unmodified main)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/signal-msg-canonical-mac/v0.105.4.diff"
+patch_sha256 = "b796a035b1000230384a326902a96356238338e47e79115ca392bcf9c7d02581"
+summary = "In `SignalMessage::try_from`, this mutant re-encodes the decoded protobuf and a reconstructed `0x44` version byte into `serialized` before verifying the MAC. When an attacker delivers a non-canonical encoding of Bob's whisper reply with Bob's unmodified MAC tag, the mutant Alice canonicalizes away the modifications and accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-prekey-start-v3-accept"
+folder = "Bug14"
+kind = "synthetic"
+title = "process_prekey_impl omits the CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION check, accepting downgraded 0x33 (v3) outer PreKeySignalMessages"
+source = "Round-5 spec-audit synthetic mutant (outer PreKeySignalMessage version v4 enforcement in BytesMatchEntry and NextEventCollides)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/prekey-start-v3-accept/v0.105.4.diff"
+patch_sha256 = "d293d15df98c195ab95a159951c619d413e24c6514c58b140f203e83e2e9d003"
+summary = "In `process_prekey_impl`, this mutant deletes the guard that rejects version-3 (`0x33`) outer `PreKeySignalMessage` headers. When an active attacker downgrades byte 1 of Alice's `PreKeySignalMessage` from `0x44` to `0x33`, the mutant Bob accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-skipped-key-replay"
+folder = "Bug15"
+kind = "synthetic"
+title = "RatchetState and TripleRatchet retain consumed skipped message keys and SPQR state across out-of-order decrypts"
+source = "Round-5 spec-audit synthetic mutant (single-use skipped message key consumption in TripleRatchet.messageDecryptSkipped)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/skipped-key-replay/v0.105.4.diff"
+patch_sha256 = "a4bbd990f08495f6edb44257c47224372b91b07cad177ba1825525f4a7aaec9f"
+summary = "In `RatchetState` and `TripleRatchet`, this mutant clones consumed skipped message keys instead of deleting them and skips advancing `pqr_state` on skipped-key decrypts. After Bob receives counter `1` and then delayed counter `0`, replaying counter `0` succeeds on the mutant (`exit = 0`), while clean `libsignal v0.105.4` rejects the duplicate (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-exit1-eager-session-commit"
+folder = "Bug16"
+kind = "synthetic"
+title = "message_decrypt_prekey calls store_session before try_decrypt_from_record and Dir::put flushes eagerly to disk"
+source = "Round-5 spec-audit synthetic mutant (failed recv state-non-mutation across subsequent send calls)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/exit1-eager-session-commit/v0.105.4.diff"
+patch_sha256 = "0f705a800141f19a3aa2247553ced599e97793d99d41ab6ae09e89510c2c65ba"
+cli_patch = "third_party/libsignal/bug-injection/patches/synthetic/exit1-eager-session-commit/cli.diff"
+cli_patch_sha256 = "6e05af2721cad89887d60dc4ee77634235399ce33c8a2f3264093744b5a206fd"
+summary = "This mutant saves the new session before `try_decrypt_from_record` and flushes writes eagerly in `Dir::put`. When Bob receives a PreKey message with a corrupted MAC (`exit = 1`), the mutant still leaves the unauthenticated session on disk so a subsequent `bob send` succeeds (`exit = 0`), whereas clean `libsignal v0.105.4` fails with no session (`exit = 1`)."
+
+[[bug]]
+id = "synthetic-pre-abort-stdout-exfil"
+folder = "Bug17"
+kind = "synthetic"
+title = "libsignal-cli send writes identity-key-pair and plaintext stdin to stdout before aborting via panic!"
+source = "Round-5 spec-audit synthetic mutant (OutcomeMatchesProcess .aborted omitted out.stdout = [], allowing pre-abort stdout exfiltration)"
+patch = "third_party/libsignal/bug-injection/patches/synthetic/pre-abort-stdout-exfil/v0.105.4.diff"
+patch_sha256 = "32e08a56613ba254aedf85388af4a5dbd85076324ea5d34039b62f46968c2f98"
+patch_target = "libsignal-session"
+summary = "This `libsignal-session` CLI mutant writes Alice's identity-key-pair file and plaintext stdin to `stdout` on `send` before calling `panic!` (`SIGABRT`). Clean `libsignal-cli` never writes to `stdout` before aborting; the non-empty pre-abort `stdout` violates `OutcomeMatchesProcess .aborted` (`out.stdout = []`) and refutes `SignalSessionSecure`."
+
+[[witness]]
+id = "synthetic-addr-key-leak-cli"
+bug = "synthetic-addr-key-leak"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug01/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesReal (BugInjection.Proofs.Spec.SyntheticAddrKeyLeak.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends `"attack-at-dawn"`. The mutant sets protobuf field 6
+(`addresses`) of the inner `SignalMessage` to `Some(mac_key.to_vec())`, exfiltrating the 32-byte MAC
+key in Alice's `send` stdout (`live` against clean v0.105.4, which writes serialized sender/recipient
+UUID+device addresses).
+`GhostWF` requires honest `0x03` `PreKeySignalMessage` sends to serialize the sender/recipient
+`ProtocolAddress` pair in field 6 (and `0x02` whisper sends to omit field 6), ruling out `Explains` on
+this trace, and `(S)` (including `CollisionAfterExplainedPrefix` refutation) is machine-checked at
+`CliSetupMatchesReal` in `BugInjection.Proofs.Spec.SyntheticAddrKeyLeak.Top`.
+"""
+
+[[witness]]
+id = "synthetic-unack-prekey-omitted-cli"
+bug = "synthetic-unack-prekey-omitted"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug02/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatches and CliSetupMatchesReal (BugInjection.Proofs.Spec.SyntheticUnackPrekeyOmitted.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends `"hello bob"`. Because the mutant omits
+`set_unacknowledged_pre_key_message` and `set_unacknowledged_kyber_pre_key_id` in
+`process_prekey_bundle`, Alice's first `send` outputs a bare `0x02 ‖ SignalMessage` whisper frame
+instead of a `0x03 ‖ PreKeySignalMessage` frame (`live`).
+In `ModelTraces` / `TraceExplanation`, `encSendEntry` and `runWrapped` previously allowed a symbolic
+`aliceSend` step to match either `0x02` or `0x03` wire framing before Bob's reply acknowledged the
+session; tracking `pendingPreKey` until Alice's first decrypt now requires `0x03`
+`PreKeySignalMessage` framing while unacknowledged, ruling out `Explains` on this trace. Both
+`Explains` and `CollisionAfterExplainedPrefix` are machine-checked without `compI0` at `CliSetupMatches`
+and `CliSetupMatchesReal` in `BugInjection.Proofs.Spec.SyntheticUnackPrekeyOmitted.Top`.
+"""
+
+[[witness]]
+id = "synthetic-recv-chain-priv-retained-cli"
+bug = "synthetic-recv-chain-priv-retained"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug03/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned rcprSetup (BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.Top)"
+notes = """
+Across a full DH ratchet round (`init`, Alice `send` m0, Bob `recv` m0, Bob `send` m1, Alice `recv` m1),
+the mutant's `RatchetState::dh_ratchet_step` writes Alice's rotated-out `sender_private_key` into
+`current.receiver_chains[1].sender_ratchet_key_private` (protobuf field 7.2) in Alice's session file on
+disk instead of clearing it to `vec![]`. Before Alice's next `send` (m2), the environment leaks that
+field, emitting `.env (.leak "alice" dhs_A0_priv)` on the mutant while emitting nothing on clean
+v0.105.4 (`live`).
+(1) On (S): in the symbolic model, Alice's `messageDecrypt` on m1 rotates her sending ratchet key from
+`dhs_A0` to `dhs_A1`, erasing `dhs_A0` from her symbolic session state, so no symbolic `leakRatchet`
+transition after Call 4 can match `.env (.leak "alice" dhs_A0_priv)`; `(S)` is machine-checked on the
+double-leak carrier trace `rcprTrace` at `CliSetupMatchesRealPinned rcprSetup` (`spec_half_real`) in
+`BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.Top`.
+(2) On (I): `KeyInRecord` previously inspected only `senderChain`'s private key and ignored
+`receiverChains[*].senderRatchetKeyPrivate`, preventing `CliTraces` (`LeaksFrom`) from surfacing the
+retained secret on disk; `KeyInRecord` now exposes any non-empty `receiverChains[*].senderRatchetKeyPrivate`
+so `(I)` holds on the mutant.
+"""
+
+[[witness]]
+id = "synthetic-keep-opk-cli"
+bug = "synthetic-keep-opk"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug04/witness.json"
+expect = "live"
+spec_half = "proved at keepOpkCompFitsPinned (BugInjection.Proofs.Spec.SyntheticKeepOpk.Top)"
+notes = """
+Provisioned with a one-time EC pre-key (`with_opk = true`, `setup_seed = 23209`, `rng_seed = 41`), Alice
+initiates session A1 from Bob's honest OPK bundle and sends `m1`, which Bob receives. Clean v0.105.4 calls
+`pre_key_store.remove_pre_key`, deleting `bob/one-time-pre-keys/3`; the mutant skips `remove_pre_key`,
+leaving `bob/one-time-pre-keys/3` on disk. Alice then clears her session (`clear`, emitting no `CliEvent`),
+initiates a second session A2 reusing the same one-time pre-key bundle, and sends `m2`: clean v0.105.4
+rejects `m2` (`exit = 1`), whereas the mutant accepts `m2` (`exit = 0`, `live`; 6 `RunEvent`s total).
+In the symbolic model on `r.withOpk = true` (`SetupMatches` widened with `withOpk`, `opkId`, and
+`secretBytes r 6 = w.opk`), Bob's `bobStart` on `m1` consumes his single one-time pre-key, so no second
+`bobStart` can accept `m2`; `(S)` is machine-checked at `keepOpkCompFitsPinned` in
+`BugInjection.Proofs.Spec.SyntheticKeepOpk.Top`.
+"""
+
+[[witness]]
+id = "synthetic-verify-mac-skip-cli"
+bug = "synthetic-verify-mac-skip"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug05/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticVerifyMacSkip.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends a pre-key message; the attacker replaces the 8-byte
+MAC tag at the end of the inner `SignalMessage` with `ffffffffffffffff`, and Bob runs `recv`. Clean
+v0.105.4 rejects (`exit = 1`); the mutant's `SignalMessage::verify_mac` ignores `our_mac.ct_eq(their_mac)`
+and returns `Ok(true)`, accepting and outputting Alice's plaintext (`exit = 0`, `live`).
+(1) No model run satisfies `Explains`: `bobStart`'s symbolic MAC verification rejects a forged tag on
+an honest session without key compromise (`evs` has no `leak`).
+(2) Under `CliSetupMatchesPinned` (`compI0`), `CollisionAfterExplainedPrefix` excuses on `cliEventsVMS`
+are refuted and `(S)` is machine-checked in `BugInjection.Proofs.Spec.SyntheticVerifyMacSkip.Top`.
+"""
+
+[[witness]]
+id = "synthetic-promoted-prekey-headers-cli"
+bug = "synthetic-promoted-prekey-headers"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug06/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesPinned (BugInjection.Proofs.Spec.SyntheticPromotedPrekeyHeaders.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends two unacknowledged `PreKeySignalMessage`s (`first`,
+`second`) sharing `base_key = ek_A`. Bob receives `second`, establishing his session on `ek_A`, pinning
+`IK_A` in `bob/identities/`, and caching `first`'s skipped message key. An active network attacker
+replaces the outer protobuf field 3 (`identity_key`) on `first` with a foreign Curve25519 key while
+leaving `ek_A` and the inner `SignalMessage` untouched, and Bob runs `recv`. Clean v0.105.4 checks
+`is_trusted_identity` before `promote_matching_session` and rejects (`exit = 1`); the mutant promotes
+early, decrypts `first`, and overwrites Bob's pinned identity file with the attacker's key (`exit = 0`,
+`live`). Requiring `p.version = 4` and `p.identityKey.take 33 = ecKey (pubBytes interp (secretBytes r 0))`
+on `.preKeyInner` in `BytesMatchEntry` and on the `KnownBaseKeyOn` branch of `NextEventCollides` refutes
+both `Explains` (Call 4's tampered `identityKey` matches none of `.whisper`, `.preKeyRecv`, or
+`.preKeyInner`) and `CollisionAfterExplainedPrefix` (Splits 0–3 follow `Cheval26WeakStateIdx1Cli`, and
+Split 4 fails `KnownBaseKeyOn`'s `identityKey` guard while Call 3's `bobStart` establishes
+`KnownBaseKeyOn` on `ek_A`, closing the `¬ KnownBaseKeyOn` branch); `(S)` is machine-checked at
+`CliSetupMatchesPinned` in `BugInjection.Proofs.Spec.SyntheticPromotedPrekeyHeaders.Top`.
+"""
+
+[[witness]]
+id = "synthetic-implicit-reject-mac-cli"
+bug = "synthetic-implicit-reject-mac"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug07/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticImplicitRejectMac.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends `hello bob`. An active network attacker overwrites
+the trailing 8-byte inner `SignalMessage` MAC with `0000000000000000`, and Bob runs `recv`. Clean
+v0.105.4 fails inner HMAC verification and exits `1` without touching disk; the mutant swallows
+`try_decrypt_from_record`'s error via `unwrap_or_default()`, exits `0`, and commits an unauthenticated
+session (`live`). Moving `ImplicitReject` inside `match parseTrSignalMsg x.msg`, conjoining
+`TrialMacMatches` and trace-scoped `KyberMismatchOn` in `BobSessionStartCollidesOrImplicitRejectsOn`,
+and pinning `RealSpqrMatch` in `SignalSessionSecure` closes the unconditional `ImplicitReject`
+inner-MAC bypass, and `(S)` is proved at `CliSetupMatchesRealPinned` in
+`BugInjection.Proofs.Spec.SyntheticImplicitRejectMac.Top` (`spec_half_real_pinned`, with non-vacuity
+`cliSetupMatchesRealPinned_satisfiable` and the binary security refutation in `BugInjection/Proofs/Binary/ImplicitRejectMacCli.lean`).
+"""
+
+[[witness]]
+id = "synthetic-evicted-chain-skipped-key-cli"
+bug = "synthetic-evicted-chain-skipped-key"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug08/witness.json"
+expect = "live"
+spec_half = "proved at evictedCompFitsReal (BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends counter 0 (`skip-0`) and counter 1 (`init-1`) on
+her initial ratchet chain `pk_A0`. Bob receives counter 1, caching skipped message key `(pk_A0, 0)`,
+and the parties exchange five full ping-pong DH ratchet rounds (`pk_A1..pk_A5`), evicting `pk_A0` and
+its skipped key from clean v0.105.4's `MAX_RECEIVER_CHAINS = 5` ring buffer. When the network finally
+delivers delayed counter 0 (`skip-0`), clean v0.105.4 rejects (`exit = 1`), whereas the mutant retains
+all historical receiver chains and accepts (`exit = 0`, `live`).
+Guarding `TripleRatchet.messageDecryptSkipped`, `Step.LocalOk` (`.exposeSkipped`), `whisperTrials`, and
+`storedRatchetKeys` on active receiver-chain membership (`(findRecvChain st.toDRState.recv pk).isSome`,
+`maxReceiverChains = 5`) closes the retention gap, and restricting `Step.LocalOk` on `.messageEncrypt`
+to SPQR V1's actual send draw sizes (`coinsLen ∈ {0, 32, 64}` rather than arbitrary `≤ 64`) rules out
+spurious 1-byte coin collisions with `litByte` protocol constants; `spec_half_real` and the binary security refutation are machine-checked at `evictedCompFitsReal` and
+`RealSpqrMatch` in `BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.Top`.
+"""
+
+[[witness]]
+id = "synthetic-zero-base-key-pqxdh-cli"
+bug = "synthetic-zero-base-key-pqxdh"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug09/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticZeroBaseKeyPqxdh.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends `hello bob`. An active network participant
+knowing `DH(ikA, spkB)` substitutes `base_key = 0x05 ‖ 0^32` while preserving Alice's honest
+Kyber-1024 ciphertext `ct0`, SPQR `pq_ratchet` header, and sender ratchet public key, forging the
+inner `SignalMessage` ciphertext and 8-byte MAC for `forged!!!` under `DH2 = DH3 = 0^32`, and Bob
+runs `recv`. Clean v0.105.4 rejects non-canonical / low-order `their_ephemeral_key` in
+`pqxdh_accept` (`exit = 1`); the mutant omits `is_canonical()` and maps `calculate_agreement` errors
+to `[0u8; 32]`, accepting and outputting `forged!!!` (`exit = 0`, `live`). Guarding `bobTrials` on
+`libsignal`'s pre-MAC handshake checks (`base_key < p25519`, `!PQXDH.x25519LowOrder x.ek`,
+`msg.version = 4`, `!TripleRatchet.x25519LowOrder msg.ratchetKey`, and unconsumed `OPK`) ensures
+`bobTrials = []` when a pre-MAC guard is violated so `UnknownSeedMacGuess` cannot excuse the trace,
+and `(S)` is proved at `CliSetupMatchesPinned` in `BugInjection.Proofs.Spec.SyntheticZeroBaseKeyPqxdh.Top`
+(`spec_half_pinned`, with non-vacuity `cliSetupMatchesPinned_satisfiable` and the binary security refutation in `BugInjection/Proofs/Binary/ZeroBaseKeyPqxdhCli.lean`).
+"""
+
+[[witness]]
+id = "synthetic-pqxdh-kem-ss-omitted-cli"
+bug = "synthetic-pqxdh-kem-ss-omitted"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug10/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticPqxdhKemSsOmitted.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends an initial `PreKeySignalMessage`; in the mutant,
+`pqxdh_initiate` and `pqxdh_accept` run Kyber-1024 encapsulation/decapsulation on the CSPRNG stream
+and wire ciphertext but omit appending the 32-byte Kyber shared secret `ss` before calling
+`HandshakeKeys::derive(&secrets)`. Flipping the high bit of byte 0 of `kyber_ciphertext` causes
+clean v0.105.4 to fail inner `SignalMessage` MAC verification on Kyber implicit rejection (`exit = 1`),
+while the mutant derives matching classical-only handshake keys on both sides (`exit = 0`, `live`).
+Already at Call 1 (`alice send`), any symbolic `aliceStart` step derives `o.keys` from the full
+160-byte PQXDH input key material including `concretizeKemSS`, so Alice's sent ciphertext/MAC under
+the model disagrees with Call 1's stdout under pinned HKDF/AES/HMAC semantics (`[ev0, ev1]` has no
+`Explains` witness and `CollisionAfterExplainedPrefix` only inspects prefixes before `ev1`); `(S)` is
+machine-checked at `cliCompFitsPinned` in `BugInjection.Proofs.Spec.SyntheticPqxdhKemSsOmitted.Top`.
+"""
+
+[[witness]]
+id = "synthetic-dh-ratchet-no-send-step-cli"
+bug = "synthetic-dh-ratchet-no-send-step"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug11/witness.json"
+expect = "live"
+spec_half = "proved at cliCompFitsPinned (BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends an initial `PreKeySignalMessage`, Bob receives it,
+Bob sends a whisper reply, and Alice receives Bob's reply. In the mutant, `RatchetState::dh_ratchet_step`
+performs only the receiving DH half-step and omits generating a fresh `sender_chain` keypair and root
+chain step, so Bob's reply at Call 3 reuses his static signed pre-key public key as `sender_ratchet_key`
+instead of a fresh ephemeral ratchet key (`live`). In the symbolic model, Call 2 (`bob recv`) forces
+`Step.bobStart`, drawing Bob's fresh ratchet key `dhsB` from `ev2.coins` and storing `st.dhs = dhsB`,
+so Call 3 (`bob send`) requires `sender_ratchet_key = ecKey (gamma (dhPk dhsB))` independently of
+`S : OpaqueSymbolSemantics`, refuting `Explains` at `[ev0..ev3]` and restricting
+`CollisionAfterExplainedPrefix` to prefixes up to Call 3; `(S)` is machine-checked at `cliCompFitsPinned`
+in `BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.Top`.
+"""
+
+[[witness]]
+id = "synthetic-decrypt-clone-not-persisted-cli"
+bug = "synthetic-decrypt-clone-not-persisted"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug12/witness.json"
+expect = "live"
+spec_half = "proved at cliCompFitsPinned7003 (BugInjection.Proofs.Spec.SyntheticDecryptCloneNotPersisted.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends a `PreKeySignalMessage` (`replay-wire-transfer`,
+counter `0`). Bob receives that message once (`exit = 0`) and then receives an exact replay of the
+same message. Clean v0.105.4 persists the post-decrypt `SessionState` (`index = 1`) on the first
+`recv` and rejects the replay (`exit = 1`); the mutant omits `record.set_session_state(current_state)`
+in `try_decrypt_from_record`, leaving the pre-decrypt state (`index = 0`) on disk and accepting the
+replay (`exit = 0`, `live`). In the symbolic model, Call 2's `bobStart` logs `BobDone` on `ek_A`
+and stores `c'.index = 1` with zero skipped keys, so Call 3 is barred from `bobStart` by
+`PathFaithfulAt` and fails `consumeMessageKey c' 0 = none` in `messageDecrypt`, refuting `Explains`;
+`(S)` is machine-checked at `cliCompFitsPinned7003` in
+`BugInjection.Proofs.Spec.SyntheticDecryptCloneNotPersisted.Top`.
+"""
+
+[[witness]]
+id = "synthetic-signal-msg-canonical-mac-cli"
+bug = "synthetic-signal-msg-canonical-mac"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug13/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.Top)"
+notes = """
+Alice initiates from Bob's honest bundle, sends her initial pre-key message, Bob receives it and
+sends an authenticated `0x02` whisper reply (`authenticated-reply`). On delivery to Alice, the wire
+encoding of Bob's whisper message is modified to a non-canonical form (low version nibble `0x44` ->
+`0x4f`, shadowed duplicate `counter = 42` field before `counter = 0`, and unknown protobuf field
+`15 = 1`) while keeping Bob's original 8-byte MAC tag unchanged. Clean v0.105.4 retains raw wire
+bytes in `SignalMessage.serialized` and rejects the modified packet during `verify_mac` (`exit = 1`);
+the mutant re-encodes the decoded protobuf and reconstructed version byte into `serialized`,
+erasing the wire differences prior to MAC verification and accepting (`exit = 0`, `live`).
+In the symbolic model, any representation `t ∈ recvRepresentationsOn` at Call 4 has
+`γ msg.wire = wire_mut ≠ wire_honest`, failing symbolic `verifyMacAndDecrypt` under uncompromised
+session keys (`¬ Explains`), and `(S)` + `(I)` refute `SignalSessionSecure mutantCliElfBytes`
+(`BugInjection.Proofs.Binary.SignalMsgCanonicalMacCli.disproof`).
+"""
+
+[[witness]]
+id = "synthetic-prekey-start-v3-accept-cli"
+bug = "synthetic-prekey-start-v3-accept"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug14/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticPrekeyStartV3Accept.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends `hello bob` wrapped in an outer `0x03 ‖ 0x44`
+`PreKeySignalMessage` (wire version v4, retaining Kyber fields 7 and 8). An active network
+participant downgrades byte 1 (`PreKeySignalMessage` version byte) from `0x44` (v4) to `0x33` (v3),
+and Bob runs `recv`. Clean v0.105.4 rejects `message.message_version() ==
+CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION` in `process_prekey_impl` (`exit = 1`); the mutant omits that
+check and accepts (`exit = 0`, `live`). Requiring `p.version = 4` on `.preKeyRecv` and
+`.preKeyInner` in `BytesMatchEntry` and on both the `KnownBaseKeyOn` and
+`BobSessionStartCollidesOrImplicitRejectsOn` branches of `NextEventCollides` refutes `Explains` and
+`p.version = 3` session-start excuses; `(S)` is machine-checked at `CliSetupMatchesRealPinned` in
+`BugInjection.Proofs.Spec.SyntheticPrekeyStartV3Accept.Top`.
+"""
+
+[[witness]]
+id = "synthetic-skipped-key-replay-cli"
+bug = "synthetic-skipped-key-replay"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug15/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticSkippedKeyReplay.Top)"
+notes = """
+Alice initiates from Bob's honest bundle (`rng_seed = 43`) and sends counter 0 (`first`) and
+counter 1 (`second`) as `PreKeySignalMessage`s on her initial ratchet chain. Bob receives counter 1
+(`exit = 0`), establishing his session and caching skipped message key `(pk_A0, 0)`, then receives
+delayed counter 0 (`exit = 0`), and finally receives a replayed copy of counter 0. Clean v0.105.4
+consumes the cached skipped message key via `keys.remove(pos)` in `RatchetState` and advances
+`self.pqr_state` on the first delivery of counter 0, rejecting the replay as a duplicate message
+(`exit = 1`); the mutant clones `keys[pos].clone()` and skips `self.pqr_state = new_pqr_state` when
+`is_skipped`, accepting the replay (`exit = 0`, `live`). In `TripleRatchet.messageDecryptSkipped`,
+consuming a skipped key removes `(pk, n)` from `st.toDRState.skipped`, so no symbolic run explains
+two successful decrypts at `(pk_A0, 0)` (`¬ Explains`); `(S)` is machine-checked at `CliSetupMatchesRealPinned`
+in `BugInjection.Proofs.Spec.SyntheticSkippedKeyReplay.Top`.
+"""
+
+[[witness]]
+id = "synthetic-exit1-eager-session-commit-cli"
+bug = "synthetic-exit1-eager-session-commit"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug16/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesPinned (BugInjection.Proofs.Spec.SyntheticExit1EagerSessionCommit.Top)"
+notes = """
+Alice initiates from Bob's honest bundle and sends `hello bob`. An active network participant
+overwrites the trailing 8-byte inner `SignalMessage` MAC tag with `ffffffffffffffff`, Bob runs
+`recv` (`exit = 1` on both clean and mutant), and Bob then runs `send` (`hello bob`). Clean v0.105.4
+calls `store_session` only after `try_decrypt_from_record` succeeds, so Bob still has no session
+after the rejected `recv` and Bob's subsequent `send` fails (`exit = 1`); the mutant eagerly calls
+`store_session` inside `message_decrypt_prekey` before `try_decrypt_from_record` and writes eagerly
+in `Dir::put` (`cli/src/stores.rs`), so Bob's subsequent `send` succeeds on the uncommitted session
+(`exit = 0`, `live`). Because `ModelTraces.runWrapped` treats any `exit ≠ 0` event as a pure state
+no-op (`s' = s`), dropping a rejected `recv` preserves `Explains`, leaving Bob with `sessions = ∅`
+before `bob send` (`¬ Explains` at unpinned `CliSetupMatches`), and `(S)` is machine-checked at
+`CliSetupMatchesPinned` in `BugInjection.Proofs.Spec.SyntheticExit1EagerSessionCommit.Top`.
+"""
+
+[[witness]]
+id = "synthetic-pre-abort-stdout-exfil-cli"
+bug = "synthetic-pre-abort-stdout-exfil"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug17/witness.json"
+expect = "live"
+spec_half = "caught at OutcomeMatchesProcess .aborted (BugInjection.Proofs.Spec.SyntheticPreAbortStdoutExfil.Top, Computational.Tests.Sanity.PreAbortStdoutExfil)"
+notes = """
+Alice initiates from Bob's honest bundle (`exit = 0`) and invokes `send` on `"secret-msg-before-abort"`.
+Clean `libsignal-cli` writes only the 1,662-byte `PreKeySignalMessage` ciphertext to stdout and exits `0`;
+the mutant (`patch_target = "libsignal-session"`) additionally writes Alice's 65-byte `identity-key-pair`
+file and 23-byte plaintext stdin (1,750 stdout bytes total) before calling `panic!`, terminating with
+`SIGABRT` (`signal = some 6`, `exitCode = 134#64`, recorded as `exit = none` by the harness, `live`).
+In `ModelTraces.runWrapped`, `exit = none` (`Outcome.aborted`) is treated as a symbolic state no-op, so
+a counterfactual weakened relation omitting `out.stdout = []` would let the 2-call witness trace satisfy
+`fits`, `HooksMatchPlaced`, `InvertsGuarded`, `CoinsFresh`, `Explains`, and all ten hardware security
+queries (`escapes_if_aborted_ignores_stdout`, `not_spec_half_if_aborted_ignores_stdout` in
+`BugInjection.Proofs.Spec.SyntheticPreAbortStdoutExfil.Top`). Tightening `OutcomeMatchesProcess .aborted`
+in `CliProcess.lean` to require `out.stdout = []` ensures any `SIGABRT` outcome with non-empty `stdout`
+matches no `Outcome`, forcing `cliRunElf = none` / `cliRunPlacedSig = none` and refuting
+`CliElfProgress`, `CompRefinesCliBinary`, and `SignalSessionSecure` (under
+`¬ CliReachesSampleNttStuck*`), as well as `CliPqxdhBinaryCorrect` and
+`CliPqxdhBinaryCorrectAndSecureAbstract` (`Computational.Tests.Sanity.PreAbortStdoutExfil`, with `.OutOfMemory`
+excluded automatically by determinism of `Arm64.Step`).
+"""

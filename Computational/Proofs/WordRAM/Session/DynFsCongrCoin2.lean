@@ -1,0 +1,2006 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import Computational.Proofs.WordRAM.Session.DslMaps  -- proof-setup: allow-public-import dslMaps appears in public theorem signatures
+public import Computational.Proofs.WordRAM.Session.DynIdsTransducers  -- proof-setup: allow-public-import dynFsCompiledReds and wrapFsRAMReds appear in public theorem signatures
+public import Computational.Proofs.WordRAM.Session.DynSessionBounded  -- proof-setup: allow-public-import dynFsMapsAt appears in public theorem signatures
+public import Computational.Proofs.WordRAM.Session.FsCodeDefs  -- proof-setup: allow-public-import fsWF_pub and fsWF_slot appear in public theorem signatures
+import Computational.Proofs.CryptoGames.Ratchet.LibsignalShortDefs
+import Computational.Proofs.E2E.Dsl.PqxdhSimTypes
+import Computational.Proofs.E2E.Dsl.StartAndExtSmAux
+import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
+import Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Prog
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Step
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Tier1Tight
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProg
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProgSub
+import Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Init
+import Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Prog
+import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
+import Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs
+import Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs
+import Computational.Proofs.MainSecurity.BitCodecProofs
+import Computational.Proofs.ReductionDsl.CostAlg.Work
+import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted
+import Computational.Proofs.ReductionDsl.FSAEAD.SaltWireCosted
+import Computational.Proofs.ReductionDsl.FsAtomicBounds
+import Computational.Proofs.ReductionDsl.FsAtomicBoundsBase
+import Computational.Proofs.ReductionDsl.FsAtomicBundles
+import Computational.Proofs.ReductionDsl.FsAtomicMacros
+import Computational.Proofs.ReductionDsl.FsAtomicMacrosBase
+import Computational.Proofs.ReductionDsl.FsAtomicOps
+import Computational.Proofs.ReductionDsl.MacroLift
+import Computational.Proofs.ReductionDsl.OpQuery
+import Computational.Proofs.ReductionDsl.OpQueryPad
+import Computational.Proofs.ReductionDsl.OpQueryRest
+import Computational.Proofs.ReductionDsl.OpQuerySess
+import Computational.Proofs.ReductionDsl.OpQuerySessBij
+import Computational.Proofs.ReductionDsl.OpQueryWire
+import Computational.Proofs.SessionCostedHalt
+import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
+import Computational.Proofs.WordRAM.Compile.CodeSize
+import Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles
+import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
+import Computational.Proofs.WordRAM.Compile.CodeSizeFuel
+import Computational.Proofs.WordRAM.Compile.CodeSizeReq
+import Computational.Proofs.WordRAM.Compile.CompCompile
+import Computational.Proofs.WordRAM.Compile.CompCompileOn
+import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn
+import Computational.Proofs.WordRAM.Compile.CompFitsVal
+import Computational.Proofs.WordRAM.Compile.CompIter
+import Computational.Proofs.WordRAM.Compile.CompMFTable
+import Computational.Proofs.WordRAM.Compile.CompXBExact
+import Computational.Proofs.WordRAM.Compile.CompileCodec
+import Computational.Proofs.WordRAM.Compile.CompileRed
+import Computational.Proofs.WordRAM.Compile.CompileRed2
+import Computational.Proofs.WordRAM.Compile.CompileSim
+import Computational.Proofs.WordRAM.Compile.CompileSim2
+import Computational.Proofs.WordRAM.Compile.CompileSimOn
+import Computational.Proofs.WordRAM.Compile.Compiled
+import Computational.Proofs.WordRAM.Compile.DynSites
+import Computational.Proofs.WordRAM.Compile.ExprCompile
+import Computational.Proofs.WordRAM.Compile.ExprCompileOn
+import Computational.Proofs.WordRAM.Compile.ExtAssembleC
+import Computational.Proofs.WordRAM.Compile.Fits
+import Computational.Proofs.WordRAM.Compile.GsuppFiniteA
+import Computational.Proofs.WordRAM.Compile.GsuppFits
+import Computational.Proofs.WordRAM.Compile.InlineBeConvOps
+import Computational.Proofs.WordRAM.Compile.InlineBlobEq
+import Computational.Proofs.WordRAM.Compile.InlineBv512Lit
+import Computational.Proofs.WordRAM.Compile.InlineBvXor
+import Computational.Proofs.WordRAM.Compile.InlineBytesAppend
+import Computational.Proofs.WordRAM.Compile.InlineBytesLt
+import Computational.Proofs.WordRAM.Compile.InlineBytesOps
+import Computational.Proofs.WordRAM.Compile.InlineCheckShortCt
+import Computational.Proofs.WordRAM.Compile.InlineConvOps
+import Computational.Proofs.WordRAM.Compile.InlineDeconvOps
+import Computational.Proofs.WordRAM.Compile.InlineFinVal
+import Computational.Proofs.WordRAM.Compile.InlineFixedLitOps
+import Computational.Proofs.WordRAM.Compile.InlineGhostStateSplit
+import Computational.Proofs.WordRAM.Compile.InlineKeyDeserOps
+import Computational.Proofs.WordRAM.Compile.InlineKeySerOps
+import Computational.Proofs.WordRAM.Compile.InlineLitOps
+import Computational.Proofs.WordRAM.Compile.InlineOps
+import Computational.Proofs.WordRAM.Compile.InlineParsePreKey
+import Computational.Proofs.WordRAM.Compile.InlinePartneredInner
+import Computational.Proofs.WordRAM.Compile.InlinePlainOps
+import Computational.Proofs.WordRAM.Compile.InlineScalarOps
+import Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse
+import Computational.Proofs.WordRAM.Compile.InlineSplitWhisperOps
+import Computational.Proofs.WordRAM.Compile.InlineSpqrAssemble
+import Computational.Proofs.WordRAM.Compile.InlineSpqrPreamble
+import Computational.Proofs.WordRAM.Compile.InlineSpqrStateJoin
+import Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit
+import Computational.Proofs.WordRAM.Compile.InlineTblBnd
+import Computational.Proofs.WordRAM.Compile.InlineVarintOps
+import Computational.Proofs.WordRAM.Compile.InlineWireInner
+import Computational.Proofs.WordRAM.Compile.InlineWordConvExtra
+import Computational.Proofs.WordRAM.Compile.InlineWordOps
+import Computational.Proofs.WordRAM.Compile.InlineWordOps2
+import Computational.Proofs.WordRAM.Compile.InlineWrapPreKey
+import Computational.Proofs.WordRAM.Compile.InlineWrapWhisper
+import Computational.Proofs.WordRAM.Compile.Interface
+import Computational.Proofs.WordRAM.Compile.LiftOpsOn
+import Computational.Proofs.WordRAM.Compile.LoopBaseExt
+import Computational.Proofs.WordRAM.Compile.MacroExt
+import Computational.Proofs.WordRAM.Compile.MacroWord.Nav
+import Computational.Proofs.WordRAM.Compile.MacroWord.Ser
+import Computational.Proofs.WordRAM.Compile.Phase
+import Computational.Proofs.WordRAM.Compile.QueryG
+import Computational.Proofs.WordRAM.Compile.ReSamp
+import Computational.Proofs.WordRAM.Compile.ReSampDist
+import Computational.Proofs.WordRAM.Compile.Simulation
+import Computational.Proofs.WordRAM.Compile.Spec
+import Computational.Proofs.WordRAM.Compile.StatefulChal
+import Computational.Proofs.WordRAM.Compile.Templates.ListMap
+import Computational.Proofs.WordRAM.Compile.Templates.ListSearch
+import Computational.Proofs.WordRAM.Compile.Templates.Scalar
+import Computational.Proofs.WordRAM.Compile.Transducer
+import Computational.Proofs.WordRAM.Compile.TwoStage
+import Computational.Proofs.WordRAM.Compile.UnifSampRand
+import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
+import Computational.Proofs.WordRAM.Compile.WireBridge
+import Computational.Proofs.WordRAM.DslBitCodecProofs
+import Computational.Proofs.WordRAM.DslWordCodecProofs
+import Computational.Proofs.WordRAM.Form1.AdvTransfer
+import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge
+import Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink
+import Computational.Proofs.WordRAM.Form1.QueryCapTransfer
+import Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
+import Computational.Proofs.WordRAM.Native.DesComb
+import Computational.Proofs.WordRAM.Native.DesCost
+import Computational.Proofs.WordRAM.Native.Layout
+import Computational.Proofs.WordRAM.Native.PqLay
+import Computational.Proofs.WordRAM.Native.SessAnsBridge
+import Computational.Proofs.WordRAM.Native.SessLay
+import Computational.Proofs.WordRAM.Native.SessLayPt
+import Computational.Proofs.WordRAM.Native.SessQuerySer
+import Computational.Proofs.WordRAM.Session.AbstractBridge
+import Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynFsCongr
+import Computational.Proofs.WordRAM.Session.ChainLink
+import Computational.Proofs.WordRAM.Session.ClassesInst
+import Computational.Proofs.WordRAM.Session.DynFsTransfer
+import Computational.Proofs.WordRAM.Session.DynIdBase
+import Computational.Proofs.WordRAM.Session.DynIdsCompile
+import Computational.Proofs.WordRAM.Session.DynIdsFsSim
+import Computational.Proofs.WordRAM.Session.ElimDynTransfer
+import Computational.Proofs.WordRAM.Session.DynSessionSlices
+import Computational.Proofs.WordRAM.Session.Fig8Compile
+import Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped
+import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
+import Computational.Proofs.WordRAM.Session.FsAssembly
+import Computational.Proofs.WordRAM.Session.FsCongrClose
+import Computational.Proofs.WordRAM.Session.FsCongrDsl
+import Computational.Proofs.WordRAM.Session.FsCongrInst
+import Computational.Proofs.WordRAM.Session.FsExtCode
+import Computational.Proofs.WordRAM.Session.FsIterSum
+import Computational.Proofs.WordRAM.Session.FsLiftCost
+import Computational.Proofs.WordRAM.Session.FsPhaseCodec
+import Computational.Proofs.WordRAM.Session.FsQueryCaps
+import Computational.Proofs.WordRAM.Session.FsReSamp
+import Computational.Proofs.WordRAM.Session.FsSim1Inst
+import Computational.Proofs.WordRAM.Session.FsSim2Base
+import Computational.Proofs.WordRAM.Session.FsSim2Inst
+import Computational.Proofs.WordRAM.Session.FsSim2Ops
+import Computational.Proofs.WordRAM.Session.FsSimBase
+import Computational.Proofs.WordRAM.Session.FsSimLWireBase
+import Computational.Proofs.WordRAM.Session.FsSimPubInst
+import Computational.Proofs.WordRAM.Session.FsSimPubXQ
+import Computational.Proofs.WordRAM.Session.FsSimPubXStep
+import Computational.Proofs.WordRAM.Session.FsSimSlotAeadOps
+import Computational.Proofs.WordRAM.Session.FsSimSlotBase
+import Computational.Proofs.WordRAM.Session.FsSimSlotOps
+import Computational.Proofs.WordRAM.Session.FsSimSlotStep
+import Computational.Proofs.WordRAM.Session.FsSimW
+import Computational.Proofs.WordRAM.Session.FsSliceInst
+import Computational.Proofs.WordRAM.Session.FsWireSurj
+import Computational.Proofs.WordRAM.Session.LiftCompile
+import Computational.Proofs.WordRAM.Session.LiftCompileJ
+import Computational.Proofs.WordRAM.Session.LiftCompilePad
+import Computational.Proofs.WordRAM.Session.LiftCompileSess2
+import Computational.Proofs.WordRAM.Session.LinkInst
+import Computational.Proofs.WordRAM.Session.LinkSlices
+import Computational.Proofs.WordRAM.Session.MapsCongr
+import Computational.Proofs.WordRAM.Session.NatFieldsFit
+import Computational.Proofs.WordRAM.Session.OuterDFCongrW
+import Computational.Proofs.WordRAM.Session.OuterDFSimBridge
+import Computational.Proofs.WordRAM.Session.PrependConstIds
+import Computational.Proofs.WordRAM.Session.SessLiftSOK
+import Computational.Proofs.WordRAM.Session.SessPresQueryFitProofs
+import Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs
+import Computational.Proofs.WordRAM.Session.SpkCompile
+import Computational.Proofs.WordRAM.Session.SpkExtCode
+import Computational.Proofs.WordRAM.Session.SpkLeakUSim
+import Computational.Proofs.WordRAM.Session.SpkOuterCoinRedOps
+import Computational.Proofs.WordRAM.Session.SpkOuterCoinSim
+import Computational.Proofs.WordRAM.Session.SpkSessOKLib
+import Computational.Proofs.WordRAM.Session.SpkSessQuery
+import Computational.Proofs.WordRAM.Session.WireBijIso
+import Computational.Proofs.WordRAM.Session.WireSurjIso
+import Computational.Proofs.WordRAM.Session.WireTransport
+import Mathlib.Data.Nat.Log
+
+/-!
+# Dynamic 2-Stage Coin FS Simulation & Congruence (`#35–#36`, Zero Residual) (`Session/DynFsCongrCoin2`)
+
+**Not trusted.** Unconditionally closes dynamic Word-RAM simulation (`FsAgreeW`) and Word-RAM
+congruence (`FsCongrW`) across all 9 FS reductions (`pubRed`, `prgRedZero`, `multiRed`,
+`slotSaltRed`, `lSaltRed`, `slotWireRed`, `lWireRed`, `prgRedAuth`, `multiRedAuth`) for the
+`(idA, idB)`-independent compiled bundle `dynFsCompiledReds` wrapped at `(idA, idB)` via
+`wrapFsRAMReds` and `dynFsMapsAt`, for arbitrary `lam : Pt` (including `lam = 0`) and with zero
+
+* **§1**: Local DSL/RAM simulation and congruence bridge helpers (`DynFsAdv1SimW`,
+  `dynFsAdv2_advEqW`, `dynFsCoin2_prgEq`, `DynRam*CongrOK`, `dynRam*CongrOK_of_*`).
+* **§2**: Concrete 1-stage dynamic FS simulation proofs (`#30–#34`: `pubRed`, `slotSaltRed`,
+  `lSaltRed`, `slotWireRed`, `lWireRed`).
+* **§3**: Concrete 2-stage dynamic FS phase-hole simulation proofs (`#35–#38`: `prgRedZero`,
+  `prgRedAuth`, `multiRed`, `multiRedAuth`) and combined `#39` core assembly.
+* **§4**: Real-hook Regime B (`Pt = BitVec 256, w = 192, n = 2 ^ 130, q = 2 ^ 30,
+  qep = 2 ^ 30 + 5, ℓ = 999999`, no `ramWireMax`) and Regime A (`Pt = BitVec 256, w = 64,
+  n = 2 ^ 20, q = 100, qep = 105`, universal `ℓ < 10 ^ 6` and `ℓ = 64`) satisfiability witnesses
+  FIRST (`0` new exported caps), followed by `wrapDynFs_congr_and_agree` and
+  `dynFs_congr_and_agree`.
+-/
+
+public section
+
+set_option autoImplicit false
+
+namespace Computational.Proofs.WordRAM.Session.DynFsCongrCoin2
+
+open Classical OracleComp OracleSpec
+open scoped ENNReal
+open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length encode_bool_length encode_unit_length lawfulBitCodec_bitVec lawfulBitCodec_bool lawfulBitCodec_list lawfulBitCodec_nat lawfulBitCodec_option lawfulBitCodec_prod lawfulBitCodec_unit lawfulBitCodec_vector)
+open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
+open Computational.Proofs.ReductionDsl.FsAtomicBounds (bits_le_qR_add_15 compCostBoundUB compCostBound_le_UB exprCostBoundUB exprWkTop1_size fsCostedRedsInst_bounds lHeaderExpr_size lSaltQC lSaltQueryMacro_cost_le lSaltSC lSaltSampMacro_cost_le saltOfSlotAdExpr_size signalEncodeSerOnlyExpr_size slotRedHandleC_cost_le slotSaltDecC_cost_le slotSaltEncC_cost_le slotSwQC slotSwQueryMacro_cost_le slotSwSC slotSwSampMacro_cost_le swOpCU swOpMacro_cost_le swOpMacro_size_le)
+open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsBoundedWitness fsCostedRedsInst fsLSaltRedAtomic fsLWireRedAtomic fsMultiRedAtomic fsMultiRedAuthAtomic fsPrgRedAuthAtomic fsPrgRedZeroAtomic fsPubRedAtomic fsSlotSaltRedAtomic fsSlotWireRedAtomic hybBaseTy hybOpMacro hybToDen lSaltMacroBundle lWireMacroBundle multiMacroBundle prgZeroMacroBundle pubMacroBundle slotSwMacroBundle swBaseTy swOpMacro)
+open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle castHandle castHandlePre castResume compCostBound compWkTop1 compWkTop1_eval compilePureComp compilePureComp_cost_le compilePureExpr compilePureRed compilePureTwoStageRed exprCostBound lpubOfV_lpubV mapPureCtx mapPureVar wireSignalHdrOfV_wireSignalHdrV)
+open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKDecExpr aeadKEncExpr aeadRDecExpr aeadREncExpr chainGenExpr clampedProtoSignalCodec env_get_succ env_get_zero eqFig8PubAdExpr eqLpubExpr eqPlainExpr eqSaltExpr eqSlotAdExpr eqWireSaltCtExpr eqWireSignalHdrExpr exprWkTop1 exprWkTop1_eval fitPlainExpr idKeyLitExpr lHeaderExpr lHeaderExpr_eval lIdsExpr lPubOfExpr lPubOfExpr_eval opPtEncPk opPure opPure_eval opSym opSym_eval optBytesEqExpr optPtEqExpr pkLitExpr saltOfSlotAdExpr sampleIdealComp sampleMsgKeyComp sampleU64Comp signalEncodeSerOnlyExpr toLEBytes8_length)
+open Computational.Proofs.ReductionDsl.MacroLift (dummyTwoStageRed guardTwoStageRed guardTwoStageRed_pos mapTy)
+open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR Comp.inlR_eval Iface.addRest OpQ OpQTbl RestQ SampQTbl TEmbed WireBij guardQ inlRed inlRed2_eval1 inlRed2_eval2 liftC liftC_cost_le_add liftE liftE_cost_le_add liftRed liftRed2 ovC ovE ovG postC qFree simulateQ_liftC_eval simulateQ_liftRed_eval withOpQ)
+open Computational.Proofs.ReductionDsl.OpQueryPad (coinEmb coinWireBij fsCov padCoinIface padIface padRestC padRestL sessDomIn)
+open Computational.Proofs.ReductionDsl.OpQuerySess (OpQTbl.none' OpQTbl.sum fsTbl noStbl ptEncTbl symIn symOut symOutInv symOutInv_symOut symOut_symOutInv symTbl)
+open Computational.Proofs.SpecLemmas.Reductions.Primitives.PRF.CostedTables (prfIface)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bitvec_len encode_bv8_list_len encode_list_len_le encode_nat_len_le encode_option_none_len encode_option_some_len encode_plain_len encode_prod_len encode_publicKey_len encode_salt32_len encode_serIds_len encode_sum_inl_len encode_sum_inr_len wireOtcca_shortAnsAt)
+open Computational.Proofs.WordRAM.Compile.CodeSize (compNodes exprNodes)
+open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps)
+open Computational.Proofs.WordRAM.Compile.CodeSizeFuel (Red2Ops)
+open Computational.Proofs.WordRAM.Compile.CodeSizeReq (ExtR ExtRC compReq_le_nodes)
+open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB ExtCodeC GenOKC compLen compReq compileComp)
+open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn QueriesIn.mono queriesIn_true)
+open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (ExprOps.mono)
+open Computational.Proofs.WordRAM.Compile.CompFitsVal (compFitsW_val)
+open Computational.Proofs.WordRAM.Compile.CompMFTable (compEMF compLitK compMFOpB compMFTbl compMFTbl_OK compMFTbl_bnd compSz loopBase_extR')
+open Computational.Proofs.WordRAM.Compile.CompXBExact (compXB_exactX exactX exprExtra_eq_exprWork)
+open Computational.Proofs.WordRAM.Compile.CompileCodec (CodecCode)
+open Computational.Proofs.WordRAM.Compile.CompileRed (DesSerOK RedCode compilePhase phaseOK_of_genOKC)
+open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
+open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries AnswersInSInvQ DesSerOKG GuardedQueriesWithin RedGenOK1 RedHolesRB WireQueriesWithin answersInSInvQ_comp_wireBridge compQFit compileRedB kernel_eq_phasesR_qIn phaseOKG_coup phaseOKG_of_genOKC run_eq_of_implA_q simulateQ_ansGuard_run_qinv wireEval_queriesWithin wireRedR_queriesWithin_qIn)
+open Computational.Proofs.WordRAM.Compile.CompileSim2 (AnswersInOpt RedGenOK TargetAnswersInSInvQ TargetQueriesWithin answersInOpt_comp_wireBridge compileRed2B coup_opt_of_implA runRAMHandleLoop_coupNQ run_simulateQ_tGuard support_simulateQ_opt_subset tGuard tGuard_elim_stateful)
+open Computational.Proofs.WordRAM.Compile.Compiled (coup_restrict_map)
+open Computational.Proofs.WordRAM.Compile.DynSites (SiteD dynX)
+open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra exprReq loopX)
+open Computational.Proofs.WordRAM.Compile.ExprCompileOn (ExtOKOn)
+open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode SampCode asmExtCodeC asmExtRC concreteCompMapCfmCode concreteCompMapCfmCode_R concreteCompMapCfmCode_ok)
+open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
+open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll gsupp_finite_of_ansFinite)
+open Computational.Proofs.WordRAM.Compile.GsuppFits (gsupp_bind_subset gsupp_pure_subset gsupp_query_inr_subset mem_gsupp_bind mem_gsupp_pure)
+open Computational.Proofs.WordRAM.Compile.InlineBlobEq (inlineE)
+open Computational.Proofs.WordRAM.Compile.InlineKeySerOps (encode_idKey_length encode_pk_length)
+open Computational.Proofs.WordRAM.Compile.InlineOps (InlineTbl)
+open Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl atomicSignalMsgParseTbl_bnd)
+open Computational.Proofs.WordRAM.Compile.InlineTblBnd (TblBnd withInlineE_extR withInlineE_opTableOKSize)
+open Computational.Proofs.WordRAM.Compile.InlineWordOps (encode_bytes_length)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW Repr ValFitsW ansGuard exprFitsW gsupp numRegs opFitsK regFp regHp wireBridge wireEval wireSpec)
+open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
+open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps compOps_inlR compOps_liftC compOps_renameM exprOps_renameM redQueriesIn_inlRed)
+open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono navCode)
+open Computational.Proofs.WordRAM.Compile.Phase (DesOK Hmax InOK InvN LayoutOK Repr_valFitsW regX)
+open Computational.Proofs.WordRAM.Compile.QueryG (regQ)
+open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn cost_reSampC queries_reSampC reSampC reSampI reSampR reSampR2 totalCost_reSampR totalCost_reSampR2 totalQueries_reSampR totalQueries_reSampR2)
+open Computational.Proofs.WordRAM.Compile.ReSampDist (CoinUnif DEqS eval_reSampC eval_reSampR)
+open Computational.Proofs.WordRAM.Compile.Simulation (Coup liftImpl optionT_bind_congr simulateQ_liftImpl simulateQ_wireRedR wireRedR)
+open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
+open Computational.Proofs.WordRAM.Compile.StatefulChal (answersIn_implA implA unguard unguard_compose)
+open Computational.Proofs.WordRAM.Compile.Transducer (phaseOK_coup)
+open Computational.Proofs.WordRAM.Compile.TwoStage (PreRel runRAMStage1Loop_inl runRAMStage1Loop_inr_succ runRAMStage1Loop_inr_zero runRAMStage1Loop_pure simulateQ_wireEval1 simulateQ_wireEval2 wireChDone wireEval2 wireRun1 wireRun1_inl wireRun1_inr_succ wireRun1_inr_zero wireRun1_pure)
+open Computational.Proofs.WordRAM.Compile.UnifSampRand (unifSampCodeR_XS)
+open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicBaseRand atomicSampR_deq)
+open Computational.Proofs.WordRAM.Compile.WireBridge (wireBridge_sound)
+open Computational.Proofs.WordRAM.DslBitCodecProofs (encodeList_const_length encode_vector_const_length lawfulBitCodec_bytes lawfulBitCodec_via)
+open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length_le)
+open Computational.Proofs.WordRAM.Form1.AdvTransfer (capChalS capQ_eq_self run_simulateQ_capQ)
+open Computational.Proofs.WordRAM.Form1.QueryCapTransfer (capChal simulateQ_capQ)
+open Computational.Proofs.WordRAM.Form1.SessionCodecsLawful (lawful_libsignalMsgPublicPart lawful_publicKey)
+open Computational.Proofs.WordRAM.Native.DesCost (layK ndesTD)
+open Computational.Proofs.WordRAM.Native.Layout (layEnc)
+open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
+open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl fsaeadPubCod_adm saltPrfCod_adm sessCodIn sessCodLay_layEnc sessCodTy slotOtccaCod_adm wireOtccaCod_adm)
+open Computational.Proofs.WordRAM.Native.SessLay (adm sLay sLay_layEnc)
+open Computational.Proofs.WordRAM.Native.SessLayPt (layNoNatTag_sLayPt ptBitsOf ptBitsOf_spec sLayPt sLayPt_layEnc sLayPt_layEnc_eq_sLay)
+open Computational.Proofs.WordRAM.Native.SessQuerySer (flatSer flatSer_bits flatSer_time_le flatTimeConst fsaeadPubChalSer fsaeadPubChalSer_bits_inr prefixedFlatSer_time_le regQ_ge13 sEnc_eq_aEnc saltPrfChalSer saltPrfChalSer_bits saltPrfChalSer_bits_inr sessDomSer slotOtccaChalSer slotOtccaChalSer_bits_inr symOpDomSer tyFlat tyFlat_noTbl valFitsW_of_layNoNatTag)
+open Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynFsCongr (coup_support_of_implA_q_local support_capChalS_of_queryBound_local support_capChal_of_queryBound_local liftC_advCls_comp_queryBound_local liftC_coinCls_comp_queryBound_local answersInSInvQ_fsCapChalS_adv2 answersInSInvQ_fsCapChal_coin2 guardedQueriesWithin_map_local eval_reSampC_probComp_local reSampR_totalQueries_le reSampR_totalCost_le reSampR2_totalCost_le prgRedZeroR_chDone_zero prgRedAuthR_chDone_zero multiRedR_chDone_zero multiRedAuthR_chDone_zero DynFsAdv1SimW DynFsAdv1SimW.advEqW dynFsAdv2_advEqW dynFsCoin2_prgEq DynRamAdv1CongrOK DynRamAdv2CongrOK DynRamCoin2CongrOK ramAdv1CongrOK_of_dyn ramAdv2CongrOK_of_dyn ramCoin2CongrOK_of_dyn dynRamAdv1CongrOK_of_sim fsTblAdv_pure_false fsTblCoin_pure_false tyInhabB tyDflt dUnitE comp_renameM_eval_gen_local)
+open Computational.Proofs.WordRAM.Session.ClassesInst (Classes.inter qbClasses)
+open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps fsDslMaps)
+open Computational.Proofs.WordRAM.Session.DynFsTransfer (compReq_elimDynPhases_fs_le costedRed_eval_of_phase_map countLIdsC desInit_dynOneStage dynLSaltRed_gen_sum dynMultiRedAuth_gen_sum dynMultiRed_gen_sum dynPrgRedAuth_gen_sum dynPrgRedZero_gen_sum dynSlotWireRed_gen_sum elimDynFinish1_transfer elimDynFinish2_transfer elimDynHandlePre_transfer elimDynHandle_transfer elimDynInit_transfer elimDynRed_handle elimDynResume_transfer hybMacroBundlesExt_niceIter lWire_handle_cDepth liftPadC liftPadC_elimDynFinish1_eval liftPadC_elimDynFinish2_eval liftPadC_elimDynHandlePre_eval liftPadC_elimDynHandle_eval liftPadC_elimDynInit_eval liftPadC_elimDynResume_eval niceIterC niceIterC_compilePureComp_of_srcNiceIter noLIdsC_hybBundleExt serInit_dynOneStage slotAndLSalt_noLIds_and_niceIter slotSalt_encDecArm_nodes srcNiceIterC srcNiceIterC_hybProgs toUnitInRed twoStageRed_run_of_phase_map)
+open Computational.Proofs.WordRAM.Session.DynIdBase (IdsT PureOpLift appendEnv botVar defaultIdKey defaultIdOf dynExtOps dynIdKeyE dynInTy dynLIds66E dynLIdsExpr dynPartyIdKeyE elimDynComp elimDynExpr elimDynRed elimDynRed2 instDynComp instDynComp_liftStaticC instDynComp_renameM instDynExpr instDynExpr_liftStaticE instDynExpr_renameM instDynRed instDynRed2 liftStaticC liftStaticE mapMidIds noLIdsC noLIdsE prependIdsRed pureOpLiftFs qFree_elimDynExpr_eq ren2 ren3 ren4 wkBotVar)
+open Computational.Proofs.WordRAM.Session.DynIdsCompile (dynFsPubRed valFitsW_idsT)
+open Computational.Proofs.WordRAM.Session.DynIdsFsSim (aeadKDecExprExt aeadKEncExprExt aeadRDecExprExt aeadREncExprExt dynFsLSaltRed dynFsLSaltRedExt dynFsLSaltRedExt_inst_fs dynFsLSaltRedR_ops dynFsLWireRed dynFsLWireRedExt dynFsLWireRedExt_inst_fs dynFsMultiRed dynFsMultiRedAuth dynFsMultiRedAuthExt dynFsMultiRedAuthExt_inst_fs dynFsMultiRedAuthR_ops dynFsMultiRedExt dynFsMultiRedExt_inst_fs dynFsMultiRedR_ops dynFsPrgRedAuth dynFsPrgRedAuthExt dynFsPrgRedAuthExt_inst_fs dynFsPrgRedAuthR_ops dynFsPrgRedZero dynFsPrgRedZeroExt dynFsPrgRedZeroExt_inst_fs dynFsPrgRedZeroR_ops dynFsSlotSaltRed dynFsSlotSaltRedExt dynFsSlotSaltRedExt_inst_fs dynFsSlotSaltRedR_ops dynFsSlotWireRed dynFsSlotWireRedExt dynFsSlotWireRedExt_inst_fs dynFsSlotWireRedR_ops fsLSaltRedAtomicExt fsLWireRedAtomicExt fsMultiRedAtomicExt fsMultiRedAuthAtomicExt fsPrgRedAuthAtomicExt fsPrgRedZeroAtomicExt fsSlotSaltRedAtomicExt fsSlotWireRedAtomicExt hybOpMacroExt hybOpsOf lSaltMacroBundleExt lWireMacroBundleExt liftStaticRed multiMacroBundleExt prgZeroMacroBundleExt slotSwMacroBundleExt swOpMacroExt swOpsOf)
+open Computational.Proofs.WordRAM.Session.DynIdsTransducers (dynFsCompileCodeInst dynFsCompiledReds dynFsPubCC dynFsSlotCC dynLWireRed_gen_session dynOneStageGameCodecCode dynPubRed_gen_session dynSlotSaltRed_gen_session wrapFsRAMReds wrap_dynFsCompiledReds_toMaps_eq)
+open Computational.Proofs.WordRAM.Session.DynSessionBounded (dynFsMapsAt wrapFsRAMReds_toMaps_eq_record)
+open Computational.Proofs.WordRAM.Session.ElimDynTransferBase (cDepth cDepth_inlR cDepth_renameM compFitsW_inlR_iff compFitsW_renameM_iff compNodes_inlR compNodes_renameM compQFit_inlR_iff compQFit_renameM_iff compReq_asm_le_cDepth cost_inlR eDepth eDepth_renameM exactX_inlR_eq exactX_le_of_compXB exactX_renameM_eq exprExtra_renameM_eq exprNodes_renameM gsupp_inlR_eq reSampC_elimDynComp reSampC_instDynComp reSampC_renameM unpadEC wireEval_renameM_eq)
+open Computational.Proofs.WordRAM.Session.ElimDynTransferEval (PureOpEmb cDepth_liftC_elimDynComp_le compQFit_liftC_elimDynComp_iff cost_liftC_elimDynComp_le maxLIdsC maxLIdsC_eq_zero_of_noLIds maxLIdsE maxLIdsE_eq_zero_of_noLIds pureOpEmbFs wireEval_liftC_elimDynComp_eq wireEval_liftE_elimDynExpr_eq)
+open Computational.Proofs.WordRAM.Session.ElimDynTransfer (compFitsW_liftC_elimDynComp exactX_liftC_elimDynComp_le exactX_liftE_elimDynExpr_le exprExtra_elimDynExpr_le lIdsRhsExtra)
+open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK compFitsW_renameM envHd envTl exprFitsW_renameM exprWork_renameM)
+open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsHdrAnsBack fsHdrOfQ fsHdrToQ)
+open Computational.Proofs.WordRAM.Session.FsAssembly (FsAdv1Code FsAdv2Code fsCovAdv fsCovCoin fsLiftRest1 fsLiftRest2 fsPadIface fsPadSurj fsTblAdv fsTblCoin)
+open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsCoinQC fsCompileCodeInst fsDst fsFB fsHB fsOtherTD fsOtherTS fsOtherXMax fsPrimAnsCap fsPubAnsCap fsPubCC fsPubTD fsPubTS fsPubXMax fsRatchet2StageRC fsRatchetPreBitTSer fsRatchetPreBitTSer_bits_inl fsRatchetPreBitTSer_bits_inr fsSlotAnsCap fsSlotCC fsWF_pub fsWF_slot fsWireAnsCap fsaeadPubQC saltPrfQC serNatOKP_of_nwTSerCode slotOtccaQC wireOtccaQC)
+open Computational.Proofs.WordRAM.Session.FsCongrClose (FsAdv2PhaseSimRW FsCoin2PhaseSimRW FsPhaseSimRW FsPhaseSimResidual FsRemainingSimRW FsRemainingSimResidual fsSliceOfPhaseSim fsSliceOfRemainingSim fs_slice_congrW_of_phaseSim)
+open Computational.Proofs.WordRAM.Session.FsCongrDsl (congr_fs_dsl_session lSaltRed_dslRedWFit lWireRed_dslRedWFit multiRedAuth_dsl2StepWF multiRed_dsl2StepWF prgRedAuth_dsl2CoinStepWF prgRedZero_dsl2CoinStepWF pubRed_dslRedWFit ramAdv2CongrOK_of_phaseHoles ramCoin2CongrOK_of_phaseHoles slotSaltRed_dslRedWFit slotWireRed_dslRedWFit)
+open Computational.Proofs.WordRAM.Session.FsCongrInst (Dsl2CoinStepWF Dsl2StepWF FsRamCongrHoles RamAdv1CongrAt RamAdv2CongrAt RamCoin2CongrAt congr_fs_ram_of_holes costedRed_advEqW_of_stepWF fsWF_pub_default fsWF_pub_of_len_nat fsWF_slot_default fsWF_slot_of_len natLeavesLt_mono ramAdv1CongrOK_advEqW ramAdv1CongrOK_of_instSimRW ramAdv2CongrOK_advEqW ramCoin2CongrOK_prgEq sharedWF_fs_default sharedWF_fs_of_len_nat twoStageRed_advEqW_of_stepWF twoStageRed_prgEq_of_stepWF valFitsW_of_sLay_fits)
+open Computational.Proofs.WordRAM.Session.FsExtCode (compOps_compilePureComp compOps_reSampC fsAdvSampCode fsAdvSampCode_R fsAdvSampCode_ok35 fsCoinSampCode fsCoinSampCode_ok35 fsEMF fsEMF0 fsEMF0_extR fsEMF0_opTableOKSize fsOpB fsOpB0 fsPreOpB fsPreOpB0 fsPureOpB lSaltRedR_ops lWireAd66 multiRedAuthR_ops multiRedR_ops prgRedAuthR_ops prgRedZeroR_ops sumInl_extR)
+open Computational.Proofs.WordRAM.Session.FsIterSum (CompXBSum NatCodecHoles2RBTSum NatCodecHolesRBSum RedGenOK1Sum RedGenOKSum compXBSum_sampleIdealBlocksC envRen iterSum lSaltRed_gen_sum_session multiRedAuth_gen_sum_session multiRed_gen_sum_session prgRedAuth_gen_sum_session prgRedZero_gen_sum_session sampleIdealBlocksC sampleIdealBlocksC_gsupp_len sampleIdealBlocksC_iterM_len slotWireRed_gen_sum_session sumInl_gen2_of_asmOn_ops_sum sumInl_gen_of_asmOn_ops_sum)
+open Computational.Proofs.WordRAM.Session.FsLiftCost (cleanC liftC_compilePureComp_cost_le5 loopFreeE noOpE ovE_le_nine_mul_size postC_fsTbl pubRed_hcost)
+open Computational.Proofs.WordRAM.Session.FsPhaseCodec (TSerI assoc6Val assoc6Val_fsPubQLOfQ assoc6Val_fsRatchetQLOfQ flatNSer flatNSer_bits fsCrOptTSer fsPubQL fsPubQLOfQ fsPubQL_adm fsPubQL_layEnc fsPubRTSer fsPubRTSer_bits_arm0 fsPubRTSer_bits_arm1 fsPubRTSer_bits_arm2 fsPubRTSer_bits_arm3 fsRatchetQL fsRatchetQLOfQ fsRatchetQL_adm fsRatchetQL_layEnc fsRatchetRTSer fsRecvStTSer listTimeSum nwTSerCode nwTSerCode_length ofNSerI oneStageGameCodecCode phaseDesAssoc6Code phaseDesAssoc6Code_length phaseDesAssoc6Len phaseDesCode phaseDesCode_length phaseDesLen singlePhaseCodecCode slotQ_adm slotQ_layEnc slotRTSer slotRTSer_bits_inl slotRTSer_bits_inr tserList tserOpt tserProd tserUntaggedSum)
+open Computational.Proofs.WordRAM.Session.FsQueryCaps (fsTblAdv_advCls0_false fsTblAdv_one_le_cost fsTblCoin_one_le_cost liftC_queries_base_eq liftC_queries_op_le_cost liftRed2_advCls_queryBound liftRed2_coinCls_queryBound liftRed_advCls_queryBound wBase wOp)
+open Computational.Proofs.WordRAM.Session.FsReSamp (FsCoin2CodeR FsCompileCodeR coinOnlyBaseIfaceR compileFsRAMRedsR evalTwoStage1_reSampR2 evalTwoStage1_reSampR2_coin fsCoinBijR fsCoinPadIfaceR fsLiftCoin2R fsSampFn fsaeadPubTargetIfaceR fsaeadPubWireSurjR liftC_reSampC_cost saltPrfTargetIfaceR saltPrfWireSurjR slotOtccaTargetIfaceR slotOtccaWireSurjR wireOtccaSurjR wireOtccaTargetIfaceR)
+open Computational.Proofs.WordRAM.Session.FsSim1Inst (compNodes_reSampC' compQFit_of_queriesIn desFin_oneStage desInit_oneStage desStep_pub encode_vec8_length fsClass_unpack fsCovPrimAns_dflt fsCovPrimAns_simAdv fsDelta fsG_range_lawful gsuppFiniteAll_of_padA hmax_fs_fits inOK_of_len_le_slot lPubOfExpr_fits_and_x nativeWire_decodeOut pubHandle_nodes serFin_oneStage serInit_oneStage slotClass_unpack valFitsW_fsPubQenc)
+open Computational.Proofs.WordRAM.Session.FsSim2Base (PubQIn RatchetSizeOK RatchetTagMatch allGameQueries_pubQIn allTargetQueries_fsLiftCoin2R_isLeft allTargetQueries_fsLiftRest2_isLeft compFitsW_reSampC_iff compQFit_inlR_isLeft compXBSum_le_dynX_of_fsOpB compXB_le_dynX_of_fsOpB cost_inlR_liftC_reSampC exprWork_of_noOpE fits_hmax_fsRatchetDelta fits_of_lt_2pow64 fsCoinPadA_coinDflt fsCoinPadA_simCoin fsCovPrimCode_aes256CbcDec_le fsCovPrimCode_aes256CbcEnc_le fsCovPrimCode_ptEnc_le fsCovPrimCode_signalMsgEncode_le fsCovPrimCode_signalMsgVerifyMac_le fsQ_lt_pow31 fsRatchetDelta fsRatchetPreBitTSer_tS_ok fsRatchetRTSer_decR_eq fsRatchetRTSer_decR_inl_none fsRatchetRTSer_tS_ok fsSiteD fsSlotPadA_advDflt fsSlotPadA_chal fsSlotPadA_simAdv gsuppFiniteAll_fsCoinPadA gsuppFiniteAll_fsSlotPadA gsupp_reSampC_eq inOK_fsHB_of_le liftE_of_qFree liftE_renameM_eq multiRedAuth_phase_costs multiRedAuth_phase_req multiRed_phase_costs multiRed_phase_req prgRedAuth_phase_costs prgRedAuth_phase_req prgRedZero_phase_costs prgRedZero_phase_req pubQueryFit_encode_le qFree_of_noOpE redHoles2NYBT_fsRatchet redHoles2NYBT_fsRatchet_dyn slotOtccaQC_enc_le slotToHybridHopIndex_le_bound wireEval_renameM)
+open Computational.Proofs.WordRAM.Session.FsSim2Inst (HOps0 coin2_lift_phases HSig0 HybHsOK HybPrePost HybReach1 HybReach2 HybReachP HybSlotOK HybStT coinSampleIdeal_ok coinSampleIdeal_sum hybChDoneC_ok hybCompOK hybFinishAuthC_ok hybFinishC_ok hybGsupp hybHandlePostC_ok hybHandlePreC_compXBSum hybHandlePreC_ok hybResumeC_ok hyb_reachOK2QYT mkHybMacroBundle multiInit_ok otSpecialDecC_ok otSpecialEncC_ok otSpecialEncC_sum prgInit_ok prgQueryM prgQueryOps prgSampL prgSampOps slotQueryM slotQueryOps slotSampL slotSampOps slotSampleIdeal_ok slotSampleIdeal_sum valFitsW_qenc_of_pubQIn)
+open Computational.Proofs.WordRAM.Session.FsSim2Ops (Fig8PubAdBound Fs2LiftKit SlotAdBound WireSaltCtBound bindSumBound coinLiftKit compXBSum_bind_of_finite eqWireSaltCtExpr_ok fig8PubAdBound_mono fig8PubAdBound_of_enc_len fits_bytes_of_len fsSiteOpX inlR_renameM pubQIn_challenge pubQIn_deliver pubQIn_inject pubQIn_transmit qFree_renameM sessOK_caseOpt_max sessOK_caseSum_max sessOK_drop2_top sessOK_ite_max sessOK_wk1 sessOK_wkTop1 slotAdBound_of_pub_enc_len slotLiftKit slotLiftKit_queryDec_ok slotLiftKit_queryEnc_ok valFitsW_bv256 valFitsW_plain wireSaltCtBound_24_imp_slotEnc wireSaltCtBound_mono wireSaltCtBound_slotEnc_ser_le wkTop1Ren)
+open Computational.Proofs.WordRAM.Session.FsSimBase (blockAt_rc2_cd_des blockAt_rc2_cd_ser blockAt_rc2_fin_des blockAt_rc2_fin_ser blockAt_rc2_init_des blockAt_rc2_init_ser blockAt_rc2_post_des blockAt_rc2_post_ser blockAt_rc2_pre_des blockAt_rc2_pre_ser blockAt_rc2_res_des blockAt_rc2_res_ser coinDomCodecR coinPairCodecR flatDesConst fsCoinPadA fsCoinQC_ok fsCovPrimAns fsEMF0_extOKOn_false fsEMF_extOKOn_false fsPubPadA fsPure_extOK35 fsSaltPadA fsSlotPadA fsWirePadA fsaeadPub_ans_layEnc padDomCodec padPairCodec phaseDesAssoc6Code_desOK_flat phaseDesCode_desOK_flat redQueriesIn2_liftRestRed2_isLeft redQueriesIn_liftRestRed_isLeft saltPrfQC_ok saltPrf_ans_layEnc slotOtccaQC_ok slotOtcca_ans_layEnc valFitsW_of_fsPubPadA valFitsW_of_fsSaltPadA valFitsW_of_fsSlotPadA valFitsW_of_fsWirePadA wireOtcca_ans_layEnc)
+open Computational.Proofs.WordRAM.Session.FsSimLWireBase (LWireOK bv256Eq_opX_le bytesEq32_opX_le bytesLit66_opX_le encode_ids_len encode_pub_parts_le encode_signalHeader_len encode_slotAd_pub_le fitPlain_opX_le fits_fsQ fits_of_le_pow32 fsCov_ptEnc_XQ_le lWireQ lWireReach lWire_finish_cost lWire_finish_nodes lWire_handle_cost lWire_handle_nodes lWire_init_cost lWire_init_nodes lWire_ioW_fits loopX_le_mul pbytesLit32_opX_le pkEq_opX_le pkOfPbytes_opX_le qFree_renameM_eq serStep_slot_inl serStep_slot_inr u32Eq_opX_le u32OfNat_opX_le u8Eq_opX_le u8Lit_opX_le valFitsW_bytes_fixed valFitsW_pk valFitsW_u32 valFitsW_u8 valFitsW_wireSaltList wireGameFit_dec_len wireGameFit_enc_len wireQC_XQ_dec_le wireQC_XQ_enc_le)
+open Computational.Proofs.WordRAM.Session.FsSimPubInst (pubRed_instSimRW pub_fitsStep pub_serStep)
+open Computational.Proofs.WordRAM.Session.FsSimPubXStep (advDflt_congr_heq lPubOfExpr_renameM pubHandle_cost pub_xStep qFree_lPubOfExpr)
+open Computational.Proofs.WordRAM.Session.FsSimSlotAeadOps (slotLiftE_lHeaderExpr_ok slotLiftE_signalMsgEncode)
+open Computational.Proofs.WordRAM.Session.FsSimSlotBase (SlotRespOK compNodes_liftE_le_of_post desStep_slot exactX_le_dynX_slot fits_of_lt_2p64 fits_opFitsK_of_headroom fsEMF_extR7 fsTbl_postE_nodes layoutOK_of_compReq_le serStep_slot_of_respOK slotE slotEC slotEC_extRC7 slotEC_sampX_eq slotE_opX_le slotLiftC slotLiftE slotPadA_gsuppFinite slotPadI slotQueryFit_dec_bound slotQueryFit_dec_sum_bound slotQueryFit_enc_bound slotSiteD slotToHybridHopIndex_le valFitsW_bv128 valFitsW_slotQenc valFitsW_u64)
+open Computational.Proofs.WordRAM.Session.FsSimSlotOps (idKeyLitExpr_ok qFree_idKeyLitExpr qFree_pkLitExpr qFree_saltOfSlotAdExpr slotLiftE_letE_eq slotLiftE_pair slotLiftE_renameM slotLiftE_ret_of_qFree)
+open Computational.Proofs.WordRAM.Session.FsSimSlotStep (SaltSlotOK SlotSaltReach SlotWireReach chalBound_some_of_enc enc_opt_len_le_of_wireSaltCtBound ostAT qFree_compile_eqChalSomeE qFree_compile_eqSaltE qFree_compile_isSlotChalSaltE qFree_compile_saltOfE saltSlotOK_mono saltSlotStAT sessOK_of_eq slotCompileC slotCompileE slotLiftCOpq slotLiftC_bind_eq slotLiftC_caseOpt_qFree slotLiftC_caseSum_qFree slotLiftC_compWkTop1 slotLiftC_ite_qFree slotLiftC_querySlotEncC_ok slotLiftC_ret_eq slotLiftC_slotKeyOfC_ok slotLiftC_slotRedDecC_ok slotLiftC_slotSaltDecC_ok slotLiftC_slotSaltEncC_false_ok slotLiftC_slotSaltInitC_ok slotSaltRed_dynX_le_fsOtherXMax slotSaltRed_handle_sessOK)
+open Computational.Proofs.WordRAM.Session.FsSimW (AllTargetQueries multiRedAuthR_handlePost_zero multiRedR_handlePost_zero prgRedAuthR_handlePost_zero prgRedZeroR_handlePost_zero FsInstAdv1SimRW FsInstAdv2SimRW FsInstCoin2SimRW FsInstSimRW ReachOK2QYT RedHoles2NYBT RedHolesRBG compileRed2B_bind_eq_optNYT compileRedB_eval_eqR_stateful_q_gen encAnsPred targetQueriesWithin_tGuard_of_all)
+open Computational.Proofs.WordRAM.Session.FsSliceInst (FsCongrResidual FsSimResidual fits_fsPrimAnsCap fits_fsPubAnsCap fits_fsSlotAnsCap fits_fsWireAnsCap fsSliceOfResidual lSaltRed_gen_session lWireRed_gen_session pubRed_gen_session slotSaltRed_gen_session slotWireRed_gen_session)
+open Computational.Proofs.WordRAM.Session.FsWireSurj (coinOnlyBaseIface_fwdU fsaeadPubTargetIface_fwdU fsaeadPubWireBij saltPrfTargetIface_fwdU saltPrfWireBij slotAdOfV_slotAdV slotOtccaTargetIface_fwdU slotOtccaWireBij wireOtccaSurj wireOtccaTargetIface_fwdU wireSaltCtOfV_wireSaltCtV)
+open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT wireBridgeT_toQueryImpl)
+open Computational.Proofs.WordRAM.Session.LiftCompileJ (compileJ_eval_wire liftRestRed liftRestRed2 liftRestRed_eval)
+open Computational.Proofs.WordRAM.Session.LiftCompilePad (ansOK_fsTbl_simAdv ansOK_fsTbl_simCoin coin_bridgeCompat padWireSurj pad_bridgeCompat)
+open Computational.Proofs.WordRAM.Session.LiftCompileSess2 (simulateQ_liftRestRed2_run)
+open Computational.Proofs.WordRAM.Session.LinkInst (natFitClasses pos_of_ramWordWindow sessionClasses)
+open Computational.Proofs.WordRAM.Session.LinkSlices (FsSlice NatLeavesLt OuterDFCongrW fsAnsCap fsQueryFit queryFitClasses sessQueryMaxFs sessQueryMaxPub sessQueryMaxSlot sessQueryMaxSlot_fits_headroom48 sessSendMaxFs sessSendMaxPub sessSendMaxSlot sessionClassesAbs sharedWF_fs slotQueryFit)
+open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEq AdvEqW Classes FsAgreeW FsCongrW ImplWFit PrgEq WFits advCoin advEqW_true_iff wireGameFit)
+open Computational.Proofs.WordRAM.Session.NatFieldsFit (Ty.NatLeavesFit natFieldsFit)
+open Computational.Proofs.WordRAM.Session.OuterDFCongrW (DslRedWFit)
+open Computational.Proofs.WordRAM.Session.PrependConstIds (encode_idKeyPair_length prependConstIds)
+open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_pbytes_length dynX_bind_le)
+open Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs (encode_lPubOf_le_encode_lct)
+open Computational.Proofs.WordRAM.Session.SpkExtCode (NatCodecHolesRB SerNatOKP blockAt_finN_des blockAt_finN_ser blockAt_initN_des blockAt_initN_ser blockAt_stepN_des blockAt_stepN_ser nativeRC sessionRAMTimeMax_fits_headroom)
+open Computational.Proofs.WordRAM.Session.SpkLeakUSim (allGameQueries_true)
+open Computational.Proofs.WordRAM.Session.SpkSessOKLib (liftC_renameM_eq)
+open Computational.Proofs.WordRAM.Session.SpkSessQuery (compNodes_liftC_le)
+open Computational.Proofs.WordRAM.Session.WireBijIso (WireIso.ofBij)
+open Computational.Proofs.WordRAM.Session.WireSurjIso (WireIso.ofSurj WireSurj)
+open Computational.Proofs.WordRAM.Session.WireTransport (eval1_transport eval2_transport evalRAMPhase_transport)
+open _root_.CryptoGames (Party)
+open _root_.CryptoGames.AEAD.Costed (lctTy saltRedIface saltWireOps saltWireSig slotAdTy slotOtccaIface wireTagTy)
+open _root_.CryptoGames.CBC (Plain nBlocks)
+open _root_.CryptoGames.CKA (DHFun)
+open _root_.CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState ReceiveResult)
+open _root_.CryptoGames.FSAEAD.Costed (FSort fsSig fsStateSampleSort pubHandle pubRedProg ratchetCodec ratchetQ ratchetR withPubE)
+open _root_.CryptoGames.FSAEAD.Thm5 (isLookaheadHop slotToHybridHopIndex)
+open _root_.CryptoGames.FSAEAD.Thm5.Costed (anyInTransitBody anyInTransitE anyUncompInTransitBody anyUncompInTransitE appendKcE beqBoolE callC callE chainFromBody chainFromC chainTy challengeBody challsContainsBody challsContainsE corruptReceiverDBody corruptReceiverResumeBody corruptSenderBody decIdxBody deliverBody encIdxBody findInTransitBody findInTransitE flagsTy genStepKcBody genUpToBody genUpToC hsB hsChalls hsCorrAt hsCorrKey hsEnded hsInTransit hsKeysT hsLastSent hsLf hsNKeys hsRecvIdx hsSkipped hsTy hsWin hybChDoneC hybFinishAuthC hybFinishC hybHandlePostC hybHandlePreC hybResumeC initHSE injectBody isCompromisedBody isCompromisedE kcTy maxNatE metaTy mkHS multiRedAuthProg multiRedProg otSpecialDecC otSpecialEncC prependNewSkippedBody prgGenE prgRedAuthProg prgRedZeroProg recAd recCt recIdx recMatchesE recMsg recTy receiveBody removeFromTransitBody removeFromTransitE revealBody senderKeyBody skippedContainsE skippedRemoveBody skippedRemoveE slotTy stTy transTy transmitBody withKcE withSkippedE)
+open _root_.CryptoGames.HKDF (DerivedMessageKeys)
+open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey SignalHeader SignalMessage aesCbcDecrypt aesCbcEncrypt computeMac currentVersion macLength maxForwardJumps serializeContent)
+open _root_.CryptoGames.OTCCA.Costed (OtccaOp idealSamplers otccaIface otccaOps)
+open _root_.CryptoGames.PRG.Costed (prgIface prgOps)
+open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart dummyKey lAeadR lChainPRG lHeader lIdeal lIds lPubOf lWire)
+open _root_.CryptoGames.Ratchet.LibsignalInst.Costed (chalOptTy chalPairTy decKE emptySaltSlotStE encKE eqADE eqBoolE eqCE eqChalSomeE eqSaltE isSlotChalSaltE isSomeE lSaltDecC lSaltEncC lSaltFinishC lSaltInitC lSaltRedProg lWireDecC lWireEncC lWireFinishC lWireRedProg leE orE otImplDecC otImplEncC querySaltPrfC querySlotDecC querySlotEncC saltOfE saltRedStTy saltSlotStTy sampleSaltBoolC sampleSaltIdealC sampleSlotIdealC sampleSlotMsgKeyC sampleSlotSeedC slotKeyOfC slotRedDecC slotRedEncC slotRedHandleC slotReplyTy slotSaltDecC slotSaltEncC slotSaltInitC slotSaltRedProg slotWireRedProg)
+open _root_.CryptoGames.SM.Construction (Header)
+open _root_.CryptoVerification.E2E (Bytes FsMaps FsPubAdv SlotAdv fsRatchetCostBudgetN idsOf ratchetCostBudgetN ratchetFsAdapterBudgetN spkHopBudgetN spkLeakRedUBudgetN v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_fs vecU8)
+open _root_.CryptoVerification.E2E.Abstract (wireAnsBudget)
+open _root_.CryptoVerification.E2E.RAM (Fig8DFG Fig8G FsG FsPubG SaltPrfG SessPrimArgs SlotG WireG advCls advDflt advWire advWire2 coinCls coinDflt coinWire2 fsQ gameOf runAdv runAdv2 runCoin2 sessionRAMTimeMax sessionWireMin)
+open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
+open _root_.CryptoVerification.LibsignalSession (FsAdv FsCostedReds LCt evalTwoStage1 fsSlotCount)
+open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem)
+open _root_.MainSecurity (BitCodec Fits GameWireCodec LawfulBitCodec OracleRAMTransducer OracleRangeCodec RAMMacros RAMProgram RAMSnapshot RAMTransducerMid RAMWidthOK RAMWordWindow ShortAnsAt TransducerWireSpec TwoStageRAMTransducer TwoStageWireSpec WireCodec capDec capQ evalRAMPhase nativeWire packBits runRAMHandleLoop runRAMStage1Loop stepFuel unifBridge)
+open _root_.MainSecurity.RAMBound (nativeGameCodec)
+open _root_.ReductionDsl (AtomicBaseUnif AtomicPureOp AtomicSort AtomicSymOp B BV128 BV256 Comp CostedReduction Env Expr FSAEADTag GameCodec IdKey Iface Mid OTCCATag Ops PK PlainT PtT Sig TwoStageCostedReduction Ty U32 U64 U8 UniformSamplerTag Var atomicFsOps atomicPureOps atomicSig bits coinOnlyBaseIface derivedMsgKeysT fig8HdrT fig8PubAdOfV fig8PubAdT fig8PubAdV fitBytesN fsRecvStOfV fsRecvStT fsRecvStV fsRrDec fsRrT fsSendStOfV fsSendStT fsSendStV fsaeadHeaderIface fsaeadPubCodec fsaeadPubTargetIface fsaeadRatchetCodec handlerImpl iterM lctOfV lctT lctV liftRen lpubOfV lpubT lpubV runFuel salt32OfV salt32V saltPrfTargetIface signalParsedT slotAdOfV slotAdT slotAdV slotOtccaCodec slotOtccaTargetIface toLEBytes unifSamplers wireOtccaTargetIface wireSaltCtOfV wireSaltCtT wireSaltCtV wireSignalHdrOfV wireSignalHdrT wireSignalHdrV)
+open _root_.SessionPrim (SessOp SessPrimQuery instBitCodecSessCod instInhabitedSessCod sessPrimImpl sessPrimSpec symEval)
+
+
+/-! ## §1. Local DSL & Word-RAM Simulation and Congruence Bridges -/
+
+private theorem dynRamCoin2CongrOK_of_phaseHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {P : SessPrimArgs ℓ Pt} {κ : Type}
+    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)]
+    {WF_in : ∀ t : G.Domain, G.Range t → Prop}
+    {Q_in Q_dsl : G.Domain → Prop}
+    {g : GameWireCodec G} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {K_in : OracleComp (unifSpec + G) Bool → Prop}
+    {idA idB : IdentityKey} {w : ℕ} {hw : 0 < w} {qF cc : ℕ}
+    {cd : FsCoin2CodeR ℓ Pt P.C P.encT w hw}
+    {RD : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) (coinOnlyBaseIface ℓ Pt) G Cd
+      (dynInTy (.prod BV256 BV256)) .unit .bool .unit .unit .bool}
+    {RS : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) (coinOnlyBaseIface ℓ Pt) G Cd
+      (.prod BV256 BV256) .unit .bool .unit .unit .bool}
+    (hπ : RD.π = RS.π)
+    (proj : RS.σ.denote → RD.σ.denote)
+    (hInitEv : ∀ rc,
+      (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).init.eval
+        (.cons ((idA, idB), rc) .nil) =
+      (fun p => (p.1, proj p.2)) <$>
+        (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RS)).init.eval
+          (.cons rc .nil))
+    (hPreEv : ∀ s qv,
+      (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).handlePre.eval
+        (.cons (proj s) (.cons qv .nil)) =
+      (fun o : (Cd.R.denote × RS.σ.denote) ⊕ (Unit × RS.π.denote × RS.σ.denote) =>
+        match o with
+        | .inl (r, s') => .inl (r, proj s')
+        | .inr (c, pv, s') => .inr (c, hπ ▸ pv, proj s')) <$>
+        (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RS)).handlePre.eval
+          (.cons s (.cons qv .nil)))
+    (hResEv : ∀ s (pv : RS.π.denote) y,
+      (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).resume.eval
+        (.cons (proj s) (.cons (hπ ▸ pv) (.cons y .nil))) =
+      (fun p => (p.1, proj p.2)) <$>
+        (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RS)).resume.eval
+          (.cons s (.cons pv (.cons y .nil))))
+    (hPostEv : ∀ s qv,
+      (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).handlePost.eval
+        (.cons (proj s) (.cons qv .nil)) =
+      (fun p => (p.1, proj p.2)) <$>
+        (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RS)).handlePost.eval
+          (.cons s (.cons qv .nil)))
+    (hB : 28 ≤ cd.B) (hwB : 23 * w + 30 ≤ 128 * cd.B)
+    (hSim : ∀ rc : BitVec 256 × BitVec 256,
+      ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
+        (A : AnsPred (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw))
+        (Q : ∀ g' : (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).Tag,
+          ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).dom g').denote → Prop)
+        (Inv1 Inv2 : ℕ → RAMSnapshot numRegs →
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).σ.denote → Prop)
+        (InvP : G.Domain → RAMSnapshot numRegs →
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).π.denote →
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).σ.denote → Prop)
+        (Reach1 Reach2 : ℕ →
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).σ.denote → Prop)
+        (ReachP : G.Domain →
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).π.denote →
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).σ.denote → Prop),
+        @FsSimW.RedHoles2NYBT _ _ _ _ (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw) _ G Cd
+          (dynInTy (.prod BV256 BV256)) .unit .bool .unit .unit .bool
+          (fsCoinBijR ℓ Pt P.C P.encT w hw).domCodec
+          (fsCoinBijR ℓ Pt P.C P.encT w hw).pairCodec
+          cd.B w RAMMacros.none enc A Q_in (fun _ => True) cd.E cd.EC
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)) cd.rc
+          ((coinWire2 ℓ Pt g ((defaultIdKey, defaultIdKey), rc) ()).withBridges
+            (wireBridgeT (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw))
+            (wireBridgeT (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw)))
+          Inv1 Inv2 InvP Reach1 Reach2 ReachP qF qF ((idA, idB), rc) ∧
+        compQFit A Q (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).init
+          (.cons ((idA, idB), rc) .nil) ∧
+        (∀ n t s, Q_in t → n < qF → Reach1 (n + 1) s →
+          compQFit A Q
+            (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).handlePre
+            (.cons s (.cons (Cd.qenc t) .nil))) ∧
+        (∀ t pv s y, Q_in t → ReachP t pv s →
+          compQFit A Q
+            (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).resume
+            (.cons s (.cons pv (.cons y .nil)))) ∧
+        (∀ n t s, Q_in t → n < qF → Reach2 (n + 1) s →
+          compQFit A Q
+            (fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) RD)).handlePost
+            (.cons s (.cons (Cd.qenc t) .nil))) ∧
+        (∀ g' x', Q g' x' →
+          A g' x' ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).dec g' x'
+            (coinDflt ℓ Pt ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x')))) ∧
+        (∀ g' x', Q g' x' →
+          ∀ u ∈ support (P.simCoin ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x')),
+            A g' x' ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).dec g' x' u)))
+    (hKIn : ∀ X, K_in X → AllGameQueries Q_in X)
+    (hKDsl : ∀ X, K_in X → AllGameQueries Q_dsl X)
+    (hStepR : ∀ rc : BitVec 256 × BitVec 256, FsCongrInst.Dsl2CoinStepWF WF_in Q_dsl qF rc RS)
+    (hPost0 : ∀ wt',
+      (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+        (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+        (reSampC (fsSampFn ℓ Pt w hw) RS.handlePost)).queries wt' (fun _ => 0) = 0)
+    (hcc : RS.totalCost qF ≤ cc) :
+    ∃ Q_ram : G.Domain → Prop,
+      (∀ X, K_in X → AllGameQueries Q_ram X) ∧
+      ∀ rc : BitVec 256 × BitVec 256,
+        DynRamCoin2CongrOK P WF_in Q_ram g idA idB rc w qF cc
+          (cd.compile ℓ Pt P.C P.encT (reSampR2 (fsSampFn ℓ Pt w hw) RD)) := by
+  let Jc := fsCoinPadIfaceR ℓ Pt P.C P.encT w hw
+  let _ := (fsCoinBijR ℓ Pt P.C P.encT w hw).domCodec
+  let _ := (fsCoinBijR ℓ Pt P.C P.encT w hw).pairCodec
+  refine ⟨fun t => Q_in t ∧ Q_dsl t, fun X hX => FsSim1Inst.allGameQueries_and (hKIn X hX) (hKDsl X hX), ?_⟩
+  intro rc
+  obtain ⟨enc, A, Q, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hh, hQi, hQpre, hQres,
+    hQpost, hdflt, himpl⟩ := hSim rc
+  obtain ⟨SInv1, SInv2, hSInit, hSPre, hSPost⟩ := (hStepR rc).step_fit
+  let f := fsSampFn ℓ Pt w hw
+  have hf : ∀ s x, f s x =ᵈ (coinOnlyBaseIface ℓ Pt).smp.samp s x := atomicSampR_deq w hw
+  have hIU := FsWireSurj.coinOnlyBaseIface_fwdU ℓ Pt
+  let RD_lift : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) Jc G Cd (dynInTy (.prod BV256 BV256)) .unit .bool .unit .unit .bool := fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 f RD)
+  let RS_lift := fsLiftCoin2R ℓ Pt P.C P.encT w hw (reSampR2 f RS)
+  let dRC : (IdentityKey × IdentityKey) × (BitVec 256 × BitVec 256) :=
+    ((defaultIdKey, defaultIdKey), rc)
+  let xRC : (dynInTy (ℓ := ℓ) (Pt := Pt) (.prod BV256 BV256)).denote := ((idA, idB), rc)
+  let wt := coinWire2 ℓ Pt g dRC ()
+  let ws := wt.withBridges (wireBridgeT Jc) (wireBridgeT Jc)
+  let e := Computational.Proofs.WordRAM.Session.WireBijIso.WireIso.ofBij
+    (fsCoinBijR ℓ Pt P.C P.encT w hw)
+  have hcompat := coin_bridgeCompat (c := fsCovCoin ℓ Pt P.C P.encT)
+    (I := coinOnlyBaseIfaceR ℓ Pt w hw) hIU
+  let chal₀ := capChal (coinCls ℓ Pt) (coinDflt ℓ Pt) P.simCoin
+  let chal := chal₀ ∘ₛ (MainSecurity.unifBridge (sessPrimSpec ℓ Pt)).toQueryImpl
+  have hChalEq : chal ∘ₛ e.impl = chal₀ ∘ₛ wireBridge Jc := by
+    funext q
+    change simulateQ (chal₀ ∘ₛ (MainSecurity.unifBridge (sessPrimSpec ℓ Pt)).toQueryImpl)
+      (e.impl q) = simulateQ chal₀ (wireBridge Jc q)
+    rw [QueryImpl.simulateQ_compose]; exact congrArg (simulateQ chal₀) (hcompat q)
+  have hPhaseEq : ∀ {r : ℕ} (prog : MainSecurity.RAMProgram r) (fuel : ℕ) (snap : RAMSnapshot r)
+      (bs_in : List Bool),
+      simulateQ chal
+        (MainSecurity.evalRAMPhase (spec := sessPrimSpec ℓ Pt) w RAMMacros.none prog fuel snap bs_in) =
+      simulateQ (chal₀ ∘ₛ wireBridge Jc)
+        (MainSecurity.evalRAMPhase (spec := wireSpec Jc) w RAMMacros.none prog fuel snap bs_in) := by
+    intro _ prog fuel snap bs_in
+    rw [Computational.Proofs.WordRAM.Session.WireTransport.evalRAMPhase_transport e,
+      ← QueryImpl.simulateQ_compose, hChalEq]
+  have hAnsChal := answersInSInvQ_fsCapChal_coin2 P hdflt himpl
+  have hQZero : ∀ {Γ t} (cm : Comp (atomicFsOps ℓ Pt P.C P.encT) Jc Γ t),
+      cm.queries (fun _ => 0) (fun _ => 0) = 0 := by
+    intro Γ t cm; induction cm <;> simp [Comp.queries, *]
+  let pre1 := RS.handlePre.cost
+  let res1 := RS.resume.cost
+  let i1 := RS.init.cost
+  have hicc : i1 + (qF * pre1 + res1) ≤ cc := by
+    have hm1 : pre1 ≤ max (coinOnlyBaseIface ℓ Pt).uCost
+        (max pre1 RS.handlePost.cost + Cd.codecCost) :=
+      ((le_max_left _ _).trans (Nat.le_add_right _ _)).trans (le_max_right _ _)
+    have hm2 : res1 ≤ max RS.chDone.cost res1 := le_max_right _ _
+    have hmul := Nat.mul_le_mul_left qF hm1
+    dsimp only [TwoStageCostedReduction.totalCost, i1, pre1, res1] at hcc hmul hm2 ⊢; omega
+  obtain ⟨XI, gI, bXI⟩ := hh.gInit hB hwB
+  obtain ⟨XP, gP, bXP⟩ := hh.gPre hB hwB
+  obtain ⟨XR, gR, bXR⟩ := hh.gRes hB hwB
+  obtain ⟨XO, gO, bXO⟩ := hh.gPost hB hwB
+  let LInv1 : ℕ → RAMSnapshot numRegs → (Fin 1 → ℕ) → Prop := fun fuel snap b =>
+    fuel * pre1 + res1 ≤ b 0 ∧
+    ∃ sR : RS.σ.denote, Inv1 fuel snap (proj sR) ∧ Reach1 fuel (proj sR) ∧ SInv1 fuel sR
+  let LInv2 : ℕ → RAMSnapshot numRegs → (Fin 1 → ℕ) → Prop := fun fuel snap _ =>
+    ∃ sR : RS.σ.denote, Inv2 fuel snap (proj sR) ∧ Reach2 fuel (proj sR) ∧ SInv2 fuel sR
+  refine ⟨LInv1, LInv2, ?_, ?_, ?_⟩
+  · intro p hp
+    let p0 : (List Bool × RAMSnapshot (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).r) ×
+        (Fin 1 → ℕ) := p
+    have hp0 : p0 ∈ support ((simulateQ chal
+      (MainSecurity.evalRAMPhase (spec := sessPrimSpec ℓ Pt) w RAMMacros.none
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).initP
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tInit
+        (RAMSnapshot.empty _) (wt.cIn₁.encode xRC))).run ![cc]) := hp
+    rw [hPhaseEq] at hp0
+    let p' : (List Bool × RAMSnapshot numRegs) × (Fin 1 → ℕ) := p
+    have hp' : p' ∈ support ((simulateQ (chal₀ ∘ₛ wireBridge Jc)
+      (MainSecurity.evalRAMPhase (spec := wireSpec Jc) w RAMMacros.none
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).initP
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tInit
+        (RAMSnapshot.empty numRegs) (wt.cIn₁.encode xRC))).run ![cc]) := hp0
+    have hPI := phaseOK_of_genOKC gI cd.rc.init hh.reqInit _ _ _ bXI _ _ hh.dsInit hh.fitsInit
+    have hCI := phaseOK_coup w RAMMacros.none enc A _ _ _ _ _ _ _ _ hPI
+      (implA Jc A) (answersIn_implA A)
+    have hQWI : GuardedQueriesWithin Jc A Q (fun _ => 0) 0
+        (id <$> wireEval RD_lift.init (.cons xRC .nil)) := by
+      rw [id_map]
+      have h1 := wireEval_queriesWithin A Q (fun _ => 0) (fun _ => 0) RD_lift.init (.cons xRC .nil) hQi
+      rwa [hQZero] at h1
+    obtain ⟨qD, hgsupp, hqRaw, _, hInv1_0⟩ :=
+      coup_support_of_implA_q_local A Q (fun _ => 0) 0 (chal₀ ∘ₛ wireBridge Jc)
+        (fun _ (_ : Fin 1 → ℕ) => True) hAnsChal hCI hQWI trivial hp'
+    rw [id_map] at hgsupp hqRaw
+    have hRch0 : Reach1 qF qD.2 := hh.reach.rInit qD hgsupp
+    have hInitEv' : RD_lift.init.eval (.cons xRC .nil) = _ := hInitEv rc
+    rw [QueryImpl.simulateQ_compose, wireBridge_sound, hInitEv'] at hqRaw
+    erw [simulateQ_map, StateT.run_map] at hqRaw
+    rw [support_map, Set.mem_image] at hqRaw
+    obtain ⟨⟨q₀, b'⟩, hqS_supp, heq0⟩ := hqRaw
+    rcases Prod.mk.inj heq0 with ⟨rfl, rfl⟩
+    have hInlInit : RS_lift.init.eval (.cons rc .nil) =
+        (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+          (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+          (reSampC f RS.init)).eval (.cons rc .nil) :=
+      Comp.inlR_eval _ _
+    rw [hInlInit] at hqS_supp
+    have hQBInit := liftC_coinCls_comp_queryBound_local (I := coinOnlyBaseIfaceR ℓ Pt w hw)
+      (fun g => nomatch g)
+      (fsTblCoin ℓ Pt P.C P.encT) (fsTblCoin_one_le_cost P.C P.encT)
+      (show ∀ n, (coinOnlyBaseIfaceR ℓ Pt w hw).fwdU n = _ from hIU)
+      (reSampC f RS.init : Comp _ (coinOnlyBaseIfaceR ℓ Pt w hw) _ _) (.cons rc .nil)
+    have hcInitEq : (reSampC f RS.init).cost = i1 := cost_reSampC f RS.init
+    rw [hcInitEq] at hQBInit
+    have hmbInit : ∀ j : Fin 1, ![i1] j ≤ (![cc] : Fin 1 → ℕ) j := by
+      intro j; fin_cases j; simp; omega
+    obtain ⟨hSimInit, hRemInit⟩ := support_capChal_of_queryBound_local (coinCls ℓ Pt)
+      (coinDflt ℓ Pt) P.simCoin _ ![i1] ![cc] hQBInit hmbInit (q₀, p.2) hqS_supp
+    rw [simulateQ_liftC_eval (ansOK_fsTbl_simCoin P (coinOnlyBaseIfaceR ℓ Pt w hw))] at hSimInit
+    have hDeqInit := eval_reSampC_probComp_local f hf hIU RS.init (.cons rc .nil)
+    rw [OracleComp.support_eq_of_evalDistEq hDeqInit] at hSimInit
+    have hb0' := hRemInit 0
+    simp only [Matrix.cons_val_zero] at hb0'
+    exact ⟨by omega, q₀.2, hInv1_0, hRch0, hSInit q₀ hSimInit⟩
+  · intro fuel' hlt t ⟨ht_in, ht_dsl⟩ snap b ⟨hb0, sR, hI1, hR1, hS1⟩ p hp
+    dsimp only [FsCoin2CodeR.compile] at snap p hp ⊢
+    have hPreFuel : MainSecurity.stepFuel w (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPre
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPreK g t =
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPre := rfl
+    change p ∈ support ((simulateQ chal
+      (MainSecurity.evalRAMPhase (spec := sessPrimSpec ℓ Pt) w RAMMacros.none
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).handlePreP
+        (MainSecurity.stepFuel w (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPre
+          (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPreK g t)
+        snap (g.encQ t))).run b) at hp
+    rw [hPreFuel, hPhaseEq] at hp
+    let ρPD : Env [RD.σ, Cd.Q] := .cons (proj sR) (.cons (Cd.qenc t) .nil)
+    let ρPS : Env [RS.σ, Cd.Q] := .cons sR (.cons (Cd.qenc t) .nil)
+    have hPP := phaseOKG_of_genOKC gP cd.rc.pre hh.reqPre _ _ _
+      (bXP fuel' t snap (proj sR) ht_in hlt hI1 hR1) _ _
+      (hh.dsPre fuel' t snap (proj sR) ht_in hlt hI1 hR1)
+      (hh.fitsPre fuel' t snap (proj sR) ht_in hlt hI1 hR1)
+    have hCP := phaseOKG_coup w RAMMacros.none enc A _ _ _ _ _ _ _ _ hPP
+      (implA Jc A) (answersIn_implA A)
+    have hQWP : GuardedQueriesWithin Jc A Q (fun _ => 0) 0
+        (id <$> wireEval RD_lift.handlePre ρPD) := by
+      rw [id_map]
+      have h1 := wireEval_queriesWithin A Q (fun _ => 0) (fun _ => 0) RD_lift.handlePre ρPD
+        (hQpre fuel' t (proj sR) ht_in hlt hR1)
+      rwa [hQZero] at h1
+    obtain ⟨oPreD, hgsuppP, hqRawP, hPreRel⟩ :=
+      coup_support_of_implA_q_local A Q (fun _ => 0) 0 (chal₀ ∘ₛ wireBridge Jc)
+        (fun _ (_ : Fin 1 → ℕ) => True) hAnsChal hCP hQWP trivial hp
+    rw [id_map] at hgsuppP hqRawP
+    have hRchPre := hh.reach.rPre fuel' (proj sR) hlt hR1 t ht_in oPreD hgsuppP
+    rw [QueryImpl.simulateQ_compose, wireBridge_sound] at hqRawP
+    change (oPreD, p.2) ∈ support ((simulateQ chal₀ (RD_lift.handlePre.eval ρPD)).run b) at hqRawP
+    have hPreEv' : RD_lift.handlePre.eval ρPD = _ := hPreEv sR (Cd.qenc t)
+    rw [hPreEv'] at hqRawP
+    erw [simulateQ_map, StateT.run_map] at hqRawP
+    rw [support_map, Set.mem_image] at hqRawP
+    obtain ⟨⟨oPreS, b'⟩, hqS_P, heqP⟩ := hqRawP
+    simp only [Prod.mk.injEq] at heqP
+    obtain ⟨rfl, rfl⟩ := heqP
+    have hInlPre : RS_lift.handlePre.eval ρPS =
+        (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+          (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+          (reSampC f RS.handlePre)).eval ρPS :=
+      Comp.inlR_eval _ _
+    erw [hInlPre] at hqS_P
+    have hQBPre := liftC_coinCls_comp_queryBound_local (I := coinOnlyBaseIfaceR ℓ Pt w hw)
+      (fun g => nomatch g)
+      (fsTblCoin ℓ Pt P.C P.encT) (fsTblCoin_one_le_cost P.C P.encT)
+      (show ∀ n, (coinOnlyBaseIfaceR ℓ Pt w hw).fwdU n = _ from hIU)
+      (reSampC f RS.handlePre : Comp _ (coinOnlyBaseIfaceR ℓ Pt w hw) _ _) ρPS
+    have hcPreEq : (reSampC f RS.handlePre).cost = pre1 := cost_reSampC f RS.handlePre
+    rw [hcPreEq] at hQBPre
+    have hmbPre : ∀ j : Fin 1, ![pre1] j ≤ b j := by
+      intro j; fin_cases j; change pre1 ≤ b 0; have : (fuel' + 1) * pre1 = fuel' * pre1 + pre1 := Nat.succ_mul fuel' pre1; omega
+    obtain ⟨hSimPre, hRemPre⟩ := support_capChal_of_queryBound_local (coinCls ℓ Pt)
+      (coinDflt ℓ Pt) P.simCoin _ ![pre1] b hQBPre hmbPre (oPreS, p.2) hqS_P
+    rw [simulateQ_liftC_eval (ansOK_fsTbl_simCoin P (coinOnlyBaseIfaceR ℓ Pt w hw))] at hSimPre
+    have hDeqPre := eval_reSampC_probComp_local f hf hIU RS.handlePre ρPS
+    rw [OracleComp.support_eq_of_evalDistEq hDeqPre] at hSimPre
+    have hStepOut := hSPre fuel' hlt t ht_dsl sR hS1 oPreS hSimPre
+    have hb0P := hRemPre 0
+    simp only [Matrix.cons_val_zero] at hb0P
+    have : (fuel' + 1) * pre1 = fuel' * pre1 + pre1 := Nat.succ_mul fuel' pre1
+    rcases oPreS with ⟨ans, sR'⟩ | ⟨chVal, pv, sR₁⟩
+    · obtain ⟨resp, hp_eq, hDecEq, hI1'⟩ := hPreRel
+      change ws.game.decR t resp = Cd.rdec t ans at hDecEq
+      have hwsGame : ws.game = g := rfl
+      rw [hwsGame] at hDecEq
+      rw [hp_eq]; dsimp only; rw [hDecEq]
+      exact ⟨hStepOut.1, by omega, sR', hI1', hRchPre, hStepOut.2⟩
+    · obtain ⟨chBits, hp_eq, _, hIP⟩ := hPreRel
+      rw [hp_eq]; dsimp only
+      intro r hr
+      change r ∈ support ((simulateQ chal
+        (MainSecurity.evalRAMPhase (spec := sessPrimSpec ℓ Pt) w RAMMacros.none
+          (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).resumeP
+          (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tRes
+          p.1.2 [])).run p.2) at hr
+      have hcIn2 : wt.cIn₂.encode () = [] := rfl
+      rw [← hcIn2, hPhaseEq] at hr
+      let ρRD : Env [RD_lift.σ, RD_lift.π, .unit] := .cons (proj sR₁) (.cons (hπ ▸ pv) (.cons () .nil))
+      let ρRS : Env [RS.σ, RS.π, .unit] := .cons sR₁ (.cons pv (.cons () .nil))
+      let mR : (Cd.R.prod RD_lift.σ).denote → G.Range t × RD.σ.denote :=
+        fun q => (Cd.rdec t q.1, q.2)
+      have hPR := phaseOKG_of_genOKC gR cd.rc.res hh.reqRes _ _ _
+        (bXR t p.1.2 (hπ ▸ pv) (proj sR₁) () ht_in trivial hIP hRchPre) _ _
+        (hh.dsRes p.1.2 (hπ ▸ pv) (proj sR₁) t () ht_in trivial hIP hRchPre)
+        (hh.fitsRes t p.1.2 (hπ ▸ pv) (proj sR₁) () ht_in trivial hIP hRchPre)
+      have hCR0 := phaseOKG_coup w RAMMacros.none enc A _ _ _ _ _ _ _ _ hPR
+        (implA Jc A) (answersIn_implA A)
+      have hCR := coup_restrict_map (implA Jc A) A (answersIn_implA A) _
+        (wireEval RD_lift.resume ρRD) mR (fun q => Reach2 qF q.2)
+        (fun v hv => hh.reach.rRes t (hπ ▸ pv) (proj sR₁) ht_in hRchPre () trivial v hv) hCR0
+      have hQWR : GuardedQueriesWithin Jc A Q (fun _ => 0) 0
+          (mR <$> wireEval RD_lift.resume ρRD) := by
+        refine guardedQueriesWithin_map_local mR _ 0 ?_
+        have h1 := wireEval_queriesWithin A Q (fun _ => 0) (fun _ => 0) RD_lift.resume ρRD
+          (hQres t (hπ ▸ pv) (proj sR₁) () ht_in hRchPre)
+        rwa [hQZero] at h1
+      obtain ⟨qRes, -, hqRawR, ⟨hDecEqR, hI2_0⟩, hR2_0⟩ :=
+        coup_support_of_implA_q_local A Q (fun _ => 0) 0 (chal₀ ∘ₛ wireBridge Jc)
+          (fun _ (_ : Fin 1 → ℕ) => True) hAnsChal hCR hQWR trivial hr
+      rw [simulateQ_map, StateT.run_map, support_map, Set.mem_image] at hqRawR
+      obtain ⟨⟨⟨ansR, sRD₂⟩, bsR⟩, hRawRW, hEqR⟩ := hqRawR
+      simp only [Prod.mk.injEq] at hEqR
+      obtain ⟨rfl, rfl⟩ := hEqR
+      change ws.game.decR t r.1.1 = Cd.rdec t ansR at hDecEqR
+      have hwsGame : ws.game = g := rfl
+      rw [hwsGame] at hDecEqR
+      rw [QueryImpl.simulateQ_compose, wireBridge_sound] at hRawRW
+      change ((ansR, sRD₂), r.2) ∈ support ((simulateQ chal₀ (RD_lift.resume.eval ρRD)).run p.2)
+        at hRawRW
+      have hResEv' : RD_lift.resume.eval ρRD = _ := hResEv sR₁ pv ()
+      rw [hResEv'] at hRawRW
+      erw [simulateQ_map, StateT.run_map] at hRawRW
+      rw [support_map, Set.mem_image] at hRawRW
+      obtain ⟨⟨⟨ansR', sR₂⟩, bsR'⟩, hqS_R, heqR⟩ := hRawRW
+      dsimp only at heqR
+      rcases Prod.mk.inj heqR with ⟨heqR1, rfl⟩
+      rcases Prod.mk.inj heqR1 with ⟨hAnsEq, hsEq⟩; subst ansR'; subst sRD₂
+      have hInlRes : RS_lift.resume.eval ρRS =
+          (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+            (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+            (reSampC f RS.resume)).eval ρRS :=
+        Comp.inlR_eval _ _
+      erw [hInlRes] at hqS_R
+      have hQBRes := liftC_coinCls_comp_queryBound_local (I := coinOnlyBaseIfaceR ℓ Pt w hw)
+        (fun g => nomatch g)
+        (fsTblCoin ℓ Pt P.C P.encT) (fsTblCoin_one_le_cost P.C P.encT)
+        (show ∀ n, (coinOnlyBaseIfaceR ℓ Pt w hw).fwdU n = _ from hIU)
+        (reSampC f RS.resume : Comp _ (coinOnlyBaseIfaceR ℓ Pt w hw) _ _) ρRS
+      have hcResEq : (reSampC f RS.resume).cost = res1 := cost_reSampC f RS.resume
+      rw [hcResEq] at hQBRes
+      have hmbRes : ∀ j : Fin 1, ![res1] j ≤ p.2 j := by
+        intro j; fin_cases j; change res1 ≤ p.2 0; omega
+      obtain ⟨hSimRes, _⟩ := support_capChal_of_queryBound_local (coinCls ℓ Pt)
+        (coinDflt ℓ Pt) P.simCoin _ ![res1] p.2 hQBRes hmbRes ((ansR, sR₂), r.2) hqS_R
+      rw [simulateQ_liftC_eval (ansOK_fsTbl_simCoin P (coinOnlyBaseIfaceR ℓ Pt w hw))] at hSimRes
+      have hDeqRes := eval_reSampC_probComp_local f hf hIU RS.resume ρRS
+      rw [OracleComp.support_eq_of_evalDistEq hDeqRes] at hSimRes
+      obtain ⟨hWF_res, hS2_0⟩ := hStepOut (ansR, sR₂) hSimRes
+      rw [hDecEqR]
+      exact ⟨hWF_res, sR₂, hI2_0, hR2_0, hS2_0⟩
+  · intro fuel' hlt t ⟨ht_in, ht_dsl⟩ snap b ⟨sR, hI2, hR2, hS2⟩ p hp
+    dsimp only [FsCoin2CodeR.compile] at snap p hp ⊢
+    have hPostFuel : MainSecurity.stepFuel w (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPost
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPostK g t =
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPost := rfl
+    change p ∈ support ((simulateQ chal
+      (MainSecurity.evalRAMPhase (spec := sessPrimSpec ℓ Pt) w RAMMacros.none
+        (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).handlePostP
+        (MainSecurity.stepFuel w (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPost
+          (compileRed2B cd.B w cd.E cd.EC RD_lift cd.rc).tPostK g t)
+        snap (g.encQ t))).run b) at hp
+    rw [hPostFuel, hPhaseEq] at hp
+    let ρOD : Env [RD_lift.σ, Cd.Q] := .cons (proj sR) (.cons (Cd.qenc t) .nil)
+    let ρOS : Env [RS.σ, Cd.Q] := .cons sR (.cons (Cd.qenc t) .nil)
+    let mO : (Cd.R.prod RD_lift.σ).denote → G.Range t × RD.σ.denote :=
+      fun q => (Cd.rdec t q.1, q.2)
+    have hPO := phaseOKG_of_genOKC gO cd.rc.post hh.reqPost _ _ _
+      (bXO fuel' t snap (proj sR) ht_in hlt hI2 hR2) _ _
+      (hh.dsPost fuel' t snap (proj sR) ht_in hlt hI2 hR2)
+      (hh.fitsPost fuel' t snap (proj sR) ht_in hlt hI2 hR2)
+    have hCO0 := phaseOKG_coup w RAMMacros.none enc A _ _ _ _ _ _ _ _ hPO
+      (implA Jc A) (answersIn_implA A)
+    have hCO := coup_restrict_map (implA Jc A) A (answersIn_implA A) _
+      (wireEval RD_lift.handlePost ρOD) mO (fun q => Reach2 fuel' q.2)
+      (fun v hv => hh.reach.rPost fuel' (proj sR) hlt hR2 t ht_in v hv) hCO0
+    have hQWO : GuardedQueriesWithin Jc A Q (fun _ => 0) 0
+        (mO <$> wireEval RD_lift.handlePost ρOD) := by
+      refine guardedQueriesWithin_map_local mO _ 0 ?_
+      have h1 := wireEval_queriesWithin A Q (fun _ => 0) (fun _ => 0) RD_lift.handlePost ρOD
+        (hQpost fuel' t (proj sR) ht_in hlt hR2)
+      rwa [hQZero] at h1
+    obtain ⟨qPost, -, hqRawO, ⟨hDecEqO, hI2'⟩, hR2'⟩ :=
+      coup_support_of_implA_q_local A Q (fun _ => 0) 0 (chal₀ ∘ₛ wireBridge Jc)
+        (fun _ (_ : Fin 1 → ℕ) => True) hAnsChal hCO hQWO trivial hp
+    rw [simulateQ_map, StateT.run_map, support_map, Set.mem_image] at hqRawO
+    obtain ⟨⟨⟨ansO, sRD'⟩, bsO⟩, hRawOW, hEqO⟩ := hqRawO
+    simp only [Prod.mk.injEq] at hEqO
+    obtain ⟨rfl, rfl⟩ := hEqO
+    change ws.game.decR t p.1.1 = Cd.rdec t ansO at hDecEqO
+    have hwsGame : ws.game = g := rfl
+    rw [hwsGame] at hDecEqO
+    rw [QueryImpl.simulateQ_compose, wireBridge_sound] at hRawOW
+    change ((ansO, sRD'), p.2) ∈ support ((simulateQ chal₀ (RD_lift.handlePost.eval ρOD)).run b)
+      at hRawOW
+    have hPostEv' : RD_lift.handlePost.eval ρOD = _ := hPostEv sR (Cd.qenc t)
+    rw [hPostEv'] at hRawOW
+    erw [simulateQ_map, StateT.run_map] at hRawOW
+    rw [support_map, Set.mem_image] at hRawOW
+    obtain ⟨⟨⟨ansO', sR'⟩, bsO'⟩, hqS_O, heqO⟩ := hRawOW
+    dsimp only at heqO
+    rcases Prod.mk.inj heqO with ⟨heqO1, rfl⟩
+    rcases Prod.mk.inj heqO1 with ⟨hAnsEq, hsEq⟩; subst ansO'; subst sRD'
+    have hInlPost : RS_lift.handlePost.eval ρOS =
+        (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+          (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+          (reSampC f RS.handlePost)).eval ρOS :=
+      Comp.inlR_eval _ _
+    erw [hInlPost] at hqS_O
+    have hQBPost : ∀ j : Fin 1, IsQueryBoundP
+        ((liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+          (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+          (reSampC f RS.handlePost)).eval ρOS)
+        (fun i => coinCls ℓ Pt j i = true) (![0] j) := by
+      intro j; fin_cases j
+      have hfwd : ∀ n : ℕ,
+          IsQueryBoundP
+            ((withOpQ (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+              (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))).fwdU n)
+            (fun i => coinCls ℓ Pt 0 i = true) 0 := by
+        intro n
+        show IsQueryBoundP (simulateQ (coinEmb (sessPrimSpec ℓ Pt)).impl
+          ((coinOnlyBaseIfaceR ℓ Pt w hw).fwdU n)) _ 0
+        rw [show (coinOnlyBaseIfaceR ℓ Pt w hw).fwdU n = _ from hIU n, simulateQ_query]
+        change IsQueryBoundP
+          (liftM ((unifSpec + sessPrimSpec ℓ Pt).query (.inl n)) >>= pure) _ 0
+        rw [isQueryBoundP_query_bind_iff]
+        exact ⟨Or.inl (by simp [coinCls]), fun _ => trivial⟩
+      have hb := Comp.queryBound_eval (fun i => coinCls ℓ Pt 0 i = true)
+        (fun _ => 1) (fun _ => 0) (fun _ _ _ => Nat.le_refl 1) hfwd
+        (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+          (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+          (reSampC f RS.handlePost)) ρOS
+      rwa [hPost0 (fun _ => 1)] at hb
+    have hmbPost : ∀ j : Fin 1, (![0] : Fin 1 → ℕ) j ≤ b j := by
+      intro j; fin_cases j; simp
+    obtain ⟨hSimPost, _⟩ := support_capChal_of_queryBound_local (coinCls ℓ Pt)
+      (coinDflt ℓ Pt) P.simCoin _ ![0] b hQBPost hmbPost ((ansO, sR'), p.2) hqS_O
+    rw [simulateQ_liftC_eval (ansOK_fsTbl_simCoin P (coinOnlyBaseIfaceR ℓ Pt w hw))] at hSimPost
+    have hDeqPost := eval_reSampC_probComp_local f hf hIU RS.handlePost ρOS
+    rw [OracleComp.support_eq_of_evalDistEq hDeqPost] at hSimPost
+    obtain ⟨hWF_post, hS2'⟩ := hSPost fuel' hlt t ht_dsl sR hS2 (ansO, sR') hSimPost
+    rw [hDecEqO]
+    exact ⟨hWF_post, sR', hI2', hR2', hS2'⟩
+
+
+/-! ## §2. Concrete 2-Stage Coin Dynamic FS Simulations (`#35–#36`) -/
+
+section ConcreteDynFsCoin2
+
+attribute [local irreducible] hybGsupp
+
+private theorem twoStage_phases_eq_of_eq {S : Sig} {O : Ops S} {ι κ : Type}
+    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G}
+    {rIn aIn aOut ch rIn2 out σ π : Ty S}
+    {i₁ i₂ : Comp O I [rIn] (.prod aIn σ)}
+    {pre₁ pre₂ : Comp O I [σ, Cd.Q] (.sum (.prod Cd.R σ) (.prod ch (.prod π σ)))}
+    {cd₁ cd₂ : Comp O I [σ, aOut] ch}
+    {res₁ res₂ : Comp O I [σ, π, rIn2] (.prod Cd.R σ)}
+    {post₁ post₂ : Comp O I [σ, Cd.Q] (.prod Cd.R σ)}
+    {fin₁ fin₂ : Comp O I [σ, aOut, rIn2] out}
+    (h : (⟨σ, π, i₁, pre₁, cd₁, res₁, post₁, fin₁⟩ :
+        TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out) =
+      ⟨σ, π, i₂, pre₂, cd₂, res₂, post₂, fin₂⟩) :
+    i₁ = i₂ ∧ pre₁ = pre₂ ∧ cd₁ = cd₂ ∧ res₁ = res₂ ∧ post₁ = post₂ ∧ fin₁ = fin₂ := by
+  cases h
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem red2Ops_of_eq {S : Sig} {O : Ops S} {ι₁ ι₂ κ : Type}
+    {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂} {I₁ : Iface S T₁} {I₂ : Iface S T₂}
+    {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
+    (P : O.Op → Prop)
+    (F : TwoStageCostedReduction O I₁ G Cd rIn aIn aOut ch rIn2 out →
+         TwoStageCostedReduction O I₂ G Cd rIn aIn aOut ch rIn2 out)
+    {R₁ R₂ : TwoStageCostedReduction O I₁ G Cd rIn aIn aOut ch rIn2 out}
+    (hR : R₁ = R₂) (h : Red2Ops P (F R₂)) : Red2Ops P (F R₁) := by
+  subst hR; exact h
+
+private theorem twoStage_compReq_of_eq {S : Sig} {O : Ops S} {ι₁ ι₂ κ : Type}
+    {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂} {I₁ : Iface S T₁} {I₂ : Iface S T₂}
+    {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
+    (F : TwoStageCostedReduction O I₁ G Cd rIn aIn aOut ch rIn2 out →
+         TwoStageCostedReduction O I₂ G Cd rIn aIn aOut ch rIn2 out)
+    {R₁ R₂ : TwoStageCostedReduction O I₁ G Cd rIn aIn aOut ch rIn2 out} (hR : R₁ = R₂)
+    (E : ExtCode O) (EC : ExtCodeC O I₂) {b₁ b₂ b₃ b₄ b₅ b₆ : ℕ}
+    (h : compReq E EC (F R₂).init ≤ b₁ ∧ compReq E EC (F R₂).handlePre ≤ b₂ ∧
+         compReq E EC (F R₂).chDone ≤ b₃ ∧ compReq E EC (F R₂).resume ≤ b₄ ∧
+         compReq E EC (F R₂).handlePost ≤ b₅ ∧ compReq E EC (F R₂).finish ≤ b₆) :
+    compReq E EC (F R₁).init ≤ b₁ ∧ compReq E EC (F R₁).handlePre ≤ b₂ ∧
+    compReq E EC (F R₁).chDone ≤ b₃ ∧ compReq E EC (F R₁).resume ≤ b₄ ∧
+    compReq E EC (F R₁).handlePost ≤ b₅ ∧ compReq E EC (F R₁).finish ≤ b₆ := by
+  subst hR; exact h
+
+private theorem twoStage_cost_of_eq {S : Sig} {O : Ops S} {ι₁ ι₂ κ : Type}
+    {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂} {I₁ : Iface S T₁} {I₂ : Iface S T₂}
+    {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
+    (F : TwoStageCostedReduction O I₁ G Cd rIn aIn aOut ch rIn2 out →
+         TwoStageCostedReduction O I₂ G Cd rIn aIn aOut ch rIn2 out)
+    {R₁ R₂ : TwoStageCostedReduction O I₁ G Cd rIn aIn aOut ch rIn2 out} (hR : R₁ = R₂)
+    {b₁ b₂ b₃ b₄ b₅ b₆ : ℕ}
+    (h : (F R₂).init.cost ≤ b₁ ∧ (F R₂).handlePre.cost ≤ b₂ ∧
+         (F R₂).chDone.cost ≤ b₃ ∧ (F R₂).resume.cost ≤ b₄ ∧
+         (F R₂).handlePost.cost ≤ b₅ ∧ (F R₂).finish.cost ≤ b₆) :
+    (F R₁).init.cost ≤ b₁ ∧ (F R₁).handlePre.cost ≤ b₂ ∧
+    (F R₁).chDone.cost ≤ b₃ ∧ (F R₁).resume.cost ≤ b₄ ∧
+    (F R₁).handlePost.cost ≤ b₅ ∧ (F R₁).finish.cost ≤ b₆ := by
+  subst hR; exact h
+
+private structure DynCoin2SimAndCongr {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (w : ℕ) (hw0 : 0 < w)
+    (n q qep : ℕ)
+    (cd : FsCoin2CodeR ℓ Pt P.C P.encT w hw0)
+    (RD : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) (coinOnlyBaseIface ℓ Pt)
+      (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+      (dynInTy (.prod BV256 BV256)) .unit .bool .unit .unit .bool)
+    (RS : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) (coinOnlyBaseIface ℓ Pt)
+      (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+      (.prod BV256 BV256) .unit .bool .unit .unit .bool) : Prop where
+  prgEq : ∀ X, (sessionClassesAbs Pt ℓ w n q).pub X →
+    PrgEq
+      (fun rc => runCoin2 P (gameOf (FsPubG Pt ℓ)) ((defaultIdKey, defaultIdKey), rc) ()
+        w (fsQ q) (fsRatchetCostBudgetN (fsQ q) (qep + 1))
+        (cd.compile ℓ Pt P.C P.encT (reSampR2 (fsSampFn ℓ Pt w hw0) RD))
+        (fun _ => X) ((idA, idB), rc))
+      (fun rc => CryptoVerification.LibsignalSession.evalTwoStage1 RS (fsQ q) false (fun _ => X) rc)
+  congrOK : RamCoin2CongrAt (In := BitVec 256 × BitVec 256)
+    P (fsWF_pub Pt ℓ w q) (sessionClassesAbs Pt ℓ w n q).pub (gameOf (FsPubG Pt ℓ))
+    w (fsQ q) (fsRatchetCostBudgetN (fsQ q) (qep + 1))
+    (PrependConstIds.prependConstIds2 w (BitCodec.encode (idA, idB))
+      (cd.compile ℓ Pt P.C P.encT (reSampR2 (fsSampFn ℓ Pt w hw0) RD)))
+
+
+private theorem coin2_phases_ok {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ}
+    (hWin : RAMWordWindow w)
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (m : ℕ) (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1))
+    (pFin : Comp (HOps0 C ℓ encT (idsOf idA idB))
+      (Iface.withSamp
+        (Iface.withSamp (prgIface (HSig0 Pt ℓ))
+          (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+            (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
+      [stTy, .bool, .unit] .bool)
+    (hFinOK : ∀ s b y,
+      hybCompOK (idsOf idA idB) (coinLiftKit ℓ Pt C encT w (pos_of_ramWordWindow hWin) n)
+        (prgSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n)
+          (pos_of_ramWordWindow hWin))
+        (prgQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n)
+          (pos_of_ramWordWindow hWin))
+        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ))
+            [stTy, .bool, .unit]) =>
+          ρ = .cons s (.cons b (.cons y .nil)))
+        pFin (fun _ _ => True) (fsOtherXMax ℓ n q))
+    (rInit : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
+      [.prod BV256 BV256] (.prod .unit (HybStT ℓ Pt)))
+    (rPre : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
+      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt))
+        (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
+    (rCD : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .bool] .unit)
+    (rRes : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rPost : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
+      (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rFin : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .bool, .unit] .bool)
+    (hr_eq :
+      let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf idA idB))
+        (lChainPRG C.F) 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1
+        (fsQ q) maxForwardJumps m
+      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt)
+        (prgZeroMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB))
+        { P0 with finish := pFin }
+      rInit = R_src.init ∧ rPre = R_src.handlePre ∧ rCD = R_src.chDone ∧
+      rRes = R_src.resume ∧ rPost = R_src.handlePost ∧ rFin = R_src.finish) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let K := coinLiftKit ℓ Pt C encT w hw0 n
+    let A := K.A
+    let E := fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)
+    let EC := K.EC
+    let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
+      (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .unit .unit .bool :=
+      ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
+    let RL := fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)
+    (∀ rc : BitVec 256 × BitVec 256,
+      K.ok (fun ρ => ρ = .cons rc .nil) RL.init
+        (fun _ (y : Unit × (HybStT ℓ Pt).denote) =>
+          HybHsOK ℓ maxForwardJumps (fsQ q) 0 y.2.1 ∧ HybSlotOK y.2.2)
+        (fsOtherXMax ℓ n q)) ∧
+    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q →
+      HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
+      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePre
+        (fun _ y => HybPrePost maxForwardJumps (fsQ q) k t y)
+        (fsQ q * 2 ^ 30 + (360 * sessQueryMaxPub ℓ n + 5000 * ℓ + 2 ^ 47))) ∧
+    (∀ s b, K.ok (fun ρ => ρ = .cons s (.cons b .nil)) RL.chDone
+      (fun _ _ => True) (fsOtherXMax ℓ n q)) ∧
+    (∀ t pv s y, PubQIn Pt ℓ w n t →
+      HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv s →
+      K.ok (fun ρ => ρ = .cons s (.cons pv (.cons y .nil))) RL.resume
+        (fun _ (v : (fsaeadRatchetCodec ℓ Pt).R.denote × (HybStT ℓ Pt).denote) =>
+          RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1)
+        (fsOtherXMax ℓ n q)) ∧
+    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach2 ℓ w Pt (k + 1) s →
+      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePost
+        (fun _ (v : (fsaeadRatchetCodec ℓ Pt).R.denote × (HybStT ℓ Pt).denote) =>
+          v.1 = .inl none) (fsOtherXMax ℓ n q)) ∧
+    (∀ s b y, K.ok (fun ρ => ρ = .cons s (.cons b (.cons y .nil))) RL.finish
+      (fun _ _ => True) (fsOtherXMax ℓ n q)) ∧
+    (∃ XP, CompXBSum A E EC RL.handlePre XP ∧
+      ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q →
+        HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
+        XP (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q) ∧
+    (∀ rc : BitVec 256 × BitVec 256,
+      ValFitsW w (aEnc ℓ Pt) (.prod BV256 BV256) rc →
+      ReachOK2QYT RL A (PubQIn Pt ℓ w n) (fun _ : Unit => True)
+        (HybReach1 ℓ w maxForwardJumps (fsQ q) Pt) (HybReach2 ℓ w Pt)
+        (HybReachP ℓ w maxForwardJumps (fsQ q) Pt) (fsQ q) (fsQ q) rc) := by
+  intro hw0 K A E EC R_atom RL
+  have hqR32 : fsQ q < 2 ^ 32 := lt_trans (fsQ_lt_pow31 hq32).1 (by decide)
+  have hm60 : m / 2 < 2 ^ 60 := by have : maxForwardJumps = 25000 := rfl; omega
+  let idOf := idsOf idA idB
+  let sampL := prgSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw0
+  let queryM := prgQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw0
+  let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
+    (lChainPRG C.F) 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1
+    (fsQ q) maxForwardJumps m
+  let MB := mkHybMacroBundle C encT idOf K _ sampL queryM
+  let I_prg := (Iface.withSamp (prgIface (HSig0 Pt ℓ))
+      (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1)).withSamp
+    (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))
+  have ok_eq : ∀ {Γ t P' Q' B'} {c₁ c₂ : Comp (atomicFsOps ℓ Pt C encT) K.padI Γ t},
+      c₁ = c₂ → K.ok P' c₂ Q' B' → K.ok P' c₁ Q' B' := fun hc h => hc ▸ h
+  have sum_eq : ∀ {Γ t XP} {c₁ c₂ : Comp (atomicFsOps ℓ Pt C encT) K.padI Γ t},
+      c₁ = c₂ → CompXBSum A E EC c₂ XP → CompXBSum A E EC c₁ XP := fun hc h => hc ▸ h
+  have hPh0 := coin2_lift_phases (w := w) (n := n) C encT idOf hw0
+    P0.init P0.handlePre P0.chDone P0.resume P0.handlePost pFin
+  have hPh :
+      RL.init = K.liftC (compilePureComp MB P0.init) ∧
+      RL.handlePre = K.liftC (compilePureComp MB P0.handlePre) ∧
+      RL.chDone = K.liftC (compilePureComp MB P0.chDone) ∧
+      RL.resume = K.liftC (compilePureComp MB P0.resume) ∧
+      RL.handlePost = K.liftC (compilePureComp MB P0.handlePost) ∧
+      RL.finish = K.liftC (compilePureComp MB pFin) :=
+    ⟨(congrArg K.liftC hr_eq.1).trans hPh0.1,
+     (congrArg K.liftC hr_eq.2.1).trans hPh0.2.1,
+     (congrArg K.liftC hr_eq.2.2.1).trans hPh0.2.2.1,
+     (congrArg K.liftC hr_eq.2.2.2.1).trans hPh0.2.2.2.1,
+     (congrArg K.liftC hr_eq.2.2.2.2.1).trans hPh0.2.2.2.2.1,
+     (congrArg K.liftC hr_eq.2.2.2.2.2).trans hPh0.2.2.2.2.2⟩
+  have hInitOK : ∀ rc : BitVec 256 × BitVec 256,
+      K.ok (fun ρ => ρ = .cons rc .nil) RL.init
+        (fun _ (y : Unit × (HybStT ℓ Pt).denote) =>
+          HybHsOK ℓ maxForwardJumps (fsQ q) 0 y.2.1 ∧ HybSlotOK y.2.2)
+        (fsOtherXMax ℓ n q) := fun rc =>
+    ok_eq hPh.1 (prgInit_ok (n := n) (q := q) idOf K sampL queryM hWin
+      maxForwardJumps (fsQ q) m hm60 rc)
+  have hPreOK : ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q →
+      HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
+      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePre
+        (fun _ y => HybPrePost maxForwardJumps (fsQ q) k t y)
+        (fsQ q * 2 ^ 30 + (360 * sessQueryMaxPub ℓ n + 5000 * ℓ + 2 ^ 47)) :=
+    fun k t s ht hk hs =>
+      ok_eq hPh.2.1 (hybHandlePreC_ok (qep := qep) (q := q) idOf K sampL queryM
+        hWin hPtF hℓ hW maxForwardJumps (fsQ q) k (m / 2) 0 (isLookaheadHop m) le_rfl hk hqR32 hm60 (by decide)
+        (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg)
+          (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
+        none none
+        (fun ia hno _ hia => coinSampleIdeal_ok idOf hw0 hWin hPtF hℓ hW ia hno hia)
+        (fun _ h => by cases h) (fun _ h => by cases h) t ht s ⟨hs.2.1, hs.2.2⟩)
+  have hCDOK : ∀ s b,
+      K.ok (fun ρ => ρ = .cons s (.cons b .nil)) RL.chDone (fun _ _ => True)
+        (fsOtherXMax ℓ n q) := fun s b =>
+    ok_eq hPh.2.2.1 (hybChDoneC_ok (n := n) (q := q) idOf K sampL queryM s b)
+  have hResOK : ∀ t pv s y, PubQIn Pt ℓ w n t → HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv s →
+      K.ok (fun ρ => ρ = .cons s (.cons pv (.cons y .nil))) RL.resume
+        (fun _ v => RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1)
+        (fsOtherXMax ℓ n q) := fun t pv s y _ hp =>
+    ok_eq hPh.2.2.2.1
+      (hybResumeC_ok idOf K sampL queryM hWin hℓ hq32 hW (isLookaheadHop m) t pv y s hp)
+  have hPostOK : ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach2 ℓ w Pt (k + 1) s →
+      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePost
+        (fun _ v => v.1 = .inl none) (fsOtherXMax ℓ n q) := fun _ t s _ _ _ =>
+    ok_eq hPh.2.2.2.2.1 (hybHandlePostC_ok (n := n) (q := q) idOf K sampL queryM t s)
+  have hFinOK' : ∀ s b y,
+      K.ok (fun ρ => ρ = .cons s (.cons b (.cons y .nil))) RL.finish (fun _ _ => True)
+        (fsOtherXMax ℓ n q) := fun s b y =>
+    ok_eq hPh.2.2.2.2.2 (hFinOK s b y)
+  have hxPre : ∃ XP, CompXBSum A E EC RL.handlePre XP ∧
+      ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q →
+        HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
+        XP (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q := by
+    obtain ⟨XP, hSum, hLe⟩ := hybHandlePreC_compXBSum idOf K sampL queryM hWin hPtF hℓ hq32 hW
+      (prgSampOps hw0) (prgQueryOps hw0) (m / 2) 0 (isLookaheadHop m) hm60 (by decide)
+      (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg)
+        (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
+      none none
+      (fun ia hno P' hia => coinSampleIdeal_sum idOf hw0 hWin hPtF hℓ hW ia hno P' hia)
+      (fun _ h => by cases h) (fun _ h => by cases h)
+    exact ⟨XP, sum_eq hPh.2.1 hSum, hLe⟩
+  have hReach : ∀ rc : BitVec 256 × BitVec 256,
+      ValFitsW w (aEnc ℓ Pt) (.prod BV256 BV256) rc →
+      ReachOK2QYT RL A (PubQIn Pt ℓ w n) (fun _ : Unit => True)
+        (HybReach1 ℓ w maxForwardJumps (fsQ q) Pt) (HybReach2 ℓ w Pt)
+        (HybReachP ℓ w maxForwardJumps (fsQ q) Pt) (fsQ q) (fsQ q) rc :=
+    fun rc hrc_fit =>
+      hyb_reachOK2QYT K hWin hℓ hW hrc_fit
+        RL.init RL.handlePre RL.chDone RL.resume RL.handlePost RL.finish
+        _ (hInitOK rc) hPreOK hResOK hPostOK
+  exact ⟨hInitOK, hPreOK, hCDOK, hResOK, hPostOK, hFinOK', hxPre, hReach⟩
+
+attribute [local irreducible] gsupp wireEval Comp.eval
+
+private theorem dynCoin2_simRC {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (m : ℕ) (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1))
+    (rInit_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [.prod BV256 BV256] (.prod .unit (HybStT ℓ Pt)))
+    (rPre_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
+      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt))
+        (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
+    (rCD_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .bool] .unit)
+    (rRes_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rPost_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rFin_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .bool, .unit] .bool)
+    (hNoNice :
+      noLIdsC rInit_ext = true ∧ noLIdsC rPre_ext = true ∧ noLIdsC rCD_ext = true ∧
+      noLIdsC rRes_ext = true ∧ noLIdsC rPost_ext = true ∧ noLIdsC rFin_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rInit_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rPre_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rCD_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rRes_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rPost_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rFin_ext = true)
+    (pFin : ∀ iA iB, Comp (HOps0 P.C ℓ P.encT (idsOf iA iB))
+      (Iface.withSamp
+        (Iface.withSamp (prgIface (HSig0 Pt ℓ))
+          (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+            (lIdeal P.C clampedProtoSignalCodec ℓ P.encT) 1))
+        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
+      [stTy, .bool, .unit] .bool)
+    (hFinOK : ∀ iA iB s b y,
+      hybCompOK (idsOf iA iB) (coinLiftKit ℓ Pt P.C P.encT w (pos_of_ramWordWindow hWin) n)
+        (prgSampL (ℓ := ℓ) (Pt := Pt) (C := P.C) (encT := P.encT) (n := n)
+          (pos_of_ramWordWindow hWin))
+        (prgQueryM (ℓ := ℓ) (Pt := Pt) (C := P.C) (encT := P.encT) (n := n)
+          (pos_of_ramWordWindow hWin))
+        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ))
+            [stTy, .bool, .unit]) =>
+          ρ = .cons s (.cons b (.cons y .nil)))
+        (pFin iA iB) (fun _ _ => True) (fsOtherXMax ℓ n q))
+    (hr_eq : ∀ iA iB,
+      let P0 := prgRedZeroProg (lAeadR P.C clampedProtoSignalCodec ℓ P.encT (idsOf iA iB))
+        (lChainPRG P.C.F) 1 1 (lIdeal P.C clampedProtoSignalCodec ℓ P.encT) 1
+        (fsQ q) maxForwardJumps m
+      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt)
+        (prgZeroMacroBundle (Pt := Pt) P.C ℓ P.encT (idsOf iA iB))
+        { P0 with finish := pFin iA iB }
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rInit_ext = R_src.init ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rPre_ext = R_src.handlePre ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rCD_ext = R_src.chDone ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rRes_ext = R_src.resume ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rPost_ext = R_src.handlePost ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rFin_ext = R_src.finish)
+    (hGen :
+      let hw0 := pos_of_ramWordWindow hWin
+      let _ := coinDomCodecR ℓ Pt P.C P.encT w hw0
+      let _ := coinPairCodecR ℓ Pt P.C P.encT w hw0
+      RedGenOKSum 35 w RAMMacros.none (aEnc ℓ Pt) (fsCoinPadA ℓ Pt P.C P.encT w hw0 n)
+        (fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w))
+        (asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0) (fsCoinQC ℓ Pt P.C P.encT w hw0 n)
+          concreteCompMapCfmCode)
+        (fsLiftCoin2R ℓ Pt P.C P.encT w hw0
+          (reSampR2 (fsSampFn ℓ Pt w hw0)
+            (elimDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT)
+              ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩))))
+    (hOps0 : ∀ iA iB, Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := P.C) (encT := P.encT))
+      (fsLiftCoin2R ℓ Pt P.C P.encT w (pos_of_ramWordWindow hWin)
+        (reSampR2 (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin))
+          (instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) iA iB
+            ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩))))
+    (hReq0 :
+      let hw0 := pos_of_ramWordWindow hWin
+      let RL0 := fsLiftCoin2R ℓ Pt P.C P.encT w hw0
+        (reSampR2 (fsSampFn ℓ Pt w hw0)
+          (instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB
+            ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩))
+      let E := fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w)
+      let EC := asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0)
+        (fsCoinQC ℓ Pt P.C P.encT w hw0 n) concreteCompMapCfmCode
+      compReq E EC RL0.init ≤ 2 ^ 14 ∧ compReq E EC RL0.handlePre ≤ 2 ^ 14 ∧
+      compReq E EC RL0.chDone ≤ 2 ^ 14 ∧ compReq E EC RL0.resume ≤ 2 ^ 14 ∧
+      compReq E EC RL0.handlePost ≤ 2 ^ 14 ∧ compReq E EC RL0.finish ≤ 2 ^ 14)
+    (hCost0 :
+      let hw0 := pos_of_ramWordWindow hWin
+      let RL0 := fsLiftCoin2R ℓ Pt P.C P.encT w hw0
+        (reSampR2 (fsSampFn ℓ Pt w hw0)
+          (instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB
+            ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩))
+      RL0.init.cost ≤ 5 * (500 + fsQ q) ∧ RL0.handlePre.cost ≤ 5 * (60000000 + 2000 * fsQ q) ∧
+      RL0.chDone.cost ≤ 50 ∧ RL0.resume.cost ≤ 5 * (20000 + 12000000 * fsQ q) ∧
+      RL0.handlePost.cost ≤ 100 ∧ RL0.finish.cost ≤ 500) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let Jc := fsCoinPadIfaceR ℓ Pt P.C P.encT w hw0
+    let A := fsCoinPadA ℓ Pt P.C P.encT w hw0 n
+    let E := fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w)
+    let EC := asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0)
+      (fsCoinQC ℓ Pt P.C P.encT w hw0 n) concreteCompMapCfmCode
+    let RD := elimDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT)
+      ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+    let RL_dyn := fsLiftCoin2R ℓ Pt P.C P.encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) RD)
+    ∀ rc : BitVec 256 × BitVec 256,
+      ∃ Inv1 Inv2 InvP Reach1D Reach2D ReachPD,
+        @RedHoles2NYBT _ _ _ _ Jc _ (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+          (dynInTy (.prod BV256 BV256)) .unit .bool .unit .unit .bool
+          (coinDomCodecR ℓ Pt P.C P.encT w hw0) (coinPairCodecR ℓ Pt P.C P.encT w hw0)
+          35 w RAMMacros.none (aEnc ℓ Pt) A (PubQIn Pt ℓ w n) (fun _ => True) E EC RL_dyn
+          (fsRatchet2StageRC (dynInTy (.prod BV256 BV256))
+            ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩ w hw0 n q E EC RL_dyn)
+          ((coinWire2 ℓ Pt (gameOf (FsPubG Pt ℓ)) ((defaultIdKey, defaultIdKey), rc) ()).withBridges
+            (wireBridgeT Jc) (wireBridgeT Jc))
+          Inv1 Inv2 InvP Reach1D Reach2D ReachPD (fsQ q) (fsQ q) ((idA, idB), rc) := by
+  intro hw0 Jc A E EC RD RL_dyn rc
+  let C := P.C
+  let encT := P.encT
+  have hw64 : 64 ≤ w := hWin.1
+  let R_atom_ext : TwoStageCostedReduction (DynIdBase.dynExtOps (atomicFsOps ℓ Pt C encT))
+      (coinOnlyBaseIface ℓ Pt) (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+      (.prod BV256 BV256) .unit .bool .unit .unit .bool :=
+    ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+  let R_stat := fun iA iB => instDynRed2 (pureOpLiftFs ℓ Pt C encT) iA iB R_atom_ext
+  let K := coinLiftKit ℓ Pt C encT w hw0 n
+  let _ := coinDomCodecR ℓ Pt C encT w hw0
+  let _ := coinPairCodecR ℓ Pt C encT w hw0
+  let Q : ∀ g' : Jc.Tag, (Jc.dom g').denote → Prop := fun g' _ => g'.isLeft = true
+  let emb := pureOpEmbFs ℓ Pt C encT
+  let I_src := coinOnlyBaseIface ℓ Pt
+  let Emb := coinEmb (sessPrimSpec ℓ Pt)
+  let tbl := fsTblCoin ℓ Pt C encT
+  let Rt := padRestC ℓ Pt fsCov
+  let RL0_at := fun iA iB => fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) (R_stat iA iB))
+  let RL0 := RL0_at idA idB
+  have hTrI := elimDynInit_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    fsTblCoin_pure_false Rt A Q K.hfin E EC idA idB rInit_ext rc
+  have hTrPre := fun s qv => elimDynHandlePre_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    fsTblCoin_pure_false Rt A Q K.hfin E EC idA idB rPre_ext s qv
+  have hTrCD := fun s b => elimDynFinish1_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    fsTblCoin_pure_false Rt A Q K.hfin E EC idA idB rCD_ext s b
+  have hTrRes := fun s pv y => elimDynResume_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    fsTblCoin_pure_false Rt A Q K.hfin E EC idA idB rRes_ext s pv y
+  have hTrPost := fun s qv => elimDynHandle_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    fsTblCoin_pure_false Rt A Q K.hfin E EC idA idB rPost_ext s qv
+  have hTrFin := fun s b y => elimDynFinish2_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    fsTblCoin_pure_false Rt A Q K.hfin E EC idA idB rFin_ext s b y
+  have hgI : ∀ v,
+      v ∈ gsupp Jc A (wireEval RL_dyn.init (.cons ((idA, idB), rc) .nil)) →
+      v ∈ (fun p => (p.1, (p.2, (idA, idB)))) ''
+        gsupp Jc A (wireEval RL0.init (.cons rc .nil)) :=
+    fun v hv => Eq.mp (congrArg (v ∈ ·) hTrI.1) hv
+  have hgPre : ∀ s qv v,
+      v ∈ gsupp Jc A (wireEval RL_dyn.handlePre (.cons (s, (idA, idB)) (.cons qv .nil))) →
+      v ∈ (Sum.map (fun p => (p.1, (p.2, (idA, idB))))
+            (fun p => (p.1, p.2.1, (p.2.2, (idA, idB))))) ''
+        gsupp Jc A (wireEval RL0.handlePre (.cons s (.cons qv .nil))) :=
+    fun s qv v hv => Eq.mp (congrArg (v ∈ ·) (hTrPre s qv).1) hv
+  have hgRes : ∀ s pv y v,
+      v ∈ gsupp Jc A (wireEval RL_dyn.resume (.cons (s, (idA, idB)) (.cons pv (.cons y .nil)))) →
+      v ∈ (fun p => (p.1, (p.2, (idA, idB)))) ''
+        gsupp Jc A (wireEval RL0.resume (.cons s (.cons pv (.cons y .nil)))) :=
+    fun s pv y v hv => Eq.mp (congrArg (v ∈ ·) (hTrRes s pv y).1) hv
+  have hgPost : ∀ s qv v,
+      v ∈ gsupp Jc A (wireEval RL_dyn.handlePost (.cons (s, (idA, idB)) (.cons qv .nil))) →
+      v ∈ (fun p => (p.1, (p.2, (idA, idB)))) ''
+        gsupp Jc A (wireEval RL0.handlePost (.cons s (.cons qv .nil))) :=
+    fun s qv v hv => Eq.mp (congrArg (v ∈ ·) (hTrPost s qv).1) hv
+  have hReqPh := compReq_elimDynPhases_fs_le hw64 C encT I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    fsTblCoin_pure_false Rt (fsCoinSampCode ℓ Pt C encT w hw0) (fsCoinQC ℓ Pt C encT w hw0 n) idA idB
+  have hReqD :
+      compReq E EC RL_dyn.init ≤ 2 ^ 14 + 64 ∧ compReq E EC RL_dyn.handlePre ≤ 2 ^ 14 + 64 ∧
+      compReq E EC RL_dyn.chDone ≤ 2 ^ 14 + 64 ∧ compReq E EC RL_dyn.resume ≤ 2 ^ 14 + 64 ∧
+      compReq E EC RL_dyn.handlePost ≤ 2 ^ 14 + 64 ∧ compReq E EC RL_dyn.finish ≤ 2 ^ 14 + 64 := by
+    have hReq0' := hReq0
+    have r1 : compReq E EC RL_dyn.init ≤ compReq E EC RL0.init + 32 := hReqPh.1 rInit_ext hNoNice.1
+    have r2 : compReq E EC RL_dyn.handlePre ≤ compReq E EC RL0.handlePre + 32 := hReqPh.2.2.2.1 rPre_ext hNoNice.2.1
+    have r3 : compReq E EC RL_dyn.chDone ≤ compReq E EC RL0.chDone + 32 := hReqPh.2.2.1 rCD_ext hNoNice.2.2.1
+    have r4 : compReq E EC RL_dyn.resume ≤ compReq E EC RL0.resume + 32 := hReqPh.2.2.2.2.1 rRes_ext hNoNice.2.2.2.1
+    have r5 : compReq E EC RL_dyn.handlePost ≤ compReq E EC RL0.handlePost + 32 := hReqPh.2.1 rPost_ext hNoNice.2.2.2.2.1
+    have r6 : compReq E EC RL_dyn.finish ≤ compReq E EC RL0.finish + 32 := hReqPh.2.2.2.2.2 rFin_ext hNoNice.2.2.2.2.2.1
+    exact ⟨r1.trans (Nat.add_le_add hReq0'.1 (by decide)),
+      r2.trans (Nat.add_le_add hReq0'.2.1 (by decide)),
+      r3.trans (Nat.add_le_add hReq0'.2.2.1 (by decide)),
+      r4.trans (Nat.add_le_add hReq0'.2.2.2.1 (by decide)),
+      r5.trans (Nat.add_le_add hReq0'.2.2.2.2.1 (by decide)),
+      r6.trans (Nat.add_le_add hReq0'.2.2.2.2.2 (by decide))⟩
+  have hCostD :
+      RL_dyn.init.cost ≤ 5 * (500 + fsQ q) + 100 ∧
+      RL_dyn.handlePre.cost ≤ 5 * (60000000 + 2000 * fsQ q) + 100 ∧
+      RL_dyn.chDone.cost ≤ 150 ∧
+      RL_dyn.resume.cost ≤ 5 * (20000 + 12000000 * fsQ q) + 100 ∧
+      RL_dyn.handlePost.cost ≤ 200 ∧
+      RL_dyn.finish.cost ≤ 600 := by
+    have hCost0' := hCost0
+    have c1 : RL_dyn.init.cost ≤ RL0.init.cost + 12 * maxLIdsC rInit_ext + 32 := hTrI.2.2.2.1
+    have c2 : RL_dyn.handlePre.cost ≤ RL0.handlePre.cost + 12 * maxLIdsC rPre_ext + 32 := (hTrPre (tyDflt encT (HybStT ℓ Pt) rfl) (tyDflt encT (fsaeadRatchetCodec ℓ Pt).Q rfl)).2.2.2.1
+    have c3 : RL_dyn.chDone.cost ≤ RL0.chDone.cost + 12 * maxLIdsC rCD_ext + 32 := (hTrCD (tyDflt encT (HybStT ℓ Pt) rfl) false).2.2.2.1
+    have c4 : RL_dyn.resume.cost ≤ RL0.resume.cost + 12 * maxLIdsC rRes_ext + 32 := (hTrRes (tyDflt encT (HybStT ℓ Pt) rfl) () ()).2.2.2.1
+    have c5 : RL_dyn.handlePost.cost ≤ RL0.handlePost.cost + 12 * maxLIdsC rPost_ext + 32 := (hTrPost (tyDflt encT (HybStT ℓ Pt) rfl) (tyDflt encT (fsaeadRatchetCodec ℓ Pt).Q rfl)).2.2.2.1
+    have c6 : RL_dyn.finish.cost ≤ RL0.finish.cost + 12 * maxLIdsC rFin_ext + 32 := (hTrFin (tyDflt encT (HybStT ℓ Pt) rfl) false ()).2.2.2.1
+    rw [maxLIdsC_eq_zero_of_noLIds _ hNoNice.1] at c1
+    rw [maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.1] at c2
+    rw [maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.2.1] at c3
+    rw [maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.2.2.1] at c4
+    rw [maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.2.2.2.1] at c5
+    rw [maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.2.2.2.2.1] at c6
+    simp only [Nat.mul_zero, Nat.add_zero] at c1 c2 c3 c4 c5 c6
+    exact ⟨c1.trans (Nat.add_le_add hCost0'.1 (by decide)),
+      c2.trans (Nat.add_le_add hCost0'.2.1 (by decide)),
+      c3.trans ((Nat.add_le_add_right hCost0'.2.2.1 32).trans (by decide)),
+      c4.trans (Nat.add_le_add hCost0'.2.2.2.1 (by decide)),
+      c5.trans ((Nat.add_le_add_right hCost0'.2.2.2.2.1 32).trans (by decide)),
+      c6.trans ((Nat.add_le_add_right hCost0'.2.2.2.2.2 32).trans (by decide))⟩
+  have hPhAll := fun iA iB => coin2_phases_ok (qep := qep) hWin hPtF C iA iB encT hℓ hq32 hW m hm
+    (pFin iA iB) (hFinOK iA iB)
+    (R_stat iA iB).init (R_stat iA iB).handlePre (R_stat iA iB).chDone
+    (R_stat iA iB).resume (R_stat iA iB).handlePost (R_stat iA iB).finish
+    (hr_eq iA iB)
+  obtain ⟨hInitOKAll, hPreOK, hCDOK, hResOK, hPostOK, hFinOK', _, hReach0All⟩ := hPhAll idA idB
+  have hrc_fit : ValFitsW w (aEnc ℓ Pt) (.prod BV256 BV256) rc :=
+    ⟨valFitsW_bv256 hWin rc.1, valFitsW_bv256 hWin rc.2⟩
+  have hxPreD : ∃ XP, CompXBSum A E EC RL_dyn.handlePre XP ∧
+      ∀ k t sd, PubQIn Pt ℓ w n t → k < fsQ q →
+        (HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) sd.1 ∧ sd.2 = (idA, idB)) →
+        XP (.cons sd (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q := by
+    refine ⟨_, (hTrPre (tyDflt encT (HybStT ℓ Pt) rfl) (tyDflt encT (fsaeadRatchetCodec ℓ Pt).Q rfl)).2.2.2.2.2 hNoNice.2.1 hNoNice.2.2.2.2.2.2.2.1 _
+      (fun iA iB => (hPhAll iA iB).2.2.2.2.2.2.1.choose_spec.1), ?_⟩
+    rintro k t ⟨s, ids⟩ ht hk ⟨hs, rfl⟩
+    exact (hPhAll idA idB).2.2.2.2.2.2.1.choose_spec.2 k t s ht hk hs
+  have hxInitD : ∃ XI, CompXBSum A E EC RL_dyn.init XI ∧
+      XI (.cons ((idA, idB), rc) .nil) ≤ fsOtherXMax ℓ n q := by
+    have hxb := fun iA iB => compXB_le_dynX_of_fsOpB hw64 A K.hfin EC (RL0_at iA iB).init (hOps0 iA iB).1
+    refine ⟨_, hTrI.2.2.2.2.2.2.2 hNoNice.1 hNoNice.2.2.2.2.2.2.1 _
+      (fun iA iB => CompXBSum.of_compXB (hxb iA iB).choose_spec.1), ?_⟩
+    exact ((hxb idA idB).choose_spec.2 _).trans ((hInitOKAll rc).dyn (.cons rc .nil) rfl ⟨hrc_fit, trivial⟩)
+  have hxCDD : ∃ XC, CompXBSum A E EC RL_dyn.chDone XC ∧
+      ∀ k sd b, k ≤ fsQ q →
+        (HybReach1 ℓ w maxForwardJumps (fsQ q) Pt k sd.1 ∧ sd.2 = (idA, idB)) →
+        XC (.cons sd (.cons b .nil)) ≤ fsOtherXMax ℓ n q := by
+    have hxb := fun iA iB => compXB_le_dynX_of_fsOpB hw64 A K.hfin EC (RL0_at iA iB).chDone (hOps0 iA iB).2.2.1
+    refine ⟨_, (hTrCD (tyDflt encT (HybStT ℓ Pt) rfl) false).2.2.2.2.2.2.2 hNoNice.2.2.1 hNoNice.2.2.2.2.2.2.2.2.1 _
+      (fun iA iB => CompXBSum.of_compXB (hxb iA iB).choose_spec.1), ?_⟩
+    rintro k ⟨s, ids⟩ b _ ⟨hs, rfl⟩
+    exact ((hxb idA idB).choose_spec.2 _).trans ((hCDOK s b).dyn _ rfl ⟨hs.1, trivial, trivial⟩)
+  have hxResD : ∃ XR, CompXBSum A E EC RL_dyn.resume XR ∧
+      ∀ t pv sd y, PubQIn Pt ℓ w n t →
+        (HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv sd.1 ∧ sd.2 = (idA, idB)) →
+        XR (.cons sd (.cons pv (.cons y .nil))) ≤ fsOtherXMax ℓ n q := by
+    have hxb := fun iA iB => compXB_le_dynX_of_fsOpB hw64 A K.hfin EC (RL0_at iA iB).resume (hOps0 iA iB).2.2.2.1
+    refine ⟨_, (hTrRes (tyDflt encT (HybStT ℓ Pt) rfl) () ()).2.2.2.2.2 hNoNice.2.2.2.1 hNoNice.2.2.2.2.2.2.2.2.2.1 _
+      (fun iA iB => CompXBSum.of_compXB (hxb iA iB).choose_spec.1), ?_⟩
+    rintro t pv ⟨s, ids⟩ y ht ⟨hs, rfl⟩
+    exact ((hxb idA idB).choose_spec.2 _).trans
+      ((hResOK t pv s y ht hs).dyn _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩)
+  have hxPostD : ∃ XO, CompXBSum A E EC RL_dyn.handlePost XO ∧
+      ∀ k t sd, PubQIn Pt ℓ w n t → k < fsQ q →
+        (HybReach2 ℓ w Pt (k + 1) sd.1 ∧ sd.2 = (idA, idB)) →
+        XO (.cons sd (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q := by
+    have hxb := fun iA iB => compXB_le_dynX_of_fsOpB hw64 A K.hfin EC (RL0_at iA iB).handlePost (hOps0 iA iB).2.2.2.2.1
+    refine ⟨_, (hTrPost (tyDflt encT (HybStT ℓ Pt) rfl) (tyDflt encT (fsaeadRatchetCodec ℓ Pt).Q rfl)).2.2.2.2.2.2.2 hNoNice.2.2.2.2.1 hNoNice.2.2.2.2.2.2.2.2.2.2.1 _
+      (fun iA iB => CompXBSum.of_compXB (hxb iA iB).choose_spec.1), ?_⟩
+    rintro k t ⟨s, ids⟩ ht hk ⟨hs, rfl⟩
+    exact ((hxb idA idB).choose_spec.2 _).trans
+      ((hPostOK k t s ht hk hs).dyn _ rfl ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩)
+  have hxFinD : ∃ XF, CompXBSum A E EC RL_dyn.finish XF ∧
+      ∀ k sd b y, k ≤ fsQ q →
+        (HybReach2 ℓ w Pt k sd.1 ∧ sd.2 = (idA, idB)) →
+        XF (.cons sd (.cons b (.cons y .nil))) ≤ fsOtherXMax ℓ n q := by
+    have hxb := fun iA iB => compXB_le_dynX_of_fsOpB hw64 A K.hfin EC (RL0_at iA iB).finish (hOps0 iA iB).2.2.2.2.2
+    refine ⟨_, (hTrFin (tyDflt encT (HybStT ℓ Pt) rfl) false ()).2.2.2.2.2 hNoNice.2.2.2.2.2.1 hNoNice.2.2.2.2.2.2.2.2.2.2.2 _
+      (fun iA iB => CompXBSum.of_compXB (hxb iA iB).choose_spec.1), ?_⟩
+    rintro k ⟨s, ids⟩ b y _ ⟨hs, rfl⟩
+    exact ((hxb idA idB).choose_spec.2 _).trans
+      ((hFinOK' s b y).dyn _ rfl ⟨hs, trivial, trivial, trivial⟩)
+  let Reach1D : ℕ → RL_dyn.σ.denote → Prop := fun k sd =>
+    HybReach1 ℓ w maxForwardJumps (fsQ q) Pt k sd.1 ∧ sd.2 = (idA, idB)
+  let Reach2D : ℕ → RL_dyn.σ.denote → Prop := fun k sd =>
+    HybReach2 ℓ w Pt k sd.1 ∧ sd.2 = (idA, idB)
+  let ReachPD : (FsPubG Pt ℓ).Domain → RL_dyn.π.denote → RL_dyn.σ.denote → Prop := fun t pv sd =>
+    HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv sd.1 ∧ sd.2 = (idA, idB)
+  have hInitOK := hInitOKAll rc
+  have hReach0 := hReach0All rc hrc_fit
+  have hReachD : ReachOK2QYT RL_dyn A (PubQIn Pt ℓ w n) (fun _ : Unit => True)
+      Reach1D Reach2D ReachPD (fsQ q) (fsQ q) ((idA, idB), rc) :=
+    { rInit := fun v hv => by
+        rcases hgI v hv with ⟨⟨r0, s0⟩, hm0, rfl⟩
+        exact ⟨hReach0.rInit (r0, s0) hm0, rfl⟩
+      rPre := fun k sd hk hsd t ht v hv => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        rcases hgPre s ((fsaeadRatchetCodec ℓ Pt).qenc t) v hv with ⟨o0, hm0, rfl⟩
+        have hp0 := hReach0.rPre k s hk hs t ht o0 hm0
+        rcases o0 with ⟨r0, s0⟩ | ⟨c0, pv0, s0⟩
+        · exact ⟨hp0, rfl⟩
+        · exact ⟨hp0, rfl⟩
+      rCD := fun k sd hk hsd => ⟨hReach0.rCD k sd.1 hk hsd.1, hsd.2⟩
+      rRes := fun t pv sd ht hsd y hy v hv => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        rcases hgRes s pv y v hv with ⟨⟨r0, s0⟩, hm0, rfl⟩
+        exact ⟨hReach0.rRes t pv s ht hs y hy (r0, s0) hm0, rfl⟩
+      rPost := fun k sd hk hsd t ht v hv => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        rcases hgPost s ((fsaeadRatchetCodec ℓ Pt).qenc t) v hv with ⟨⟨r0, s0⟩, hm0, rfl⟩
+        exact ⟨hReach0.rPost k s hk hs t ht (r0, s0) hm0, rfl⟩ }
+  obtain ⟨Inv1, Inv2, InvP, hh⟩ := redHoles2NYBT_fsRatchet_dyn
+    (J := Jc) hPtF (dynInTy (.prod BV256 BV256)) ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩
+    rfl rfl (by dsimp only [flatDesConst, dynInTy, BV256, B]; omega)
+    w hWin n qep q hℓ hW EC RL_dyn
+    ((coinWire2 ℓ Pt (gameOf (FsPubG Pt ℓ)) ((defaultIdKey, defaultIdKey), rc) ()).withBridges
+      (wireBridgeT Jc) (wireBridgeT Jc))
+    ((idA, idB), rc) rfl (fun _ _ => rfl) (fun b => by cases b <;> rfl) (fun _ _ => rfl)
+    (fun _ => rfl) (fun b => by cases b <;> rfl) (fun _ => rfl) (fun _ _ => rfl)
+    ⟨valFitsW_idsT (by omega) idA idB, hrc_fit⟩
+    (by rw [encode_prod_len, encode_idKeyPair_length, encode_prod_len, encode_bitVec_length, encode_bitVec_length]; decide)
+    ((sLayPt_layEnc (dynInTy (.prod BV256 BV256))
+      (adm_noTbl (dynInTy (.prod BV256 BV256)) rfl) ((idA, idB), rc)).symm)
+    Reach1D Reach2D ReachPD
+    hGen hReqD hCostD
+    hxInitD hxPreD hxCDD hxResD hxPostD hxFinD
+    ⟨hTrI.2.1 hrc_fit (hInitOK.fits (.cons rc .nil) rfl ⟨hrc_fit, trivial⟩),
+      fun k t sd ht hk hsd => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        exact (hTrPre s _).2.1 hs.1 (valFitsW_qenc_of_pubQIn hWin hℓ hW ht)
+          ((hPreOK k t s ht hk hs).fits _ rfl
+            ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩),
+      fun _ sd b _ hsd => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        exact (hTrCD s b).2.1 hs.1 trivial ((hCDOK s b).fits _ rfl ⟨hs.1, trivial, trivial⟩),
+      fun t pv sd y ht hsd => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        exact (hTrRes s pv y).2.1 hs.2.1 trivial trivial
+          ((hResOK t pv s y ht hs).fits _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩),
+      fun k t sd ht hk hsd => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        exact (hTrPost s _).2.1 hs (valFitsW_qenc_of_pubQIn hWin hℓ hW ht)
+          ((hPostOK k t s ht hk hs).fits _ rfl
+            ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩),
+      fun _ sd b y _ hsd => by
+        rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+        exact (hTrFin s b y).2.1 hs trivial trivial
+          ((hFinOK' s b y).fits _ rfl ⟨hs, trivial, trivial, trivial⟩)⟩
+    (fun k t sd r0 sd' ht hk hsd hv => by
+      rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+      rcases hgPre s ((fsaeadRatchetCodec ℓ Pt).qenc t) (.inl (r0, sd')) hv with ⟨o0, hm0, heq⟩
+      cases o0 with
+      | inl p0 =>
+        cases heq
+        exact ((hPreOK k t s ht hk hs).post _ rfl
+          ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ (.inl (p0.1, p0.2)) hm0).1
+      | inr _ => cases heq)
+    (fun t pv sd y v ht hsd hv => by
+      rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+      rcases hgRes s pv y v hv with ⟨⟨r0, s0⟩, hm0, rfl⟩
+      exact (hResOK t pv s y ht hs).post _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩ (r0, s0) hm0)
+    (fun k t sd v ht hk hsd hv => by
+      rcases sd with ⟨s, ids⟩; rcases hsd with ⟨hs, rfl⟩
+      rcases hgPost s ((fsaeadRatchetCodec ℓ Pt).qenc t) v hv with ⟨⟨r0, s0⟩, hm0, rfl⟩
+      exact (hPostOK k t s ht hk hs).post _ rfl
+        ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ (r0, s0) hm0)
+    hReachD
+  exact ⟨Inv1, Inv2, InvP, Reach1D, Reach2D, ReachPD, hh⟩
+
+private theorem dynCoin2_core {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (rInit_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [.prod BV256 BV256] (.prod .unit (HybStT ℓ Pt)))
+    (rPre_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
+      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt))
+        (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
+    (rCD_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .bool] .unit)
+    (rRes_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rPost_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rFin_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .bool, .unit] .bool)
+    (hSimRC :
+      let hw0 := pos_of_ramWordWindow hWin
+      let Jc := fsCoinPadIfaceR ℓ Pt P.C P.encT w hw0
+      let A := fsCoinPadA ℓ Pt P.C P.encT w hw0 n
+      let E := fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w)
+      let EC := asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0)
+        (fsCoinQC ℓ Pt P.C P.encT w hw0 n) concreteCompMapCfmCode
+      let RD := elimDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT)
+        ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+      let RL_dyn := fsLiftCoin2R ℓ Pt P.C P.encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) RD)
+      ∀ rc : BitVec 256 × BitVec 256,
+        ∃ Inv1 Inv2 InvP Reach1D Reach2D ReachPD,
+          @RedHoles2NYBT _ _ _ _ Jc _ (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+            (dynInTy (.prod BV256 BV256)) .unit .bool .unit .unit .bool
+            (coinDomCodecR ℓ Pt P.C P.encT w hw0) (coinPairCodecR ℓ Pt P.C P.encT w hw0)
+            35 w RAMMacros.none (aEnc ℓ Pt) A (PubQIn Pt ℓ w n) (fun _ => True) E EC RL_dyn
+            (fsRatchet2StageRC (dynInTy (.prod BV256 BV256))
+              ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩ w hw0 n q E EC RL_dyn)
+            ((coinWire2 ℓ Pt (gameOf (FsPubG Pt ℓ)) ((defaultIdKey, defaultIdKey), rc) ()).withBridges
+              (wireBridgeT Jc) (wireBridgeT Jc))
+            Inv1 Inv2 InvP Reach1D Reach2D ReachPD (fsQ q) (fsQ q) ((idA, idB), rc))
+    (hStepWF :
+      let R_inst := instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB
+        ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+      ∀ rc, Dsl2CoinStepWF (fsWF_pub Pt ℓ w q) (fun _ => True) (fsQ q) rc R_inst)
+    (hChDone0 :
+      let R_inst := instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB
+        ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+      ∀ wt',
+        (liftC (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)) (coinEmb (sessPrimSpec ℓ Pt))
+          (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+          (reSampC (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_inst.chDone)).queries wt'
+          (fun _ => 0) = 0)
+    (hPost0 :
+      let R_inst := instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB
+        ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+      ∀ wt',
+        (liftC (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)) (coinEmb (sessPrimSpec ℓ Pt))
+          (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+          (reSampC (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_inst.handlePost)).queries wt'
+          (fun _ => 0) = 0)
+    (hTotalCost :
+      let R_inst := instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB
+        ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+      R_inst.totalCost (fsQ q) ≤ fsRatchetCostBudgetN (fsQ q) (qep + 1)) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let E := fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w)
+    let EC := asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0)
+      (fsCoinQC ℓ Pt P.C P.encT w hw0 n) concreteCompMapCfmCode
+    let R_atom_ext : TwoStageCostedReduction (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT))
+        (coinOnlyBaseIface ℓ Pt) (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+        (.prod BV256 BV256) .unit .bool .unit .unit .bool :=
+      ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩
+    let RD := elimDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) R_atom_ext
+    let RS := instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_atom_ext
+    let RL_dyn := fsLiftCoin2R ℓ Pt P.C P.encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) RD)
+    let cdD : FsCoin2CodeR ℓ Pt P.C P.encT w hw0 :=
+      { B := 35
+        E := E
+        EC := EC
+        rc := fsRatchet2StageRC (dynInTy (.prod BV256 BV256))
+          ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩ w hw0 n q E EC RL_dyn }
+    DynCoin2SimAndCongr P idA idB w hw0 n q qep cdD RD RS := by
+  intro hw0 E EC R_atom_ext RD RS RL_dyn cdD
+  let C := P.C
+  let encT := P.encT
+  have hw64 : 64 ≤ w := hWin.1
+  have hw192 : w ≤ 192 := hWin.2
+  have hB : 28 ≤ 35 := by omega
+  have hwB : 23 * w + 30 ≤ 128 * 35 := by omega
+  let _ := coinDomCodecR ℓ Pt C encT w hw0
+  let _ := coinPairCodecR ℓ Pt C encT w hw0
+  let Jc := fsCoinPadIfaceR ℓ Pt C encT w hw0
+  let A := fsCoinPadA ℓ Pt C encT w hw0 n
+  let Q : ∀ g' : Jc.Tag, (Jc.dom g').denote → Prop := fun g' _ => g'.isLeft = true
+  let emb := pureOpEmbFs ℓ Pt C encT
+  let I_src := coinOnlyBaseIface ℓ Pt
+  let Emb := coinEmb (sessPrimSpec ℓ Pt)
+  let tbl := fsTblCoin ℓ Pt C encT
+  let Rt := padRestC ℓ Pt fsCov
+  let RL0 := fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) RS)
+  have hInitEv : ∀ rc, RL_dyn.init.eval (.cons ((idA, idB), rc) .nil) =
+      (fun p => (p.1, (p.2, (idA, idB)))) <$> RL0.init.eval (.cons rc .nil) := fun rc =>
+    liftPadC_elimDynInit_eval emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+      fsTblCoin_pure_false Rt idA idB rInit_ext rc
+  have hCDEv : ∀ s b, RL_dyn.chDone.eval (.cons (s, (idA, idB)) (.cons b .nil)) =
+      RL0.chDone.eval (.cons s (.cons b .nil)) := fun s b =>
+    liftPadC_elimDynFinish1_eval emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+      fsTblCoin_pure_false Rt idA idB rCD_ext s b
+  have hResEv : ∀ (s : (HybStT ℓ Pt).denote) (pv : Unit) (y : Unit),
+      RL_dyn.resume.eval (.cons (s, (idA, idB)) (.cons pv (.cons y .nil))) =
+        (fun p => (p.1, (p.2, (idA, idB)))) <$>
+          RL0.resume.eval (.cons s (.cons pv (.cons y .nil))) := fun s pv y =>
+    liftPadC_elimDynResume_eval emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+      fsTblCoin_pure_false Rt idA idB rRes_ext s pv y
+  have hPostEv : ∀ s qv, RL_dyn.handlePost.eval (.cons (s, (idA, idB)) (.cons qv .nil)) =
+      (fun p => (p.1, (p.2, (idA, idB)))) <$>
+        RL0.handlePost.eval (.cons s (.cons qv .nil)) := fun s qv =>
+    liftPadC_elimDynHandle_eval emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+      fsTblCoin_pure_false Rt idA idB rPost_ext s qv
+  have hFinEv : ∀ s b y, RL_dyn.finish.eval (.cons (s, (idA, idB)) (.cons b (.cons y .nil))) =
+      RL0.finish.eval (.cons s (.cons b (.cons y .nil))) := fun s b y =>
+    liftPadC_elimDynFinish2_eval emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+      fsTblCoin_pure_false Rt idA idB rFin_ext s b y
+  have hRunEq : ∀ Adv rc,
+      (RL_dyn.eval1 Adv ((idA, idB), rc) (fsQ q) false >>=
+        fun o => RL_dyn.eval2 o.2 () (fsQ q) false) =
+      (RL0.eval1 Adv rc (fsQ q) false >>=
+        fun o => RL0.eval2 o.2 () (fsQ q) false) := fun Adv rc =>
+    twoStageRed_run_of_phase_map RL_dyn RL0 rfl
+      (fun s => (s, (idA, idB))) ((idA, idB), rc) rc
+      (hInitEv rc)
+      (fun s qv => (liftPadC_elimDynHandlePre_eval emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+        fsTblCoin_pure_false Rt idA idB rPre_ext s qv).trans
+        (congrArg (· <$> _) (by funext o; rcases o with ⟨_, _⟩ | ⟨_, _, _⟩ <;> rfl)))
+      hCDEv hResEv hPostEv hFinEv Adv () (fsQ q) (fsQ q) false
+  refine
+    { prgEq := fun X hX =>
+        dynFsCoin2_prgEq (P := P) (g := gameOf (FsPubG Pt ℓ))
+          (idA := idA) (idB := idB) (qF := fsQ q)
+          (cc := fsRatchetCostBudgetN (fsQ q) (qep + 1))
+          (cd := cdD) (RD := RD) (RS := RS)
+          hB hwB hRunEq
+          (allGameQueries_pubQIn hX) fun rc => by
+            obtain ⟨Inv1, Inv2, InvP, Reach1D, Reach2D, ReachPD, hh⟩ := hSimRC rc
+            exact ⟨aEnc ℓ Pt, A, fun i => ∀ g' x', Jc.enc g' x' = i → Q g' x',
+              Inv1, Inv2, InvP, Reach1D, Reach2D, ReachPD, hh,
+              fun g' x' hq => fsCoinPadA_coinDflt C encT hw0 g' x' (hq g' x' rfl),
+              fun g' x' hq u hu => fsCoinPadA_simCoin P hw0 g' x' (hq g' x' rfl) u hu,
+              allTargetQueries_fsLiftCoin2R_isLeft _ rc X (fsQ q),
+              liftRed2_coinCls_queryBound (I := coinOnlyBaseIfaceR ℓ Pt w hw0)
+                Empty.elim _ (fsTblCoin_one_le_cost C encT) (coinOnlyBaseIface_fwdU ℓ Pt)
+                (reSampR2 (fsSampFn ℓ Pt w hw0) RS)
+                hChDone0 hPost0
+                (reSampR2_totalCost_le (coinOnlyBaseIface ℓ Pt) (fsSampFn ℓ Pt w hw0)
+                  RS hTotalCost)
+                (fun _ => X) rc⟩
+      congrOK := by
+        obtain ⟨Q_ram, hQRam, hDynOK⟩ := dynRamCoin2CongrOK_of_phaseHoles
+          (P := P) (WF_in := fsWF_pub Pt ℓ w q) (Q_in := PubQIn Pt ℓ w n)
+          (Q_dsl := fun _ => True) (g := gameOf (FsPubG Pt ℓ))
+          (K_in := (sessionClassesAbs Pt ℓ w n q).pub)
+          (idA := idA) (idB := idB) (qF := fsQ q)
+          (cc := fsRatchetCostBudgetN (fsQ q) (qep + 1))
+          (cd := cdD) (RD := RD) (RS := RS)
+          rfl (fun s => (s, (idA, idB)))
+          hInitEv
+          (fun s qv => (liftPadC_elimDynHandlePre_eval emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+            fsTblCoin_pure_false Rt idA idB rPre_ext s qv).trans
+            (congrArg (· <$> _) (by funext o; rcases o with ⟨_, _⟩ | ⟨_, _, _⟩ <;> rfl)))
+          hResEv hPostEv hB hwB
+          (fun rc => by
+            obtain ⟨Inv1, Inv2, InvP, Reach1D, Reach2D, ReachPD, hh⟩ := hSimRC rc
+            exact ⟨aEnc ℓ Pt, A, Q, Inv1, Inv2, InvP, Reach1D, Reach2D, ReachPD, hh,
+              compQFit_inlR_isLeft _ A _ _,
+              fun _ _ _ _ _ _ => compQFit_inlR_isLeft _ A _ _,
+              fun _ _ _ _ _ _ => compQFit_inlR_isLeft _ A _ _,
+              fun _ _ _ _ _ _ => compQFit_inlR_isLeft _ A _ _,
+              fun g' x' hq => fsCoinPadA_coinDflt C encT hw0 g' x' hq,
+              fun g' x' hq u hu => fsCoinPadA_simCoin P hw0 g' x' hq u hu⟩)
+          (fun _ hX => allGameQueries_pubQIn hX)
+          (fun X _ => allGameQueries_true X)
+          hStepWF hPost0 hTotalCost
+        exact ⟨Q_ram, hQRam, fun rc => ramCoin2CongrOK_of_dyn hw64 (by change 6 ≤ numRegs; decide) (hDynOK rc)⟩ }
+
+/-- Shared dynamic 2-stage `coin2` proof builder (`#35 prgRedZero` & `#36 prgRedAuth`). -/
+private theorem dynCoin2_of_prog {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (m : ℕ) (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1))
+    (R_guard_ext : TwoStageCostedReduction (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT))
+      (coinOnlyBaseIface ℓ Pt) (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+      (.prod BV256 BV256) .unit .bool .unit .unit .bool)
+    (R_inst : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) (coinOnlyBaseIface ℓ Pt)
+      (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt)
+      (.prod BV256 BV256) .unit .bool .unit .unit .bool)
+    (rInit_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [.prod BV256 BV256] (.prod .unit (HybStT ℓ Pt)))
+    (rPre_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
+      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt))
+        (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
+    (rCD_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .bool] .unit)
+    (rRes_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rPost_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rFin_ext : Comp (DynIdBase.dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) (coinOnlyBaseIface ℓ Pt)
+      [HybStT ℓ Pt, .bool, .unit] .bool)
+    (hGuardExt : R_guard_ext = ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩)
+    (hInstEq : R_inst = instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) idA idB
+      ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩)
+    (hNoNice :
+      noLIdsC rInit_ext = true ∧ noLIdsC rPre_ext = true ∧ noLIdsC rCD_ext = true ∧
+      noLIdsC rRes_ext = true ∧ noLIdsC rPost_ext = true ∧ noLIdsC rFin_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rInit_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rPre_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rCD_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rRes_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rPost_ext = true ∧
+      niceIterC (pureOpLiftFs ℓ Pt P.C P.encT) (fsTblCoin ℓ Pt P.C P.encT) rFin_ext = true)
+    (pFin : ∀ iA iB, Comp (HOps0 P.C ℓ P.encT (idsOf iA iB))
+      (Iface.withSamp
+        (Iface.withSamp (prgIface (HSig0 Pt ℓ))
+          (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+            (lIdeal P.C clampedProtoSignalCodec ℓ P.encT) 1))
+        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
+      [stTy, .bool, .unit] .bool)
+    (hFinOK : ∀ iA iB s b y,
+      hybCompOK (idsOf iA iB) (coinLiftKit ℓ Pt P.C P.encT w (pos_of_ramWordWindow hWin) n)
+        (prgSampL (ℓ := ℓ) (Pt := Pt) (C := P.C) (encT := P.encT) (n := n)
+          (pos_of_ramWordWindow hWin))
+        (prgQueryM (ℓ := ℓ) (Pt := Pt) (C := P.C) (encT := P.encT) (n := n)
+          (pos_of_ramWordWindow hWin))
+        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ))
+            [stTy, .bool, .unit]) =>
+          ρ = .cons s (.cons b (.cons y .nil)))
+        (pFin iA iB) (fun _ _ => True) (fsOtherXMax ℓ n q))
+    (hr_eq : ∀ iA iB,
+      let P0 := prgRedZeroProg (lAeadR P.C clampedProtoSignalCodec ℓ P.encT (idsOf iA iB))
+        (lChainPRG P.C.F) 1 1 (lIdeal P.C clampedProtoSignalCodec ℓ P.encT) 1
+        (fsQ q) maxForwardJumps m
+      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt)
+        (prgZeroMacroBundle (Pt := Pt) P.C ℓ P.encT (idsOf iA iB))
+        { P0 with finish := pFin iA iB }
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rInit_ext = R_src.init ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rPre_ext = R_src.handlePre ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rCD_ext = R_src.chDone ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rRes_ext = R_src.resume ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rPost_ext = R_src.handlePost ∧
+      instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) iA iB rFin_ext = R_src.finish)
+    (cd : FsCoin2CodeR ℓ Pt P.C P.encT w (pos_of_ramWordWindow hWin))
+    (hcd :
+      let hw0 := pos_of_ramWordWindow hWin
+      let E := fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w)
+      let EC := asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0)
+        (fsCoinQC ℓ Pt P.C P.encT w hw0 n) concreteCompMapCfmCode
+      let RL_dyn := fsLiftCoin2R ℓ Pt P.C P.encT w hw0
+        (reSampR2 (fsSampFn ℓ Pt w hw0) (elimDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) R_guard_ext))
+      cd = { B := 35, E := E, EC := EC, rc := (fsRatchet2StageRC (dynInTy (.prod BV256 BV256))
+        ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩ w hw0 n q E EC RL_dyn) })
+    (hGen :
+      let hw0 := pos_of_ramWordWindow hWin
+      let _ := coinDomCodecR ℓ Pt P.C P.encT w hw0
+      let _ := coinPairCodecR ℓ Pt P.C P.encT w hw0
+      RedGenOKSum 35 w RAMMacros.none (aEnc ℓ Pt) (fsCoinPadA ℓ Pt P.C P.encT w hw0 n)
+        (fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w))
+        (asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0) (fsCoinQC ℓ Pt P.C P.encT w hw0 n)
+          concreteCompMapCfmCode)
+        (fsLiftCoin2R ℓ Pt P.C P.encT w hw0
+          (reSampR2 (fsSampFn ℓ Pt w hw0) (elimDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) R_guard_ext))))
+    (hOps0 : ∀ iA iB, Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := P.C) (encT := P.encT))
+      (fsLiftCoin2R ℓ Pt P.C P.encT w (pos_of_ramWordWindow hWin)
+        (reSampR2 (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin))
+          (instDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) iA iB
+            ⟨HybStT ℓ Pt, .unit, rInit_ext, rPre_ext, rCD_ext, rRes_ext, rPost_ext, rFin_ext⟩))))
+    (hReq0 :
+      let hw0 := pos_of_ramWordWindow hWin
+      let RL0 := fsLiftCoin2R ℓ Pt P.C P.encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_inst)
+      let E := fsEMF ℓ Pt P.C P.encT w (atomicSignalMsgParseTbl ℓ Pt w)
+      let EC := asmExtCodeC (fsCoinSampCode ℓ Pt P.C P.encT w hw0)
+        (fsCoinQC ℓ Pt P.C P.encT w hw0 n) concreteCompMapCfmCode
+      compReq E EC RL0.init ≤ 2 ^ 14 ∧ compReq E EC RL0.handlePre ≤ 2 ^ 14 ∧
+      compReq E EC RL0.chDone ≤ 2 ^ 14 ∧ compReq E EC RL0.resume ≤ 2 ^ 14 ∧
+      compReq E EC RL0.handlePost ≤ 2 ^ 14 ∧ compReq E EC RL0.finish ≤ 2 ^ 14)
+    (hCost0 :
+      let hw0 := pos_of_ramWordWindow hWin
+      let RL0 := fsLiftCoin2R ℓ Pt P.C P.encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_inst)
+      RL0.init.cost ≤ 5 * (500 + fsQ q) ∧ RL0.handlePre.cost ≤ 5 * (60000000 + 2000 * fsQ q) ∧
+      RL0.chDone.cost ≤ 50 ∧ RL0.resume.cost ≤ 5 * (20000 + 12000000 * fsQ q) ∧
+      RL0.handlePost.cost ≤ 100 ∧ RL0.finish.cost ≤ 500)
+    (hStepWF : ∀ rc, Dsl2CoinStepWF (fsWF_pub Pt ℓ w q) (fun _ => True) (fsQ q) rc R_inst)
+    (hChDone0 : ∀ wt',
+      (liftC (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)) (coinEmb (sessPrimSpec ℓ Pt))
+        (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+        (reSampC (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_inst.chDone)).queries wt'
+        (fun _ => 0) = 0)
+    (hPost0 : ∀ wt',
+      (liftC (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)) (coinEmb (sessPrimSpec ℓ Pt))
+        (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+        (reSampC (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_inst.handlePost)).queries wt'
+        (fun _ => 0) = 0)
+    (hTotalCost : R_inst.totalCost (fsQ q) ≤ fsRatchetCostBudgetN (fsQ q) (qep + 1)) :
+    DynCoin2SimAndCongr P idA idB w (pos_of_ramWordWindow hWin) n q qep cd
+      (elimDynRed2 (pureOpLiftFs ℓ Pt P.C P.encT) R_guard_ext) R_inst := by
+  subst hGuardExt; subst hInstEq; subst hcd
+  exact dynCoin2_core hWin P idA idB qep q
+    rInit_ext rPre_ext rCD_ext rRes_ext rPost_ext rFin_ext
+    (dynCoin2_simRC hWin hPtF P idA idB qep q hℓ hq32 hW m hm
+      rInit_ext rPre_ext rCD_ext rRes_ext rPost_ext rFin_ext
+      hNoNice pFin hFinOK hr_eq hGen hOps0 hReq0 hCost0)
+    hStepWF hChDone0 hPost0 hTotalCost
+
+private theorem niceIter_prgZeroExt {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] (C : Crypto)
+    (encT : Pt → PublicKey) {Γ t} (c : Comp _ _ Γ t) (hc : srcNiceIterC c = true) :
+    niceIterC (pureOpLiftFs ℓ Pt C encT) (fsTblCoin ℓ Pt C encT)
+      (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) c) = true := by
+  obtain ⟨hS, hQ, _, _⟩ := hybMacroBundlesExt_niceIter (Pt := Pt) (ℓ := ℓ) C encT
+  exact niceIterC_compilePureComp_of_srcNiceIter (pureOpLiftFs ℓ Pt C encT)
+    (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) (fsTblCoin ℓ Pt C encT)
+    (fun p => by cases p <;> rfl) hS hQ c hc
+
+/-- `#35`: Dynamic 2-stage simulation + congruence for `dynFsPrgRedZero`. -/
+private theorem dynPrgRedZero_simAndCongr {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (j : ℕ) (hj : j < fsSlotCount (fsQ q)) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let m := slotToHybridHopIndex (fsQ q) j
+    let cd := dynFsCompileCodeInst ℓ Pt P.C P.encT w hw0 n q
+    let R0 := fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT (idsOf idA idB) (fsQ q)
+    DynCoin2SimAndCongr P idA idB w hw0 n q qep (cd.prgRedZero m)
+      (dynFsPrgRedZero (Pt := Pt) ℓ P.C P.encT (fsQ q) m) (R0.prgRedZero m) := by
+  intro hw0 m cd R0
+  let C := P.C
+  let encT := P.encT
+  have hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1) := slotToHybridHopIndex_le (fsQ q) j hj
+  let R_atom := fsPrgRedZeroAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m
+  have hGuard : dynFsPrgRedZeroExt (Pt := Pt) ℓ C encT (fsQ q) m = R_atom :=
+    guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _
+  have hInstAtom : ∀ iA iB, instDynRed2 (pureOpLiftFs ℓ Pt C encT) iA iB R_atom =
+      fsPrgRedZeroAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) (fsQ q) m := fun iA iB =>
+    (congrArg (instDynRed2 (pureOpLiftFs ℓ Pt C encT) iA iB) hGuard.symm).trans
+      ((dynFsPrgRedZeroExt_inst_fs ℓ C encT iA iB (fsQ q) m).trans
+        (guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _))
+  have hR0_all : ∀ iA iB,
+      (fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf iA iB) (fsQ q)).prgRedZero m =
+        fsPrgRedZeroAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) (fsQ q) m :=
+    fun _ _ => guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _
+  have hR0 : R0.prgRedZero m = fsPrgRedZeroAtomic (Pt := Pt) C ℓ encT (idsOf idA idB) (fsQ q) m :=
+    hR0_all idA idB
+  have hNoS : ∀ {Γ t} {c : Comp _ _ Γ t}, srcNiceIterC c = true →
+      noLIdsC (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) c) = true :=
+    fun _ => (noLIdsC_hybBundleExt (Pt := Pt) (ℓ := ℓ) C encT).1 _
+  have hSrc := (srcNiceIterC_hybProgs (Pt := Pt) (ℓ := ℓ) C encT (fsQ q) m false).1
+  have hb := (fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB)
+    (fsQ q) (qep + 1)).2.1 j hj
+  exact dynCoin2_of_prog hWin hPtF P idA idB qep q hℓ hq32 hW m hm
+    (dynFsPrgRedZeroExt (Pt := Pt) ℓ C encT (fsQ q) m) (R0.prgRedZero m)
+    R_atom.init R_atom.handlePre R_atom.chDone R_atom.resume R_atom.handlePost R_atom.finish
+    hGuard (hR0.trans (hInstAtom idA idB).symm)
+    ⟨hNoS hSrc.1, hNoS hSrc.2.1, hNoS hSrc.2.2.1, hNoS hSrc.2.2.2.1, hNoS hSrc.2.2.2.2.1, hNoS hSrc.2.2.2.2.2,
+     niceIter_prgZeroExt C encT _ hSrc.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.2.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.2.2.2⟩
+    (fun iA iB => (prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf iA iB))
+      (lChainPRG C.F) 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps m).finish)
+    (fun iA iB s b y => hybFinishC_ok (idsOf iA iB) _ _ _ (isLookaheadHop m) s b y)
+    (fun iA iB => twoStage_phases_eq_of_eq (hInstAtom iA iB))
+    (cd.prgRedZero m) rfl
+    (dynPrgRedZero_gen_sum (qep := qep) hWin hPtL hPtF C encT hℓ hW m)
+    (fun iA iB => red2Ops_of_eq (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) (fun R => fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R)) ((hInstAtom iA iB).trans (hR0_all iA iB).symm) (prgRedZeroR_ops (ℓ := ℓ) (Pt := Pt) C encT (idsOf iA iB) hw0 (fsQ q) m))
+    (twoStage_compReq_of_eq (fun R => fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R)) hR0 _ _ (prgRedZero_phase_req C encT (idsOf idA idB) hw0 hWin.1))
+    (twoStage_cost_of_eq (fun R => fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R)) hR0 (prgRedZero_phase_costs C encT (idsOf idA idB) hw0 hℓ hm))
+    (fun rc => prgRedZero_dsl2CoinStepWF hWin.1 hℓ hq32 C idA idB encT m rc)
+    (prgRedZeroR_chDone_zero (P := P) (idOf := idsOf idA idB) (fsQ q) m)
+    (prgRedZeroR_handlePost_zero (P := P) (idOf := idsOf idA idB) (fsQ q) m)
+    hb.1
+
+/-- `#36`: Dynamic 2-stage simulation + congruence for `dynFsPrgRedAuth`. -/
+private theorem dynPrgRedAuth_simAndCongr {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (j : ℕ) (hj : j < fsSlotCount (fsQ q)) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let m := slotToHybridHopIndex (fsQ q) j
+    let cd := dynFsCompileCodeInst ℓ Pt P.C P.encT w hw0 n q
+    let R0 := fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT (idsOf idA idB) (fsQ q)
+    DynCoin2SimAndCongr P idA idB w hw0 n q qep (cd.prgRedAuth m)
+      (dynFsPrgRedAuth (Pt := Pt) ℓ P.C P.encT (fsQ q) m) (R0.prgRedAuth m) := by
+  intro hw0 m cd R0
+  let C := P.C
+  let encT := P.encT
+  have hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1) := slotToHybridHopIndex_le (fsQ q) j hj
+  let R_atom := fsPrgRedAuthAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m
+  have hGuard : dynFsPrgRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) m = R_atom :=
+    guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _
+  have hInstAtom : ∀ iA iB, instDynRed2 (pureOpLiftFs ℓ Pt C encT) iA iB R_atom =
+      fsPrgRedAuthAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) (fsQ q) m := fun iA iB =>
+    (congrArg (instDynRed2 (pureOpLiftFs ℓ Pt C encT) iA iB) hGuard.symm).trans
+      ((dynFsPrgRedAuthExt_inst_fs ℓ C encT iA iB (fsQ q) m).trans
+        (guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _))
+  have hR0_all : ∀ iA iB,
+      (fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf iA iB) (fsQ q)).prgRedAuth m =
+        fsPrgRedAuthAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) (fsQ q) m :=
+    fun _ _ => guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _
+  have hR0 : R0.prgRedAuth m = fsPrgRedAuthAtomic (Pt := Pt) C ℓ encT (idsOf idA idB) (fsQ q) m :=
+    hR0_all idA idB
+  have hNoS : ∀ {Γ t} {c : Comp _ _ Γ t}, srcNiceIterC c = true →
+      noLIdsC (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) c) = true :=
+    fun _ => (noLIdsC_hybBundleExt (Pt := Pt) (ℓ := ℓ) C encT).1 _
+  have hSrc := (srcNiceIterC_hybProgs (Pt := Pt) (ℓ := ℓ) C encT (fsQ q) m false).2.1
+  have hb := (fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB)
+    (fsQ q) (qep + 1)).2.2.2.2.2.2.2.1 j hj
+  exact dynCoin2_of_prog hWin hPtF P idA idB qep q hℓ hq32 hW m hm
+    (dynFsPrgRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) m) (R0.prgRedAuth m)
+    R_atom.init R_atom.handlePre R_atom.chDone R_atom.resume R_atom.handlePost R_atom.finish
+    hGuard (hR0.trans (hInstAtom idA idB).symm)
+    ⟨hNoS hSrc.1, hNoS hSrc.2.1, hNoS hSrc.2.2.1, hNoS hSrc.2.2.2.1, hNoS hSrc.2.2.2.2.1, hNoS hSrc.2.2.2.2.2,
+     niceIter_prgZeroExt C encT _ hSrc.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.2.2.1,
+     niceIter_prgZeroExt C encT _ hSrc.2.2.2.2.2⟩
+    (fun iA iB => (prgRedAuthProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf iA iB))
+      (lChainPRG C.F) 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps m).finish)
+    (fun iA iB s b y => hybFinishAuthC_ok (idsOf iA iB) _ _ _ s b y)
+    (fun iA iB => twoStage_phases_eq_of_eq (hInstAtom iA iB))
+    (cd.prgRedAuth m) rfl
+    (dynPrgRedAuth_gen_sum (qep := qep) hWin hPtL hPtF C encT hℓ hW m)
+    (fun iA iB => red2Ops_of_eq (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) (fun R => fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R)) ((hInstAtom iA iB).trans (hR0_all iA iB).symm) (prgRedAuthR_ops (ℓ := ℓ) (Pt := Pt) C encT (idsOf iA iB) hw0 (fsQ q) m))
+    (twoStage_compReq_of_eq (fun R => fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R)) hR0 _ _ (prgRedAuth_phase_req C encT (idsOf idA idB) hw0 hWin.1))
+    (twoStage_cost_of_eq (fun R => fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R)) hR0 (prgRedAuth_phase_costs C encT (idsOf idA idB) hw0 hℓ hm))
+    (fun rc => prgRedAuth_dsl2CoinStepWF hWin.1 hℓ hq32 C idA idB encT m rc)
+    (prgRedAuthR_chDone_zero (P := P) (idOf := idsOf idA idB) (fsQ q) m)
+    (prgRedAuthR_handlePost_zero (P := P) (idOf := idsOf idA idB) (fsQ q) m)
+    hb.1
+
+
+/-- **Dynamic 2-stage coin FS congruence & agreement (`#35–#36`: `prgRedZero`, `prgRedAuth`)** on
+`(wrapFsRAMReds … (dynFsCompiledReds …)).toMaps` (`0` residual). -/
+theorem wrapDynFs_coin2_congr_and_agree {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let P : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, lam⟩
+    let Kc := sessionClassesAbs Pt ℓ w n q
+    let qR := min (2 * q) (q + 2)
+    let wf_pub := fsWF_pub Pt ℓ w q
+    let M_fs := (wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).toMaps
+      P w (fsQ q) (qep + 1)
+    let M_cl := dslMaps q
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q)
+    (∀ j < fsSlotCount qR, ∀ {X X'}, Kc.pub X' → AdvEqW wf_pub X X' →
+      PrgEq (M_fs.prgRedZero (slotToHybridHopIndex qR j) X)
+        (M_fs.prgRedZero (slotToHybridHopIndex qR j) X')) ∧
+    (∀ j < fsSlotCount qR, ∀ {X X'}, Kc.pub X' → AdvEqW wf_pub X X' →
+      PrgEq (M_fs.prgRedAuth (slotToHybridHopIndex qR j) X)
+        (M_fs.prgRedAuth (slotToHybridHopIndex qR j) X')) ∧
+    (∀ j < fsSlotCount qR, ∀ X, Kc.pub X →
+      PrgEq (M_fs.prgRedZero (slotToHybridHopIndex qR j) X)
+        (M_cl.fs.prgRedZero (slotToHybridHopIndex qR j) X)) ∧
+    (∀ j < fsSlotCount qR, ∀ X, Kc.pub X →
+      PrgEq (M_fs.prgRedAuth (slotToHybridHopIndex qR j) X)
+        (M_cl.fs.prgRedAuth (slotToHybridHopIndex qR j) X)) := by
+  intro hw0 P Kc qR wf_pub M_fs M_cl
+  have hw64 : 64 ≤ w := hWin.1
+  let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
+  have hMcl_eq : M_cl.fs = fsDslMaps qR R0 := by
+    change fsDslMaps qR
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fs =
+      fsDslMaps qR R0
+    rw [v1SessionRedsHaltedClamped_fs]; rfl
+  have hToMaps := wrap_dynFsCompiledReds_toMaps_eq (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam hw64
+    n q (fsQ q) (qep + 1) idA idB
+  have hPZ := fun j hj => dynPrgRedZero_simAndCongr hWin hPtL hPtF P idA idB qep q hℓ hq32 hW j hj
+  have hPA := fun j hj => dynPrgRedAuth_simAndCongr hWin hPtL hPtF P idA idB qep q hℓ hq32 hW j hj
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact fun j hj {_ _} hX' hXX' =>
+      let ⟨_, hQ, hOK⟩ := (hPZ j hj).congrOK
+      ramCoin2CongrOK_prgEq hOK (fsWF_pub_default ℓ w q) (hQ _ hX') hXX'
+  · exact fun j hj {_ _} hX' hXX' =>
+      let ⟨_, hQ, hOK⟩ := (hPA j hj).congrOK
+      ramCoin2CongrOK_prgEq hOK (fsWF_pub_default ℓ w q) (hQ _ hX') hXX'
+  · intro j hj X hX rc
+    rw [hMcl_eq, hToMaps.2.1 _ X rc]
+    exact (hPZ j hj).prgEq X hX rc
+  · intro j hj X hX rc
+    rw [hMcl_eq, hToMaps.2.2.2.2.2.2.2.1 _ X rc]
+    exact (hPA j hj).prgEq X hX rc
+
+end ConcreteDynFsCoin2
+
+end Computational.Proofs.WordRAM.Session.DynFsCongrCoin2

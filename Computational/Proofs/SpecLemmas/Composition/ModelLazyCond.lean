@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore  -- proof-setup: allow-public-import
 
 /-!
 # Exact and lazy prefix experiments for the multi-session composition driver
@@ -35,8 +35,8 @@ open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (SampledSessionKey BHE2EDrvState bhE2EGuard bhIdKeyOf bhBytesWord
   paramsIdsWithSpqr sessionSchemeFixedSpk BHModelInst ModelDriverInstanceMeta bhKeySOf
-  allTestedSessionsFresh bhE2EDrvWon bhTargetGameSpec bhDrvKiQueryOk bhNoOpkRespPromoted bhE2EMirror
-  bhE2EStepLocalSm bhUnpackSmResp)
+  allTestedSessionsFresh bhE2EDrvWon bhTargetGameSpec bhDrvKiQueryOk bhNoOpkRespPromoted
+  bhKiRefusedByInstMeta bhE2EMirror bhE2EStepLocalSm bhUnpackSmResp)
 
 /-- Samples the initial `SampledSessionKey` and SM challenge bit of a promoted instance from the
 `.testSession` and `.revealSpkSk` responses. -/
@@ -121,10 +121,12 @@ sampling `(key, bit)` via `mkKeyBit`. -/
   match bhE2EGuard σ sid with
   | none => return (none, σ)
   | some (_, _, (u, j)) =>
-    let (kr1, st1) ← (ki (.testSession sid)).run σ.st
-    let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
-    let kb ← mkKeyBit kr1 kr2
-    return bhFinishStartSpkGen C K { σ with st := st2 } sid kr1 kr2 kb
+    match ← (ki (.testSession sid)).run σ.st with
+    | (.drKeyResp dk, st1) =>
+      let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
+      let kb ← mkKeyBit (.drKeyResp dk) kr2
+      return bhFinishStartSpkGen C K { σ with st := st2 } sid (.drKeyResp dk) kr2 kb
+    | (_, st1) => return (none, { σ with st := st1 })
 
 /-- Model-state E2E driver `QueryImpl` over `ki` for a fixed `ModelDriverKeyBitGen`. -/
 @[expose] def bhE2EDrvImplGenWith {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -139,7 +141,7 @@ sampling `(key, bit)` via `mkKeyBit`. -/
     let σ ← get
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)

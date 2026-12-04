@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import Symbolic.Proofs.Refinement.RecordBytesBridge
 

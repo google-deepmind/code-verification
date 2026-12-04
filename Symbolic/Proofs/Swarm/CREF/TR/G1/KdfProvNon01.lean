@@ -31,16 +31,17 @@ import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # KDF Provenance Invariant
@@ -85,10 +86,10 @@ structure KdfProvInv (tr : ExecTrace) : Prop where
   spqrSafe : ∀ me st idx, TRStoredAt tr me st idx → KdfProvSafe tr st.spqr
 
 theorem kdfProvInv_nil : KdfProvInv Trace.nil :=
-  { baseSafe := fun b h => False.elim (Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_1 b ▸ h)
+  { baseSafe := fun b h => False.elim (DY.Trace.BaseAttackerKnows_eq_1 b ▸ h)
     spqrSafe := fun _ _ _ h => by
       unfold TRStoredAt at h; rw [Trace.at?_eq_some] at h
-      exact False.elim (Symbolic.DYBridge.DY.Trace.nil_length_not_lt _ h.1) }
+      exact False.elim (DY.Trace.nil_length_not_lt _ h.1) }
 
 theorem KdfProvInv.of_attackerKnows {tr : ExecTrace} (hc : KdfProvInv tr) {b : DY.Bytes} (hk : b.AttackerKnows tr) :
     KdfProvSafe tr b := attackerKnows_imp_kdfProvSafe hc.baseSafe hk
@@ -178,7 +179,7 @@ theorem kdfProv_receiveSignalMsg_at {tr : ExecTrace} (hc : KdfProvInv tr) {α : 
 theorem kdfProv_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) (tr : ExecTrace) (hc : KdfProvInv tr) :
     KdfProvInv ((aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hc (hc.append_rnd 32)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ => ?_
   have htl : ∀ {α : Type} (g : Nat → Traceful α) (t : ExecTrace),
@@ -202,8 +203,8 @@ theorem kdfProv_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : N
   rw [CompTrace.run_genRand_bind_snd]; dsimp only
   rw [CompPresTRExp.run_sendMessage_bind_snd, CompPresTRExp.run_sendMessage_bind_snd, htl,
     CompPresTRExp.run_logEvent_bind_snd, CompPresTRExp.run_logEvent_bind_snd, CompPresTRExp.run_logEvent_bind_snd]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   change KdfProvInv (tr8.append (TRStE a stA))
   have hc3 : KdfProvInv tr3 := ((hc.append_rnd 32).append_rnd 32).append_rnd 32
   have hc4 : KdfProvInv tr4 := hc3.append_net_of_safe (.dhPk (kdfProvSafe_random _ _))
@@ -267,7 +268,7 @@ theorem kdfProv_bobStart_commit {tr : ExecTrace} (hc : KdfProvInv tr)
 theorem kdfProv_preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : KdfProvInv tr) :
     KdfProvInv ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hc
     fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ _ _ _ hbob => ?_
   refine kdfProv_receiveSignalMsg_at hc mh.msg fun msg hpq => ?_; dsimp only
@@ -380,11 +381,11 @@ theorem kdfProv_preserves_messageDecryptSkipped (me : Participant)
 theorem kdfProv_preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : KdfProvInv tr) :
     KdfProvInv ((DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   apply CompTrace.bind_getLocalState_tr_at me stateIdx tr hc; intro st hst
   have hspqr0 : KdfProvSafe tr st.spqr := hc.spqrSafe me st stateIdx hst
   apply kdfProv_receiveSignalMsg_at hc msgIdx; intro msg hpq_safe
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
   rcases hfind : findRecvChain st.recv msg.ratchetKey with _ | c
   · dsimp only; rcases hlow : x25519LowOrder msg.ratchetKey with _ | _
     · simp only [Bool.false_eq_true, ↓reduceIte, DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
@@ -505,7 +506,7 @@ theorem kdfProv_preserves_exposeSkipped (skippedKeyEventIdx : Nat)
   | SkippedKeyStored s pk n seed rIdx src =>
     dsimp only
     have hev : tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) skippedKeyEventIdx := by
-      rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+      rwa [DY.Trace.EventLoggedAt_eq_1]
     obtain ⟨_, _, _, _, hseed⟩ := hinv.skipOK s pk n seed rIdx src skippedKeyEventIdx hev
     apply CompPresTRExp.bind_guardTrace_at _ tr hc; intro _
     rw [CompPresTRExp.run_logEvent_bind_snd (Ev := TREvent), CompPresTRExp.run_sendMessage_snd]
@@ -526,19 +527,19 @@ theorem kdfProvInv_of_reachable {tr : ExecTrace} (hr : ReachableTrace tr) : KdfP
         ((PersistentLocalState.storeLocalState p s >>= k).run t).2.val =
           ((k t.length).run (t.append (⟨⟨p, s⟩⟩ : PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState S)))).2.val :=
       fun p s k t => by
-        simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-          Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+        simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+          DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1]
         rw [CompTrace.run_bind_snd, Traceful.run_mk]
     have hst_snd : ∀ {S : Type} [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT S)]
         (p : Participant) (s : S) (t : ExecTrace),
         ((PersistentLocalState.storeLocalState p s).run t).2.val =
           t.append (⟨⟨p, s⟩⟩ : PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState S)) :=
       fun p s t => by
-        simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-          Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+        simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+          DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
     have hlog_snd : ∀ {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)] (ev : E) (t : ExecTrace),
         ((ProtocolEvent.logEvent ev).run t).2.val = t.append (⟨ev⟩ : ProtocolEvent.ExecEntryT E) := fun ev t => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1]
       rw [CompTrace.run_bind_snd, Traceful.run_mk]; dsimp only; rw [Traceful.run_pure]
     rcases input with ⟨⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | k, _⟩, inp⟩
     · change DY.Bytes at inp; change KdfProvInv ((Network.sendMessage inp).run _).2.val; rw [CompPresTRExp.run_sendMessage_snd]

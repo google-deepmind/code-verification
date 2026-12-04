@@ -14,8 +14,8 @@ public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Construction
 /-!
 # FS-AEAD security statement: ACD19 Thm 5 for the symmetric ratchet
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use only `RatchetAdversary` from this
-file: read it. Everything else here is checked by Lean. See `Computational/docs/TRUSTED_BASE.md`.
+**Checked by Lean.** No promoted theorem of `Computational/Theorems/` or `Symbolic/Theorems/`
+unfolds definitions from this file. See `Computational/docs/TRUSTED_BASE.md`.
 
 States ACD19 Thm 5 (`Theorem5Statement`) for the symmetric ratchet `fromAEADPRG` against a
 `RatchetAdversary`, parameterized by explicit reductions `prgRed` and `aeadRed` (DEV-FS15) under

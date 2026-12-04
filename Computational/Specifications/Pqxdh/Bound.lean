@@ -16,8 +16,10 @@ public import Computational.Specifications.Pqxdh.Game
 
 **Trusted: the statement.** `pqxdhKeyIndBoundActive` (with `activeIdCount`, `activeSpkCount`,
 `activeOpkCount`, `activeSendCount`, `activeSendOpkCount`, `activeDhCount`) and
-`Security.kemDecapsFailureTerm` are used directly by the `KeyInd` and CLI security statements
-(`Security/HeadlineDelta.lean`, `LibsignalCli/StatementPqElf.lean`); the static `pqxdhKeyIndBound`
+`Security.kemDecapsFailureTerm` are used directly by the `KeyInd`, composition, and CLI security
+statements (`Security/HeadlineAbstract.lean`, `Composition/HeadlineAbstract.lean`,
+`LibsignalCli/HeadlineAbstract.lean`, and the intermediate `HeadlineRAM.lean` statements); the
+static `pqxdhKeyIndBound`
 is used by `pqxdhAuthBound` (`Security/Auth/Game.lean`) and `pqxdhKeyIndBoundActive_le`. The HNDL
 (`-D KEM`) bounds and `deploymentSetup` live in
 `Computational/Proofs/SpecLemmas/SignalPqxdh/Bound.lean`. See `Computational/docs/TRUSTED_BASE.md`.

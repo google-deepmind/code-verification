@@ -111,12 +111,12 @@ theorem authRecvStepInc_le_of_queryGuard {S : Setup} (gq : AuthQuery S)
     curLen + authRecvStepInc gq ≤ maxRecv ∧
     curLen + authRecvStepInc gq +
       (if isAuthRecvQuery (Sum.inr gq) then fuelRecv - 1 else fuelRecv) ≤ maxRecv := by
-  rw [authRecvStepInc_eq_ite]
+  have hLe := authRecvStepInc_le_ite gq
   by_cases hPRecv : isAuthRecvQuery (Sum.inr gq)
   · rcases hGuard with hF | hPos
     · exact False.elim (hF hPRecv)
-    · simp only [hPRecv, ↓reduceIte]; omega
-  · simp only [hPRecv, ↓reduceIte]; omega
+    · simp only [hPRecv, ↓reduceIte] at hLe ⊢; omega
+  · simp only [hPRecv, ↓reduceIte] at hLe ⊢; omega
 
 /-! ## Random-oracle query coupling -/
 

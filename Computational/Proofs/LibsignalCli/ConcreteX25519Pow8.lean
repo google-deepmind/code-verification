@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref
 import Computational.Proofs.E2E.ComposedBinaryLinkV1
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group

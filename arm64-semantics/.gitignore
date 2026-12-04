@@ -21,6 +21,7 @@ __pycache__/
 !Arm64/Testing/Regression/fixtures/*.elf
 !CaseStudies/*/Implementation/*.elf
 !CaseStudies/*/Implementation/*/*.elf
+!CaseStudies/*/Testing/*/*.elf
 !Arm64/Testing/ProcessE2E/bin/*.elf
 !Arm64/Testing/ElfLoaderDiff/bin/*.elf
 !Arm64/Testing/SyscallDiff/bin/*.elf

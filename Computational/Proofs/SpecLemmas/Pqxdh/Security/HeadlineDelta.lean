@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.Headline
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs
@@ -23,7 +23,7 @@ set_option autoImplicit false
 # Assembly and projection lemmas for the δ-correct PQXDH headline
 
 **Checked by Lean.** Correctness-from-`WellFormedPrimitivesδ`, assembly, and conjunct-projection
-lemmas accompanying `Computational/Specifications/Pqxdh/Security/HeadlineDelta.lean`.
+lemmas accompanying `Computational/Proofs/LegacySpec/Pqxdh/Security/HeadlineDelta.lean`.
 -/
 
 namespace SignalPqxdh.Security

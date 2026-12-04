@@ -22,9 +22,9 @@ import DY.EquationalTheory.DiffieHellman
 import Symbolic.Specifications.Model.EquationalTheory.X25519
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 /-!
 # Attacker Knowledge of Skipped Keys on Non-Honest Ratchet Keys
@@ -90,7 +90,7 @@ theorem lkk_concat_ne_literal (l r : DY.Bytes) (b : ByteArray) :
   intro h; have h1 := DY.BytesView.view_pack (SubF := DY.Concat.Concat.SubF) { lhs := l, rhs := r }
   change DY.Bytes.view? (Concat.concat l r) _ = _ at h1
   have h2 : DY.Bytes.view? (Literal.literalToBytes b) DY.Concat.Concat.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   rw [h, h2] at h1; contradiction
 
 theorem lkk_kdfExtract_ne_literal (s i : DY.Bytes) (b : ByteArray) :
@@ -99,7 +99,7 @@ theorem lkk_kdfExtract_ne_literal (s i : DY.Bytes) (b : ByteArray) :
   have h1 := DY.BytesView.view_pack (SubF := DY.KdfExtract.KdfExtract.SubF) { salt := s, ikm := i }
   change DY.Bytes.view? (KdfExtract.kdfExtract s i) _ = _ at h1
   have h2 : DY.Bytes.view? (Literal.literalToBytes b) DY.KdfExtract.KdfExtract.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   rw [h, h2] at h1; contradiction
 
 theorem lkk_kdfExtract_ne_concat (s i l r : DY.Bytes) :
@@ -108,12 +108,12 @@ theorem lkk_kdfExtract_ne_concat (s i l r : DY.Bytes) :
   have h1 := DY.BytesView.view_pack (SubF := DY.Concat.Concat.SubF) { lhs := l, rhs := r }
   change DY.Bytes.view? (Concat.concat l r) _ = _ at h1
   have h2 : DY.Bytes.view? (KdfExtract.kdfExtract s i) DY.Concat.Concat.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   rw [← h, h2] at h1; contradiction
 
 theorem lkk_dhPk_view_variant (sk : DY.Bytes) :
     DY.Bytes.view? (DY.DiffieHellman.dhPk sk) DY.X25519.Variant.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+  DY.BytesView.view?_pack_eq_none _ _
 
 theorem lkk_dhPk_inj {x y : DY.Bytes}
     (h : DY.DiffieHellman.dhPk x = DY.DiffieHellman.dhPk y) : x = y := by

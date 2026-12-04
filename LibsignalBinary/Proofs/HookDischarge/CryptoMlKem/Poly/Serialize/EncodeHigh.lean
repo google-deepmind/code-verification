@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common -- proof-setup: allow-public-import
@@ -29,7 +28,6 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane8 lane16 lane32 lane64 pack16x8 dup8x16 ext_lane16 lane16_dup8x16
 )
@@ -123,7 +121,7 @@ theorem lane8_simdExt16b_8_4 (u : BitVec 128) :
   have h := congrArg (fun w : BitVec 64 => w.extractLsb' 32 8) (lane64_simdExt16b_8_0 u)
   have hlhs : (lane64 (simdExt16b u u 8) 0).extractLsb' 32 8 = lane8 (simdExt16b u u 8) 4 := by
     apply BitVec.eq_of_getLsbD_eq; intro b hb
-    simp [lane64, lane8, hb, show 32 + b < 64 by omega]
+    simp [lane64, lane8, hb]
   have hrhs : (lane64 u 1).extractLsb' 32 8 = lane8 u 12 := by
     apply BitVec.eq_of_getLsbD_eq; intro b hb
     simp only [lane64, lane8, BitVec.getLsbD_extractLsb', hb, show 32 + b < 64 by omega,
@@ -136,7 +134,7 @@ theorem lane16_simdExt16b_8_2 (u : BitVec 128) :
   have h := congrArg (fun w : BitVec 64 => w.extractLsb' 32 16) (lane64_simdExt16b_8_0 u)
   have hlhs : (lane64 (simdExt16b u u 8) 0).extractLsb' 32 16 = lane16 (simdExt16b u u 8) 2 := by
     apply BitVec.eq_of_getLsbD_eq; intro b hb
-    simp [lane64, lane16, hb, show 32 + b < 64 by omega]
+    simp [lane64, lane16, hb]
   have hrhs : (lane64 u 1).extractLsb' 32 16 = lane16 u 6 := by
     apply BitVec.eq_of_getLsbD_eq; intro b hb
     simp only [lane64, lane16, BitVec.getLsbD_extractLsb', hb, show 32 + b < 64 by omega,
@@ -231,6 +229,14 @@ private theorem getLsbD_sli_pack64 (d : Nat) (mask16 : BitVec 16) (v : BitVec 12
 
 /-! ## 3. `serialize_10` (`10` Bytes per Vector / `20` Bytes per Pair, `B03 +0x6c28..+0x6c90`) -/
 
+/-- Little-endian 2-byte extraction from a 16-bit halfword. -/
+@[expose] def unpack16 (w : BitVec 16) : List (BitVec 8) :=
+  [w.extractLsb' 0 8, w.extractLsb' 8 8]
+
+/-- Little-endian 4-byte extraction from a 32-bit word. -/
+@[expose] def unpack32 (w : BitVec 32) : List (BitVec 8) :=
+  [w.extractLsb' 0 8, w.extractLsb' 8 8, w.extractLsb' 16 8, w.extractLsb' 24 8]
+
 @[expose] def neonSerialize10Mix (v : BitVec 128) : BitVec 128 :=
   let v' := v &&& dup8x16 0x03ff#16
   let mixt := simdSli4s (simdTrn1_8h v' v') (simdTrn2_8h v' v') 10
@@ -262,7 +268,7 @@ theorem neonSerialize10Half_eq (v : BitVec 128) :
     intro r; rw [show (1#64 <<< 20) - 1#64 = BitVec.ofNat 64 (2 ^ 20 - 1) from rfl]
     exact mask_pow2_lsb 20 (by decide) r
   refine eq_byteEncodeHalf_of_bits ?_ ?_
-  · simp [neonSerialize10Half]
+  · simp [neonSerialize10Half, unpack32]
   · intro k b hk hb
     have hbyte : ((neonSerialize10Half v).getD k 0#8)[b] =
         (lane64 (neonSerialize10Mix v) ⟨k / 5, by omega⟩).getLsbD (8 * (k % 5) + b) := by
@@ -332,7 +338,7 @@ theorem neonSerialize12Half_eq (v : BitVec 128) :
     intro r; rw [show (1#64 <<< 24) - 1#64 = BitVec.ofNat 64 (2 ^ 24 - 1) from rfl]
     exact mask_pow2_lsb 24 (by decide) r
   refine eq_byteEncodeHalf_of_bits ?_ ?_
-  · simp [neonSerialize12Half]
+  · simp [neonSerialize12Half, unpack32, unpack16]
   · intro k b hk hb
     have hbyte : ((neonSerialize12Half v).getD k 0#8)[b] =
         (lane64 (neonSerialize12Mix v) ⟨k / 6, by omega⟩).getLsbD (8 * (k % 6) + b) := by

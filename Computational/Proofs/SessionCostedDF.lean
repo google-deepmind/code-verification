@@ -24,7 +24,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.Epoch0DistinguisherPr
 public import Computational.Proofs.Game.PromotedCostedReds.UniformStartDistinguisherProg -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SM.DeliverForgeShifted
 import Computational.Proofs.ReductionDsl.Ratchet.LibsignalSimDF
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
 import Computational.Proofs.ReductionDsl.SpkHop2Red
 import Computational.Proofs.ReductionDsl.SpkLeakRedU
 import Computational.Proofs.CryptoGames.CKA.DHProof

@@ -14,7 +14,7 @@ public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRF.CostedTa
 import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalBound
 public import LibsignalBinary.Specifications.CryptoGames.CKA.LibsignalCKA
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
-public import Computational.Specifications.Reductions.ReductionDsl.Samplers
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 
 /-!

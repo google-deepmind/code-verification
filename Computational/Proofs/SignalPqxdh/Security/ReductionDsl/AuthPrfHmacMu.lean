@@ -198,19 +198,21 @@ theorem hmKeyP_frame (i : Nat) (st : PrfHmacMuState) :
     (n : Expr pqxdhOps Γ .nat) (x : Expr pqxdhOps Γ (B w)) (env : Env Γ) :
     (bytesDrop w n x).eval env = (x.eval env).drop (n.eval env) := rfl
 
-@[simp] theorem etmBodyE_eval (ct : Expr pqxdhOps Δ (B 32)) (env : Env Δ) :
+@[simp] theorem etmBodyE_eval (ct : Expr pqxdhOps Δ (B authMaxWireLen)) (env : Env Δ) :
     (etmBodyE ct).eval env = etmBody (ct.eval env) := rfl
 
-@[simp] theorem etmBody24E_eval (ct : Expr pqxdhOps Δ (B 24)) (env : Env Δ) :
+@[simp] theorem etmBody24E_eval (ct : Expr pqxdhOps Δ (B 8184)) (env : Env Δ) :
     (etmBody24E ct).eval env = etmBody (ct.eval env) := rfl
 
-@[simp] theorem etmTagE_eval (ct : Expr pqxdhOps Δ (B 32)) (env : Env Δ) :
-    (etmTagE ct).eval env = etmTag (ct.eval env) := rfl
+@[simp] theorem etmTagE_eval (ct : Expr pqxdhOps Δ (B authMaxWireLen)) (env : Env Δ) :
+    (etmTagE ct).eval env = etmTag (ct.eval env) := by
+  change (etmTag (ct.eval env)).take 32 = etmTag (ct.eval env)
+  exact List.take_of_length_le (by simp [etmTag]; omega)
 
-@[simp] theorem macInputE_eval (ad : Expr pqxdhOps Δ (B 158)) (ct : Expr pqxdhOps Δ (B 32)) (env : Env Δ) :
+@[simp] theorem macInputE_eval (ad : Expr pqxdhOps Δ (B 8318)) (ct : Expr pqxdhOps Δ (B authMaxWireLen)) (env : Env Δ) :
     (macInputE ad ct).eval env = aeadMacInput (ad.eval env) (ct.eval env) := rfl
 
-@[simp] theorem queryHmacEval_eval (x : Expr pqxdhOps Δ (B 359)) (env : Env Δ) :
+@[simp] theorem queryHmacEval_eval (x : Expr pqxdhOps Δ (B 24839)) (env : Env Δ) :
     (queryHmacEval x).eval env = prfHmacEvalQ (x.eval env) := by
   simp [queryHmacEval, Comp.eval, pqPrfHmacIface, pqChalIface, hmacPrfOracle, prfHmacEvalQ]
   rfl
@@ -241,7 +243,7 @@ private def encContToValWith (encodeKey : Nat → muKeyIdTy.denote) (c : HmEncCo
 private def encPreToValWith (encodeKey : Nat → muKeyIdTy.denote) :
     (Option Bytes × PrfHmacMuState) ⊕ HmEncCont → encPreTy.denote
   | .inl (ct?, st) => .inl (ct?, muStToValWith encodeKey st)
-  | .inr c => .inr (encContToValWith encodeKey c)
+  | .inr c => .inr (encContToValWith encodeKey c, c.tag)
 
 private theorem find_injKey {κ α : Type} (encodeKey : Nat → κ)
     (hInj : Function.Injective encodeKey)
@@ -311,7 +313,7 @@ theorem encPostC_eval (a : Expr pqxdhOps Δ (.prod encContTy (B 32))) (env : Env
 
 private theorem hmEncPreIdC_eval_gen (encodeKey : Nat → muKeyIdTy.denote)
     (hInj : Function.Injective encodeKey)
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy)))))
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy)))))
     (env : Env Δ) (jt i : Nat) (ad pt : Bytes) (st : PrfHmacMuState)
     (ha : a.eval env = (jt, (encodeKey i, (ad, (pt, muStToValWith encodeKey st)))))
     (hB : MuBounded K st) :
@@ -327,9 +329,8 @@ private theorem hmEncPreIdC_eval_gen (encodeKey : Nat → muKeyIdTy.denote)
   · simp only [Option.map_none, bindV_eval]
     rw [hmKeyIdC_eval_gen K encodeKey hInj _ _ i st (by simp [Expr.eval, muStToValWith]) hB.keys_le]
     simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp]
-    refine hm_bind_congr_leaves (hmKeyP_frame i st) fun kr hkr => ?_
+    refine hm_bind_congr_leaves (hmKeyP_frame i st) fun kr _ => ?_
     rcases kr with ⟨⟨r, mk⟩, st'⟩
-    obtain ⟨-, hpend, -, -⟩ := hkr
     simp only [letV_eval, bindV_eval, queryPrim_eval, queryPrim_aeadEnc_eval,
        valToMsgKeys_msgKeysToVal, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero]
     refine bind_congr fun ct => ?_
@@ -338,10 +339,7 @@ private theorem hmEncPreIdC_eval_gen (encodeKey : Nat → muKeyIdTy.denote)
         Env.get_succ, Env.get_zero, hlt,
         decide_true, ite_true, bind_assoc, pure_bind, Function.comp]
       refine bind_congr fun t => ?_
-      rw [encPostC_eval_gen K encodeKey _ _ ⟨i, r, ad, ct, st'⟩ t rfl ?_]
-      · simp [encPreToValWith, HmEncCont.post]
-      · have hp : st'.pending = st.pending := hpend
-        rw [hp]; exact hB.pending_le
+      simp [encPreToValWith, encContToValWith]
     · by_cases heq : r = jt
       · subst heq
         simp [natLt_expr_eval, natEq_eval, encPreToValWith, encContToValWith, Expr.eval]
@@ -352,7 +350,7 @@ private theorem hmEncPreIdC_eval_gen (encodeKey : Nat → muKeyIdTy.denote)
   · simp [encPreToValWith, muStToValWith]
 
 theorem hmEncPreIdC_eval
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy)))))
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy)))))
     (env : Env Δ) (jt i : Nat) (ad pt : Bytes) (st : PrfHmacMuState)
     (ha : a.eval env = (jt, (natToMuKeyIdVal S i, (ad, (pt, muStToValS S st)))))
     (hB : MuBounded K st) :
@@ -363,7 +361,7 @@ theorem hmEncPreIdC_eval
   rwa [hEq] at h
 
 theorem hmEncPreC_eval
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 158) (.prod (B 32) muStTy)))))
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy)))))
     (env : Env Δ) (jt i : Nat) (ad pt : Bytes) (st : PrfHmacMuState)
     (ha : a.eval env = (jt, (i, (ad, (pt, muStToVal st))))) (hB : MuBounded K st) :
     (hmEncPreC K a).eval env = encPreToVal <$> hmEncPre jt i ad pt st := by
@@ -408,7 +406,7 @@ local macro "forge_tail_gen" : tactic =>
 
 private theorem hmForgeIdC_eval_gen (encodeKey : Nat → muKeyIdTy.denote)
     (hInj : Function.Injective encodeKey)
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy)))))
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))))
     (env : Env Δ) (jt i : Nat) (ad ct : Bytes) (st : PrfHmacMuState)
     (ha : a.eval env = (jt, (encodeKey i, (ad, (ct, muStToValWith encodeKey st)))))
     (hB : MuBounded K st) :
@@ -436,7 +434,7 @@ private theorem hmForgeIdC_eval_gen (encodeKey : Nat → muKeyIdTy.denote)
       forge_tail_gen
 
 theorem hmForgeIdC_eval
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy)))))
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))))
     (env : Env Δ) (jt i : Nat) (ad ct : Bytes) (st : PrfHmacMuState)
     (ha : a.eval env = (jt, (natToMuKeyIdVal S i, (ad, (ct, muStToValS S st)))))
     (hB : MuBounded K st) :
@@ -444,7 +442,7 @@ theorem hmForgeIdC_eval
   hmForgeIdC_eval_gen K (natToMuKeyIdVal S) (natToMuKeyIdVal_inj S) a env jt i ad ct st ha hB
 
 theorem hmForgeC_eval
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 158) (.prod (B 32) muStTy)))))
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))))
     (env : Env Δ) (jt i : Nat) (ad ct : Bytes) (st : PrfHmacMuState)
     (ha : a.eval env = (jt, (i, (ad, (ct, muStToVal st))))) (hB : MuBounded K st) :
     (hmForgeC K a).eval env = (fun r => muStToVal r.2) <$> hmForgeP jt i ad ct st := by

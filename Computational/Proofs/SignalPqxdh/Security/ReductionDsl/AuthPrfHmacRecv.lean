@@ -183,7 +183,7 @@ private theorem hmR_initKeyIdE_eval {Γ : List PT} (e : Expr pqxdhOps Γ session
     simp [sessionIdToVal, sidV, initSessionSlotIdx, natToMuKeyIdVal, h1]
 
 theorem hmR_forgeRetIdC_eval
-    (fc : Var Γ₁ (.prod .nat (.prod (B 158) (.prod (B 32) muStTy)))) [h₁ : Ext Γ₁ Δ]
+    (fc : Var Γ₁ (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))) [h₁ : Ext Γ₁ Δ]
     (idx : Expr pqxdhOps Δ muKeyIdTy) (cache' : Expr pqxdhOps Δ authMkSaltCacheTy) (env : Env Δ)
     (jt i : Nat) (ad ct : Bytes) (ms : PrfHmacMuState) (cache : AuthMkSaltCache S)
     (hfc : Env.get env (h₁.wk fc) = (jt, (ad, (ct, muStToValS S ms))))

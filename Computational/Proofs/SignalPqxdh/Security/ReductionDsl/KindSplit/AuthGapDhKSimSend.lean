@@ -66,7 +66,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs
    aNone aSendFresh aSendUnfresh
    stPrin stSpks stOpks stSess stUsedS stSecb stUpd
    fsBase fsPows fsL fsRootL fsUpd
-   findHonestC isGameSpkC isGameOpkC resolveSigPkC honestPeerC extractC
+   findHonestC isGameSpkC isGameOpkC resolveSigPkC honestPeerC bundleLenOkE extractC extractB5C
    isAdvPowsC koskBundleOkPowsC lookupSpkSkC
    patchC rootPatchC fgSend2C fgStep2C a1gPre2C a1sSendCheckC)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoCacheRefine
@@ -252,6 +252,54 @@ private theorem extractC_kon_eq (S : Setup) (b : QueryBudget)
                     (congrArg (fun b => b.2.2.2.2.2.2.1) hbu)) rfl)
               · rfl
           · rfl
+
+private theorem boolAnd_eval_congr {Γ₀ Δ₀ : List (Ty pqSig)}
+    (a₁ b₁ : Expr pqxdhOps Γ₀ .bool) (a₂ b₂ : Expr pqxdhOps Δ₀ .bool)
+    (ρ₁ : Env Γ₀) (ρ₂ : Env Δ₀)
+    (ha : a₁.eval ρ₁ = a₂.eval ρ₂) (hb : b₁.eval ρ₁ = b₂.eval ρ₂) :
+    (Expr.boolAnd a₁ b₁).eval ρ₁ = (Expr.boolAnd a₂ b₂).eval ρ₂ :=
+  congrArg₂ Bool.and ha hb
+
+private theorem natEq_len_eval_congr {w : ℕ+} {Γ₀ Δ₀ : List (Ty pqSig)}
+    (a₁ : Expr pqxdhOps Γ₀ (B w)) (a₂ : Expr pqxdhOps Δ₀ (B w)) (n : ℕ)
+    (ρ₁ : Env Γ₀) (ρ₂ : Env Δ₀) (ha : a₁.eval ρ₁ = a₂.eval ρ₂) :
+    (natEq (.bytesLen a₁) (.litNat n)).eval ρ₁ = (natEq (.bytesLen a₂) (.litNat n)).eval ρ₂ :=
+  congrArg (fun bs : Bytes => decide (bs.length = n)) ha
+
+private theorem bundleLenOkE_eval_congr {Γ₀ Δ₀ : List (Ty pqSig)}
+    (e₁ : Expr pqxdhOps Γ₀ preKeyBundleTy) (e₂ : Expr pqxdhOps Δ₀ preKeyBundleTy)
+    (ρ₁ : Env Γ₀) (ρ₂ : Env Δ₀) (h : e₁.eval ρ₁ = e₂.eval ρ₂) :
+    (bundleLenOkE e₁).eval ρ₁ = (bundleLenOkE e₂).eval ρ₂ :=
+  boolAnd_eval_congr _ _ _ _ ρ₁ ρ₂
+    (boolAnd_eval_congr _ _ _ _ ρ₁ ρ₂
+      (boolAnd_eval_congr _ _ _ _ ρ₁ ρ₂
+        (boolAnd_eval_congr _ _ _ _ ρ₁ ρ₂
+          (natEq_len_eval_congr _ _ 32 ρ₁ ρ₂ (congrArg (fun x => x.1) h))
+          (natEq_len_eval_congr _ _ 32 ρ₁ ρ₂ (congrArg (fun x => x.2.2.1) h)))
+        (natEq_len_eval_congr _ _ 1568 ρ₁ ρ₂ (congrArg (fun x => x.2.2.2.2.2.2.1) h)))
+      (natEq_len_eval_congr _ _ 64 ρ₁ ρ₂ (congrArg (fun x => x.2.2.2.1) h)))
+    (natEq_len_eval_congr _ _ 64 ρ₁ ρ₂ (congrArg (fun x => x.2.2.2.2.2.2.2) h))
+
+private theorem extractB5C_kon_eq (S : Setup) (b : QueryBudget)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ₁ Γ₁' Γ₂' Γ₃' Γ₄' Δ₂ : List (Ty pqSig)}
+    (tp₁ : Var Γ₁ .nat) (tpk₁ : Var Γ₂ (B 32)) (st₁ : Var Γ₃ authStateTy) (bu₁ : Var Γ₄ preKeyBundleTy)
+    [h₁₁ : Ext Γ₁ Δ₁] [h₁₂ : Ext Γ₂ Δ₁] [h₁₃ : Ext Γ₃ Δ₁] [h₁₄ : Ext Γ₄ Δ₁] (ρ₁ : Env Δ₁)
+    (tp₂ : Var Γ₁' .nat) (tpk₂ : Var Γ₂' (B 32)) (st₂ : Var Γ₃' authStateTy) (bu₂ : Var Γ₄' preKeyBundleTy)
+    [h₂₁ : Ext Γ₁' Δ₂] [h₂₂ : Ext Γ₂' Δ₂] [h₂₃ : Ext Γ₃' Δ₂] [h₂₄ : Ext Γ₄' Δ₂] (ρ₂ : Env Δ₂)
+    (htp : Env.get ρ₁ (h₁₁.wk tp₁) = Env.get ρ₂ (h₂₁.wk tp₂))
+    (htpk : Env.get ρ₁ (h₁₂.wk tpk₁) = Env.get ρ₂ (h₂₂.wk tpk₂))
+    (hst : Env.get ρ₁ (h₁₃.wk st₁) = Env.get ρ₂ (h₂₃.wk st₂))
+    (hbu : Env.get ρ₁ (h₁₄.wk bu₁) = Env.get ρ₂ (h₂₄.wk bu₂))
+    (hPrin : (Env.get ρ₁ (h₁₃.wk st₁)).2.2.1.length ≤ (AuthKindFuels.ofBudget S b).M_on)
+    (hSpks : (Env.get ρ₁ (h₁₃.wk st₁)).2.2.2.1.length ≤ (AuthKindFuels.ofBudget S b).M_on) :
+    (extractB5C S (AuthKindFuels.ofBudget S b).K_on tp₁ tpk₁ st₁ bu₁).eval ρ₁ =
+      (extractB5C S b.q_total tp₂ tpk₂ st₂ bu₂).eval ρ₂ := by
+  have hLen : (bundleLenOkE (v bu₁)).eval ρ₁ = (bundleLenOkE (v bu₂)).eval ρ₂ :=
+    bundleLenOkE_eval_congr (v bu₁) (v bu₂) ρ₁ ρ₂ hbu
+  simp only [extractB5C, Comp.iteC, Comp.eval, hLen]
+  split_ifs
+  · exact extractC_kon_eq S b tp₁ tpk₁ st₁ bu₁ ρ₁ tp₂ tpk₂ st₂ bu₂ ρ₂ htp htpk hst hbu hPrin hSpks
+  · rfl
 
 private theorem isAdvPowsC_kon_eq (S : Setup) (b : QueryBudget)
     {Γ₁ Γ₂ Δ₁ Δ₂ : List (Ty pqSig)}
@@ -649,7 +697,7 @@ theorem sigSendCheckK_sim (S : Setup) (b : QueryBudget) : SigSendCheckSim S b :=
     simp only [liftBase_eq_liftChal, Comp.eval_liftChal]
     refine bind_congr_eq ?_ fun fg _ => by cases fg <;> rfl
     apply congrArg _root_.SignalPqxdh.Security.embedPrim
-    exact extractC_kon_eq S b _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
+    exact extractB5C_kon_eq S b _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
       hBaseVal.principals_le hBaseVal.spkBundles_le
   refine ⟨?_, ?_⟩
   · rw [hLHS, hLegEq]

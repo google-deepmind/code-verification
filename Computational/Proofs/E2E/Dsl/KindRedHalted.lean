@@ -9,11 +9,12 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf  -- proof-setup: allow-public-import
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1 -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
+import Computational.Proofs.E2E.Dsl.E2ETablesIoHonest
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 
@@ -47,7 +48,7 @@ open CryptoVerification.LibsignalSession (GRedBounded)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E (Bytes BHE2EDrvState BHE2ESmResp BHTargetQuery BHTargetResp
   BhShallowRed bhShallowImplOfHandle bhTargetGameSpec e2eTargetGameCodec bhTargetQenc bhTargetRdec
-  bhUnpackSmResp bhLiftP bhDrvKiQueryOk bhNoOpkRespPromoted bhE2EMirror bhE2EGuard
+  bhUnpackSmResp bhLiftP bhDrvKiQueryOk bhNoOpkRespPromoted bhKiRefusedByInstMeta bhE2EMirror bhE2EGuard
   bhE2EFinishStartSpk bhE2EDrvWon bhKeySOf SampledSessionKey keyIndReductionBudget
   pqxdhKeyIndExpForHandshake bhClassifyTarget bhClassifyTargetOnly)
 open CryptoVerification.E2E.Costed (gRedBounded_of_bounds)
@@ -83,7 +84,7 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {SessH : Type}
   match q with
   | .inl (.inl kq) =>
     if bhDrvKiQueryOk P σH.1.toModelDriverBase kq &&
-        !(match kq with | .corruptIK u => bhNoOpkRespPromoted σH.1.instMeta u | _ => false) then do
+        !bhKiRefusedByInstMeta σH.1.instMeta kq then do
       let kr ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr kq)) :
         OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
       return (.inl (.inl kr), (bhE2EMirror σH.1 kq kr, σH.2))
@@ -95,11 +96,14 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {SessH : Type}
     | some (u, j) => do
       let ts ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.testSession sid))) :
         OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
-      let sk ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
-        OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
-      let bv ← bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-      let fin := bhE2EFinishStartSpkTracked initTrack C K (some σH.1.b) σH sid ts sk bv
-      return (.inl (.inr fin.1), fin.2)
+      match ts with
+      | .drKeyResp dk => do
+        let sk ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
+          OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
+        let bv ← bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+        let fin := bhE2EFinishStartSpkTracked initTrack C K (some σH.1.b) σH sid (.drKeyResp dk) sk bv
+        return (.inl (.inr fin.1), fin.2)
+      | _ => return (.inl (.inr none), σH)
   | .inr (i, sq) => do
     let res ← bhLiftP (G := SignalPqxdh.keyIndSpec S) (stepLocalSmH σH i sq)
     return (.inr res.1, res.2)
@@ -162,6 +166,42 @@ section AtomicProgram
       keyIndQenc (.revealSpkSk (ujE.eval ρ).1 (ujE.eval ρ).2) := by
   rcases h : ujE.eval ρ with ⟨u, j⟩
   simp [mkAtomicRevealSpkSkE, Expr.eval, h, keyIndQenc]
+
+/-- Test whether an encoded atomic `KeyIndResponse` is `.drKeyResp _`. -/
+@[expose] def krIsDrKeyRespAtomicE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {Γ : List (Ty (atomicSig ℓ Pt))}
+    (krE : Expr O Γ (keyIndRT (ℓ := ℓ) (Pt := Pt))) : Expr O Γ .bool :=
+  .caseSum krE (.bool false)
+    (.caseSum .v0 (.bool false)
+      (.caseSum .v0 (.bool false)
+        (.caseSum .v0 (.bool false)
+          (.caseSum .v0 (.bool false)
+            (.caseSum .v0 (.bool false)
+              (.caseSum .v0 (.bool false)
+                (.caseSum .v0 (.bool false)
+                  (.caseSum .v0 (.bool true) (.bool false)))))))))
+
+@[simp] theorem eval_krIsDrKeyRespAtomicE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {Γ : List (Ty (atomicSig ℓ Pt))}
+    (krE : Expr O Γ (keyIndRT (ℓ := ℓ) (Pt := Pt))) (ρ : Env Γ) :
+    (krIsDrKeyRespAtomicE krE).eval ρ =
+      match keyIndRdec (ℓ := ℓ) (Pt := Pt) (krE.eval ρ) with
+      | .drKeyResp _ => true
+      | _ => false := by
+  rcases h : krE.eval ρ with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
+    simp [krIsDrKeyRespAtomicE, Expr.eval, Expr.v0, Env.get, keyIndRdec, h]
+
+theorem cost_krIsDrKeyRespAtomicE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {Γ : List (Ty (atomicSig ℓ Pt))}
+    (krE : Expr O Γ (keyIndRT (ℓ := ℓ) (Pt := Pt))) :
+    (krIsDrKeyRespAtomicE krE).cost = krE.cost + 18 := by
+  simp only [krIsDrKeyRespAtomicE, Expr.cost, Expr.v0]; omega
+
+theorem size_krIsDrKeyRespAtomicE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {Γ : List (Ty (atomicSig ℓ Pt))}
+    (krE : Expr O Γ (keyIndRT (ℓ := ℓ) (Pt := Pt))) :
+    (krIsDrKeyRespAtomicE krE).size = krE.size + 27 := by
+  simp only [krIsDrKeyRespAtomicE, Expr.size, Expr.v0]
 
 /-- Interface of atomic `ReductionDsl` subprograms over `atomicE2EOps` and `e2eKeyIndTargetIface` for `kindRedHalted`. -/
 structure HaltedKindSubprograms (S : SignalPqxdh.Setup) {Pt : Type} (ℓ : ℕ)
@@ -347,17 +387,19 @@ abbrev drvKindHaltedTy (subs : HaltedKindSubprograms S (Pt := Pt) ℓ P C K decT
       (.ret (.pair .none (.fst .v0)))
       (.bind
         (.query E2EKeyIndTag.keyInd (mkAtomicTestSessionE (.snd .v1)))
-        (.bind
-          (.query E2EKeyIndTag.keyInd (mkAtomicRevealSpkSkE .v1))
+        (.ite (krIsDrKeyRespAtomicE .v0)
           (.bind
-            (.sample (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit)
-            (subs.finishStartSpkHaltedC b qStart
-              (.some (subs.drvBitE (.fst (.fst .v4))))
-              (.fst .v4)
-              (.snd .v4)
-              .v2
-              .v1
-              .v0)))))
+            (.query E2EKeyIndTag.keyInd (mkAtomicRevealSpkSkE .v1))
+            (.bind
+              (.sample (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit)
+              (subs.finishStartSpkHaltedC b qStart
+                (.some (subs.drvBitE (.fst (.fst .v4))))
+                (.fst .v4)
+                (.snd .v4)
+                .v2
+                .v1
+                .v0)))
+          (.ret (.pair .none (.fst .v2))))))
 
 @[expose] def kindHandleHalted
     (subs : HaltedKindSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
@@ -406,7 +448,7 @@ theorem kindStartStepHaltedC_queries
       Ty.prod (drvKindHaltedTy subs) (sidT (ℓ := ℓ) (Pt := Pt) S) :: Γ)
     (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0 (fun _ => 1)
   simp only [kindStartStepHaltedC, Comp.queries, Nat.zero_add]
-  exact congrArg (fun x => max 0 (1 + (1 + x))) hfin
+  rw [hfin]; decide
 
 theorem kindHandleHalted_queries_le
     (subs : HaltedKindSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
@@ -444,9 +486,9 @@ theorem kindRedHalted_totalQueries_le
 @[expose] def haltedKindStepCost
     (subs : HaltedKindSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
     (b : SignalPqxdh.QueryBudget) (qStart qDR qep : ℕ) : ℕ :=
-  max (subs.kiQueryOkCost b qStart + subs.mirrorCost)
-      (subs.prepStartSpkCost b qStart + subs.drvBitCost + subs.finishStartSpkHaltedCost b qStart) +
-    subs.haltedStepLocalSmCost b qStart qDR qep + 480
+  max (max (subs.kiQueryOkCost b qStart + subs.mirrorCost)
+           (subs.prepStartSpkCost b qStart + subs.drvBitCost + subs.finishStartSpkHaltedCost b qStart))
+      (subs.haltedStepLocalSmCost b qStart qDR qep) + 480
 
 theorem kindStartStepHaltedC_cost
     (subs : HaltedKindSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
@@ -470,11 +512,13 @@ theorem kindStartStepHaltedC_cost
   have hrv : (mkAtomicRevealSpkSkE (O := atomicE2EOps ℓ P C K decT encT) (Γ := Γ3) .v1).cost =
       14 := by
     simp [mkAtomicRevealSpkSkE, Expr.cost, Expr.v1]
+  have hkr : (krIsDrKeyRespAtomicE (O := atomicE2EOps ℓ P C K decT encT) (Γ := Γ3) .v0).cost = 19 := by
+    rw [cost_krIsDrKeyRespAtomicE]; rfl
   have hbit := subs.drvBitE_cost (Γ := Γ5) (.fst (.fst .v4))
   have hfin := subs.finishStartSpkHaltedC_cost b qStart (Γ := Γ5)
     (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
   dsimp only [kindStartStepHaltedC, Comp.cost, AtomicBaseUnif.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hbit hfin ⊢
+    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hkr hbit hfin ⊢
   omega
 
 theorem kindHandleHalted_cost_le
@@ -538,7 +582,7 @@ theorem kindRedHalted_totalCost_le_leaf
     subs.drvBitSize +
     subs.finishStartSpkHaltedSize b qStart +
     subs.haltedStepLocalSmSize b qStart qDR qep +
-    160
+    200
 
 theorem kindStartStepHaltedC_size
     (subs : HaltedKindSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
@@ -548,7 +592,7 @@ theorem kindStartStepHaltedC_size
     (kindStartStepHaltedC subs b qStart σHE sidE).size ≤
       σHE.size + sidE.size +
         subs.prepStartSpkSize b qStart + subs.drvBitSize +
-        subs.finishStartSpkHaltedSize b qStart + 80 := by
+        subs.finishStartSpkHaltedSize b qStart + 120 := by
   let Γ1 := Ty.prod (drvKindHaltedTy subs) (sidT (ℓ := ℓ) (Pt := Pt) S) :: Γ
   let Γ2 := Ty.prod (FinT (ℓ := ℓ) (Pt := Pt) S.N_id) (FinT (ℓ := ℓ) (Pt := Pt) S.N_recv) :: Γ1
   let Γ3 := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ2
@@ -562,11 +606,13 @@ theorem kindStartStepHaltedC_size
   have hrv : (mkAtomicRevealSpkSkE (O := atomicE2EOps ℓ P C K decT encT) (Γ := Γ3) .v1).size ≤
       15 := by
     simp [mkAtomicRevealSpkSkE, Expr.size, Expr.v1]
+  have hkr : (krIsDrKeyRespAtomicE (O := atomicE2EOps ℓ P C K decT encT) (Γ := Γ3) .v0).size = 28 := by
+    rw [size_krIsDrKeyRespAtomicE]; rfl
   have hbit := subs.drvBitE_size (Γ := Γ5) (.fst (.fst .v4))
   have hfin := subs.finishStartSpkHaltedC_size b qStart (Γ := Γ5)
     (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
   dsimp only [kindStartStepHaltedC, Comp.size,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hbit hfin ⊢
+    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hkr hbit hfin ⊢
   omega
 
 theorem kindRedHalted_size_le_leaf
@@ -625,6 +671,9 @@ theorem kindRedHalted_gRedBounded
     (kindRedHalted_totalQueries_le subs b qStart qDR qep qTot)
     (atomicE2EOps_sizeHonest ℓ P C K decT encT)
     (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (_root_.ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (_root_.ReductionDsl.atomicE2EOps_noTbl ℓ P C K decT encT)
+    (Computational.Proofs.E2E.Dsl.E2ETablesIoHonest.e2eKeyIndAtomic_ioHonest S ℓ P C K decT encT _)
 
 end AtomicProgram
 
@@ -926,30 +975,32 @@ private theorem isQueryBoundP_kindHandleHalted_subpred
         refine (isQueryBoundP_bind (n := 0) (m := 0) hts0 (fun kr1V _ => ?_)).mono (by omega)
         let Γ3 := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ2
         let ρ3 : Env Γ3 := .cons kr1V ρ2
-        have hrv0 : ((Comp.query (O := atomicE2EOps ℓ P C K decT encT)
-              (I := e2eKeyIndTargetIface S ℓ Pt) E2EKeyIndTag.keyInd
-              (mkAtomicRevealSpkSkE .v1)).eval ρ3).IsQueryBoundP P_ki 0 := by
-          simp only [Comp.eval, isQueryBoundP_map_iff, isQueryBoundP_query_iff, e2eKeyIndTargetIface,
-            eval_mkAtomicRevealSpkSkE]
-          change P_ki (.inr (keyIndQdec (keyIndQenc (.revealSpkSk uj.1 uj.2)))) → 1 ≤ 0
-          rw [keyIndQdec_keyIndQenc]; exact fun h => False.elim (hRev uj.1 uj.2 h)
-        refine (isQueryBoundP_bind (n := 0) (m := 0) hrv0 (fun kr2V _ => ?_)).mono (by omega)
-        let Γ4 := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ3
-        let ρ4 : Env Γ4 := .cons kr2V ρ3
-        have hsmp0 : ((Comp.sample (O := atomicE2EOps ℓ P C K decT encT)
-              (I := e2eKeyIndTargetIface S ℓ Pt)
-              (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit).eval ρ4).IsQueryBoundP P_ki 0 :=
-          liftP_queryBound P_ki hU _
-        refine (isQueryBoundP_bind (n := 0) (m := 0) hsmp0 (fun ac _ => ?_)).mono (by omega)
-        let Γ5 := (e2eKeyIndTargetIface S ℓ Pt).smp.sTy
-          (UniformSamplerTag.base AtomicBaseUnif.bv256) :: Γ4
-        let ρ5 : Env Γ5 := .cons ac ρ4
-        have hfin := subs.finishStartSpkHaltedC_queries b qStart (Γ := Γ5)
-          (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0 (fun _ => 1)
-        exact (Comp.queryBound_eval P_ki (fun _ => 1) (fun _ => 0) hw hU
-          (subs.finishStartSpkHaltedC b qStart (Γ := Γ5)
-            (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0) ρ5).mono
-          (by rw [hfin])
+        split_ifs
+        · have hrv0 : ((Comp.query (O := atomicE2EOps ℓ P C K decT encT)
+                (I := e2eKeyIndTargetIface S ℓ Pt) E2EKeyIndTag.keyInd
+                (mkAtomicRevealSpkSkE .v1)).eval ρ3).IsQueryBoundP P_ki 0 := by
+            simp only [Comp.eval, isQueryBoundP_map_iff, isQueryBoundP_query_iff, e2eKeyIndTargetIface,
+              eval_mkAtomicRevealSpkSkE]
+            change P_ki (.inr (keyIndQdec (keyIndQenc (.revealSpkSk uj.1 uj.2)))) → 1 ≤ 0
+            rw [keyIndQdec_keyIndQenc]; exact fun h => False.elim (hRev uj.1 uj.2 h)
+          refine (isQueryBoundP_bind (n := 0) (m := 0) hrv0 (fun kr2V _ => ?_)).mono (by omega)
+          let Γ4 := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ3
+          let ρ4 : Env Γ4 := .cons kr2V ρ3
+          have hsmp0 : ((Comp.sample (O := atomicE2EOps ℓ P C K decT encT)
+                (I := e2eKeyIndTargetIface S ℓ Pt)
+                (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit).eval ρ4).IsQueryBoundP P_ki 0 :=
+            liftP_queryBound P_ki hU _
+          refine (isQueryBoundP_bind (n := 0) (m := 0) hsmp0 (fun ac _ => ?_)).mono (by omega)
+          let Γ5 := (e2eKeyIndTargetIface S ℓ Pt).smp.sTy
+            (UniformSamplerTag.base AtomicBaseUnif.bv256) :: Γ4
+          let ρ5 : Env Γ5 := .cons ac ρ4
+          have hfin := subs.finishStartSpkHaltedC_queries b qStart (Γ := Γ5)
+            (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0 (fun _ => 1)
+          exact (Comp.queryBound_eval P_ki (fun _ => 1) (fun _ => 0) hw hU
+            (subs.finishStartSpkHaltedC b qStart (Γ := Γ5)
+              (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0) ρ5).mono
+            (by rw [hfin])
+        · exact isQueryBoundP_pure P_ki _ 0
     exact (isQueryBoundP_bind hctl0 (fun _ _ => isQueryBoundP_pure P_ki _ 0)).mono (by omega)
   · simp only [bhClassifyTargetOnly, Bool.false_eq_true, ↓reduceIte]
     exact isQueryBoundP_kindHandleHalted_sm_zero subs b qStart qDR qep hInl s i sq

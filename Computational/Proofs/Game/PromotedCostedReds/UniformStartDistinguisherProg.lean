@@ -23,6 +23,7 @@ import Computational.Proofs.E2E.Dsl.SpqrSimHist
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 
 /-!
@@ -1528,6 +1529,9 @@ theorem uniformStartRed_gRedBounded_of_clamp {qep' : ℕ}
     (Nat.le_of_eq (uniformStartRed_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem uniformStartRed_gRedBounded_of_le {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
@@ -1539,6 +1543,9 @@ theorem uniformStartRed_gRedBounded_of_le {qep' : ℕ}
     (Nat.le_of_eq (uniformStartRed_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem uniformStartRed_gRedBounded (hqep : qep ≤ q + 10) :
     GRedBounded (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep)

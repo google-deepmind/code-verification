@@ -569,22 +569,17 @@ theorem idealX25519_ne_zero (sk pk : Bytes) :
 theorem idealRoundtripPrimitives_isCanonical_eq_isCanonicalRef (pk : Bytes) :
     idealRoundtripPrimitives.isCanonical pk = isCanonicalRef idealRoundtripPrimitives pk := by
   dsimp only [idealRoundtripPrimitives, idealLeafPrimitives, isCanonicalRef]
-  by_cases hcanon : isCanonical32 pk = true
-  · have hpair : pk.length = 32 ∧ scalarIsInRange pk = true := by
-      unfold isCanonical32 at hcanon
-      rw [Bool.and_eq_true, beq_iff_eq] at hcanon
-      exact hcanon
-    have hlen : pk.length = 32 := hpair.1
-    have hrange : scalarIsInRange pk = true := hpair.2
+  by_cases hcanon : idealCanon pk = true
+  · obtain ⟨hlen, hfix⟩ := idealCanon_spec hcanon
     have h80 : ((pk.getD 31 0 &&& 0x80) == 0) = true := by
-      unfold scalarIsInRange at hrange
-      rw [Bool.and_eq_true] at hrange
-      exact hrange.1
+      rw [← hfix, getD_31_clampIdeal32_and_80]; rfl
+    have hrange : scalarIsInRange pk = true := by
+      rw [← hfix]; exact scalarIsInRange_clampIdeal32 pk
     have htoy : bytesOfToyEd (toyEdOfBytes pk) = pk := by
       rw [bytesOfToyEd_toyEdOfBytes, fitBytes_of_length_eq hlen]
     rw [hcanon, hlen, h80, hrange]
     simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte, htoy, hcanon]
-  · have hfalse : isCanonical32 pk = false := Bool.eq_false_iff.mpr hcanon
+  · have hfalse : idealCanon pk = false := Bool.eq_false_iff.mpr hcanon
     simp [hfalse]
 
 theorem clampIdealByte_and_e0 (b : UInt8) :
@@ -605,7 +600,7 @@ theorem idealRoundtripPrimitives_sig_corr (sk msg r : Bytes) :
       (idealRoundtripPrimitives.sigSign sk msg r) = true := by
   dsimp only [idealRoundtripPrimitives, idealLeafPrimitives, xeddsaVerifyRef]
   have hpk_len : (clampIdeal32 sk).length = 32 := clampIdeal32_length sk
-  have hpk_canon : isCanonical32 (clampIdeal32 sk) = true := isCanonical32_clampIdeal32 sk
+  have hpk_canon : idealCanon (clampIdeal32 sk) = true := idealCanon_clampIdeal32 sk
   set capR := clampIdeal32 (xorBytes (clampIdeal32 msg) (clampIdeal32 sk))
   have hcapR_len : capR.length = 32 := clampIdeal32_length _
   have hsig_len : (capR ++ capR).length = 64 := by
@@ -628,7 +623,7 @@ theorem idealRoundtripPrimitives_sig_corr (sk msg r : Bytes) :
         ((capR ++ capR).getD 63 0 &&& 0x60 == 0)) = true := by
     rw [hpk_len, hsig_len, he0]; decide
   have hcond2 : (((capR ++ capR).getD 63 0 &&& 0x80) >>> 7 == 0 &&
-      isCanonical32 (clampIdeal32 sk)) = true := by
+      idealCanon (clampIdeal32 sk)) = true := by
     rw [h80, hpk_canon]; decide
   have hsScalar : clampIdeal32 (capR.take 31 ++ [capR.getD 31 0 &&& 0x7F]) = capR :=
     clampIdeal32_clamped31 _
@@ -642,39 +637,126 @@ theorem idealX25519_clamp_left (a y : Bytes) :
     idealX25519 (clampIdeal32 a) y = idealX25519 a y := by
   unfold idealX25519; rw [clampIdeal32_idem]
 
-/-- Every byte string satisfies `onCurveKey` for `idealRoundtripPrimitives`: non-canonical inputs
-    satisfy the right disjunct via `clampIdeal32 pk`. -/
+theorem idealX25519_clamp_right (a y : Bytes) :
+    idealX25519 a (clampIdeal32 y) = idealX25519 a y := by
+  unfold idealX25519; rw [clampIdeal32_idem]
+
+private theorem clampIdeal32_getD (bs : Bytes) (i : Nat) (hi : i < 32) :
+    (clampIdeal32 bs).getD i 0 = clampIdealByte ((fitBytes 32 bs).getD i 0) := by
+  have hlen : (fitBytes 32 bs).length = 32 := fitBytes_length 32 bs
+  unfold clampIdeal32
+  rw [List.getD_eq_getElem?_getD, List.getElem?_map,
+      List.getElem?_eq_getElem (by omega)]
+  simp only [Option.map_some, Option.getD_some]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
+  rfl
+
+private theorem idealX25519_zero_left (x : Bytes) :
+    idealX25519 (List.replicate 32 0) x = clampIdeal32 x := by
+  unfold idealX25519
+  apply bytes32_ext (clampIdeal32_length _) (clampIdeal32_length _)
+  intro i hi
+  have hl : (xorBytes (clampIdeal32 (List.replicate 32 0)) (clampIdeal32 x)).length = 32 := by
+    simp [clampIdeal32_length]
+  rw [clampIdeal32_getD _ i hi, fitBytes_of_length_eq hl,
+      xorBytes_getD _ _ i (by rw [clampIdeal32_length]; exact hi)
+        (by rw [clampIdeal32_length]; exact hi),
+      clampIdeal32_getD _ i hi, clampIdeal32_getD _ i hi, fitBytes_of_length_eq (by simp)]
+  have h0 : (List.replicate 32 (0 : UInt8)).getD i 0 = 0 := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; exact hi),
+        List.getElem_replicate]; rfl
+  rw [h0, clampIdealByte_xor_zero_left]
+
+private theorem idealX25519_assoc (a b c : Bytes) :
+    idealX25519 a (idealX25519 b c) = idealX25519 (idealX25519 a b) c := by
+  unfold idealX25519
+  apply bytes32_ext (clampIdeal32_length _) (clampIdeal32_length _)
+  intro i hi
+  have hl : ∀ u v : Bytes, (xorBytes (clampIdeal32 u) (clampIdeal32 v)).length = 32 := fun _ _ => by
+    simp [clampIdeal32_length]
+  rw [clampIdeal32_idem, clampIdeal32_idem,
+      clampIdeal32_getD _ i hi, clampIdeal32_getD _ i hi,
+      fitBytes_of_length_eq (hl _ _), fitBytes_of_length_eq (hl _ _),
+      xorBytes_getD _ _ i (by rw [clampIdeal32_length]; exact hi)
+        (by rw [clampIdeal32_length]; exact hi),
+      xorBytes_getD _ _ i (by rw [clampIdeal32_length]; exact hi)
+        (by rw [clampIdeal32_length]; exact hi),
+      clampIdeal32_getD _ i hi, clampIdeal32_getD _ i hi,
+      clampIdeal32_getD _ i hi, clampIdeal32_getD _ i hi,
+      fitBytes_of_length_eq (hl _ _), fitBytes_of_length_eq (hl _ _),
+      xorBytes_getD _ _ i (by rw [clampIdeal32_length]; exact hi)
+        (by rw [clampIdeal32_length]; exact hi),
+      xorBytes_getD _ _ i (by rw [clampIdeal32_length]; exact hi)
+        (by rw [clampIdeal32_length]; exact hi),
+      clampIdeal32_getD a i hi, clampIdeal32_getD b i hi, clampIdeal32_getD c i hi]
+  exact clampIdealByte_xor_assoc _ _ _
+
+private theorem idealX25519_inj (a x y : Bytes) (h : idealX25519 a x = idealX25519 a y) :
+    clampIdeal32 x = clampIdeal32 y := by
+  apply bytes32_ext (clampIdeal32_length _) (clampIdeal32_length _)
+  intro i hi
+  have hl : ∀ u v : Bytes, (xorBytes (clampIdeal32 u) (clampIdeal32 v)).length = 32 := fun _ _ => by
+    simp [clampIdeal32_length]
+  have hi' := congrArg (fun xs : Bytes => xs.getD i 0) h
+  unfold idealX25519 at hi'
+  rw [clampIdeal32_getD _ i hi, clampIdeal32_getD _ i hi,
+      fitBytes_of_length_eq (hl _ _), fitBytes_of_length_eq (hl _ _),
+      xorBytes_getD _ _ i (by rw [clampIdeal32_length]; exact hi)
+        (by rw [clampIdeal32_length]; exact hi),
+      xorBytes_getD _ _ i (by rw [clampIdeal32_length]; exact hi)
+        (by rw [clampIdeal32_length]; exact hi),
+      clampIdeal32_getD a i hi, clampIdeal32_getD x i hi, clampIdeal32_getD y i hi] at hi'
+  rw [clampIdeal32_getD x i hi, clampIdeal32_getD y i hi]
+  exact clampIdealByte_xor_inj _ _ _ hi'
+
+/-- Every byte string satisfies `onCurveKey` for `idealRoundtripPrimitives`: every input
+    projects via `pow8 = clampIdeal32` to `clampIdeal32 pk = x25519Base (clampIdeal32 pk)`. -/
 theorem idealRoundtripPrimitives_onCurveKey (pk : Bytes) :
     onCurveKey idealRoundtripPrimitives pk := by
-  by_cases hc : isCanonical32 pk = true
-  · exact Or.inl hc
-  · have hf : isCanonical32 pk = false := Bool.eq_false_iff.mpr hc
-    refine Or.inr ⟨clampIdeal32 pk, clampIdeal32_length pk, ?_⟩
-    show reduceCanonIdeal32 pk = reduceCanonIdeal32 (clampIdeal32 (clampIdeal32 pk))
-    rw [clampIdeal32_idem, reduceCanonIdeal32_eq_of_isCanonical32 (isCanonical32_clampIdeal32 pk)]
-    unfold reduceCanonIdeal32
-    rw [hf]; rfl
+  refine Or.inr ⟨clampIdeal32 pk, clampIdeal32_length pk, ?_⟩
+  show clampIdeal32 pk = clampIdeal32 (clampIdeal32 (clampIdeal32 pk))
+  rw [clampIdeal32_idem, clampIdeal32_idem]
 
 theorem idealRoundtripPrimitives_isValidDhTriple_ref (X Y Z : Bytes) :
     idealRoundtripPrimitives.isValidDhTriple X Y Z = true ↔
       isValidDhTripleRef idealRoundtripPrimitives X Y Z := by
-  unfold isValidDhTripleRef
-  have hOnX : onCurveKey idealRoundtripPrimitives X := idealRoundtripPrimitives_onCurveKey X
-  have hOnY : onCurveKey idealRoundtripPrimitives Y := idealRoundtripPrimitives_onCurveKey Y
-  show ((clampIdeal32 X == X || clampIdeal32 Y == Y) &&
-      reduceCanonIdeal32 Z == reduceCanonIdeal32 (idealX25519 X Y)) = true ↔
-    onCurveKey idealRoundtripPrimitives X ∧ onCurveKey idealRoundtripPrimitives Y ∧
-      ((∃ a, X = clampIdeal32 a ∧ reduceCanonIdeal32 Z = reduceCanonIdeal32 (idealX25519 a Y)) ∨
-        (∃ b, Y = clampIdeal32 b ∧ reduceCanonIdeal32 Z = reduceCanonIdeal32 (idealX25519 b X)))
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq]
+  unfold isValidDhTripleRef dhTripleBranch
+  have hOnX : onPrimeSubgroupKey idealRoundtripPrimitives X :=
+    Or.inl (idealRoundtripPrimitives_onCurveKey X)
+  have hOnY : onPrimeSubgroupKey idealRoundtripPrimitives Y :=
+    Or.inl (idealRoundtripPrimitives_onCurveKey Y)
+  show (clampIdeal32 Z == idealX25519 X Y) = true ↔
+    onPrimeSubgroupKey idealRoundtripPrimitives X ∧
+      onPrimeSubgroupKey idealRoundtripPrimitives Y ∧
+      (((∃ a, X = clampIdeal32 a ∧ clampIdeal32 Z = clampIdeal32 (idealX25519 a Y)) ∨
+        (∃ a b, a.length = 32 ∧ b.length = 32 ∧
+          idealX25519 a X = clampIdeal32 b ∧ idealX25519 a (clampIdeal32 Z) = idealX25519 b Y)) ∨
+       ((∃ b, Y = clampIdeal32 b ∧ clampIdeal32 Z = clampIdeal32 (idealX25519 b X)) ∨
+        (∃ a b, a.length = 32 ∧ b.length = 32 ∧
+          idealX25519 a Y = clampIdeal32 b ∧ idealX25519 a (clampIdeal32 Z) = idealX25519 b X)))
+  simp only [beq_iff_eq]
+  have hBr (U V : Bytes) :
+      ((∃ a, U = clampIdeal32 a ∧ clampIdeal32 Z = clampIdeal32 (idealX25519 a V)) ∨
+        (∃ a b, a.length = 32 ∧ b.length = 32 ∧
+          idealX25519 a U = clampIdeal32 b ∧ idealX25519 a (clampIdeal32 Z) = idealX25519 b V)) →
+      clampIdeal32 Z = idealX25519 U V := by
+    rintro (⟨a, rfl, hZ⟩ | ⟨a, b, _, _, h1, h2⟩)
+    · rw [hZ, idealX25519_clamp_left]; unfold idealX25519; rw [clampIdeal32_idem]
+    · have h2' : idealX25519 a (clampIdeal32 Z) = idealX25519 a (idealX25519 U V) := by
+        rw [h2, ← idealX25519_clamp_left b V, ← h1, ← idealX25519_assoc]
+      have hinj := idealX25519_inj a (clampIdeal32 Z) (idealX25519 U V) h2'
+      rw [clampIdeal32_idem] at hinj
+      exact hinj.trans (by unfold idealX25519; exact clampIdeal32_idem _)
   constructor
-  · rintro ⟨hX | hY, hZ⟩
-    · exact ⟨hOnX, hOnY, Or.inl ⟨X, hX.symm, hZ⟩⟩
-    · exact ⟨hOnX, hOnY, Or.inr ⟨Y, hY.symm, by rw [idealX25519_comm]; exact hZ⟩⟩
-  · rintro ⟨_, _, ⟨a, rfl, hZ⟩ | ⟨b, rfl, hZ⟩⟩
-    · exact ⟨Or.inl (clampIdeal32_idem a), by rw [idealX25519_clamp_left]; exact hZ⟩
-    · exact ⟨Or.inr (clampIdeal32_idem b),
-        by rw [idealX25519_comm, idealX25519_clamp_left]; exact hZ⟩
+  · intro hZ
+    refine ⟨hOnX, hOnY, Or.inl (Or.inr ⟨List.replicate 32 0, clampIdeal32 X, by simp,
+      clampIdeal32_length X, ?_, ?_⟩)⟩
+    · rw [idealX25519_zero_left, clampIdeal32_idem]
+    · rw [hZ, idealX25519_zero_left, idealX25519_clamp_left]
+      unfold idealX25519; rw [clampIdeal32_idem]
+  · rintro ⟨_, _, hL | hR⟩
+    · exact hBr X Y hL
+    · rw [idealX25519_comm]; exact hBr Y X hR
 
 theorem idealRoundtripPrimitives_wellFormed : WellFormedPrimitives idealRoundtripPrimitives where
   isValidDhTriple_eq_ref := idealRoundtripPrimitives_isValidDhTriple_ref
@@ -682,29 +764,28 @@ theorem idealRoundtripPrimitives_wellFormed : WellFormedPrimitives idealRoundtri
     intro a b
     dsimp only [idealRoundtripPrimitives, idealLeafPrimitives, idealX25519]
     rw [clampIdeal32_idem, clampIdeal32_idem, xorBytes_comm]
-  canon_base := isCanonical32_clampIdeal32
-  canon_x25519 := fun _ _ _ _ => isCanonical32_clampIdeal32 _
+  canon_base := idealCanon_clampIdeal32
+  canon_x25519 := fun _ _ _ _ => idealCanon_clampIdeal32 _
   sigPkGen_eq_x25519Base := rfl
-  pow8_idemp := reduceCanonIdeal32_idem
+  pow8_idemp := clampIdeal32_idem
   pow8_x25519_comm := by
     intro a b
     dsimp only [idealRoundtripPrimitives, idealLeafPrimitives, idealX25519]
-    rw [clampIdeal32_idem, clampIdeal32_idem, xorBytes_comm]
+    rw [clampIdeal32_idem, clampIdeal32_idem, clampIdeal32_idem, clampIdeal32_idem, xorBytes_comm]
   ddh_consistent := by
     intro a b z
-    show ((clampIdeal32 (clampIdeal32 a) == clampIdeal32 a ||
-        clampIdeal32 (clampIdeal32 b) == clampIdeal32 b) &&
-      reduceCanonIdeal32 z == reduceCanonIdeal32 (idealX25519 (clampIdeal32 a) (clampIdeal32 b)))
-        = true ↔ reduceCanonIdeal32 z = reduceCanonIdeal32 (idealX25519 a (clampIdeal32 b))
-    simp only [clampIdeal32_idem, idealX25519_clamp_left, beq_self_eq_true, Bool.true_or,
-      Bool.true_and, beq_iff_eq]
+    show (clampIdeal32 z == idealX25519 (clampIdeal32 a) (clampIdeal32 b)) = true ↔
+      clampIdeal32 z = clampIdeal32 (idealX25519 a (clampIdeal32 b))
+    rw [beq_iff_eq, idealX25519_clamp_left, idealX25519_clamp_right]
+    unfold idealX25519
+    rw [clampIdeal32_idem]
   ddh_consistent_left := by
     intro a pk z _
-    show ((clampIdeal32 (clampIdeal32 a) == clampIdeal32 a || clampIdeal32 pk == pk) &&
-      reduceCanonIdeal32 z == reduceCanonIdeal32 (idealX25519 (clampIdeal32 a) pk)) = true ↔
-        reduceCanonIdeal32 z = reduceCanonIdeal32 (idealX25519 a pk)
-    simp only [clampIdeal32_idem, idealX25519_clamp_left, beq_self_eq_true, Bool.true_or,
-      Bool.true_and, beq_iff_eq]
+    show (clampIdeal32 z == idealX25519 (clampIdeal32 a) pk) = true ↔
+      clampIdeal32 z = clampIdeal32 (idealX25519 a pk)
+    rw [beq_iff_eq, idealX25519_clamp_left]
+    unfold idealX25519
+    rw [clampIdeal32_idem]
   x25519_congr_of_base_eq := by
     intro a1 a2 pk _ _ _ h
     dsimp only [idealRoundtripPrimitives, idealLeafPrimitives] at h ⊢
@@ -712,26 +793,20 @@ theorem idealRoundtripPrimitives_wellFormed : WellFormedPrimitives idealRoundtri
     rw [h]
   ddh_symm := by
     intro pk1 pk2 z
-    show ((clampIdeal32 pk1 == pk1 || clampIdeal32 pk2 == pk2) &&
-        reduceCanonIdeal32 z == reduceCanonIdeal32 (idealX25519 pk1 pk2)) =
-      ((clampIdeal32 pk2 == pk2 || clampIdeal32 pk1 == pk1) &&
-        reduceCanonIdeal32 z == reduceCanonIdeal32 (idealX25519 pk2 pk1))
-    rw [Bool.or_comm, idealX25519_comm]
+    show (clampIdeal32 z == idealX25519 pk1 pk2) = (clampIdeal32 z == idealX25519 pk2 pk1)
+    rw [idealX25519_comm]
   x25519_pow8_congr := by
     intro a pk1 pk2 _ _ h
     dsimp only [idealRoundtripPrimitives, idealLeafPrimitives, idealX25519] at h ⊢
-    have hc : clampIdeal32 pk1 = clampIdeal32 pk2 := by
-      rw [← clampIdeal32_reduceCanonIdeal32 pk1, ← clampIdeal32_reduceCanonIdeal32 pk2, h]
-    rw [hc]
+    rw [h]
   canon_pow8_inj := by
     intro pk1 pk2 h1 h2 hpow
     dsimp only [idealRoundtripPrimitives, idealLeafPrimitives] at h1 h2 hpow
-    rw [reduceCanonIdeal32_eq_of_isCanonical32 h1,
-      reduceCanonIdeal32_eq_of_isCanonical32 h2] at hpow
+    rw [(idealCanon_spec h1).2, (idealCanon_spec h2).2] at hpow
     exact hpow
   x25519_len := idealX25519_length
   x25519Base_len := clampIdeal32_length
-  pow8_len := reduceCanonIdeal32_length
+  pow8_len := clampIdeal32_length
   sha512_len := sha512Ref_length idealLeafPrimitives
   scalarMul_len := by
     intro a b
@@ -912,7 +987,7 @@ theorem stepCostBudget_concrete_shape (S : Setup) (b : QueryBudget) :
     stepCostBudget S b =
       let M_dh := min b.q_total S.N_dh
       let M_sess := min b.q_total S.N_sess_tot
-      2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) +
+      _root_.SignalPqxdh.Security.stepCostLead * (b.q_total + 1) * (b.q_total + 1) +
         2 ^ 15 * (b.q_total + 1) * (M_dh + M_sess) +
         2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
         2 ^ 11 * M_dh ^ 2 + 2 ^ 8 * M_dh * M_sess :=
@@ -1198,7 +1273,6 @@ example : goodFirstMsgAD [0x05, 1, 2] = false := by decide
 theorem cwfPrimitives_ddh_off_base (z : Bytes) :
     cwfPrimitives.isValidDhTriple cwfZero cwfZero z = false := by
   show (cwfGood cwfZero && cwfGood cwfZero &&
-    (cwfC cwfZero == cwfZero || cwfC cwfZero == cwfZero) &&
     cwfP8 z == cwfP8 (cwfDh cwfZero cwfZero)) = false
   simp [cwfGood_zero]
 
@@ -1207,7 +1281,6 @@ theorem cwfPrimitives_ddh_off_base (z : Bytes) :
 theorem cwfPrimitives_ddh_twist_right (sk z : Bytes) :
     cwfPrimitives.isValidDhTriple (cwfPrimitives.x25519Base sk) cwfZero z = false := by
   show (cwfGood (cwfC sk) && cwfGood cwfZero &&
-    (cwfC (cwfC sk) == cwfC sk || cwfC cwfZero == cwfZero) &&
     cwfP8 z == cwfP8 (cwfDh (cwfC sk) cwfZero)) = false
   simp [cwfGood_zero]
 

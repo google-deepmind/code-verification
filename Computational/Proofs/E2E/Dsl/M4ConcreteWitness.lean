@@ -266,7 +266,11 @@ theorem m3Subprograms_prefixStepCost_le (b : SignalPqxdh.QueryBudget) (qStart qD
     StartAndExtSm.startAndExtSmIface, finishStartSpkCost, promoteSlotKCost, extSmStepCost,
     LocalSessionStep.localSessionStepIface, LocalSessionStep.stepLocalSmCost,
     concreteDrSessionSim, DrSessionSim.drSessionSimIface, e2ePerStepWeightedFactor]
-  omega
+  refine Nat.add_le_of_le_sub (by omega) ?_
+  refine max_le (max_le ?_ ?_) ?_
+  · omega
+  · omega
+  · refine Nat.add_le_of_le_sub (by omega) (max_le (by omega) (by omega))
 
 theorem m3Subprograms_leafCostBound_le_of_qTot_le (b : SignalPqxdh.QueryBudget)
     (qStart qDR qTot : ℕ) (hqTot : qTot ≤ b.q_total + qStart + qDR) :
@@ -309,24 +313,24 @@ end LeafBounds
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     M3SubprogramsSizeIface (m3Subprograms ℓ S P C K decT encT) where
-  emptyDrvStateSize := 40
+  emptyDrvStateSize := 42
   emptyDrvStateE_size := fun {_} bE =>
     Nat.le_of_eq (size_emptyDrvStateE (ℓ := ℓ) (S := S) bE)
   initKindSize := 48
   initKindC_size := fun {_} {_} I₀ {_} =>
     size_initKindC (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I₀
-  kiQueryOkSize := fun nPrins qStart => 3 * bits nPrins + bits qStart + 720
+  kiQueryOkSize := fun nPrins qStart => 3 * bits nPrins + 2 * bits qStart + 920
   kiQueryOkE_size := fun nPrins qStart {_} σE kqE =>
     le_trans
       (size_kiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) nPrins qStart σE kqE)
       (by omega)
-  mirrorSize := 1000
+  mirrorSize := 1400
   mirrorE_size := fun {_} σE kqE krE =>
     size_bhE2EMirrorE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) σE kqE krE
   prepStartSpkSize := fun qStart nPrins nBundles nOpks nSends =>
-    2 * bits qStart + 2 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 2110
+    3 * bits qStart + 3 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 2410
   prepStartSpkE_size := fun qStart nPrins nBundles nOpks nSends {_} σE sidE =>
     le_trans
       (size_prepStartSpkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
@@ -348,7 +352,7 @@ end LeafBounds
     size_stepLocalSmC (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) (I₀ := I₀) qStart nCorr nPrins qBound qep σE idxE qE
   finishStartSpkSize := fun qStart nPrins nBundles nOpks nSends =>
-    4 * bits qStart + 2 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 1560
+    5 * bits qStart + 3 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 1810
   finishStartSpkC_size := fun {_} {_} I₀ qStart nPrins nBundles nOpks nSends {_}
       bModeE σE sidE kr1E kr2E acE =>
     le_trans
@@ -397,7 +401,7 @@ theorem m3Subprograms_leafSizeBound_le {Pt : Type} (S : SignalPqxdh.Setup) (ℓ 
   have h7 : bits S.N_opk_tot ≤ bits B := bits_mono (by omega)
   have h8 : bits S.N_send_tot ≤ bits B := bits_mono (by omega)
   have h9 : bits S.N_recv_tot ≤ bits B := bits_mono (by omega)
-  refine size_le_budget_of_log_cost (C₀ := 200000) (C₁ := 650) (by decide) (by decide) ?_
+  refine size_le_budget_of_log_cost (C₀ := 205000) (C₁ := 650) (by decide) (by decide) ?_
   unfold m3LeafSizeBound
   refine max_le ?_ ?_
   · dsimp only [m3KindSizeBound, m3SubprogramsSize, stepLocalSmSize]
@@ -467,6 +471,7 @@ open Computational.Proofs.E2E.Dsl.M3Interfaces (M3SubprogramsIface e2eDrvStateTy
   drvSetStE drvSetBitE cost_drvStE cost_drvBitE cost_drvSetStE cost_drvSetBitE
   size_drvStE size_drvBitE size_drvSetStE size_drvSetBitE
   e2eGameQT e2eGameRT mkTestSessionE mkRevealSpkSkE defaultPrefixCtxE
+  krIsDrKeyRespE cost_krIsDrKeyRespE size_krIsDrKeyRespE
   size_mkTestSessionE size_mkRevealSpkSkE size_defaultPrefixCtxE)
 open Computational.Proofs.E2E.Dsl.PqxdhSim (pqxdh1KeyRealStepClampedC pqxdh1KeyRealStepClampedCost
   pqxdh1KeyRealStepClampedC_queries pqxdh1KeyRealStepClampedC_cost
@@ -498,14 +503,16 @@ open Computational.Proofs.E2E.Dsl.M4ReductionsIface (twoStageTotalQueries₁ two
       (.ret (.pair .none (.fst .v0)))
       (.bind
         (.query E2EKeyIndTag.keyInd (mkTestSessionE (.snd .v1)))
-        (.bind
-          (.query E2EKeyIndTag.keyInd (mkRevealSpkSkE .v1))
+        (.ite (krIsDrKeyRespE .v0)
           (.bind
-            (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
-            (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
-              nI b.q_total nS b.q_total b.q_total
-              (.some (drvBitE (.fst .v4)))
-              (.fst .v4) (.snd .v4) .v2 .v1 .v0)))))
+            (.query E2EKeyIndTag.keyInd (mkRevealSpkSkE .v1))
+            (.bind
+              (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
+              (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
+                nI b.q_total nS b.q_total b.q_total
+                (.some (drvBitE (.fst .v4)))
+                (.fst .v4) (.snd .v4) .v2 .v1 .v0)))
+          (.ret (.pair .none (.fst .v2))))))
 
 @[expose] def kindHandleClamped {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -583,16 +590,18 @@ open Computational.Proofs.E2E.Dsl.M4ReductionsIface (twoStageTotalQueries₁ two
       (.bind
         (pqxdhTestStepC (Pt := Pt) ℓ S P C K decT encT (e2eSessionTargetIface ℓ) b.q_total
           (drvStE (.fst .v1)) (.snd .v1))
-        (.bind
-          (pqxdhRevealSpkStepC (Pt := Pt) ℓ S P C K decT encT (e2eSessionTargetIface ℓ) b.q_total
-            (.snd .v0) (.fst .v1) (.snd .v1))
+        (.ite (krIsDrKeyRespE (.fst .v0))
           (.bind
-            (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
-            (subs.startExt.finishStartSpkC (e2eSessionTargetIface ℓ)
-              nI b.q_total nS b.q_total b.q_total
-              (.some (.bool bm))
-              (drvSetStE (.fst .v4) (.snd .v1))
-              (.snd .v4) (.fst .v2) (.fst .v1) .v0)))))
+            (pqxdhRevealSpkStepC (Pt := Pt) ℓ S P C K decT encT (e2eSessionTargetIface ℓ) b.q_total
+              (.snd .v0) (.fst .v1) (.snd .v1))
+            (.bind
+              (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
+              (subs.startExt.finishStartSpkC (e2eSessionTargetIface ℓ)
+                nI b.q_total nS b.q_total b.q_total
+                (.some (.bool bm))
+                (drvSetStE (.fst .v4) (.snd .v1))
+                (.snd .v4) (.fst .v2) (.fst .v1) .v0)))
+          (.ret (.pair .none (drvSetStE (.fst .v2) (.snd .v0)))))))
 
 /-- Stage-1 handler of `prefixRedClamped`, omitting `Expr.nat k` when `k ≥ min qStart (min b.q_total S.N_send_tot)`. -/
 @[expose] def prefixHandlePreClamped {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
@@ -755,7 +764,7 @@ private theorem kindRedClamped_totalQueries_le {ℓ : ℕ} {S : SignalPqxdh.Setu
     kindStartStepClampedC, Comp.queries, nI, nS] at hinit hfin hsm ⊢
   rw [hinit, hfin, hsm]
   simp only [Nat.zero_add, Nat.add_zero]
-  exact (Nat.mul_le_mul_left qTot (show max (max 1 (max 0 2)) 0 ≤ 2 by decide)).trans (by omega)
+  exact (Nat.mul_le_mul_left qTot (show max (max 1 (max 0 (1 + max (1 + 0) 0))) 0 ≤ 2 by decide)).trans (by omega)
 
 private theorem prefixHandlePreClamped_queries {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -884,6 +893,8 @@ private theorem kindRedClamped_cost_raw {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt 
     simp [mkTestSessionE, Expr.cost, Expr.v1]
   have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) (Γ := keyIndRT :: Γ2) .v1).cost = 14 := by
     simp [mkRevealSpkSkE, Expr.cost, Expr.v1]
+  have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := keyIndRT :: Γ2) .v0).cost = 19 := by
+    rw [cost_krIsDrKeyRespE]; rfl
   have hbit := cost_drvBitE (O := e2eOps ℓ P C K decT encT) (Γ := cKindStartΓ5 S ℓ) (.fst .v4)
   have hfinS := subs.startExt.finishStartSpkC_cost (e2eKeyIndTargetIface S ℓ)
     nI b.q_total nS b.q_total b.q_total (Γ := cKindStartΓ5 S ℓ)
@@ -896,7 +907,7 @@ private theorem kindRedClamped_cost_raw {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt 
           subs.startExt.finishStartSpkCost nI b.q_total nS b.q_total b.q_total + 400 := by
     dsimp only [kindStartStepClampedC, Comp.cost, CryptoVerification.E2E.Costed.E2EUnifBase.cost,
       Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4, Γ1, Γ2, cCtlΓ, cKindStartΓ5, nI, nS]
-      at hprep hts hrv hbit hfinS ⊢
+      at hprep hts hrv hkr hbit hfinS ⊢
     omega
   refine ⟨?_, ?_⟩
   · dsimp only [kindHandleClamped, clampedKindStepCost, Comp.cost,
@@ -910,12 +921,12 @@ private theorem m3_drv_kiQueryOkCost {Pt : Type} (ℓ : ℕ) (S : SignalPqxdh.Se
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (nPrins qStart : ℕ) :
     (m3Subprograms (Pt := Pt) ℓ S P C K decT encT).drv.kiQueryOkCost nPrins qStart =
-      168 * nPrins + 24 * qStart + 560 := rfl
+      168 * nPrins + 80 * qStart + 680 := rfl
 
 private theorem m3_drv_mirrorCost {Pt : Type} (ℓ : ℕ) (S : SignalPqxdh.Setup)
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
-    (m3Subprograms (Pt := Pt) ℓ S P C K decT encT).drv.mirrorCost = 800 := rfl
+    (m3Subprograms (Pt := Pt) ℓ S P C K decT encT).drv.mirrorCost = 1100 := rfl
 
 private theorem m3_drv_prepStartSpkCost {Pt : Type} (ℓ : ℕ) (S : SignalPqxdh.Setup)
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
@@ -923,7 +934,7 @@ private theorem m3_drv_prepStartSpkCost {Pt : Type} (ℓ : ℕ) (S : SignalPqxdh
     (qStart nPrins nBundles nOpks nSends : ℕ) :
     (m3Subprograms (Pt := Pt) ℓ S P C K decT encT).drv.prepStartSpkCost
       qStart nPrins nBundles nOpks nSends =
-      361 * qStart + 300 * nSends + 3300 * nBundles + 112 * nPrins + 160 * nOpks + 228 := rfl
+      440 * qStart + 300 * nSends + 3300 * nBundles + 155 * nPrins + 160 * nOpks + 308 := rfl
 
 private theorem max_add_le {a b c d : ℕ} (ha : a + c ≤ d) (hb : b + c ≤ d) :
     max a b + c ≤ d := by omega
@@ -1093,17 +1104,20 @@ private theorem prefixLocalStartClampedC_cost {ℓ : ℕ} {S : SignalPqxdh.Setup
     b.q_total (Γ := Γ2) (drvStE (.fst .v1)) (.snd .v1)
   have hrv := pqxdhRevealSpkStepC_cost (Pt := Pt) ℓ S P C K decT encT (e2eSessionTargetIface ℓ)
     b.q_total (Γ := Γ3) (.snd .v0) (.fst .v1) (.snd .v1)
+  have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v0)).cost = 20 := by
+    rw [cost_krIsDrKeyRespE]; rfl
+  have hsetFail := cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v2) (.snd .v0)
   have hset := cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := cPrefStartΓ5 S ℓ) (.fst .v4) (.snd .v1)
   have hfin := subs.startExt.finishStartSpkC_cost (e2eSessionTargetIface ℓ)
     nI b.q_total nS b.q_total b.q_total (Γ := cPrefStartΓ5 S ℓ)
     (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
-  dsimp only [prefixLocalStartClampedC, Γ1, Γ2, Γ3, cPrefStartΓ5, nI, nS] at hprep hst1 hts hrv hset hfin ⊢
+  dsimp only [prefixLocalStartClampedC, Γ1, Γ2, Γ3, cPrefStartΓ5, nI, nS] at hprep hst1 hts hrv hkr hsetFail hset hfin ⊢
   generalize pqxdhTestStepC ℓ S P C K decT encT (e2eSessionTargetIface ℓ) b.q_total
     (drvStE (.fst .v1)) (.snd .v1) = cTs at hts ⊢
   generalize pqxdhRevealSpkStepC ℓ S P C K decT encT (e2eSessionTargetIface ℓ) b.q_total
     (.snd .v0) (.fst .v1) (.snd .v1) = cRv at hrv ⊢
   dsimp only [Comp.cost, CryptoVerification.E2E.Costed.E2EUnifBase.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4, cCtlΓ] at hprep hst1 hts hrv hset hfin ⊢
+    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4, cCtlΓ] at hprep hst1 hts hrv hkr hsetFail hset hfin ⊢
   omega
 
 private theorem prefixHandlePreClamped_cost {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
@@ -1363,6 +1377,8 @@ private theorem kindRedClamped_size_raw {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt 
   have hprep := sz.prepStartSpkE_size nI b.q_total nS b.q_total b.q_total (Γ := Γ1) (.fst .v0) (.snd .v0)
   have hts := size_mkTestSessionE (O := e2eOps ℓ P C K decT encT) (Γ := Γ2) (.snd .v1)
   have hrv := size_mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) (Γ := keyIndRT :: Γ2) .v1
+  have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := keyIndRT :: Γ2) .v0).size = 28 := by
+    rw [size_krIsDrKeyRespE]; rfl
   have hbit := size_drvBitE (O := e2eOps ℓ P C K decT encT) (Γ := cKindStartΓ5 S ℓ) (.fst .v4)
   have hfinS := sz.finishStartSpkC_size (e2eKeyIndTargetIface S ℓ)
     nI b.q_total nS b.q_total b.q_total (Γ := cKindStartΓ5 S ℓ)
@@ -1371,7 +1387,7 @@ private theorem kindRedClamped_size_raw {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt 
     nI b.q_total b.q_total qInst qepC (Γ := cSmΓ S ℓ) .v1 (.fst .v0) (.snd .v0)
   dsimp only [CostedReduction.size, kindRedClamped, kindHandleClamped, kindStartStepClampedC,
     clampedKindSizeBound, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
-    Γ1, Γ2, cKiΓ, cCtlΓ, cSmΓ, cKindStartΓ5, nI, nS, qepC] at hinit hfinE hok hmir hprep hts hrv hbit hfinS hsm ⊢
+    Γ1, Γ2, cKiΓ, cCtlΓ, cSmΓ, cKindStartΓ5, nI, nS, qepC] at hinit hfinE hok hmir hprep hts hrv hkr hbit hfinS hsm ⊢
   omega
 
 private theorem kindRedClamped_size_le {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ)
@@ -1402,7 +1418,7 @@ private def clampedPrefixSizeBound {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Typ
     2 * (sz.kiQueryOkSize b.q_total nI + pqxdh1KeyRealStepClampedSize S b.q_total + sz.mirrorSize + 200) +
     2 * (sz.prepStartSpkSize nI b.q_total nS b.q_total b.q_total +
       pqxdhTestStepSize S b.q_total + pqxdhRevealSpkStepSize S b.q_total +
-      sz.finishStartSpkSize nI b.q_total nS b.q_total b.q_total + 200) +
+      sz.finishStartSpkSize nI b.q_total nS b.q_total b.q_total + 320) +
     sz.promoteSlotKSize nI + sz.extSmStepSize nI b.q_total b.q_total +
     2 * sz.stepLocalSmSize nI b.q_total b.q_total qInst qepC + 3 * bits nI + 1200
 
@@ -1440,7 +1456,7 @@ private theorem prefixRedClamped_size_raw {ℓ : ℕ} {S : SignalPqxdh.Setup} {P
       (prefixLocalStartClampedC subs b qStart bm (Γ := cCtlΓ S ℓ) .v2 .v0).size ≤
         sz.prepStartSpkSize nI b.q_total nS b.q_total b.q_total +
           pqxdhTestStepSize S b.q_total + pqxdhRevealSpkStepSize S b.q_total +
-          sz.finishStartSpkSize nI b.q_total nS b.q_total b.q_total + 200 := by
+          sz.finishStartSpkSize nI b.q_total nS b.q_total b.q_total + 320 := by
     intro bm
     let Γ1 := Ty.prod (e2eDrvStateTy S ℓ) (sidT S) :: cCtlΓ S ℓ
     let Γ2 := Ty.prod (CryptoVerification.E2E.Costed.FinT S.N_id) (CryptoVerification.E2E.Costed.FinT S.N_recv) :: Γ1
@@ -1451,12 +1467,15 @@ private theorem prefixRedClamped_size_raw {ℓ : ℕ} {S : SignalPqxdh.Setup} {P
       b.q_total (Γ := Γ2) (drvStE (.fst .v1)) (.snd .v1)
     have hrv := size_pqxdhRevealSpkStepC (Pt := Pt) ℓ S P C K decT encT (e2eSessionTargetIface ℓ)
       b.q_total (Γ := Γ3) (.snd .v0) (.fst .v1) (.snd .v1)
+    have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v0)).size = 29 := by
+      rw [size_krIsDrKeyRespE]; rfl
+    have hsetFail := size_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v2) (.snd .v0)
     have hset := size_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := cPrefStartΓ5 S ℓ) (.fst .v4) (.snd .v1)
     have hfin := sz.finishStartSpkC_size (e2eSessionTargetIface ℓ)
       nI b.q_total nS b.q_total b.q_total (Γ := cPrefStartΓ5 S ℓ)
       (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
     dsimp only [prefixLocalStartClampedC, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4,
-      Γ1, Γ2, Γ3, cCtlΓ, cPrefStartΓ5, nI, nS] at hprep hst1 hts hrv hset hfin ⊢
+      Γ1, Γ2, Γ3, cCtlΓ, cPrefStartΓ5, nI, nS] at hprep hst1 hts hrv hkr hsetFail hset hfin ⊢
     omega
   have hlocT := hlocSz true
   have hlocF := hlocSz false
@@ -1539,7 +1558,7 @@ private theorem kiQueryOkE_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (S : Signal
     (hkq : kqE.eval ρ = CryptoVerification.E2E.Costed.keyIndQenc (.roQuery sec)) :
     (Computational.Proofs.E2E.Dsl.E2EStateRepr.kiQueryOkE
       (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      nPrins qStart σE kqE).costAt ρ ≤ σE.costAt ρ + kqE.costAt ρ + 600 := by
+      nPrins qStart σE kqE).costAt ρ ≤ σE.costAt ρ + kqE.costAt ρ + 700 := by
   let kqV : (keyIndQT (ℓ := ℓ) S).denote := CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) (S := S) (.roQuery sec)
   let p0 : (Ty.prod (e2eDrvStateTy S ℓ) (keyIndQT S)).denote := (σE.eval ρ, kqV)
   let ρ1 : _root_.ReductionDsl.Env (Ty.prod (e2eDrvStateTy S ℓ) (keyIndQT S) :: Γ) := .cons p0 ρ
@@ -1677,6 +1696,29 @@ private theorem kiQueryOkE_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (S : Signal
       Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step,
       Expr.cost, Expr.v0]
     omega
+  have heAccOpk : (Computational.Proofs.E2E.Dsl.E2EStateRepr.kqAsAcceptOPK?
+      (P := P) (C := C) (K := K) (decT := decT) (encT := encT) (.snd (.var .zero))).eval ρ1 = none := rfl
+  have hcAccOpk : (Computational.Proofs.E2E.Dsl.E2EStateRepr.kqAsAcceptOPK?
+      (P := P) (C := C) (K := K) (decT := decT) (encT := encT) (.snd (.var .zero))).costAt ρ1 ≤ 80 := by
+    refine (_root_.ReductionDsl.Expr.costAt_le_cost _ _).trans ?_
+    simp only [Computational.Proofs.E2E.Dsl.E2EStateRepr.kqAsAcceptOPK?,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.kqR1,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.kqR2,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.kqR3,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.kqR4,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.kqR5,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.kqR6,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.optSumLeft?,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.optSumRight?,
+      Computational.Proofs.E2E.Dsl.E2EStateRepr.sumRight?,
+      Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseSum,
+      Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseOpt,
+      Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
+      Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
+      Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl,
+      Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step,
+      Expr.cost, Expr.v0]
+    omega
   have hLetCost : ∀ {Γ' : List (Ty (e2eSig ℓ))} {t u : Ty (e2eSig ℓ)}
       (e1 : Expr (e2eOps ℓ P C K decT encT) Γ' t)
       (e2 : Expr (e2eOps ℓ P C K decT encT) (t :: Γ') u) (ρ' : _root_.ReductionDsl.Env Γ'),
@@ -1724,8 +1766,9 @@ private theorem kiQueryOkE_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (S : Signal
   dsimp only [ρ1, ρ2] at hcCond ⊢
   rw [hcCond]
   simp only [Bool.false_eq_true, ↓reduceIte]
-  dsimp only [ρ1, ρ2] at he4 he5 heAcc heCorr hcCondCost hc4 hc5 hcAcc hcCorr hp1c ⊢
-  rw [hOptNone _ _ _ _ he4, hOptNone _ _ _ _ he5, hOptNone _ _ _ _ heAcc, hOptNone _ _ _ _ heCorr]
+  dsimp only [ρ1, ρ2] at he4 he5 heAcc heCorr heAccOpk hcCondCost hc4 hc5 hcAcc hcCorr hcAccOpk hp1c ⊢
+  rw [hOptNone _ _ _ _ he4, hOptNone _ _ _ _ he5, hOptNone _ _ _ _ heAcc, hOptNone _ _ _ _ heCorr,
+    hOptNone _ _ _ _ heAccOpk]
   have hTrue2 : (Expr.bool (O := e2eOps ℓ P C K decT encT) true).costAt (.cons p1 (.cons p0 ρ)) = 1 := rfl
   have hTrue1 : (Expr.bool (O := e2eOps ℓ P C K decT encT) true).costAt (.cons p0 ρ) = 1 := rfl
   rw [hTrue2, hTrue1]
@@ -1774,7 +1817,7 @@ private theorem kindHandleClamped_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (S :
     (b : SignalPqxdh.QueryBudget) (qStart qInst qep : ℕ)
     (s : (e2eDrvStateTy S ℓ).denote) (sec : SignalPqxdh.Bytes) :
     (kindHandleClamped (m3Subprograms (Pt := Pt) ℓ S P C K decT encT) b qStart qInst qep).costAt
-      (.cons s (.cons ((e2eTargetGameCodec S ℓ).qenc (.inl (.inl (.roQuery sec)))) .nil)) ≤ 1900 := by
+      (.cons s (.cons ((e2eTargetGameCodec S ℓ).qenc (.inl (.inl (.roQuery sec)))) .nil)) ≤ 2300 := by
   let subs := m3Subprograms (Pt := Pt) ℓ S P C K decT encT
   let nI := min qStart (min b.q_total S.N_send_tot)
   let kqV := CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) (S := S) (.roQuery sec)
@@ -1783,11 +1826,11 @@ private theorem kindHandleClamped_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (S :
   let ρ_ki : _root_.ReductionDsl.Env (cKiΓ S ℓ) :=
     .cons kqV (.cons (.inl kqV) ρ0)
   let Γ_kr := (e2eKeyIndTargetIface S ℓ).cod CryptoVerification.E2E.Costed.E2EKeyIndTag.keyInd :: cKiΓ S ℓ
-  have hok : (subs.drv.kiQueryOkE b.q_total nI .v2 .v0).costAt ρ_ki ≤ 602 := by
+  have hok : (subs.drv.kiQueryOkE b.q_total nI .v2 .v0).costAt ρ_ki ≤ 702 := by
     have h := kiQueryOkE_roQuery_costAt_le (Pt := Pt) ℓ S P C K decT encT b.q_total nI
       (Γ := cKiΓ S ℓ) .v2 .v0 ρ_ki sec rfl
     exact h.trans (by simp only [Expr.costAt, Expr.v0, Expr.v2]; omega)
-  have hmir : (subs.drv.mirrorE (Γ := Γ_kr) .v3 .v1 .v0).cost ≤ 803 := by
+  have hmir : (subs.drv.mirrorE (Γ := Γ_kr) .v3 .v1 .v0).cost ≤ 1103 := by
     have hm := subs.drv.mirrorE_cost (Γ := Γ_kr) .v3 .v1 .v0
     rw [m3_drv_mirrorCost] at hm
     simp only [Expr.cost, Expr.v0, Expr.v1, Expr.v3] at hm ⊢
@@ -1795,7 +1838,7 @@ private theorem kindHandleClamped_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (S :
   change 1 + (1 + (Comp.ite (I := e2eKeyIndTargetIface S ℓ) (subs.drv.kiQueryOkE b.q_total nI .v2 .v0)
       (.bind (.query CryptoVerification.E2E.Costed.E2EKeyIndTag.keyInd .v0)
         (.ret (.pair (.inl (.inl .v0)) (subs.drv.mirrorE .v3 .v1 .v0))))
-      (.ret (.pair (.inl (.inl (.inl .unit))) .v2))).costAt ρ_ki + 1) + 1 ≤ 1900
+      (.ret (.pair (.inl (.inl (.inl .unit))) .v2))).costAt ρ_ki + 1) + 1 ≤ 2300
   have hIte : ∀ {Γ' : List (Ty (e2eSig ℓ))} {u : Ty (e2eSig ℓ)}
       (c : Expr (e2eOps ℓ P C K decT encT) Γ' .bool)
       (t f : Comp (e2eOps ℓ P C K decT encT) (e2eKeyIndTargetIface S ℓ) Γ' u)
@@ -1815,7 +1858,7 @@ private theorem kindHandleClamped_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (S :
     have hQ : (Comp.bind (O := e2eOps ℓ P C K decT encT) (I := e2eKeyIndTargetIface S ℓ)
         (Γ := cKiΓ S ℓ) (u := .prod (e2eGameRT ℓ) (e2eDrvStateTy S ℓ))
         (.query CryptoVerification.E2E.Costed.E2EKeyIndTag.keyInd .v0)
-        (.ret (.pair (.inl (.inl .v0)) (subs.drv.mirrorE .v3 .v1 .v0)))).costAt ρ_ki ≤ 1000 := by
+        (.ret (.pair (.inl (.inl .v0)) (subs.drv.mirrorE .v3 .v1 .v0)))).costAt ρ_ki ≤ 1300 := by
       refine (_root_.ReductionDsl.Comp.costAt_le_cost _ _).trans ?_
       simp only [Comp.cost, Expr.cost, e2eKeyIndTargetIface, Expr.v0, Expr.v1, Expr.v3, Γ_kr] at hmir ⊢
       omega
@@ -1830,14 +1873,14 @@ private theorem prefixKiStepClampedC_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (
     (ρ : _root_.ReductionDsl.Env Γ) (sec : SignalPqxdh.Bytes)
     (hkq : kqE.eval ρ = CryptoVerification.E2E.Costed.keyIndQenc (.roQuery sec)) :
     (prefixKiStepClampedC (m3Subprograms (Pt := Pt) ℓ S P C K decT encT) b qStart σE kqE).costAt ρ ≤
-      σE.costAt ρ + kqE.costAt ρ + 1800 := by
+      σE.costAt ρ + kqE.costAt ρ + 2200 := by
   let subs := m3Subprograms (Pt := Pt) ℓ S P C K decT encT
   let nI := min qStart (min b.q_total S.N_send_tot)
   let Γ1 := Ty.prod (e2eDrvStateTy S ℓ) (keyIndQT S) :: Γ
   let ρ1 : _root_.ReductionDsl.Env Γ1 := .cons (σE.eval ρ, kqE.eval ρ) ρ
   have hkq1 : (Expr.snd (O := e2eOps ℓ P C K decT encT) (Γ := Γ1) .v0).eval ρ1 =
       CryptoVerification.E2E.Costed.keyIndQenc (.roQuery sec) := hkq
-  have hok : (subs.drv.kiQueryOkE b.q_total nI (.fst .v0) (.snd .v0)).costAt ρ1 ≤ 604 := by
+  have hok : (subs.drv.kiQueryOkE b.q_total nI (.fst .v0) (.snd .v0)).costAt ρ1 ≤ 704 := by
     have h := kiQueryOkE_roQuery_costAt_le (Pt := Pt) ℓ S P C K decT encT b.q_total nI
       (Γ := Γ1) (.fst .v0) (.snd .v0) ρ1 sec hkq1
     exact h.trans (by simp only [Expr.costAt, Expr.v0]; omega)
@@ -1856,7 +1899,7 @@ private theorem prefixKiStepClampedC_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (
       (.prod (e2eGameRT ℓ) (e2eDrvStateTy S ℓ)) :=
     .ret (.pair (.inl (.inl (.fst .v0)))
       (subs.drv.mirrorE (drvSetStE (.fst .v1) (.snd .v0)) (.snd .v1) (.fst .v0)))
-  have hret : cRet.cost ≤ 900 := by
+  have hret : cRet.cost ≤ 1200 := by
     have hmir := subs.drv.mirrorE_cost (Γ := Ty.prod keyIndRT (e2eKeyIndStateTy ℓ S) :: Γ1)
       (drvSetStE (.fst .v1) (.snd .v0)) (.snd .v1) (.fst .v0)
     rw [m3_drv_mirrorCost] at hmir
@@ -1868,7 +1911,7 @@ private theorem prefixKiStepClampedC_roQuery_costAt_le {Pt : Type} (ℓ : ℕ) (
     omega
   have hBind : (Comp.bind
       (pqxdh1KeyRealStepClampedC (Pt := Pt) ℓ S P C K decT encT
-        (e2eSessionTargetIface ℓ) b.q_total (drvStE (.fst .v0)) (.snd .v0)) cRet).costAt ρ1 ≤ 1170 := by
+        (e2eSessionTargetIface ℓ) b.q_total (drvStE (.fst .v0)) (.snd .v0)) cRet).costAt ρ1 ≤ 1470 := by
     unfold Comp.costAt
     rcases (pqxdh1KeyRealStepClampedC (Pt := Pt) ℓ S P C K decT encT
       (e2eSessionTargetIface ℓ) b.q_total (Γ := Γ1) (drvStE (.fst .v0)) (.snd .v0)).pureEval? ρ1 with _ | y
@@ -1909,18 +1952,18 @@ private theorem prefixHandlePreClamped_roQuery_costAt_le {Pt : Type} (ℓ : ℕ)
     (b : SignalPqxdh.QueryBudget) (qStart qInst qep k : ℕ)
     (s : (e2eDrvStateTy S ℓ).denote) (sec : SignalPqxdh.Bytes) :
     (prefixHandlePreClamped (m3Subprograms (Pt := Pt) ℓ S P C K decT encT) b qStart qInst qep k).costAt
-      (.cons s (.cons ((e2eTargetGameCodec S ℓ).qenc (.inl (.inl (.roQuery sec)))) .nil)) ≤ 1900 := by
+      (.cons s (.cons ((e2eTargetGameCodec S ℓ).qenc (.inl (.inl (.roQuery sec)))) .nil)) ≤ 2300 := by
   let subs := m3Subprograms (Pt := Pt) ℓ S P C K decT encT
   let kqV := CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) (S := S) (.roQuery sec)
   let ρ0 : _root_.ReductionDsl.Env [e2eDrvStateTy S ℓ, e2eGameQT S ℓ] :=
     .cons s (.cons (.inl (.inl kqV)) .nil)
   let ρ_ki : _root_.ReductionDsl.Env (cKiΓ S ℓ) := .cons kqV (.cons (.inl kqV) ρ0)
-  have hStep : (prefixKiStepClampedC subs b qStart (Γ := cKiΓ S ℓ) .v2 .v0).costAt ρ_ki ≤ 1802 := by
+  have hStep : (prefixKiStepClampedC subs b qStart (Γ := cKiΓ S ℓ) .v2 .v0).costAt ρ_ki ≤ 2202 := by
     have h := prefixKiStepClampedC_roQuery_costAt_le (Pt := Pt) ℓ S P C K decT encT b qStart
       (Γ := cKiΓ S ℓ) .v2 .v0 ρ_ki sec rfl
     exact h.trans (by simp only [Expr.costAt, Expr.v0, Expr.v2]; omega)
   change 1 + (1 + (Comp.bind (prefixKiStepClampedC subs b qStart .v2 .v0)
-      (.ret (.inl .v0))).costAt ρ_ki + 1) + 1 ≤ 1900
+      (.ret (.inl .v0))).costAt ρ_ki + 1) + 1 ≤ 2300
   unfold Comp.costAt
   rcases (prefixKiStepClampedC subs b qStart (Γ := cKiΓ S ℓ) .v2 .v0).pureEval? ρ_ki with _ | y
   · simp only [Comp.cost, Expr.cost, Expr.v0] at hStep ⊢; omega
@@ -1932,17 +1975,17 @@ private theorem prefixHandlePostClamped_roQuery_costAt_le {Pt : Type} (ℓ : ℕ
     (b : SignalPqxdh.QueryBudget) (qStart qInst qep k : ℕ)
     (s : (e2eDrvStateTy S ℓ).denote) (sec : SignalPqxdh.Bytes) :
     (prefixHandlePostClamped (m3Subprograms (Pt := Pt) ℓ S P C K decT encT) b qStart qInst qep k).costAt
-      (.cons s (.cons ((e2eTargetGameCodec S ℓ).qenc (.inl (.inl (.roQuery sec)))) .nil)) ≤ 1900 := by
+      (.cons s (.cons ((e2eTargetGameCodec S ℓ).qenc (.inl (.inl (.roQuery sec)))) .nil)) ≤ 2300 := by
   let subs := m3Subprograms (Pt := Pt) ℓ S P C K decT encT
   let kqV := CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) (S := S) (.roQuery sec)
   let ρ0 : _root_.ReductionDsl.Env [e2eDrvStateTy S ℓ, e2eGameQT S ℓ] :=
     .cons s (.cons (.inl (.inl kqV)) .nil)
   let ρ_ki : _root_.ReductionDsl.Env (cKiΓ S ℓ) := .cons kqV (.cons (.inl kqV) ρ0)
-  have hStep : (prefixKiStepClampedC subs b qStart (Γ := cKiΓ S ℓ) .v2 .v0).costAt ρ_ki ≤ 1802 := by
+  have hStep : (prefixKiStepClampedC subs b qStart (Γ := cKiΓ S ℓ) .v2 .v0).costAt ρ_ki ≤ 2202 := by
     have h := prefixKiStepClampedC_roQuery_costAt_le (Pt := Pt) ℓ S P C K decT encT b qStart
       (Γ := cKiΓ S ℓ) .v2 .v0 ρ_ki sec rfl
     exact h.trans (by simp only [Expr.costAt, Expr.v0, Expr.v2]; omega)
-  change 1 + (1 + (prefixKiStepClampedC subs b qStart .v2 .v0).costAt ρ_ki + 1) + 1 ≤ 1900
+  change 1 + (1 + (prefixKiStepClampedC subs b qStart .v2 .v0).costAt ρ_ki + 1) + 1 ≤ 2300
   omega
 
 private theorem e2ePerStepWeightedFactor_online_le (S : SignalPqxdh.Setup)
@@ -2124,7 +2167,7 @@ private theorem kindRedClamped_online_gRedCostByKind {Pt : Type} (S : SignalPqxd
   let subs := m3Subprograms (Pt := Pt) ℓ S P C K decT encT
   let R := kindRedClamped subs b_on qStart qInst qep
   refine Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind.gRedCostByKind_bhQueryKind_of_online_and_ro
-    R (fun _ => 1) (fun _ => 0) qKind (2 * qSum) R.handle.cost 1900 Bk
+    R (fun _ => 1) (fun _ => 0) qKind (2 * qSum) R.handle.cost 2300 Bk
     (Nat.le_refl _)
     (kindHandleClamped_roQuery_costAt_le (Pt := Pt) ℓ S P C K decT encT b_on qStart qInst qep)
     ?_
@@ -2132,7 +2175,7 @@ private theorem kindRedClamped_online_gRedCostByKind {Pt : Type} (S : SignalPqxd
   have hOn := kindRedClamped_totalCost_le (Pt := Pt) S ℓ P C K decT encT b_on qStart qDR qInst qep
   have hRo := Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind.roStep_mul_le_roTableTerm
     (min b.q_on b.q_total) (min b.q_ro b.q_total) qStart qDR
-    (max 1 (1900 + 64)) (by omega)
+    (max 1 (2300 + 64)) (by omega)
   have hSplit := Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind.bhE2ECostBudgetByKind_eq_online_add_roTable
     S b qStart qDR qInst qep ℓ
   have hq0 : qKind 0 = b_on.q_total + qStart + qDR := rfl
@@ -2159,7 +2202,7 @@ private theorem prefixRedClamped_online_gRed2CostByKind {Pt : Type} (S : SignalP
   let subs := m3Subprograms (Pt := Pt) ℓ S P C K decT encT
   let R := prefixRedClamped subs b_on qStart qInst qep k
   refine Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind.gRed2CostByKind_bhQueryKind_of_online_and_ro
-    R (fun _ => 1) (fun _ => 0) qKind qSum (max R.handlePre.cost R.handlePost.cost) 1900 Bk
+    R (fun _ => 1) (fun _ => 0) qKind qSum (max R.handlePre.cost R.handlePost.cost) 2300 Bk
     (Nat.le_max_left _ _)
     (Nat.le_max_right _ _)
     (prefixHandlePreClamped_roQuery_costAt_le (Pt := Pt) ℓ S P C K decT encT b_on qStart qInst qep k)
@@ -2170,7 +2213,7 @@ private theorem prefixRedClamped_online_gRed2CostByKind {Pt : Type} (S : SignalP
   have hOn := prefixRedClamped_totalCost_le (Pt := Pt) S ℓ P C K decT encT b_on qStart qDR qInst qep k
   have hRo := Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind.roStep_mul_le_roTableTerm
     (min b.q_on b.q_total) (min b.q_ro b.q_total) qStart qDR
-    (max 1 (1900 + 64)) (by omega)
+    (max 1 (2300 + 64)) (by omega)
   have hSplit := Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind.bhE2ECostBudgetByKind_eq_online_add_roTable
     S b qStart qDR qInst qep ℓ
   have hq0 : qKind 0 = b_on.q_total + qStart + qDR := rfl

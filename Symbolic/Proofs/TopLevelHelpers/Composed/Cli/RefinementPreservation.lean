@@ -10,13 +10,14 @@ limitations under the License.
 module
 
 public import Symbolic.Specifications.Refinement.RefinementPreservation
+import Symbolic.Proofs.Keygen.Preservation
 import Symbolic.Proofs.Swarm.CREF.Cli.TopEvents
 
 /-!
 # CLI Whole-Protocol Refinement Preservation
 
-Transfers the ten whole-protocol symbolic security properties along `CompRefinesCli` to
-`SignalSessionSecureFor` over CLI runs from provisioned directories (`initDirs`).
+Exports `comp_refinement_preservation_cli_proof` and `model_security_proof` for
+`Symbolic/Theorems/RefinementPreservation.lean` and `RealPrims.lean`.
 -/
 
 public section
@@ -25,26 +26,23 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.TopLevelHelpers.Composed.Cli
 
-open DY
-open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.Composed
-open DY.Libsignal.Composed.Refinement
-open DY.Libsignal.Composed.Refinement.Cli
+open DY.Libsignal.Composed.Refinement.Cli (CompRefinementPreservationCli)
 open CryptoVerification.SignalSession (Inputs Outcome)
 
-/-- Refinement preservation over CLI runs from provisioned directories (`initDirs`). -/
-theorem comp_refinement_preservation_cli {ω : Type}
-    (Agree : ExternInterpretation → ω → Prop)
-    (R : ExternInterpretation → ω → Inputs → Option Outcome → Prop) :
-    CompRefinementPreservationCli Agree R :=
-  DY.Libsignal.Composed.Refinement.Cli.comp_refinement_preservation_cli Agree R
+/-- Refinement preservation for a fixed CLI run relation `R` (directory-opaque `keygen`). -/
+theorem comp_refinement_preservation_cli (R : Inputs → Option Outcome → Prop) :
+    CompRefinementPreservationCli R :=
+  Symbolic.Proofs.Keygen.Preservation.comp_refinement_preservation_cli_keygen R
 
-/-- Quantified whole-protocol refinement preservation over CLI runs. -/
+/-- Refinement preservation quantified over CLI run relations. -/
 theorem comp_refinement_preservation_cli_proof :
-    ∀ {ω : Type} (Agree : ExternInterpretation → ω → Prop)
-      (R : ExternInterpretation → ω → Inputs → Option Outcome → Prop),
-      CompRefinementPreservationCli Agree R :=
-  @comp_refinement_preservation_cli
+    ∀ R : Inputs → Option Outcome → Prop, CompRefinementPreservationCli R :=
+  comp_refinement_preservation_cli
+
+/-- Conjunction of the ten composed model security theorems. -/
+theorem model_security_proof : Security.AllModelSecurityQueriesHold :=
+  DY.Libsignal.Composed.Refinement.Cli.all_model_security_queries_hold
 
 /--
 info: 'Symbolic.Proofs.TopLevelHelpers.Composed.Cli.comp_refinement_preservation_cli_proof' depends on axioms: [propext,

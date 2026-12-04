@@ -1,0 +1,24 @@
+diff --git a/rust/protocol/src/session_management.rs b/rust/protocol/src/session_management.rs
+index ce20c2a80..f9fd8cf64 100644
+--- a/rust/protocol/src/session_management.rs
++++ b/rust/protocol/src/session_management.rs
+@@ -462,18 +462,12 @@ pub async fn message_decrypt_prekey<R: Rng + CryptoRng>(
+             )
+         })?;
+ 
+-        // AEAD succeeded — place the candidate in the in-memory record. An
+-        // active placement resets the deadlock state and records the receive.
+-        // An archived placement preserves the history; separately count the
+-        // successfully decrypted enclosed message as an inactive receive.
++        // AEAD succeeded — place the candidate in the in-memory record.
+         tahini::commit_received_initiation(
+             &mut session_record,
+             candidate.state,
+             candidate.placement,
+         )?;
+-        if candidate.placement == tahini::NewSessionLocation::Archived {
+-            tahini::on_receive_inactive(&mut session_record)?;
+-        }
+ 
+         // Mark the base key as seen and consume the one-time Kyber prekey after
+         // AEAD success but before installing the session. This is a gate, not just

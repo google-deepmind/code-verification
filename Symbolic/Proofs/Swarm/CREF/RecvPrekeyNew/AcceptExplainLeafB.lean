@@ -41,17 +41,18 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkK
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineShapeModKemInv
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.CREF.TR.G1.OneSidedPeel
 
 /-!
 # Canonical Pre-Key Representation for Attacker-Known Receive Seeds
@@ -105,14 +106,8 @@ private theorem leafB_shape_literal_ne_concat (i : ExternInterpretation) (S : Op
 
 unseal DY.Bytes in
 private theorem leafB_literal_ne_dhPack (b : ByteArray) (p s : DY.Bytes) :
-    Literal.literalToBytes b ≠ (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) := by
-  intro h
-  have h1 := DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) { pk := p, sk := s }
-  change DY.Bytes.view? (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) _ = _ at h1
-  have h2 : DY.Bytes.view? (Literal.literalToBytes b) DY.DiffieHellman.Dh.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
-  rw [← h, h2] at h1
-  contradiction
+    Literal.literalToBytes b ≠ (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.Spine.literal_ne_dhPack b p s
 
 unseal DY.Bytes in
 private theorem leafB_concat_ne_dhPack (l r p s : DY.Bytes) :
@@ -121,7 +116,7 @@ private theorem leafB_concat_ne_dhPack (l r p s : DY.Bytes) :
   have h1 := DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) { pk := p, sk := s }
   change DY.Bytes.view? (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) _ = _ at h1
   have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   rw [← h, h2] at h1
   contradiction
 
@@ -803,7 +798,7 @@ theorem rpk_seed_ak_exactRep
       DY.Libsignal.PQXDH.Refinement.X25519TorsionShiftsRejected interpretation)
     (hmp : MatchedPrefix interpretation r S who g ms acc)
     (hp : parsePreKeyWire b = some p)
-    (hnk : ¬ KyberMismatch interpretation r p)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x')
     (hct_wire : p.kyberCiphertext = some (kyberKey ct_wire))
     (hct_len : ct_wire.length = 1568)
     (hopk_ok : p.preKeyId = none ∨ (r.withOpk = true ∧ p.preKeyId = some r.opkId))
@@ -833,6 +828,7 @@ theorem rpk_seed_ak_exactRep
     (hpq_ne : gamma interpretation S g msg'.pqRatchet ≠ [])
     (hseed_ak : seed'.AttackerKnows (runTraceMoves r ms)) :
     ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes),
+      x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g ms b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -864,7 +860,7 @@ theorem rpk_seed_ak_exactRep
         x'.ek s.sk hek_key hek_canon hek_notlow.2
     have hdhPk_var : (DY.DiffieHellman.dhPk s.sk).view? DY.X25519.Variant.SubF = none := by
       dsimp only [DY.DiffieHellman.dhPk]
-      exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+      exact DY.BytesView.view?_pack_eq_none _ _
     have hdhPk_norm : DY.X25519.normalizeX25519Key (DY.DiffieHellman.dhPk s.sk) = DY.DiffieHellman.dhPk s.sk := by
       unfold DY.X25519.normalizeX25519Key
       rw [hdhPk_var]
@@ -874,7 +870,7 @@ theorem rpk_seed_ak_exactRep
       unfold PQXDH.isCanonicalKey PQXDH.x25519LowOrder
       rw [hdhPk_var, hdhPk_norm]
       dsimp only [DY.Literal.bytesToLiteral, DY.DiffieHellman.dhPk]
-      rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+      rw [DY.BytesView.view?_pack_eq_none _ _]
       rfl
     have hbss0 : TR.bobSaltSeed r p { ek := ek_x, ct := x'.ct, msg := x'.msg } = some (salt', seed') := by
       rw [← hbss]

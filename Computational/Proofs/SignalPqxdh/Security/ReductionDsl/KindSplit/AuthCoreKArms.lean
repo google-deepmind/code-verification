@@ -33,6 +33,8 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms
 
+open _root_.SignalPqxdh (authMaxMsgLen authMaxWireLen authMaxAdLen)
+
 open _root_.ReductionDsl
   (Ty Var Env Expr Comp Iface CostedReduction TwoStageCostedReduction
    pqAtomicSig pqAtomicOps PB)
@@ -233,11 +235,13 @@ end PrfBranches
       (.pair (.fst (.fst .v1)) .v0))
     (.ret (.pair (.fst .v0) (.pair (.pair (.snd .v0) (.snd (.fst .v2))) (.snd .v2))))
 
-@[expose] def shcrKindInitC (S : Setup) (F : AuthKindFuels) :
+/-- Kind-split init: the clamped one-key init `shcrInit1KeyC S b.q_total` (send slot drawn from
+`min b.q_total S.N_send_tot`), lifted to the atomic interface. -/
+@[expose] def shcrKindInitC (S : Setup) (b : QueryBudget) :
     Comp pqAtomicOps pqAuthPrimIface [.prod (PB 1568) (PB 3168)]
       (.prod .unit (.prod (embedTy shcrStTy) roBothAvlTy)) :=
   .bind (mapComp tlAuthPrim
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrReductionAuthProg S F.K_on F.K_on).init)
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC S b.q_total))
     (.ret (.pair (.fst .v0) (.pair (.snd .v0) emptyRoBothAvlE)))
 
 @[expose] def shcrKindHandlePostC (S : Setup) (F : AuthKindFuels) :
@@ -515,7 +519,7 @@ end PrfBranches
 section PrfHandles
 
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
-  (v letV bindV caseSumV natEq aNone queryDeriveMk liftPrimComp prfMkStepPostC)
+  (v letV bindV caseSumV caseOptV natEq aNone queryDeriveMk liftPrimComp prfMkStepPostC)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (queryHmacEval hmContX0E hmPostC)
 
 @[expose] def mkPostRunC (S : Setup) (K_on : ℕ) {Δ : List (Ty pqSig)}
@@ -631,7 +635,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (queryHmacEval hmContX
     Comp pqAtomicOps pqAuthPrimIface
       [.prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
       (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
-        (.prod (.prod (PB 158) (.prod (PB 32) (PB 32)))
+        (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
           (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy)))) :=
   let wrapInl {a : Ty pqAtomicSig}
       (m : Comp pqAtomicOps pqAuthPrimIface
@@ -642,7 +646,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (queryHmacEval hmContX
       Comp pqAtomicOps pqAuthPrimIface
         [authSendQAtomicTy, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
         (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
-          (.prod (.prod (PB 158) (.prod (PB 32) (PB 32)))
+          (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
             (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy)))) :=
     .bind (liftAuthPrim1
         (letV (.fst (.var .zero)) fun s =>
@@ -683,14 +687,14 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (queryHmacEval hmContX
 @[expose] def cpaKindChDoneC :
     Comp pqAtomicOps pqAuthPrimIface
       [.prod (embedTy cpaStTy) roBothAvlTy, .bool]
-      (.prod (PB 158) (.prod (PB 32) (PB 32))) :=
+      (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen))) :=
   .bind (.ret (.fst .v0))
     (compRename dropShadow1
       (mapComp tlAuthPrim _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.cpaDefaultChC))
 
 @[expose] def cpaKindResumeC (S : Setup) :
     Comp pqAtomicOps pqAuthPrimIface
-      [.prod (embedTy cpaStTy) roBothAvlTy, embedTy cpaPayloadTy, .opt (PB 32)]
+      [.prod (embedTy cpaStTy) roBothAvlTy, embedTy cpaPayloadTy, .opt (PB authMaxWireLen)]
       (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy)) :=
   .bind (.bind (.ret (.fst .v0))
       (compRename dropShadow1
@@ -739,17 +743,17 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (queryHmacEval hmContX
 
 @[expose] def cpaKindFinishC (S : Setup) (F : AuthKindFuels) :
     Comp pqAtomicOps pqAuthPrimIface
-      [.prod (embedTy cpaStTy) roBothAvlTy, .bool, .opt (PB 32)] .bool :=
+      [.prod (embedTy cpaStTy) roBothAvlTy, .bool, .opt (PB authMaxWireLen)] .bool :=
   .bind (.ret (.fst .v0))
     (compRename dropShadow1
       (mapComp tlAuthPrim
         (_root_.SignalPqxdh.Security.ReductionDsl.AuthAead.cpaFinishC S F.K_on)))
 
-@[expose] def prfHmacKindInitC (S : Setup) :
+@[expose] def prfHmacKindInitC (S : Setup) (b : QueryBudget) :
     Comp pqAtomicOps pqPrfHmacIface [.unit]
       (.prod .unit (.prod (embedTy hmStTy) roBothAvlTy)) :=
   .bind (mapComp tlPrfHmac
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac.hmInitC S))
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac.hmInitCK S b.q_total))
     (.ret (.pair (.fst .v0) (.pair (.snd .v0) emptyRoBothAvlE)))
 
 @[expose] def liftPrfHmac1 {a r : Ty pqSig}
@@ -789,8 +793,9 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (queryHmacEval hmContX
     (fun r => .ret (.pair (.fst (.fst (v r)))
       (.pair (v jt) (.pair (.snd (.fst (v r))) (.snd (v r))))))
     fun c =>
-      bindV (queryHmacEval (hmContX0E (v c))) fun t =>
-      bindV (liftPrimComp (hmPostC K_on (.pair (v c) (v t)))) fun r =>
+      bindV (caseOptV (.snd (v c)) (queryHmacEval (hmContX0E (.fst (v c)))) fun t => .ret (v t))
+        fun t =>
+      bindV (liftPrimComp (hmPostC K_on (.pair (.fst (v c)) (v t)))) fun r =>
       .ret (.pair (.fst (.fst (v r)))
         (.pair (v jt) (.pair (.snd (.fst (v r))) (.snd (v r)))))
 
@@ -856,7 +861,7 @@ end PrfHandles
   let F := AuthKindFuels.ofBudget S b
   { σ := .prod (embedTy shcrStTy) roBothAvlTy
     π := embedTy pauseTy
-    init := shcrKindInitC S F
+    init := shcrKindInitC S b
     handlePre := shcrKindHandlePreC S F
     chDone := shcrKindChDoneC S F
     resume := shcrKindResumeC S F
@@ -883,8 +888,8 @@ end PrfHandles
 
 @[expose] def aeadCpa1KeyKindProg (S : Setup) (b : QueryBudget) :
     TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
-      .unit .unit .bool (.prod (PB 158) (.prod (PB 32) (PB 32)))
-      (.opt (PB 32)) .bool :=
+      .unit .unit .bool (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
+      (.opt (PB authMaxWireLen)) .bool :=
   let F := AuthKindFuels.ofBudget S b
   { σ := .prod (embedTy cpaStTy) roBothAvlTy
     π := embedTy cpaPayloadTy
@@ -900,7 +905,7 @@ end PrfHandles
       .unit .unit .bool .bool :=
   let F := AuthKindFuels.ofBudget S b
   { σ := .prod (embedTy hmStTy) roBothAvlTy
-    init := prfHmacKindInitC S
+    init := prfHmacKindInitC S b
     handle := prfHmacKindHandleC S F
     finish := prfHmacKindFinishC F }
 

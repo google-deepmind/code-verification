@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase -- proof-setup: allow-public-import
 import Computational.Proofs.SessionCostedFig8.BundlesMultiFsSlot
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Specifications.Reductions.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false

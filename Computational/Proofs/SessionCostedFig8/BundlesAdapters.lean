@@ -19,7 +19,7 @@ public import Computational.Proofs.ReductionDsl.SM.RedFS -- proof-setup: allow-p
 public import Computational.Proofs.ReductionDsl.SM.DeliverForge -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.QuerySubsumes -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalBound -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementComposed -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Session.StatementComposed -- proof-setup: allow-public-import
 
 
 /-!

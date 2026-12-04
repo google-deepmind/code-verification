@@ -51,7 +51,7 @@ open CryptoVerification.E2E (Bytes wirePrekey PreKeyMessageFields
   SampledSessionKey initKeysOfSampled paramsIdsWithSpqr
   sessionSchemeFixedSpk BHPrefixCtx BHE2ESmResp ModelDriverBase ModelDriverInstanceMeta
   BHModelInst BHE2EDrvState bhIdKeyOf bhBytesWord bhKeySOf bhDrvSessionInitPrin? bhInitRegId
-  bhBaseOpkOk bhE2EGuard bhE2EDrvInstClean bhE2EDrvWon bhE2EInstIkACorr bhE2EFinishStartSpk
+  bhBaseOpkOk bhOpkAvailable bhE2EGuard bhE2EDrvInstClean bhE2EDrvWon bhE2EInstIkACorr bhE2EFinishStartSpk
   bhPackSmResp bhUnpackSmResp
   bhReadProstVarint bhParseOptPreKeyId bhParseUint32Field bhParseDjbKeyField
   bhParseInnerMsgFieldWithRest bhParseKyberCtField bhDecodePreKeyMsgERaw bhDecodePreKeyMsgE
@@ -195,6 +195,12 @@ local notation "E2EExpr" => Expr (e2eOps ℓ P C K decT encT)
     Expr O Γ .bool := .fst im
 @[expose] def imIkACorr {O : Ops (e2eSig ℓ)} {Γ} (im : Expr O Γ (e2eInstMetaTy S ℓ)) :
     Expr O Γ .bool := .fst (.snd im)
+@[expose] def imRespPrin {O : Ops (e2eSig ℓ)} {Γ} (im : Expr O Γ (e2eInstMetaTy S ℓ)) :
+    Expr O Γ (.opt (FinT S.N_id)) := .fst (.snd (.snd im))
+@[expose] def imRespSpkIdx {O : Ops (e2eSig ℓ)} {Γ} (im : Expr O Γ (e2eInstMetaTy S ℓ)) :
+    Expr O Γ (.opt (FinT S.N_recv)) := .fst (.snd (.snd (.snd im)))
+@[expose] def imOpkId {O : Ops (e2eSig ℓ)} {Γ} (im : Expr O Γ (e2eInstMetaTy S ℓ)) :
+    Expr O Γ (.opt PU32) := .snd (.snd (.snd (.snd im)))
 
 @[expose] def miSid {O : Ops (e2eSig ℓ)} {Γ} (d : Expr O Γ (e2eModelInstTy S ℓ)) :
     Expr O Γ (sidT S) := .fst d
@@ -219,8 +225,14 @@ def miGs {O : Ops (e2eSig ℓ)} {Γ} (d : Expr O Γ (e2eModelInstTy S ℓ)) :
     Expr O Γ (e2eMirrorBaseTy S ℓ) := .fst σ
 @[expose] def drvCorrPrins {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
     Expr O Γ (.list (FinT S.N_id)) := .fst (.snd σ)
+@[expose] def drvRevAndConsumed {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
+    Expr O Γ (.prod (.list (.prod (FinT S.N_id) (FinT S.N_recv)))
+      (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk))))) := .fst (.snd (.snd σ))
 @[expose] def drvRevSpks {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
-    Expr O Γ (.list (.prod (FinT S.N_id) (FinT S.N_recv))) := .fst (.snd (.snd σ))
+    Expr O Γ (.list (.prod (FinT S.N_id) (FinT S.N_recv))) := .fst (.fst (.snd (.snd σ)))
+@[expose] def drvConsumedOpks {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
+    Expr O Γ (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))) :=
+  .snd (.fst (.snd (.snd σ)))
 @[expose] def drvInsts {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
     Expr O Γ (.list (e2eModelInstTy S ℓ)) := .fst (.snd (.snd (.snd σ)))
 @[expose] def drvInstMeta {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
@@ -237,7 +249,7 @@ def drvPaused {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     (metaL : Expr O Γ (.list (e2eInstMetaTy S ℓ))) : Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ (.pair insts metaL)) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p)))
         (.pair (.fst (.snd (v p)))
           (.pair (.snd (.snd (v p)))
             (.snd (.snd (.snd (.snd (.snd (.fst (v p)))))))))))
@@ -246,7 +258,7 @@ def drvPaused {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     (metaL : Expr O Γ (.list (e2eInstMetaTy S ℓ))) : Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ metaL) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p)))
         (.pair (drvInsts (.fst (v p)))
           (.pair (.snd (v p))
             (.snd (.snd (.snd (.snd (.snd (.fst (v p)))))))))))
@@ -256,7 +268,7 @@ def drvPaused {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     (pausedE : Expr O Γ .bool) : Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ (.pair insts pausedE)) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p)))
         (.pair (.fst (.snd (v p)))
           (.pair (drvInstMeta (.fst (v p)))
             (.pair (drvSt (.fst (v p)))
@@ -276,7 +288,7 @@ def drvPaused {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     {σ : BHE2EDrvState S ℓ} {ms : List (ModelDriverInstanceMeta S)}
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) (hm : metaE.eval ρ = ms.map e2eInstMetaEnc) :
     (drvSetInstMetaE σE metaE).eval ρ = e2eDrvStateEnc { σ with instMeta := ms } := by
-  simp only [drvSetInstMetaE, drvBase, drvCorrPrins, drvRevSpks, drvInsts,
+  simp only [drvSetInstMetaE, drvBase, drvCorrPrins, drvRevAndConsumed, drvInsts,
     eLet, v, Ext.wk, Expr.eval, Env.get, hσ, hm, e2eDrvStateEnc]
 
 @[simp] theorem eval_drvSetInstsAndPausedE {O : Ops (e2eSig ℓ)} {Γ}
@@ -287,7 +299,7 @@ def drvPaused {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) (hds : instsE.eval ρ = ds.map e2eModelInstEnc) :
     (drvSetInstsAndPausedE σE instsE pausedE).eval ρ =
       e2eDrvStateEnc { σ with insts := ds, paused := pausedE.eval ρ } := by
-  simp only [drvSetInstsAndPausedE, drvBase, drvCorrPrins, drvRevSpks,
+  simp only [drvSetInstsAndPausedE, drvBase, drvCorrPrins, drvRevAndConsumed,
     drvInstMeta, drvSt, drvB, eLet, v, Ext.wk, Expr.eval, Env.get, hσ, hds, e2eDrvStateEnc]
 
 @[expose] def listSnocE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
@@ -1056,6 +1068,80 @@ theorem cost_guardCorrOkE (nCorr : ℕ) {Γ}
   simp only [bndOpkB, eLet, eCaseOpt, eAny, Expr.cost, cost_e2ePureOp, E2EPureOp.cost]
   omega
 
+@[expose] def guardOpkAvailableE (qStart nCons : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (consE : E2EExpr Γ (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))))
+    (ujE : E2EExpr Γ (.prod (FinT S.N_id) (FinT S.N_recv)))
+    (bndE : E2EExpr Γ bundleT) : E2EExpr Γ .bool :=
+  eLet (.pair metaE (.pair consE (.pair ujE (bndOpkB bndE)))) fun p =>
+    eCaseOpt (.snd (.snd (.snd (v p))))
+      (.bool true)
+      (fun opk =>
+        .and
+          (.not (eAny qStart (.fst (v p)) fun im =>
+            .and
+              (.and
+                (eCaseOpt (imRespPrin (v im))
+                  (.bool false)
+                  (fun rp => e2ePureOp (.finEq S.N_id) (.pair (v rp) (.fst (.fst (.snd (.snd (v p))))))))
+                (eCaseOpt (imRespSpkIdx (v im))
+                  (.bool false)
+                  (fun rs => e2ePureOp (.finEq S.N_recv) (.pair (v rs) (.snd (.fst (.snd (.snd (v p)))))))))
+              (eCaseOpt (imOpkId (v im))
+                (.bool false)
+                (fun oid => e2ePureOp .pu32Eq (.pair (v oid) (.fst (v opk)))))))
+          (.not (eAny nCons (.fst (.snd (v p))) fun c =>
+            .and
+              (.and
+                (e2ePureOp (.finEq S.N_id) (.pair (.fst (v c)) (.fst (.fst (.snd (.snd (v p)))))))
+                (e2ePureOp (.finEq S.N_recv) (.pair (.fst (.snd (v c))) (.snd (.fst (.snd (.snd (v p))))))))
+              (.eqN (e2ePureOp (.finVal S.N_opk) (.snd (.snd (v c))))
+                    (e2ePureOp .pu32ToNat (.fst (v opk)))))))
+
+theorem eval_guardOpkAvailableE (qStart nCons : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (consE : E2EExpr Γ (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))))
+    (ujE : E2EExpr Γ (.prod (FinT S.N_id) (FinT S.N_recv)))
+    (bndE : E2EExpr Γ bundleT) (ρ : Env Γ)
+    {instMeta : List (ModelDriverInstanceMeta S)}
+    {consumedOpks : List (Fin S.N_id × Fin S.N_recv × Fin S.N_opk)}
+    {uj : Fin S.N_id × Fin S.N_recv} {bnd : SignalPqxdh.PreKeyBundleInput}
+    (hm : metaE.eval ρ = instMeta.map (e2eInstMetaEnc (ℓ := ℓ)))
+    (hco : consE.eval ρ = consumedOpks) (huj : ujE.eval ρ = uj)
+    (hbnd : bndE.eval ρ = bundleV bnd)
+    (hMeta : instMeta.length ≤ qStart) (hCons : consumedOpks.length ≤ nCons) :
+    (guardOpkAvailableE qStart nCons metaE consE ujE bndE).eval ρ =
+      bhOpkAvailable instMeta consumedOpks uj.1 uj.2 bnd := by
+  have hmap_len : (instMeta.map (e2eInstMetaEnc (ℓ := ℓ))).length ≤ qStart := by
+    simpa [List.length_map] using hMeta
+  simp only [guardOpkAvailableE, bhOpkAvailable, eLet, eCaseOpt, eAny, bndOpkB, bundleV,
+    imRespPrin, imRespSpkIdx, imOpkId, v, Ext.wk,
+    Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, hm, hco, huj, hbnd]
+  rcases bnd.opkB? with _ | ⟨opkId, opkPk⟩
+  · rfl
+  · simp only [List.take_of_length_le hmap_len, List.take_of_length_le hCons, List.any_map]
+    refine congrArg₂ (· && ·) (congrArg (!·) ?_) (congrArg (!·) ?_)
+    · apply List.any_congr rfl
+      intro im
+      rcases im with ⟨_, _, _ | rp, _ | rs, _ | oid⟩ <;> rfl
+    · apply List.any_congr rfl
+      rintro ⟨u', j', o⟩
+      rfl
+
+theorem cost_guardOpkAvailableE (qStart nCons : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (consE : E2EExpr Γ (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))))
+    (ujE : E2EExpr Γ (.prod (FinT S.N_id) (FinT S.N_recv)))
+    (bndE : E2EExpr Γ bundleT) :
+    (guardOpkAvailableE qStart nCons metaE consE ujE bndE).cost ≤
+      metaE.cost + consE.cost + ujE.cost + bndE.cost + 45 * qStart + 65 * nCons + 60 := by
+  unfold guardOpkAvailableE
+  dsimp only [v, Ext.wk]
+  simp only [bndOpkB, imRespPrin, imRespSpkIdx, imOpkId, eLet, eCaseOpt, eAny,
+    Expr.cost, cost_e2ePureOp, E2EPureOp.cost,
+    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
+  omega
+
 private theorem find_congr_all {α : Type} (l : List α) {p : α → Bool} (q : α → Bool)
     (h : ∀ x, p x = q x) : l.find? p = l.find? q := by
   congr 1; funext x; exact h x
@@ -1086,8 +1172,10 @@ private theorem any_congr_all {α : Type} (l : List α) {p : α → Bool} (q : �
                 (.fst (.snd (v sbh))) (.snd (.snd (v sbh))))
               .none
               (fun uj =>
-                .ite (.and (guardCheckPrinOpkE nPrins nOpks (drvBase (.fst (v ps)))
+                .ite (.and (.and (guardCheckPrinOpkE nPrins nOpks (drvBase (.fst (v ps)))
                         (v uj) (.fst (.snd (v sbh))))
+                      (guardOpkAvailableE qStart nPrins (drvInstMeta (.fst (v ps)))
+                        (drvConsumedOpks (.fst (v ps))) (v uj) (.fst (.snd (v sbh)))))
                       (guardCorrOkE nPrins (drvCorrPrins (.fst (v ps))) (.fst (v uj))
                         (.fst (.snd (v sbh)))))
                   (.some (.pair (.snd (.snd (v sbh))) (.pair (.fst (.snd (v sbh))) (v uj))))
@@ -1096,9 +1184,10 @@ private theorem any_congr_all {α : Type} (l : List α) {p : α → Bool} (q : �
 @[simp] theorem eval_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) (ρ : Env Γ)
     {σ : BHE2EDrvState S ℓ} (hσ : σE.eval ρ = e2eDrvStateEnc σ)
-    (hInsts : σ.insts.length ≤ qStart) (hPrins : σ.prins.length ≤ nPrins)
-    (hBundles : σ.bundles.length ≤ nBundles) (hOpks : σ.opks.length ≤ nOpks)
-    (hSends : σ.sends.length ≤ nSends) (hCorr : σ.corrPrins.length ≤ nPrins) :
+    (hInsts : σ.insts.length ≤ qStart) (hMeta : σ.instMeta.length ≤ qStart)
+    (hPrins : σ.prins.length ≤ nPrins) (hBundles : σ.bundles.length ≤ nBundles)
+    (hOpks : σ.opks.length ≤ nOpks) (hSends : σ.sends.length ≤ nSends)
+    (hCorr : σ.corrPrins.length ≤ nPrins) (hCons : σ.consumedOpks.length ≤ nPrins) :
     (bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE).eval ρ =
       (bhE2EGuard σ (sidOfV (sidE.eval ρ))).map
         (fun (hdr, bnd, uj) => (hdrV hdr, (bundleV bnd, uj))) := by
@@ -1173,22 +1262,32 @@ private theorem any_congr_all {α : Type} (l : List α) {p : α → Bool} (q : �
             rw [eval_bhBaseOpkOkE nOpks _ _ _ _ _
               (by simp only [Expr.eval, Env.get, e2eMirrorBaseEnc]) hOpks]
             simp only [Expr.eval, Env.get, bundleOfV_bundleV]
-          rw [hChk, eval_guardCorrOkE (corr := σ.corrPrins) (u := u) (bnd := bnd)
-            (Γ := (FinT S.N_id).prod (FinT S.N_recv) :: e2eMirrorSendEntryTy S ℓ ::
-              (e2eDrvStateTy S ℓ).prod (sidT S) :: Γ)
-            nPrins (drvCorrPrins (Expr.var Var.zero.succ.succ).fst) (Expr.var Var.zero).fst
-            (Expr.var Var.zero.succ).snd.fst
-            (Env.cons (u, j)
-              (Env.cons (e2eMirrorSendEnc (s0, bnd, hdr))
-                (Env.cons (e2eDrvStateEnc σ, sidE.eval ρ) ρ)))
-            rfl rfl rfl hCorr]
+          rw [hChk,
+            eval_guardOpkAvailableE (instMeta := σ.instMeta) (consumedOpks := σ.consumedOpks)
+              (uj := (u, j)) (bnd := bnd) qStart nPrins
+              (drvInstMeta (Expr.var Var.zero.succ.succ).fst)
+              (drvConsumedOpks (Expr.var Var.zero.succ.succ).fst)
+              (Expr.var Var.zero) (Expr.var Var.zero.succ).snd.fst
+              (Env.cons (u, j)
+                (Env.cons (e2eMirrorSendEnc (s0, bnd, hdr))
+                  (Env.cons (e2eDrvStateEnc σ, sidE.eval ρ) ρ)))
+              rfl rfl rfl rfl hMeta hCons,
+            eval_guardCorrOkE (corr := σ.corrPrins) (u := u) (bnd := bnd)
+              (Γ := (FinT S.N_id).prod (FinT S.N_recv) :: e2eMirrorSendEntryTy S ℓ ::
+                (e2eDrvStateTy S ℓ).prod (sidT S) :: Γ)
+              nPrins (drvCorrPrins (Expr.var Var.zero.succ.succ).fst) (Expr.var Var.zero).fst
+              (Expr.var Var.zero.succ).snd.fst
+              (Env.cons (u, j)
+                (Env.cons (e2eMirrorSendEnc (s0, bnd, hdr))
+                  (Env.cons (e2eDrvStateEnc σ, sidE.eval ρ) ρ)))
+              rfl rfl rfl hCorr]
           conv_rhs =>
             rw [any_congr_all σ.prins (fun x => x.1 == u && x.2 == bnd.ikB)
               (fun ⟨_, _⟩ => rfl)]
-          rw [Bool.and_assoc]
-          cases (σ.prins.any (fun x => x.1 == u && x.2 == bnd.ikB) &&
-            (bhBaseOpkOk σ.toModelDriverBase u j bnd &&
-              (bnd.opkB?.isSome || !σ.corrPrins.contains u)))
+          cases (((σ.prins.any (fun x => x.1 == u && x.2 == bnd.ikB) &&
+            bhBaseOpkOk σ.toModelDriverBase u j bnd) &&
+            bhOpkAvailable σ.instMeta σ.consumedOpks u j bnd) &&
+            (bnd.opkB?.isSome || !σ.corrPrins.contains u))
           · rfl
           · simp only [↓reduceIte, e2eMirrorSendEnc]
       · rfl
@@ -1197,8 +1296,8 @@ private theorem any_congr_all {α : Type} (l : List α) {p : α → Bool} (q : �
 theorem cost_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE).cost ≤
-      σE.cost + sidE.cost + 170 * qStart + 96 * nSends + 3300 * nBundles +
-        100 * nPrins + 144 * nOpks + 200 := by
+      σE.cost + sidE.cost + 230 * qStart + 96 * nSends + 3300 * nBundles +
+        165 * nPrins + 144 * nOpks + 280 := by
   let τps : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) (sidT S)
   let τsbh : Ty (e2eSig ℓ) := e2eMirrorSendEntryTy S ℓ
   let τuj : Ty (e2eSig ℓ) := .prod (FinT S.N_id) (FinT S.N_recv)
@@ -1216,16 +1315,22 @@ theorem cost_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (decT := decT) (encT := encT) nPrins nOpks (Γ := τuj :: τsbh :: τps :: Γ)
     (drvBase (.fst (.var (.succ (.succ .zero)))))
     (.var .zero) (.fst (.snd (.var (.succ .zero))))
+  have hoa := cost_guardOpkAvailableE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
+    (decT := decT) (encT := encT) qStart nPrins (Γ := τuj :: τsbh :: τps :: Γ)
+    (drvInstMeta (.fst (.var (.succ (.succ .zero)))))
+    (drvConsumedOpks (.fst (.var (.succ (.succ .zero)))))
+    (.var .zero) (.fst (.snd (.var (.succ .zero))))
   have hcc := cost_guardCorrOkE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) nPrins (Γ := τuj :: τsbh :: τps :: Γ)
     (drvCorrPrins (.fst (.var (.succ (.succ .zero))))) (.fst (.var .zero))
     (.fst (.snd (.var (.succ .zero))))
   unfold bhE2EGuardE
   dsimp only [v, Ext.wk, τps, τsbh, τuj, e2eMirrorSendEntryTy, e2eModelInstTy,
-    e2eMirrorBaseTy, e2eDrvStateTy] at hs0 hs1 hfb hcp hcc ⊢
-  simp only [drvInsts, drvBase, drvCorrPrins, mbSends, mbBundles, miSid, miHdr, hdrEkA,
+    e2eMirrorBaseTy, e2eDrvStateTy] at hs0 hs1 hfb hcp hoa hcc ⊢
+  simp only [drvInsts, drvInstMeta, drvConsumedOpks, drvBase, drvCorrPrins,
+    mbSends, mbBundles, miSid, miHdr, hdrEkA,
     eLet, eCaseOpt, eAny, eFind, Expr.cost, cost_e2ePureOp, E2EPureOp.cost,
-    PNat.val_ofNat] at hs0 hs1 hfb hcp hcc ⊢
+    PNat.val_ofNat] at hs0 hs1 hfb hcp hoa hcc ⊢
   have hq := Nat.mul_le_mul_left qStart (Nat.add_le_add_right hs0 1)
   have hns := Nat.mul_le_mul_left nSends (Nat.add_le_add_right hs1 1)
   omega
@@ -1241,22 +1346,23 @@ attribute [local irreducible] bhE2EGuardE
 @[simp] theorem eval_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) (ρ : Env Γ)
     {σ : BHE2EDrvState S ℓ} (hσ : σE.eval ρ = e2eDrvStateEnc σ)
-    (hInsts : σ.insts.length ≤ qStart) (hPrins : σ.prins.length ≤ nPrins)
-    (hBundles : σ.bundles.length ≤ nBundles) (hOpks : σ.opks.length ≤ nOpks)
-    (hSends : σ.sends.length ≤ nSends) (hCorr : σ.corrPrins.length ≤ nPrins) :
+    (hInsts : σ.insts.length ≤ qStart) (hMeta : σ.instMeta.length ≤ qStart)
+    (hPrins : σ.prins.length ≤ nPrins) (hBundles : σ.bundles.length ≤ nBundles)
+    (hOpks : σ.opks.length ≤ nOpks) (hSends : σ.sends.length ≤ nSends)
+    (hCorr : σ.corrPrins.length ≤ nPrins) (hCons : σ.consumedOpks.length ≤ nPrins) :
     (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE).eval ρ =
       (bhE2EGuard σ (sidOfV (sidE.eval ρ))).map (fun (_, _, uj) => uj) := by
   simp only [prepStartSpkE, eval_optMapE,
     eval_bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE ρ hσ
-      hInsts hPrins hBundles hOpks hSends hCorr]
+      hInsts hMeta hPrins hBundles hOpks hSends hCorr hCons]
   rcases bhE2EGuard σ (sidOfV (sidE.eval ρ)) with _ | ⟨_, _, uj⟩ <;>
     simp only [Option.map, v, Ext.wk, Expr.eval, Env.get]
 
 theorem cost_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE).cost ≤
-      σE.cost + sidE.cost + 170 * qStart + 96 * nSends + 3300 * nBundles +
-        100 * nPrins + 144 * nOpks + 208 := by
+      σE.cost + sidE.cost + 230 * qStart + 96 * nSends + 3300 * nBundles +
+        165 * nPrins + 144 * nOpks + 288 := by
   have hg := cost_bhE2EGuardE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends σE sidE
   simp only [prepStartSpkE, optMapE, eCaseOpt, Expr.cost, cost_v]
@@ -1533,25 +1639,25 @@ attribute [local irreducible] finishStartSlotE
     (hbnd : DrvMirrorBounded nPrins nBundles nOpks nSends 0 qStart σ ∨
       (σ.insts.length ≤ qStart ∧ σ.instMeta.length ≤ qStart ∧ σ.prins.length ≤ nPrins ∧
        σ.bundles.length ≤ nBundles ∧ σ.opks.length ≤ nOpks ∧ σ.sends.length ≤ nSends ∧
-       σ.corrPrins.length ≤ nPrins)) :
+       σ.corrPrins.length ≤ nPrins ∧ σ.consumedOpks.length ≤ nPrins)) :
     let (sidVal, (kr1Val, (kr2Val, ac))) := argsE.eval ρ
     let res := bhE2EFinishStartSpk C K (bModeE.eval ρ) σ
       (sidOfV sidVal) (keyIndRdec kr1Val) (keyIndRdec kr2Val) ac
     (finishStartSpkGenE qStart nPrins nBundles nOpks nSends bModeE σE argsE).eval ρ =
       (res.1, e2eDrvStateEnc res.2) := by
-  have ⟨hInsts, hMeta, hPrins, hBundles, hOpks, hSends, hCorr⟩ :
+  have ⟨hInsts, hMeta, hPrins, hBundles, hOpks, hSends, hCorr, hCons⟩ :
       σ.insts.length ≤ qStart ∧ σ.instMeta.length ≤ qStart ∧ σ.prins.length ≤ nPrins ∧
       σ.bundles.length ≤ nBundles ∧ σ.opks.length ≤ nOpks ∧ σ.sends.length ≤ nSends ∧
-      σ.corrPrins.length ≤ nPrins := by
+      σ.corrPrins.length ≤ nPrins ∧ σ.consumedOpks.length ≤ nPrins := by
     rcases hbnd with h | h
     · exact ⟨h.insts_le, h.instMeta_le, h.prins_le, h.bundles_le, h.opks_le, h.sends_le,
-        h.corrPrins_le.trans (Nat.zero_le _)⟩
+        h.corrPrins_le.trans (Nat.zero_le _), h.consumedOpks_le.trans (Nat.zero_le _)⟩
     · exact h
   rcases hargs : argsE.eval ρ with ⟨sidVal, ⟨kr1Val, ⟨kr2Val, ac⟩⟩⟩
   simp only [finishStartSpkGenE, eLet, eCaseOpt, v, Ext.wk,
     Expr.eval, Env.get, hσ, hargs]
   rw [eval_bhE2EGuardE qStart nPrins nBundles nOpks nSends _ _ _
-    (by simp only [Expr.eval, Env.get]) hInsts hPrins hBundles hOpks hSends hCorr]
+    (by simp only [Expr.eval, Env.get]) hInsts hMeta hPrins hBundles hOpks hSends hCorr hCons]
   simp only [Expr.eval, Env.get, bhE2EFinishStartSpk]
   rcases hg : bhE2EGuard σ (sidOfV sidVal) with _ | ⟨hdr, bnd, ⟨u, j⟩⟩
   · rfl
@@ -1568,7 +1674,7 @@ attribute [local irreducible] finishStartSlotE
     · simp only [Bool.false_eq_true, ↓reduceIte]
     · simp only [↓reduceIte]
       dsimp only [Expr.eval, Env.get, drvInsts, drvInstMeta,
-        drvSetInstsAndMetaE, drvBase, drvCorrPrins, drvRevSpks, eLet, v, Ext.wk]
+        drvSetInstsAndMetaE, drvBase, drvCorrPrins, drvRevAndConsumed, eLet, v, Ext.wk]
       rw [eval_listSnocE qStart _ _ _
             (by simp only [Expr.eval, Env.get, e2eDrvStateEnc, List.length_map]; exact hInsts),
           eval_listSnocE qStart _ _ _
@@ -1583,7 +1689,7 @@ theorem cost_finishStartSpkGenE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (argsE : E2EExpr Γ (.prod (sidT S) (.prod keyIndRT (.prod keyIndRT BV256)))) :
     (finishStartSpkGenE qStart nPrins nBundles nOpks nSends bModeE σE argsE).cost ≤
       bModeE.cost + σE.cost + argsE.cost +
-        180 * qStart + 96 * nSends + 3300 * nBundles + 100 * nPrins + 144 * nOpks + 94840 := by
+        240 * qStart + 96 * nSends + 3300 * nBundles + 165 * nPrins + 144 * nOpks + 94940 := by
   let τp : Ty (e2eSig ℓ) :=
     .prod (.prod (.opt .bool) (e2eDrvStateTy S ℓ))
           (.prod (sidT S) (.prod keyIndRT (.prod keyIndRT BV256)))
@@ -1602,7 +1708,7 @@ theorem cost_finishStartSpkGenE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
   dsimp only [τp, τg] at hg hsl
   unfold finishStartSpkGenE
   dsimp only [v, Ext.wk]
-  simp only [drvSetInstsAndMetaE, drvBase, drvCorrPrins, drvRevSpks,
+  simp only [drvSetInstsAndMetaE, drvBase, drvCorrPrins, drvRevAndConsumed,
     drvInsts, drvInstMeta, listSnocE, eLet, eCaseOpt, Expr.cost, cost_v] at hg hsl ⊢
   omega
 
@@ -1623,7 +1729,7 @@ def finishStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (hInsts : σ.insts.length ≤ qStart) (hMeta : σ.instMeta.length ≤ qStart)
     (hPrins : σ.prins.length ≤ nPrins) (hBundles : σ.bundles.length ≤ nBundles)
     (hOpks : σ.opks.length ≤ nOpks) (hSends : σ.sends.length ≤ nSends)
-    (hCorr : σ.corrPrins.length ≤ nPrins) :
+    (hCorr : σ.corrPrins.length ≤ nPrins) (hCons : σ.consumedOpks.length ≤ nPrins) :
     let (sidVal, (kr1Val, (kr2Val, ac))) := argsE.eval ρ
     let res := bhE2EFinishStartSpk C K (some σ.b) σ
       (sidOfV sidVal) (keyIndRdec kr1Val) (keyIndRdec kr2Val) ac
@@ -1632,7 +1738,7 @@ def finishStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
   simp only [finishStartSpkE, eLet, Expr.eval, hσ]
   rw [eval_finishStartSpkGenE qStart nPrins nBundles nOpks nSends _ _ _ _
     (by simp only [v, Ext.wk, Expr.eval, Env.get])
-    (Or.inr ⟨hInsts, hMeta, hPrins, hBundles, hOpks, hSends, hCorr⟩)]
+    (Or.inr ⟨hInsts, hMeta, hPrins, hBundles, hOpks, hSends, hCorr, hCons⟩)]
   simp only [drvB, v, Ext.wk, Expr.eval, Env.get, e2eDrvStateEnc]
 
 theorem cost_finishStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
@@ -1640,7 +1746,7 @@ theorem cost_finishStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (argsE : E2EExpr Γ (.prod (sidT S) (.prod keyIndRT (.prod keyIndRT BV256)))) :
     (finishStartSpkE qStart nPrins nBundles nOpks nSends σE argsE).cost ≤
       σE.cost + argsE.cost +
-        180 * qStart + 96 * nSends + 3300 * nBundles + 100 * nPrins + 144 * nOpks + 94860 := by
+        260 * qStart + 96 * nSends + 3300 * nBundles + 180 * nPrins + 144 * nOpks + 94960 := by
   let τp : Ty (e2eSig ℓ) :=
     .prod (e2eDrvStateTy S ℓ) (.prod (sidT S) (.prod keyIndRT (.prod keyIndRT BV256)))
   have hg := cost_finishStartSpkGenE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)

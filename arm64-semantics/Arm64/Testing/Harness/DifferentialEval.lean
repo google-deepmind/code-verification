@@ -157,6 +157,9 @@ def main (args : List String) : IO UInt32 := do
   | ["--sigaltstack-diff-trace"] =>
     Testing.Generators.dumpSigaltstackDiffTrace
     return 0
+  | ["--madvise-diff-trace"] =>
+    Testing.Generators.dumpMadviseDiffTrace
+    return 0
   | ["--verify", path] =>
     let input ← IO.FS.readFile path
     match Json.parse input with

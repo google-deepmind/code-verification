@@ -15,6 +15,7 @@ public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proo
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedDeliverWitness
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.SM.GameCosted
@@ -312,6 +313,9 @@ theorem uniformStartRedHalted_gRedBounded_of_le {qep' : ℕ}
     (Nat.le_of_eq (uniformStartRedHalted_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem uniformStartRedHalted_gRedBounded_succ (hqep : qep ≤ q + 10) :
     GRedBounded (uniformStartRedHalted C K Dh encPt encT decT idA idB lam ℓ q qep)

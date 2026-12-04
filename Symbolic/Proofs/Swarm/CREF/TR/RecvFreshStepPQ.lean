@@ -25,16 +25,16 @@ import DY.Actions.Random
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Frame Preservation of Receiver Freshness
@@ -77,7 +77,7 @@ private theorem rfs_eventLoggedAt_append_non_tr {E : Type} [ExecTraceTypes.Has E
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (ev : TREvent) (i : Nat) :
     (tr.append e).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_append_non_entry tr e hnone i]
 
 theorem rfs_RF_append_non {E : Type} [ExecTraceTypes.Has E] {r₀ : ProtocolSetup} {tr : ExecTrace}
@@ -101,16 +101,16 @@ variable {r₀ : ProtocolSetup}
 theorem rfs_pres_sendMessage (m : DY.Bytes) :
     Preserves (rfs_RF r₀) (Network.sendMessage m) := by
   intro _ h
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_mk]
   exact rfs_RF_append_non (⟨m⟩ : DY.Network.ExecEntryT) rfl rfl h
 
 theorem rfs_pres_logPQ (ev : PQXDHEvent) :
     Preserves (rfs_RF r₀) (ProtocolEvent.logEvent ev) := by
   intro _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
+    DY.Traceful.run_eq_1]
   exact rfs_RF_append_non (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl rfl h
 
 theorem rfs_pres_getKey (p : Participant) (h : Nat) (kind : DY.Libsignal.PQXDH.KeyKind) :

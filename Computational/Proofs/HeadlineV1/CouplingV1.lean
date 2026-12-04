@@ -34,8 +34,6 @@ import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecAdd
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecMsg
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopBytesSize
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecv
-import ProofLib.BV.WidthNorm
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.HelpersC
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.StateInv -- shake: keep
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables

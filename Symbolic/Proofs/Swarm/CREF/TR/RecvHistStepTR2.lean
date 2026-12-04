@@ -24,16 +24,16 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Stage1Wire
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Trace-Level Preservation of Receiver Ratchet-Key History
@@ -58,19 +58,9 @@ open DY.Libsignal.TripleRatchet (TRState TREvent logMessageKeyAndStore
 open DY.Libsignal.PQXDH (PQXDHState PQXDHEvent)
 open CryptoProofLib.Refinement (ExternInterpretation)
 
-private theorem runMoves_append_rhs2 (ms₁ ms₂ : List Move) (tr : ExecTrace) :
-    runMoves (ms₁ ++ ms₂) tr =
-      ((runMoves ms₂ (runMoves ms₁ tr).1).1,
-        (runMoves ms₁ tr).2 ++ (runMoves ms₂ (runMoves ms₁ tr).1).2) := by
-  induction ms₁ generalizing tr with
-  | nil => simp [runMoves]
-  | cons m ms₁ ih => simp only [List.cons_append, runMoves, ih, List.append_assoc]
-
 private theorem runTrace_snoc_rhs2 (r₀ : ProtocolSetup) (ms : List Move) (m : Move) :
-    runTraceMoves r₀ (ms ++ [m]) = m.next (runTraceMoves r₀ ms) := by
-  unfold runTraceMoves
-  rw [← List.cons_append, runMoves_append_rhs2]
-  rfl
+    runTraceMoves r₀ (ms ++ [m]) = m.next (runTraceMoves r₀ ms) :=
+  _root_.Symbolic.Swarm.CREF.TR.runTrace_snoc r₀ ms m
 
 abbrev StEntry := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
 
@@ -94,10 +84,10 @@ theorem traceStatesP_append {P : TRState → Prop} {E : Type} [ExecTraceTypes.Ha
   · rw [← DY.Trace.at_le tr (tr.append e) j hlt (DY.Trace.append_le tr e)]
     exact htr j hlt
   · have heq : j = tr.length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj
       omega
     subst heq
-    simpa [Symbolic.DYBridge.DY.Trace.append_eq_1, DY.Trace.snoc, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.nil_length_not_lt, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] using hent
+    simpa [DY.Trace.append_eq_1, DY.Trace.snoc, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, DY.Trace.length_eq_1, DY.Trace.length_eq_2] using hent
 
 theorem traceStatesP_at?_st {P : TRState → Prop} {tr : ExecTrace} (htr : TraceStatesP P tr)
     {j : Nat} {e : StEntry} (h : (tr.at? j : Option StEntry) = some e) :
@@ -125,7 +115,7 @@ theorem TracefulP.pure {P : TRState → Prop} {α : Type} {Q : α → Prop} {a :
     TracefulP P Q (Pure.pure a) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.Traceful.run_eq_1]
   refine ⟨htr, fun b hb => ?_⟩
   cases hb
   exact ha
@@ -134,7 +124,7 @@ theorem TracefulP.failure {P : TRState → Prop} {α : Type} {Q : α → Prop} :
     TracefulP P Q (failure : Traceful α) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.Traceful.run_eq_1]
   exact ⟨htr, fun _ hb => by cases hb⟩
 
 theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
@@ -191,24 +181,24 @@ theorem TracefulP.getEntry_any {P : TRState → Prop} {E : Type} [ExecTraceTypes
     TracefulP P (fun _ : E => True) (getEntry j : Traceful E) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
   exact ⟨htr, fun _ _ => trivial⟩
 
 theorem TracefulP.getEntry_st {P : TRState → Prop} (j : Nat) :
     TracefulP P (fun e : StEntry => P e.st.state) (getEntry j) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
   exact ⟨htr, fun e he => traceStatesP_at?_st htr he⟩
 
 theorem TracefulP.receiveMessage {P : TRState → Prop} (j : Nat) :
     TracefulP P (fun _ => True) (Network.receiveMessage j) := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact TracefulP.bind (TracefulP.getEntry_any j) fun _ _ => TracefulP.pure trivial
 
 theorem TracefulP.getLocalState {P : TRState → Prop} (p : Participant) (j : Nat) :
     TracefulP P P (PersistentLocalState.getLocalState p j) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   refine TracefulP.bind
     (TracefulP.bind (TracefulP.getEntry_st j) fun _ he =>
       TracefulP.pure (Q := fun ls : PersistentLocalState.LocalState TRState => P ls.state) he)
@@ -219,15 +209,15 @@ theorem TracefulP.genRand {P : TRState → Prop} (n : Nat) :
     TracefulP P (fun _ => True) (DY.Random.genRand n) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
 theorem TracefulP.sendMessage {P : TRState → Prop} (msg : DY.Bytes) :
     TracefulP P (fun _ => True) (Network.sendMessage msg) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_mk]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
@@ -235,25 +225,25 @@ theorem TracefulP.logEvent {P : TRState → Prop} (ev : TREvent) :
     TracefulP P (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
 theorem TracefulP.logEventPQ {P : TRState → Prop} (ev : PQXDHEvent) :
     TracefulP P (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
 theorem TracefulP.storeLocalStatePQ {P : TRState → Prop} (p : Participant) (st : PQXDHState) :
     TracefulP P (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_mk]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
@@ -262,9 +252,9 @@ theorem TracefulP.storeLocalState {P : TRState → Prop} (p : Participant) {st :
     TracefulP P (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   unfold TracefulP
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_mk]
   refine ⟨traceStatesP_append ?_ htr, fun _ _ => trivial⟩
   intro e h
@@ -335,7 +325,7 @@ theorem TracefulP.requireTracePredicate {P : TRState → Prop} (p : ExecTrace �
 theorem TracefulP.getKey {P : TRState → Prop} (me : Participant) (h : Nat)
     (kind : PQXDH.KeyKind) :
     TracefulP P (fun _ => True) (PQXDH.getKey me h kind) := by
-  (unfold PQXDH.getKey; simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1])
+  (unfold PQXDH.getKey; simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1])
   exact TracefulP.bind (Q₂ := fun _ => True)
     (TracefulP.bind (Q₂ := fun _ => True)
       (TracefulP.bind (Q₂ := fun _ => True) (TracefulP.getEntry_any h)
@@ -391,7 +381,7 @@ theorem tracefulP_genOneTimePrekey {P : TRState → Prop} (p : Participant) :
 theorem traceStatesP_setupTrace {P : TRState → Prop} (r₀ : ProtocolSetup) :
     TraceStatesP P (setupTrace r₀) := by
   have hnil : TraceStatesP P Trace.nil := fun j hj =>
-    absurd hj (Symbolic.DYBridge.DY.Trace.nil_length_not_lt j)
+    absurd hj (DY.Trace.nil_length_not_lt j)
   have hact : TracefulP P (fun _ => True) (setupAct r₀.alice r₀.bob r₀.withOpk) := by
     unfold setupAct
     refine TracefulP.bind (Q₂ := fun _ => True) (tracefulP_registerIdentity r₀.alice) fun _ _ =>

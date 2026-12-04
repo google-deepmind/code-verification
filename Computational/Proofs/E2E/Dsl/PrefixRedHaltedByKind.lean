@@ -38,7 +38,7 @@ open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.LibsignalSession (GRedCostByKind GRed2CostByKind)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E (Bytes bhTargetGameSpec e2eTargetGameCodec bhQueryKind bhKindCounts
-  bhE2ECostBudget bhE2ECostBudgetByKind)
+  bhE2ECostBudget bhE2ECostBudgetByKind bhE2ECostBudgetByKindN)
 open Computational.Proofs.ReductionDsl.SizeBudgetBridge (bits_mono)
 open Computational.Proofs.E2E.Dsl.KindRedHalted (HaltedKindSubprograms drvKindHaltedTy
   kindHandleHalted kindRedHalted haltedKindEndpointCost haltedKindStepCost
@@ -83,7 +83,8 @@ theorem bhE2ECostBudgetByKind_eq_online_add_roTable
     bhE2ECostBudgetByKind S b qStart qDR qInst qep ℓ =
       bhE2ECostBudget S (onlineClampedBudget b) qStart qDR qInst qep ℓ +
         2 ^ 13 * (M_ro + Q_on) * (bits (M_ro + 2 * Q_on + 1) + 4) := by
-  dsimp only [bhE2ECostBudgetByKind, bhE2ECostBudget, onlineClampedBudget]
+  dsimp only [bhE2ECostBudgetByKind, bhE2ECostBudgetByKindN, bhE2ECostBudget, onlineClampedBudget,
+    bits]
   omega
 
 theorem bhE2ECostBudget_mono_qTotal (S : SignalPqxdh.Setup)

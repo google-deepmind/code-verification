@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.SignalPqxdh.CostedTablesCompat
 import Computational.Proofs.ReductionDsl.AtomicSizeHonest
@@ -89,10 +89,13 @@ private theorem gredBlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     (hsmp : I.smp = pqAtomicSamplers)
     (hCost : R.totalCost b.q_total ≤ _root_.SignalPqxdh.Security.stepCostBudget S b)
     (hSize : R.size ≤ _root_.ReductionDsl.reductionSizeBudget +
-      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b)) :
+      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b))
+    (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C)
+    (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
     GRedBlockBounded S b ℓ R :=
   gredBlockBounded_atomic_of_totalCost_le (hsmp ▸ pqAtomicSamplers_sizeHonest) hqCost
-    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize
+    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize hIoF
+    (hsmp ▸ Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b) hFix
 
 private theorem gred2BlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     {I : _root_.ReductionDsl.Iface pqAtomicSig T} {G : OracleSpec κ}
@@ -103,10 +106,13 @@ private theorem gred2BlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     (hsmp : I.smp = pqAtomicSamplers)
     (hCost : R.totalCost b.q_total ≤ _root_.SignalPqxdh.Security.stepCostBudget S b)
     (hSize : R.size ≤ _root_.ReductionDsl.reductionSizeBudget +
-      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b)) :
+      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b))
+    (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C)
+    (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
     GRed2BlockBounded S b ℓ R :=
   gred2BlockBounded_atomic_of_totalCost_le (hsmp ▸ pqAtomicSamplers_sizeHonest) hqCost
-    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize
+    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize hIoF
+    (hsmp ▸ Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b) hFix
 
 end LocalHeadlineShim
 
@@ -3359,7 +3365,8 @@ private theorem eleven_mul_clamped_le_stepCostBudget {c : ℕ} (S : Setup) (b : 
       22528 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
       2816 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) :
     c ≤ stepCostBudget S b := by
-  unfold stepCostBudget; dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have hEq : 11 * (2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) +
       2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
       2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
@@ -3385,7 +3392,8 @@ private theorem two_mul_clamped_le_stepCostBudget {c : ℕ} (S : Setup) (b : Que
       4096 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
       512 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) :
     c ≤ stepCostBudget S b := by
-  unfold stepCostBudget; dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have hEq : 2 * (2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) +
       2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
       2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
@@ -3700,7 +3708,7 @@ attribute [local implicit_reducible] sigAndDdhOracle gapDhDdhOracle pqChalIface 
 set_option linter.unusedSimpArgs false in
 private theorem sig1KeyActivePreDispatchC_size_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (st : Var Γ₁ sig1KeyActiveStTy) (q : Var Γ₂ keyIndQueryTy) :
-    (sig1KeyActivePreDispatchC S K (Δ := Δ) st q).size ≤ 30 * bits K + 1500 := by
+    (sig1KeyActivePreDispatchC S K (Δ := Δ) st q).size ≤ 30 * bits K + 2000 := by
   simp (config := { maxSteps := 1000000 }) only [
     sig1KeyActivePreDispatchC, sig1KeyActiveInitPrinB, sig1KeyTargetGenSpkB,
     sig1KeyActiveInitiateCheckC, extract1KeyActiveC, optNatMatchesE,
@@ -3712,7 +3720,8 @@ private theorem sig1KeyActivePreDispatchC_size_le (S : Setup) (K : Nat) {Γ₁ �
     sbSpkSk, sbSpkPk, sbSpkSig, sbPqspkSk, sbPqspkPk, sbPqspkSig, sbRevealed, sbMk,
     buIkB, buSpkId, buSpkB, buSpkSig, buOpkB, buPqspkId, buPqspkB, buPqspkSig, buMk,
     rNone, rInitPrin, rBundle, isSomeE, natEq, nat2Eq, eLet2,
-    encEC, encKEM, widenEC, SignalPqxdh.Security.ReductionDsl.KeyInd.consB, widenB,
+    encEC, encKEM, widenEC, SignalPqxdh.Security.ReductionDsl.KeyInd.consB,
+    SignalPqxdh.Security.ReductionDsl.KeyInd.lenB, widenB,
     letV, bindV, caseOptV, caseSumV, findMV, anyMV,
     eLet, eCaseOpt, eAny, eFind, eqB, litB, u32OfNat,
     act_s1Prim_size, qSigDdhSign, qSigVerify, qPow8, sBytes32, sRandom64, qX25519Base, qKemKeyGen,
@@ -3720,6 +3729,10 @@ private theorem sig1KeyActivePreDispatchC_size_le (S : Setup) (K : Nat) {Γ₁ �
   simp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps,
     _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops,
     ReductionDsl.Ops.sum, Sum.elim_inl, Sum.elim_inr]
+  have hb32 : bits 32 = 6 := by decide
+  have hb64 : bits 64 = 7 := by decide
+  have hb1568 : bits 1568 = 11 := by decide
+  simp only [hb32, hb64, hb1568]
   have : bits (min K S.N_dh) ≤ bits K := _root_.ReductionDsl.bits_mono (Nat.min_le_left _ _)
   have : bits (K.min S.N_dh) ≤ bits K := _root_.ReductionDsl.bits_mono (Nat.min_le_left _ _)
   omega

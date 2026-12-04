@@ -15,8 +15,8 @@ public import Symbolic.Specifications.Concrete.ExternInterpretation
 public import Symbolic.Specifications.Concrete.MachineEvents
 public import Symbolic.Specifications.Model.Composed
 public import Symbolic.Specifications.Model.Instance
-public import Symbolic.Specifications.Refinement.CliSetup
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.CliSetup
+public import Symbolic.Proofs.LegacyFromInit.Statement
 
 /-!
 # Classical-Attacker Refinement Definitions
@@ -119,13 +119,11 @@ inductive CliTracesClassical (Rel : Inputs → Option Outcome → Prop) (interp 
 @[expose] def ReadCollisionCliClassical (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ss : List Step) (evs : List CliEvent) : Prop :=
   ∃ (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent) (ss₁ ss₂ : List Step) (m : Step)
-    (vis₁ : List VisEntry) (msgIdx : Nat) (out b : HwBytes) (t : DY.Bytes),
+    (vis₁ : List VisEntry) (out : HwBytes),
     evs = evs₁ ++ .run ev :: evs₂ ∧ ss = ss₁ ++ m :: ss₂ ∧
-    (∃ peer, ev.cmd = .recv peer) ∧ ev.exit = some (0, out) ∧ RecvBody ev.input b ∧
+    (∃ peer, ev.cmd = .recv peer) ∧ ev.exit = some (0, out) ∧
     MatchesEventsClassical interp r S g (setupTrace r) ss₁ evs₁ vis₁ ∧
-    m.decryptMsgIdx? = some msgIdx ∧
-    (runTrace r ss₁).getMessageSentAt msgIdx = some t ∧
-    RecvCollisionOn interp r S g (runTrace r ss₁) vis₁ (honestSaltsOf r ss₁) t
+    StepReadsCollisionOn interp r S g (runTrace r ss₁) vis₁ (honestSaltsOf r ss₁) ev.input m
 
 @[expose] def ModelAcceptsTermAfterAttackerSendsClassical (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ss : List Step) (evs₁ : List CliEvent) (ev : RunEvent) (t : DY.Bytes) : Prop :=
@@ -159,11 +157,10 @@ inductive CliTracesClassical (Rel : Inputs → Option Outcome → Prop) (interp 
 @[expose] def PreKeyStartCollidesOrRejectsClassical (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ss : List Step) (evs₁ : List CliEvent) (b : HwBytes) (p : PreKeyFields) : Prop :=
   (∃ x, x ∈ preKeyRepresentationsOn interp r S g (runTrace r ss) b) ∧
-    (KyberMismatch interp r p ∨
-      ∀ g' ss' vis', ExplainsClassical interp r S g' ss' vis' evs₁ →
-        ¬ ReadCollisionCliClassical interp r S g' ss' evs₁ →
-        ∀ x ∈ preKeyRepresentationsOn interp r S g' (runTrace r ss') b,
-          BobSessionStartCollidesOrImplicitRejectsOn interp r S g' (runTrace r ss') vis' (honestSaltsOf r ss') p x)
+    ∀ g' ss' vis', ExplainsClassical interp r S g' ss' vis' evs₁ →
+      ¬ ReadCollisionCliClassical interp r S g' ss' evs₁ →
+      ∀ x ∈ preKeyRepresentationsOn interp r S g' (runTrace r ss') b,
+        BobSessionStartCollidesOrImplicitRejectsOn interp r S g' (runTrace r ss') vis' (honestSaltsOf r ss') p x
 
 @[expose] def PrefixExplainingGhostsClassical (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ss : List Step) (evs₁ : List CliEvent) : Set Ghost :=
@@ -193,6 +190,7 @@ inductive CliTracesClassical (Rel : Inputs → Option Outcome → Prop) (interp 
       ∀ g' ∈ PrefixExplainingGhostsClassical interp r S g ss evs₁,
         MemoCollisionOn interp r S g' (fun u => u.AttackerKnows tr) tr vis v.terms v.terms
   | .init _ _ => False
+  | .keygen _ _ => False
 
 /-- Existence of a classical explained prefix `evs₁` whose next `RunEvent` triggers
 `NextEventCollidesClassical`. -/

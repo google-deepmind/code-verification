@@ -16,10 +16,21 @@ public import Arm64.Testing.Harness.TestCase
 public import Arm64.Testing.Generators.CompiledBinaryFixture
 
 /-!
-# Compiled Binary Test Generators
+# Compiled Rust/C Binary Test Generators (`Arm64.Testing.Generators.CompiledBinary`)
 
-Differential and decode/encode round-trip test generators backed by compiled `rustc -O` ELF object
-placements (`CompiledBinaryFixture`).
+- **Layer / Role**: Untrusted ISA test generator (`Lib::Arm64Testing`, `Role::Test`).
+- **Purpose & Key Exports**: Extracts differential and decode/encode round-trip tests directly from
+  compiled `rustc -O` ELF object placements (`Arm64.Testing.Generators.CompiledBinaryFixture`) via
+  `FixturePlacedLib.program`:
+  1. **`compiledRustSubroutineCases` (14 cases)**: Multi-instruction `IsaTestCase` vectors executing
+     real compiled Rust subroutines (`arith_shift`, `max_u64`, `clamp_u64`, `abs_diff_u64`,
+     `saturating_add_u64`, `extract_bitfield`, `bit_tricks`, `widening_mul_u64`, `mem_swap`,
+     `pair_sum_diff`, `countdown_loop`, `fnv1a_u64`, `gcd_u64`, `pow_u64`) against Unicorn and Sail.
+  2. **`fixtureWords` & `reportRustExportCodec` (558 instruction words)**: Extracts all 558
+     instruction words of the compiled Rust fixture and verifies that every word round-trips
+     identically through `Arm64.decode` and `Arm64.encode` (`codecMismatches fixtureWords = []`).
+  3. **`makeProgTestCase`**: Adapter turning any `Arm64.Program` and symbol name into a canonical
+     `IsaTestCase`.
 -/
 
 @[expose] public section
@@ -55,8 +66,11 @@ meta partial def inlineNoncomputable (env : Environment) (e : Expr) : Expr :=
     | _ => none
 
 open Lean Elab Term in
-/-- `def_value% c` elaborates to the body of `c` with all `noncomputable` constants recursively
-    inlined, allowing executable test runners to compile small exported fixture definitions. -/
+/-- `def_value% c` elaborates to the (already elaborated) body of the definition `c`, with the
+    bodies of the `noncomputable` definitions it mentions inlined. The generated `Obj` modules
+    mark their large `Obj.LinkedImage` / `Obj.ObjectInfo` literals `noncomputable` (so Lean does
+    not compile them), which lets the executable test suite compile its own copies of the
+    small ones it runs. -/
 elab "def_value% " id:ident : term => do
   let n ← realizeGlobalConstNoOverloadWithInfo id
   let some (.defnInfo d) := (← getEnv).find? n | throwError "`{n}` is not a definition"
@@ -64,32 +78,34 @@ elab "def_value% " id:ident : term => do
   return inlineNoncomputable (← getEnv) d.value
 
 /-- Default placement of `fixturePlacedLib` at `codeBase`, placing extern stubs right after `.text`. -/
-def fixturePlacement : Obj.Placement :=
+def fixturePlacement : FixturePlacement :=
   { base := codeBase
     ρ := fun s =>
       match fixturePlacedLib.text.externs.idxOf? s with
       | some idx => codeBase + BitVec.ofNat 64 (fixturePlacedLib.text.code.length + 4 * idx)
       | none => codeBase + BitVec.ofNat 64 fixturePlacedLib.text.code.length }
 
-/-- The compiled Rust fixture placed at `codeBase` with the Rust panic hooks. -/
+/-- The compiled Rust fixture placed at `codeBase`. -/
 def fixtureProg : Program :=
-  fixturePlacedLib.program fixturePlacement Rust.withPanics
+  fixturePlacedLib.program fixturePlacement
 
-/-- Instruction words of `fixtureProg`. -/
+/-- All 558 instruction words extracted from `fixtureProg`. -/
 def fixtureWords : List (BitVec 32) := (programWords fixtureProg).toList
 
-/-- Words that fail to `decode` or do not `encode` back to the original 32-bit word. -/
+/-- Words of an exported image that either fail to `decode`, or whose decoding does not
+    `encode` back to the *identical* word. Should always be empty. -/
 def codecMismatches (words : List (BitVec 32)) : List (BitVec 32) :=
   words.filter fun w =>
     match decode w with
     | none => true
     | some inst => encode inst != some w
 
-/-- Execute `prog` from `entry` until it returns to `0xdead0000`. -/
+/-- Execute an exported `Program` image from `entry` until it returns to `0xdead0000`. -/
 def runExportedProg (prog : Program) (entry : BitVec 64) (s0 : State) (fuel : Nat := 200) : State :=
   runProgram prog entry s0 fuel
 
-/-- Print the instruction count of `fixtureWords` and report any decode/encode mismatches. -/
+/-- Report the size of the compiled Rust fixture image and every word that fails the
+    decode / re-encode round trip (there should be none). -/
 def reportRustExportCodec : IO Unit := do
   let words := fixtureWords
   let bad := codecMismatches words
@@ -123,7 +139,8 @@ def makeProgTestCase
     memInit := (memInitU64.map fun (a, v) => { addr := a, val := v, size := 8 }).toArray
     memWatch := (memWatchU64.map fun a => { addr := a, size := 8 }).toArray }
 
-/-- Differential test cases executing compiled `rustc -O` subroutines from `fixtureProg`. -/
+/-- Differential test cases executing compiled `rustc -O` functions from
+    `Arm64.Testing.Generators.CompiledBinaryFixture` (Section O, 14 cases). -/
 def compiledRustSubroutineCases : Array IsaTestCase := #[
   makeProgTestCase
     "RustExport/functions::arith_shift(10)"

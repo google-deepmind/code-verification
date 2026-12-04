@@ -50,13 +50,21 @@ abbrev mkG3Hybrid {S : Setup} (base : AuthState S) : AuthHybridState S :=
       (pqxdhAuthHybridKoskImpl .g3 true false S P (.recvOPK k j o msg)).run (mkG3Hybrid hst.base)
     let rRec : AuthRespRecord :=
       { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-    return (resp, { hst with base := h'.base, respRecs := rRec :: hst.respRecs }))
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: hst.respRecs
+      else hst.respRecs
+    return (resp, { hst with base := h'.base, respRecs := respRecs' }))
   | .recvNoOPK k j l msg => StateT.mk (fun hst => do
     let (resp, h') ←
       (pqxdhAuthHybridKoskImpl .g3 true false S P (.recvNoOPK k j l msg)).run (mkG3Hybrid hst.base)
     let rRec : AuthRespRecord :=
       { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-    return (resp, { hst with base := h'.base, respRecs := rRec :: hst.respRecs }))
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: hst.respRecs
+      else hst.respRecs
+    return (resp, { hst with base := h'.base, respRecs := respRecs' }))
   | q => StateT.mk (fun hst => do
     let (resp, h') ← (pqxdhAuthHybridKoskImpl .g3 true false S P q).run (mkG3Hybrid hst.base)
     return (resp, { hst with base := h'.base }))

@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/pqxdh.rs b/rust/protocol/src/pqxdh.rs
+index 3d9b99d..a70a76a 100644
+--- a/rust/protocol/src/pqxdh.rs
++++ b/rust/protocol/src/pqxdh.rs
+@@ -325,7 +325,7 @@ impl<'a> RecipientParameters<'a> {
+ /// to produce keys ready for ratchet initialization.
+ pub(crate) fn pqxdh_accept(parameters: &RecipientParameters) -> Result<HandshakeKeys> {
+     // Validate the initiator's base key before doing any computation.
+-    if !parameters.their_ephemeral_key.is_canonical() {
++    if !parameters.their_identity_key.public_key().is_canonical() {
+         return Err(SignalProtocolError::InvalidMessage(
+             CiphertextMessageType::PreKey,
+             "incoming base key is invalid".to_owned(),

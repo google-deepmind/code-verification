@@ -87,10 +87,12 @@ theorem prfMk_any_sid_iff {S : Setup} (l : List (SessionId S)) (P : sessionIdTy.
 theorem finishAuthSendMkC_eval (fhst : Var Γ₁ authHybridStateFixedTy)
     (sid : Expr pqxdhOps Δ sessionIdTy) (uE : Expr pqxdhOps Δ principalEntryTy)
     (pp : Expr pqxdhOps Δ (.opt (.prod .nat principalEntryTy))) (isFresh : Expr pqxdhOps Δ .bool)
-    (bu : Expr pqxdhOps Δ preKeyBundleTy) (m01 : Expr pqxdhOps Δ (.prod (B 32) (B 32)))
+    (bu : Expr pqxdhOps Δ preKeyBundleTy)
+    (m01 : Expr pqxdhOps Δ (.prod (B authMaxMsgLen) (B authMaxMsgLen)))
     (keys6 : Expr pqxdhOps Δ keys6Ty)
     (drKey : Expr pqxdhOps Δ drKeyTy) (rk1 mkSeed ck1_1 : Expr pqxdhOps Δ (B 32))
-    (spqrSalt? : Expr pqxdhOps Δ (.opt (B 32))) (pqMsg msgPlain : Expr pqxdhOps Δ (B 32))
+    (spqrSalt? : Expr pqxdhOps Δ (.opt (B 32)))
+    (pqMsg : Expr pqxdhOps Δ (B authMaxWireLen)) (msgPlain : Expr pqxdhOps Δ (B authMaxMsgLen))
     (mks : Expr pqxdhOps Δ msgKeysTy) [h₁ : Ext Γ₁ Δ] (env : Env Δ)
     (hst : AuthHybridStateFixed S) (sidv : SessionId S) (uEntry : PrincipalEntry)
     (peerPrincipal? : Option (Nat × PrincipalEntry)) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
@@ -341,10 +343,10 @@ private theorem authMkSendPreB_ideal_eval
     {slotSt : Var Γ₀ authSlotStateTy}
     {secb : Var Γ₁ .bool} {idx : Var Γ₂ .nat} {sentChal : Var Γ₃ .bool}
     {fhst : Var Γ₄ authHybridStateFixedTy} {noneDone : Var Γ₅ prfMkStepPreTy}
-    {bu : Var Γ₆ preKeyBundleTy} {m0 : Var Γ₇ (B 32)} {m1 : Var Γ₈ (B 32)}
+    {bu : Var Γ₆ preKeyBundleTy} {m0 : Var Γ₇ (B authMaxMsgLen)} {m1 : Var Γ₈ (B authMaxMsgLen)}
     {sid : Var Γ₉ sessionIdTy} {uE : Var Γ₁₀ principalEntryTy}
     {pp : Var Γ₁₁ (.opt (.prod .nat principalEntryTy))} {isFresh : Var Γ₁₂ .bool}
-    {msgPlain : Var Γ₁₃ (B 32)} {spqrCoins : Var Γ₁₄ (B 32)} {keys6 : Var Γ₁₅ keys6Ty}
+    {msgPlain : Var Γ₁₃ (B authMaxMsgLen)} {spqrCoins : Var Γ₁₄ (B 32)} {keys6 : Var Γ₁₅ keys6Ty}
     [h₀ : Ext Γ₀ Δ'] [h₁ : Ext Γ₁ Δ'] [h₂ : Ext Γ₂ Δ'] [h₃ : Ext Γ₃ Δ'] [h₄ : Ext Γ₄ Δ']
     [h₅ : Ext Γ₅ Δ'] [h₆ : Ext Γ₆ Δ'] [h₇ : Ext Γ₇ Δ'] [h₈ : Ext Γ₈ Δ']
     [h₉ : Ext Γ₉ Δ'] [h₁₀ : Ext Γ₁₀ Δ'] [h₁₁ : Ext Γ₁₁ Δ'] [h₁₂ : Ext Γ₁₂ Δ']
@@ -376,7 +378,7 @@ private theorem authMkSendPreB_ideal_eval
     (hB : AuthListsBounded K hst) :
     (bindV (samplePrim .drKey96) fun drKey =>
      bindV (samplePrim .bytes32) fun rk1 =>
-     bindV (queryPrim (.spqrInitSend 32 32)
+     bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
      caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
      letV (.fst (.snd (v sp))) fun spqrSalt? =>
@@ -494,10 +496,10 @@ private theorem authMkSendPreB_real_eval
     {secb : Var Γ₁ .bool} {idx : Var Γ₂ .nat} {sentChal : Var Γ₃ .bool}
     {fhst : Var Γ₄ authHybridStateFixedTy} {noneDone : Var Γ₅ prfMkStepPreTy}
     {hstV : Var Γ₆ authHybridStateTy} {st : Var Γ₇ authStateTy}
-    {bu : Var Γ₈ preKeyBundleTy} {m0 : Var Γ₉ (B 32)} {m1 : Var Γ₁₀ (B 32)}
+    {bu : Var Γ₈ preKeyBundleTy} {m0 : Var Γ₉ (B authMaxMsgLen)} {m1 : Var Γ₁₀ (B authMaxMsgLen)}
     {sid : Var Γ₁₁ sessionIdTy} {uE : Var Γ₁₂ principalEntryTy}
     {pp : Var Γ₁₃ (.opt (.prod .nat principalEntryTy))} {isFresh : Var Γ₁₄ .bool}
-    {msgPlain : Var Γ₁₅ (B 32)} {ekASk : Var Γ₁₆ (B 32)} {ephASk : Var Γ₁₇ (B 32)}
+    {msgPlain : Var Γ₁₅ (B authMaxMsgLen)} {ekASk : Var Γ₁₆ (B 32)} {ephASk : Var Γ₁₇ (B 32)}
     {spqrCoins : Var Γ₁₈ (B 32)} {ss : Var Γ₁₉ (B 32)} {ephAPk : Var Γ₂₀ (B 32)}
     {keys6 : Var Γ₂₁ keys6Ty}
     [h₁ : Ext Γ₁ Δ'] [h₂ : Ext Γ₂ Δ'] [h₃ : Ext Γ₃ Δ'] [h₄ : Ext Γ₄ Δ']
@@ -553,14 +555,14 @@ private theorem authMkSendPreB_real_eval
      letV (.snd (v rkOut)) fun rootC' =>
      bindV (queryPrim .chainKdfSeed (v ck1_0)) fun mkSeed =>
      bindV (queryPrim .chainKdfNext (v ck1_0)) fun ck1_1 =>
-     bindV (queryPrim (.spqrInitSend 32 32)
+     bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
      caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
      letV (.fst (.snd (v sp))) fun spqrSalt? =>
      letV (.snd (.snd (v sp))) fun pqMsg =>
      bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v spqrSalt?))) fun mks =>
      letV (firstMsgADE (peIkAPk (v uE)) (pkbIkB (v bu)) (v ephAPk) (v pqMsg)) fun ad =>
-     bindV (queryPrim (.aeadEnc 158 32 32)
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen)
        (.pair (v mks) (.pair (v ad) (v msgPlain)))) fun aeadCt =>
      bindV (finishAuthHybridSendC S K hstV
        (.pair (v sid) (.pair (v uE) (.pair (v pp) (.pair (v isFresh) (.pair (v bu)
@@ -695,10 +697,10 @@ private theorem authMkSendPreB_afterKem_eval
     {secb : Var Γ₁ .bool} {idx : Var Γ₂ .nat} {sentChal : Var Γ₃ .bool}
     {fhst : Var Γ₄ authHybridStateFixedTy} {noneDone : Var Γ₅ prfMkStepPreTy}
     {hstV : Var Γ₆ authHybridStateTy} {st : Var Γ₇ authStateTy}
-    {bu : Var Γ₈ preKeyBundleTy} {m0 : Var Γ₉ (B 32)} {m1 : Var Γ₁₀ (B 32)}
+    {bu : Var Γ₈ preKeyBundleTy} {m0 : Var Γ₉ (B authMaxMsgLen)} {m1 : Var Γ₁₀ (B authMaxMsgLen)}
     {sid : Var Γ₁₁ sessionIdTy} {uE : Var Γ₁₂ principalEntryTy}
     {pp : Var Γ₁₃ (.opt (.prod .nat principalEntryTy))} {isFresh : Var Γ₁₄ .bool}
-    {msgPlain : Var Γ₁₅ (B 32)} {ekASk : Var Γ₁₆ (B 32)} {ephASk : Var Γ₁₇ (B 32)}
+    {msgPlain : Var Γ₁₅ (B authMaxMsgLen)} {ekASk : Var Γ₁₆ (B 32)} {ephASk : Var Γ₁₇ (B 32)}
     {spqrCoins : Var Γ₁₈ (B 32)} {sc : Var Γ₁₉ (.prod (B 32) (B 1568))}
     [h₀ : Ext Γ₀ Δ'] [h₁ : Ext Γ₁ Δ'] [h₂ : Ext Γ₂ Δ'] [h₃ : Ext Γ₃ Δ'] [h₄ : Ext Γ₄ Δ']
     [h₅ : Ext Γ₅ Δ'] [h₆ : Ext Γ₆ Δ'] [h₇ : Ext Γ₇ Δ'] [h₈ : Ext Γ₈ Δ']
@@ -749,7 +751,7 @@ private theorem authMkSendPreB_afterKem_eval
      .ite (v isIdealSend)
        (bindV (samplePrim .drKey96) fun drKey =>
         bindV (samplePrim .bytes32) fun rk1 =>
-        bindV (queryPrim (.spqrInitSend 32 32)
+        bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
           (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
         caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
         letV (.fst (.snd (v sp))) fun spqrSalt? =>
@@ -798,14 +800,14 @@ private theorem authMkSendPreB_afterKem_eval
         letV (.snd (v rkOut)) fun rootC' =>
         bindV (queryPrim .chainKdfSeed (v ck1_0)) fun mkSeed =>
         bindV (queryPrim .chainKdfNext (v ck1_0)) fun ck1_1 =>
-        bindV (queryPrim (.spqrInitSend 32 32)
+        bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
           (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
         caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
         letV (.fst (.snd (v sp))) fun spqrSalt? =>
         letV (.snd (.snd (v sp))) fun pqMsg =>
         bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v spqrSalt?))) fun mks =>
         letV (firstMsgADE (peIkAPk (v uE)) (pkbIkB (v bu)) (v ephAPk) (v pqMsg)) fun ad =>
-        bindV (queryPrim (.aeadEnc 158 32 32)
+        bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen)
           (.pair (v mks) (.pair (v ad) (v msgPlain)))) fun aeadCt =>
         bindV (finishAuthHybridSendC S K hstV
           (.pair (v sid) (.pair (v uE) (.pair (v pp) (.pair (v isFresh) (.pair (v bu)
@@ -925,10 +927,10 @@ private theorem authMkSendPreB_afterKosk_eval
     {secb : Var Γ₁ .bool} {idx : Var Γ₂ .nat} {sentChal : Var Γ₃ .bool}
     {fhst : Var Γ₄ authHybridStateFixedTy} {noneDone : Var Γ₅ prfMkStepPreTy}
     {hstV : Var Γ₆ authHybridStateTy} {st : Var Γ₇ authStateTy}
-    {bu : Var Γ₈ preKeyBundleTy} {m0 : Var Γ₉ (B 32)} {m1 : Var Γ₁₀ (B 32)}
+    {bu : Var Γ₈ preKeyBundleTy} {m0 : Var Γ₉ (B authMaxMsgLen)} {m1 : Var Γ₁₀ (B authMaxMsgLen)}
     {sid : Var Γ₁₁ sessionIdTy} {uE : Var Γ₁₂ principalEntryTy}
     {pp : Var Γ₁₃ (.opt (.prod .nat principalEntryTy))} {isFresh : Var Γ₁₄ .bool}
-    {msgPlain : Var Γ₁₅ (B 32)}
+    {msgPlain : Var Γ₁₅ (B authMaxMsgLen)}
     [h₀ : Ext Γ₀ Δ'] [h₁ : Ext Γ₁ Δ'] [h₂ : Ext Γ₂ Δ'] [h₃ : Ext Γ₃ Δ'] [h₄ : Ext Γ₄ Δ']
     [h₅ : Ext Γ₅ Δ'] [h₆ : Ext Γ₆ Δ'] [h₇ : Ext Γ₇ Δ'] [h₈ : Ext Γ₈ Δ']
     [h₉ : Ext Γ₉ Δ'] [h₁₀ : Ext Γ₁₀ Δ'] [h₁₁ : Ext Γ₁₁ Δ'] [h₁₂ : Ext Γ₁₂ Δ']
@@ -984,7 +986,7 @@ private theorem authMkSendPreB_afterKosk_eval
      .ite (v isIdealSend)
        (bindV (samplePrim .drKey96) fun drKey =>
         bindV (samplePrim .bytes32) fun rk1 =>
-        bindV (queryPrim (.spqrInitSend 32 32)
+        bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
           (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
         caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
         letV (.fst (.snd (v sp))) fun spqrSalt? =>
@@ -1033,14 +1035,14 @@ private theorem authMkSendPreB_afterKosk_eval
         letV (.snd (v rkOut)) fun rootC' =>
         bindV (queryPrim .chainKdfSeed (v ck1_0)) fun mkSeed =>
         bindV (queryPrim .chainKdfNext (v ck1_0)) fun ck1_1 =>
-        bindV (queryPrim (.spqrInitSend 32 32)
+        bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
           (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
         caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
         letV (.fst (.snd (v sp))) fun spqrSalt? =>
         letV (.snd (.snd (v sp))) fun pqMsg =>
         bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v spqrSalt?))) fun mks =>
         letV (firstMsgADE (peIkAPk (v uE)) (pkbIkB (v bu)) (v ephAPk) (v pqMsg)) fun ad =>
-        bindV (queryPrim (.aeadEnc 158 32 32)
+        bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen)
           (.pair (v mks) (.pair (v ad) (v msgPlain)))) fun aeadCt =>
         bindV (finishAuthHybridSendC S K hstV
           (.pair (v sid) (.pair (v uE) (.pair (v pp) (.pair (v isFresh) (.pair (v bu)

@@ -12,8 +12,8 @@
 //! - **Trust Role:** `[OUTSIDE TCB]`. Produces an ordinary static executable for a layout-generic
 //!   proof to be checked against; nothing about its layout is assumed.
 //! - **Purpose:** for each `--config`, write the exact relocatable objects `rust-obj2lean`
-//!   extracts (the exact `.o` bytes the proofs are about), compile `main` (`--main-c`, or a
-//!   `--main-rust` staticlib), and link them with
+//!   extracts (the `.o` bytes the proofs are about, not the pinned/renamed copies the default
+//!   recipe links), compile `main` (`--main-c`, or a `--main-rust` staticlib), and link them with
 //!   the musl C runtime `zig cc` would use by calling `ld.lld` directly with the flags in
 //!   [`LLD_FLAGS`]: no linker script, linker relaxation on (no `--no-relax`), no pinned addresses,
 //!   lld's default page size and section order. Then check that the result is accepted by the
@@ -46,7 +46,10 @@
 use crate::link::{
     build_rust_main_archive, musl_inputs, run_cmd, sha256, stage_runtime_inputs, tool, version,
 };
-use crate::{Cli, census, stock_hooks, stock_std, stock_std_audit, trimmed, verify};
+use crate::llvm_driver::{self, ConfigDriverHint, LldBin, LlvmLinkTools};
+use crate::{
+    Cli, NativeDriverArg, census, stock_hooks, stock_std, stock_std_audit, trimmed, verify,
+};
 use anyhow::{Context, Result, bail, ensure};
 use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
 use object::{Endianness, Object, ObjectSection};
@@ -143,6 +146,7 @@ pub struct StockImage {
     pub config: PathBuf,
     pub objects: Vec<ObjObject>,
     pub externs: Vec<ExternDecl>,
+    pub page_separate_data: bool,
     pub paths: Vec<PathBuf>,
     /// Per object: `Some` for a trimmed `[[sysroot_objects]]` entry, whose file in `paths` is the
     /// emitted trim (its `elf_bytes` are still the whole rlib member).
@@ -159,6 +163,17 @@ pub fn run(cli: &Cli) -> Result<()> {
         !cli.config.is_empty(),
         "--stock needs at least one --config"
     );
+    ensure!(
+        cli.base.is_empty()
+            && cli.expect_code.is_empty()
+            && cli.expect_data.is_empty()
+            && cli.native_objects.is_none()
+            && !cli.musl_string
+            && cli.branch_stubs.is_empty()
+            && !cli.page_separate_data,
+        "--stock does not pin a layout: --base, --expect-code, --expect-data, --native-objects, \
+         --musl-string, --branch-stubs and --page-separate-data do not apply"
+    );
     let repo_root = std::fs::canonicalize(&cli.repo_root)?;
     std::fs::create_dir_all(&cli.out_dir)?;
     let out_dir = std::fs::canonicalize(&cli.out_dir)?;
@@ -171,10 +186,12 @@ pub fn run(cli: &Cli) -> Result<()> {
     // 1. The objects of every image, byte for byte as extracted.
     let mut tc = Toolchain::new(repo_root.clone())?;
     let mut images = Vec::with_capacity(cli.config.len());
+    let mut driver_hint = ConfigDriverHint::default();
     for (k, config) in cli.config.iter().enumerate() {
         let gen_dir = work.join(format!("gen{k}"));
         std::fs::create_dir_all(&gen_dir)?;
         let cfg = load_config(&repo_root.join(config), &repo_root, Some(&gen_dir))?;
+        driver_hint.record(&cfg)?;
         let ex = untrusted_driver::extract(&cfg, &mut tc)
             .with_context(|| format!("cannot extract {}", config.display()))?;
         let mut paths = Vec::with_capacity(ex.objects.len());
@@ -214,16 +231,16 @@ pub fn run(cli: &Cli) -> Result<()> {
             config: config.clone(),
             objects: ex.objects,
             externs: ex.externs,
+            page_separate_data: cfg.page_separate_data,
             paths,
             trimmed: trims,
         });
     }
 
-    // 2. `main` and the C runtime: the musl runtime `zig cc` would link, or for a Rust `std`
-    // binary `--main-rust` rustc's own `self-contained` musl runtime (`crate::stock_std`).
-    let objcopy = tool("LLVM_OBJCOPY", "llvm-objcopy")?;
-    let lld = tool("LLD", "ld.lld")?;
-    let zig = untrusted_driver::find_zig_binary("snapshot-link")?;
+    // 2. `main` and the C runtime: either Rust `std` (`crate::stock_std`), the standard LLVM
+    // driver (`clang`/`clang++` + Rust `1.98.1` `self-contained` musl, zero `zig`), or the legacy
+    // `zig cc` musl runtime.
+    let driver = llvm_driver::select_driver(cli, &driver_hint)?;
     let std_bin = match &cli.main_rust {
         Some(m) => match crate::std_profile::classify_rust_manifest(m, &repo_root)? {
             crate::std_profile::RustMainKind::Staticlib => None,
@@ -234,18 +251,82 @@ pub fn run(cli: &Cli) -> Result<()> {
     let (native, mut notes) =
         stock_std::stage_native_objects(&cli.stock_native_object, &repo_root, &work)?;
     let main_o = work.join("main.o");
-    let (pre, libs, post, main_rust, std_record) = if let Some(c) = &std_bin {
+    enum DriverProvenance {
+        Llvm { clang_version: String },
+        Zig { zig_version: String },
+    }
+    let (pre, libs, post, main_rust, std_record, lld, driver_provenance) = if let Some(c) = &std_bin
+    {
         let s = stock_std::prepare_std_bin(cli, &repo_root, &work, c, &images)?;
         notes.extend(s.notes);
-        (s.pre, s.libs, s.post, Some(s.main), Some(s.record))
+        let (lld, prov) = match driver {
+            NativeDriverArg::Llvm => {
+                let explicit = cli
+                    .stock_self_contained_dir
+                    .as_ref()
+                    .map(|d| repo_root.join(d));
+                let tools = LlvmLinkTools::resolve(&driver_hint, explicit.as_deref())?;
+                (
+                    tools.lld,
+                    DriverProvenance::Llvm {
+                        clang_version: tools.llvm.version,
+                    },
+                )
+            }
+            NativeDriverArg::Zig => {
+                let lld = LldBin::from_path(tool("LLD", "ld.lld")?);
+                let zig = untrusted_driver::find_zig_binary("snapshot-link")?;
+                (
+                    lld,
+                    DriverProvenance::Zig {
+                        zig_version: version(&zig, "version")?,
+                    },
+                )
+            }
+        };
+        (s.pre, s.libs, s.post, Some(s.main), Some(s.record), lld, prov)
+    } else if driver == NativeDriverArg::Llvm {
+        let explicit = cli
+            .stock_self_contained_dir
+            .as_ref()
+            .map(|d| repo_root.join(d));
+        let tools = LlvmLinkTools::resolve(&driver_hint, explicit.as_deref())?;
+        llvm_driver::compile_main_c_or_cxx(&tools.llvm, cli, &repo_root, &work)?;
+        let (pre, libs, post, sc_notes) = llvm_driver::stage_self_contained_runtime(
+            &tools.std_tc,
+            &tools.objcopy,
+            &work,
+            cli.main_rust.is_some(),
+        )?;
+        notes.extend(sc_notes);
+        let main_rust = match &cli.main_rust {
+            None => None,
+            Some(manifest_rel) => Some(build_rust_main_archive(
+                &repo_root,
+                &work,
+                &tools.objcopy,
+                manifest_rel,
+                &tc.rustc_version,
+            )?),
+        };
+        let prov = DriverProvenance::Llvm {
+            clang_version: tools.llvm.version,
+        };
+        (pre, libs, post, main_rust, None, tools.lld, prov)
     } else {
         ensure!(
             cli.stock_self_contained_dir.is_none(),
-            "--stock-self-contained-dir needs a Rust std binary --main-rust"
+            "--stock-self-contained-dir needs a Rust std binary --main-rust or --native-driver llvm"
         );
+        let objcopy = tool("LLVM_OBJCOPY", "llvm-objcopy")?;
+        let lld = LldBin::from_path(tool("LLD", "ld.lld")?);
+        let zig = untrusted_driver::find_zig_binary("snapshot-link")?;
         let (pre, libs, post, main_rust) =
             zig_runtime(cli, &repo_root, &work, &zig, &objcopy, &tc)?;
-        (pre, libs, post, main_rust, None)
+        let prov = DriverProvenance::Zig {
+            zig_version: version(&zig, "version")?,
+        };
+        (pre, libs, post, main_rust, None, lld, prov)
     };
 
     // 3. Link. Inputs in `zig cc` order: startup objects, main (a C `main`), native objects, the
@@ -345,7 +426,7 @@ pub fn run(cli: &Cli) -> Result<()> {
     args.push("--end-group".into());
     args.extend(post.iter().cloned());
     let t0 = Instant::now();
-    let lld_log = run_cmd(Command::new(&lld).current_dir(&work).args(&args))?;
+    let lld_log = run_cmd(lld.command().current_dir(&work).args(&args))?;
     let link_secs = t0.elapsed().as_secs_f64();
     // The full `ld.lld` output (`--trace-symbol`, `--print-gc-sections`), kept for review.
     std::fs::write(work.join(LLD_LOG), &lld_log)?;
@@ -430,7 +511,7 @@ pub fn run(cli: &Cli) -> Result<()> {
         }
         inputs.push(e);
     }
-    let lld_version = version(&lld, "--version")?;
+    let lld_version = lld.version()?;
     let mut configs = Vec::with_capacity(images.len());
     for im in &images {
         let mut objects = Vec::with_capacity(im.objects.len());
@@ -444,7 +525,7 @@ pub fn run(cli: &Cli) -> Result<()> {
     let mut manifest = serde_json::json!({
         "tool": "snapshot-link --stock",
         "configs": configs,
-        "main": cli.main_c.as_ref().or(cli.main_rust.as_ref()).map(|p| p.display().to_string()),
+        "main": cli.main_c.as_ref().or(cli.main_cxx.as_ref()).or(cli.main_rust.as_ref()).map(|p| p.display().to_string()),
         "elf": {"name": cli.name, "size": elf_bytes.len(), "sha256": sha256(&elf_bytes)},
         "lld": {
             "version": lld_version,
@@ -452,7 +533,6 @@ pub fn run(cli: &Cli) -> Result<()> {
             "log": rel(&work.join(LLD_LOG)),
             "map": rel(&work.join(stock_std_audit::LINK_MAP)),
         },
-        "zig": version(&zig, "version")?,
         "inputs": inputs,
         "segments": segments_json(&elf_bytes)?,
         "sections": sections_json(&elf_bytes)?,
@@ -461,6 +541,15 @@ pub fn run(cli: &Cli) -> Result<()> {
             Err(e) => serde_json::Value::String(format!("{e:#}")),
         },
     });
+    match driver_provenance {
+        DriverProvenance::Llvm { clang_version } => {
+            manifest["driver"] = serde_json::Value::String("llvm".into());
+            manifest["clangVersion"] = serde_json::Value::String(clang_version);
+        }
+        DriverProvenance::Zig { zig_version } => {
+            manifest["zig"] = serde_json::Value::String(zig_version);
+        }
+    }
     // Only when some extern is traced (`--trace-symbol`), so other manifests stay unchanged.
     if !hooked.is_empty() {
         manifest["traceSymbolDefinitions"] = trace_definitions(&lld_log, |p| rel(p));

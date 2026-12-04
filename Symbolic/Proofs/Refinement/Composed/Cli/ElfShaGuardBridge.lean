@@ -479,6 +479,7 @@ theorem pqModelPostB2_of_shaF_and_guard {F₀ : ShaState → HwBytes → ShaStat
 
 @[expose] def CallWithinCap (c : CliCall) : Prop :=
   match c.cmd with
+  | .keygen _ _ => False
   | .init _ _ => BundleReadWithinCapB2 (filesOf c.bundle) bundleDir
   | .send _ => c.stdin.length ≤ maxPlaintextBytes
   | .recv _ => c.stdin.length ≤ stdinCapBytes
@@ -663,10 +664,11 @@ theorem caller_st_of_validCall {interp : ExternInterpretation} {P : PEParams}
       PqxdhPartyInSpecDomain P st₀ := by
   obtain ⟨_, _, hfb, hbca, hguard⟩ := hnext
   have hp : c.party = r.alice ∨ c.party = r.bob := by
-    cases hm : c.cmd <;> rw [hm] at hguard
-    · exact Or.inl hguard.1
-    · exact hguard.1
-    · exact hguard.1
+    cases hm : c.cmd with
+    | keygen _ _ => rw [hm] at hguard; exact hguard.elim
+    | init _ _ => rw [hm] at hguard; exact Or.inl hguard.1
+    | send _ => rw [hm] at hguard; exact hguard.1
+    | recv _ => rw [hm] at hguard; exact hguard.1
   have hd_eq : t_clean.dirs c.party = t.dirs c.party := by
     rcases hp with ha | hb
     · exact ha ▸ hsim.dirs_other r.alice hr.1
@@ -699,6 +701,7 @@ theorem aboveCap_after_eq_self {interp : ExternInterpretation} {P : PEParams}
   have hin_enc : InputsFor c (filesOf (encodeDir P st₀)) i := hst₀.dir_eq ▸ hin
   have hex_rej : (code = 1 ∨ code = 2) ∧ out = [] ∧ scrub files = t.dirs c.party := by
     cases hm : c.cmd with
+    | keygen _ _ => rw [hm] at hguard; exact hguard.elim
     | init peer dir =>
       rw [hm] at hcoins hguard
       obtain ⟨hal, rfl, rfl, hstdin, hrec_none, hflat, _⟩ := hguard

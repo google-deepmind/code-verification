@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 public import Symbolic.Proofs.SpecLemmas.ExternInterpretationProofDefs
 public import LibsignalBinary.Specifications.SignalSession.PqDir
 import LibsignalBinary.Proofs.SignalSession.PqModelRun
@@ -151,8 +151,8 @@ theorem readCollisionCli_append {interp : ExternInterpretation} {r : ProtocolSet
     (ss₂ : List Step) (more : List CliEvent)
     (h : ReadCollisionCli interp r S g ss₁ evs) :
     ReadCollisionCli interp r S g (ss₁ ++ ss₂) (evs ++ more) := by
-  obtain ⟨e₁, ev, e₂, s₁, s₂, m, vis₁, msgIdx, out, b, t, rfl, rfl, hrest⟩ := h
-  exact ⟨e₁, ev, e₂ ++ more, s₁, s₂ ++ ss₂, m, vis₁, msgIdx, out, b, t, by simp, by simp, hrest⟩
+  obtain ⟨e₁, ev, e₂, s₁, s₂, m, vis₁, out, rfl, rfl, hrest⟩ := h
+  exact ⟨e₁, ev, e₂ ++ more, s₁, s₂ ++ ss₂, m, vis₁, out, by simp, by simp, hrest⟩
 
 theorem not_readCollisionCli_of_append {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ss₁ ss₂ : List Step} {evs more : List CliEvent}

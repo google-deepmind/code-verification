@@ -40,21 +40,21 @@ import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 public import Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase
 import Symbolic.Proofs.Tests.CliNonvacuity.Witness
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.Comparse.Basic
-import Symbolic.DYBridge.DY.Comparse
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.Comparse.Basic
+import DyLeanLemmas.DY.Comparse
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 /-!
 # Trace-Randomness Invariant and Memo Byte-Length Exclusion
@@ -482,7 +482,7 @@ private theorem partialFunDep_memo_step
       MemoEntryProp i S g (DY.BytesView.pack x)) :
     DY.ALaCarte.Container.PartialFunDep F (g := DY.BytesF) (MemoEntryProp i S g) := by
   intro x ih
-  rw [← Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x]
+  rw [← DY.BytesView.pack_eq_container_pack x]
   apply hstep x ih; unfold gamma'; exact DY.Bytes.rec_eq pf (concretizeAll i S g) x
 
 private theorem container_pack_inj_sub
@@ -490,7 +490,7 @@ private theorem container_pack_inj_sub
     (v : F (DY.ALaCarte.ContainerFor DY.BytesF)) :
     DY.ALaCarte.Container.pack DY.BytesF (DY.ALaCarte.SubFunctorTC.inj v) =
       DY.ALaCarte.Container.pack F v := by
-  have hv := Symbolic.DYBridge.DY.ALaCarte.Container.view_pack_cross F DY.BytesF v
+  have hv := DY.ALaCarte.Container.view_pack_cross F DY.BytesF v
   have hp := DY.ALaCarte.Container.pack_view DY.BytesF (DY.ALaCarte.Container.pack F v)
   rw [hv] at hp
   exact hp
@@ -522,7 +522,7 @@ private theorem partialFunDep_memo_step_sub
         DY.Libsignal.Composed.Refinement.sigFuns,
         DY.Libsignal.Composed.Refinement.spqrFuns,
         DY.Libsignal.Composed.Refinement.trWireFuns,
-        Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+        DY.Bytes.PartialFunction.combine_eq]
       rfl) :
     MemoEntryProp i S g
       (DY.ALaCarte.Container.pack DY.BytesF (DY.ALaCarte.SubFunctorTC.inj (g := DY.BytesF) v)) := by
@@ -549,7 +549,7 @@ private theorem rec_eq_concretizeAll
         DY.Libsignal.Composed.Refinement.sigFuns,
         DY.Libsignal.Composed.Refinement.spqrFuns,
         DY.Libsignal.Composed.Refinement.trWireFuns,
-        Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+        DY.Bytes.PartialFunction.combine_eq]
       rfl) :
     DY.Bytes.rec (concretizeAll i S g) (DY.BytesView.pack x) =
       pf x (fun y _ => DY.Bytes.rec (concretizeAll i S g) y) := by
@@ -600,43 +600,43 @@ theorem memo_entry_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
     intro x _ hg; dsimp only [concretizeRandom] at hg
     by_cases h0 : x.size = 0
     · simp only [h0, ↓reduceIte] at hg; intro _ _ _ hm; rw [hg] at hm; cases hm
-    · simp only [h0, ↓reduceIte] at hg; exact memoEntryProp_node (kids := []) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (fun _ hy => nomatch hy)
+    · simp only [h0, ↓reduceIte] at hg; exact memoEntryProp_node (kids := []) hg (DY.BytesView.view?_pack_eq_none _ _) (fun _ hy => nomatch hy)
   | 1 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g concretizeLit ?_ v rec; intro _ _ hg
-           exact memoEntryProp_node (kids := []) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (fun _ hy => nomatch hy)
+           exact memoEntryProp_node (kids := []) hg (DY.BytesView.view?_pack_eq_none _ _) (fun _ hy => nomatch hy)
     | n + 1 => omega
   | 2 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g concretizeConcat ?_ v rec; intro ⟨l, r⟩ ih hg
-           exact memoEntryProp_node (kids := [l, r]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [l, r]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 1 => omega
   | 3 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g (concretizeDhPk i) ?_ v rec; intro ⟨s⟩ ih hg
-           exact memoEntryProp_node (kids := [s]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_1 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [s]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_1 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | 1 => refine partialFunDep_memo_step_sub i S g (concretizeDh i) ?_ v rec; intro ⟨p, s⟩ ih hg
-           exact memoEntryProp_node (kids := [p, s]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [p, s]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 2 => omega
   | 4 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g (concretizeKdf i) ?_ v rec; intro ⟨a, b⟩ ih hg
-           exact memoEntryProp_node (kids := [a, b]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [a, b]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 1 => omega
   | 5 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g (concretizeSym i) ?_ v rec; intro ⟨k, iv, m⟩ ih hg
-           exact memoEntryProp_node (kids := [k, iv, m]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_3 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [k, iv, m]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_3 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 1 => omega
   | 6 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g concretizeTrunc ?_ v rec; intro ⟨a⟩ ih hg
-           exact memoEntryProp_node (kids := [a]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_1 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [a]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_1 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 1 => omega
   | 7 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g (concretizeVariant i) ?_ v rec; intro ⟨k, _, _⟩ ih hg
-           exact memoEntryProp_node (kids := [k]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_1 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [k]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_1 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 1 => omega
   | 8 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
@@ -646,7 +646,7 @@ theorem memo_entry_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
       refine partialFunDep_memo_step_sub i S g (concretizeKemEncap i) ?_ v rec; intro ⟨p, e⟩ ih hg; dsimp only [concretizeKemEncap] at hg
       have hk := mem_kids_2 (ih p (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih e (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf]))
       by_cases h32 : (gamma' i S g e).bytes.length = 32 <;> simp only [h32, ↓reduceIte] at hg
-      · exact memoEntryProp_node (kids := [p, e]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) hk
+      · exact memoEntryProp_node (kids := [p, e]) hg (DY.BytesView.view?_pack_eq_none _ _) hk
       · exact memoEntryProp_opaque (kids := [p, e]) hg rfl hk
     | 2 =>
       refine partialFunDep_memo_step_sub i S g (concretizeKemSS i S) ?_ v rec; intro ⟨p, e⟩ ih hg; dsimp only [concretizeKemSS] at hg
@@ -666,7 +666,7 @@ theorem memo_entry_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
           · exact he u sh' v' hcm
       · exact memoEntryProp_opaque (kids := [p, e]) hg rfl (mem_kids_2 hp he)
     | 3 => refine partialFunDep_memo_step_sub i S g (concretizeKemRej S) ?_ v rec; intro ⟨s, c⟩ ih hg
-           exact memoEntryProp_node (kids := [s, c]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [s, c]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_2 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 4 => omega
   | 9 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
@@ -695,7 +695,7 @@ theorem memo_entry_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
   | 11 =>
     rcases val with ⟨⟨sid, _⟩, v⟩; match sid with
     | 0 => refine partialFunDep_memo_step_sub i S g (concretizeTrWire g) ?_ v rec; intro ⟨_, rk, _, _, ct, pq, _⟩ ih hg
-           exact memoEntryProp_node (kids := [rk, ct, pq]) hg (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _) (mem_kids_3 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
+           exact memoEntryProp_node (kids := [rk, ct, pq]) hg (DY.BytesView.view?_pack_eq_none _ _) (mem_kids_3 (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])) (ih _ (by simp +arith [DY.ALaCarte.FunctorSizeOf.sizeOf])))
     | n + 1 => omega
   | n + 12 => omega
 

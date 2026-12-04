@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.Core
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 
 /-!
 # `ReductionDsl` Program-Size Lower Bounds on Lookup Trees

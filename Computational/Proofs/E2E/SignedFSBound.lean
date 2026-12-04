@@ -17,7 +17,6 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.MsgAead
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.PubToAD
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.SignedPubToAD
 import Computational.Proofs.E2E.SignedThm5Gen
-import ProofLib.Lemmas
 public import Computational.Proofs.CryptoGames.FSAEAD.PubProofDefs
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalShortDefs
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip -- proof-setup: allow-public-import

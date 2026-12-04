@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Computational Mutant C01: Dropping the Post-Quantum Ratchet Key (spqr-key-drop) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How Computational Lemma 4 (CliSpecPqxdh / LibsignalSpqrV1) and pinned Symbolic semantics catch synthetic-spqr-key-drop when MessageKeyGenerator::generate_keys drops pqr_key.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Dropped SPQR Message Key</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link active" href="spqr-key-drop.html" aria-current="page"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link active" href="spqr-key-drop.html" aria-current="page"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Computational-Only C01: spqr-key-drop</div>
+        <h1>Computational Mutant C01: Dropping the Post-Quantum Ratchet Key (<code>spqr-key-drop</code>)</h1>
+        <p class="lead">
+          In <code>libsignal v0.105.4</code>, every session runs a <strong>Triple Ratchet</strong>: the classical X25519 Double Ratchet produces a 32-byte message seed, while the Sparse Post-Quantum Ratchet (<code>spqr</code> crate, using ML-KEM-768 braids and <code>GF(2<sup>16</sup>)</code> Reed&ndash;Solomon erasure coding) produces an optional 32-byte post-quantum secret <code>pqr_key</code> mixed into HKDF-SHA256 as the salt. This mutant throws away <code>pqr_key</code> right before symmetric key derivation while keeping normal SPQR wire headers—making it a textbook illustration of how <code>Computational</code> Lemma 4 (<code>CliSpecPqxdh</code>) and <code>Symbolic</code> divide verification responsibilities across the repository.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Catalog Slot &amp; Scope</span>
+            <span class="meta-value"><code>C01 &middot; spqr-key-drop</code><br><span class="tag tag-neutral">Computational-Only Scope</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/ratchet/keys.rs:32&ndash;36</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Scope Boundary</span>
+            <span class="meta-value">Out of <code>BugInjection/Mutants/Synthetic/bugs.toml</code><br>(<code>withRealSpqr</code> over <code>SetupSymbolSemantics</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-verified">Comp Lemma 4 (CliSpecPqxdh)</span><br>&amp; Pinned <code>withRealSpqr</code></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          Inside <code>MessageKeyGenerator::generate_keys</code> (<code>rust/protocol/src/ratchet/keys.rs</code>), clean <code>libsignal v0.105.4</code> passes <code>pqr_key.as_deref()</code> as the optional 32-byte HKDF salt to <code>MessageKeys::derive_keys</code>. The <code>synthetic-spqr-key-drop</code> patch discards <code>pqr_key</code> and passes <code>None</code> instead:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/ratchet/keys.rs (lines 32–36)</strong><span>synthetic-spqr-key-drop: discards pqr_key and derives symmetric message keys with salt = None</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">    pub(crate) fn generate_keys(self, pqr_key: spqr::MessageKey) -&gt; MessageKeys {</span><span class="code-line">        match self {</span><span class="code-line">            Self::Seed((seed, counter)) =&gt; {</span><span class="code-line diff-del">-                MessageKeys::derive_keys(&amp;seed, pqr_key.as_deref(), counter)</span><span class="code-line diff-add">+                let _ = &amp;pqr_key;</span><span class="code-line diff-add">+                MessageKeys::derive_keys(&amp;seed, None, counter)</span><span class="code-line">            }</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Silent Post-Quantum Downgrade to a Classical Double Ratchet</div>
+          <div class="callout-body">
+            <p>
+              Because the SPQR state machine still steps and serializes valid-looking <code>pq_ratchet</code> tokens into protobuf field 8 on every packet, network framing looks completely normal—and two mutant endpoints can even talk to each other! Yet zero post-quantum entropy ever enters the AES-256-CBC cipher key or HMAC key, silently eliminating post-compromise quantum healing against an adversary with a quantum computer.
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          Already on Alice&rsquo;s very first <code>send</code> after <code>init</code>, SPQR V1 produces an initial 32-byte <code>pqr_key</code>, so dropping it changes the derived cipher and MAC keys immediately:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>CLI Witness Trace (spqr-key-drop)</strong><span>Clean v0.105.4 mixes 32-byte SPQR pqr_key into HKDF salt · Mutant derives keys with None (0^32 salt)</span></div>
+          <pre><code><span class="code-line"># Call 0: Alice initializes Triple Ratchet session from Bob&#x27;s honest bundle</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 1: Alice encrypts her first message</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello&quot; &gt; m0.prekey   # exit 0</span>
+<span class="code-line">#   Clean libsignal v0.105.4: HKDF(ikm = dr_seed, salt = Some(pqr_key_32B), info = &quot;WhisperMessageKeys&quot;)</span>
+<span class="code-line">#   Mutant binary:            HKDF(ikm = dr_seed, salt = None,              info = &quot;WhisperMessageKeys&quot;)</span>
+<span class="code-line">#   -&gt; Ciphertext &amp; 8-byte MAC diverge immediately (clean Bob rejects mutant m0.prekey with exit 1!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Artifact on Call 1 (<code>alice send</code>)</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Protobuf field 8 (<code>pq_ratchet</code> header)</td>
+                <td>Serialized SPQR V1 epoch-1 token</td>
+                <td>Identical SPQR V1 epoch-1 token</td>
+              </tr>
+              <tr>
+                <td>HKDF-SHA256 salt in <code>derive_keys</code></td>
+                <td><span class="tag tag-verified">Some(pqr_key)</span> (32-byte ML-KEM secret)</td>
+                <td><span class="tag tag-universal">None</span> (all-zero default salt!)</td>
+              </tr>
+              <tr>
+                <td>Ciphertext &amp; 8-byte MAC bytes</td>
+                <td>Hybrid Triple Ratchet ciphertext</td>
+                <td><strong>Diverges on byte 1 of ciphertext &amp; MAC</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
+        <p>
+          <code>spqr-key-drop</code> highlights an intentional architectural design choice between our two top-level verification developments on the exact same <code>cliElfBytes</code> ARM64 binary:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 242" role="img" aria-label="Diagram showing spqr-key-drop passing None instead of pqr_key into HKDF, caught immediately on Call 1 by Computational Lemma 4 CliSpecPqxdh and Main Theorem libsignal_cli_pq_secure_elf_binary as well as Symbolic via withRealSpqr">
+            <title>Architectural Division of Labor Catching spqr-key-drop</title>
+            <defs>
+              <marker id="skd-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#047857"/>
+              </marker>
+              <marker id="skd-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="222" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <!-- Left: Mutant Key Derivation -->
+            <rect x="22" y="38" width="244" height="166" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="144" y="60" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">Mutant generate_keys (ev1)</text>
+            <rect x="36" y="74" width="216" height="42" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+            <text x="144" y="92" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#065f46">pq_ratchet wire hdr: emitted &#10003;</text>
+            <text x="144" y="106" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#047857">DR chain seed: unchanged &#10003;</text>
+            <rect x="36" y="126" width="216" height="62" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="144" y="146" text-anchor="middle" font-family="monospace" font-size="9.6" font-weight="700" fill="#9f1239">let _ = &amp;pqr_key; salt = None!</text>
+            <text x="144" y="164" text-anchor="middle" font-family="sans-serif" font-size="9.2" fill="#be123c">Drops 32B SPQR V1 message key</text>
+
+            <path d="M 266 90 L 320 66" fill="none" stroke="#047857" stroke-width="1.8" marker-end="url(#skd-green)"/>
+            <path d="M 266 154 L 320 170" fill="none" stroke="#1d4ed8" stroke-width="1.7" marker-end="url(#skd-blue)"/>
+
+            <!-- Top Right: Computational Lemma 4 -->
+            <rect x="326" y="24" width="470" height="88" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.6"/>
+            <text x="561" y="46" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Caught by Computational Lemma 4 &amp; Main Theorem</text>
+            <text x="561" y="65" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#065f46">libsignal_cli_pq_binary_correct / libsignal_cli_pq_secure_elf_binary</text>
+            <text x="561" y="83" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#065f46">Pins concrete <tspan font-family="monospace">LibsignalSpqrV1</tspan> (<tspan font-family="monospace">spqrV1Session</tspan>): non-empty 32B <tspan font-family="monospace">pqr_key</tspan> on send #1</text>
+            <text x="561" y="99" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#047857">HKDF(seed, pqr_key) &ne; HKDF(seed, 0^32) &rarr; FALSIFIES CliSpecPqxdh on Call 1!</text>
+
+            <!-- Bottom Right: Symbolic Division of Labor -->
+            <rect x="326" y="126" width="470" height="82" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="561" y="148" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Modular Abstraction in Symbolic (withRealSpqr)</text>
+            <text x="561" y="167" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#1e3a8a"><tspan font-family="monospace">SignalSessionSecure</tspan> binds <tspan font-family="monospace">S := withRealSpqr interp T</tspan> (<tspan font-family="monospace">SetupSymbolSemantics</tspan>)</text>
+            <text x="561" y="184" text-anchor="middle" font-family="sans-serif" font-size="9.8" fill="#1d4ed8">pinning all 7 SPQR V1 operations (<tspan font-family="monospace">LibsignalSpqrV1</tspan>), rejecting on Call 1!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure C1.1:</strong> <code>Computational</code>&rsquo;s Main Theorem pins concrete <code>LibsignalSpqrV1</code> byte-for-byte via Lemma 4 (<code>CliSpecPqxdh</code>)—immediately catching <code>spqr-key-drop</code> on Alice&rsquo;s first <code>send</code>—while keeping <code>Symbolic/Specifications/</code> compact via <code>OpaqueSymbolSemantics</code> and <code>withRealSpqr</code>.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Caught Immediately by <code>Computational</code> Lemma 4 &amp; Main Theorem</span>
+              <span class="tag tag-verified">Computational/Theorems/Main.lean</span>
+            </div>
+            <p>
+              Our headline computational theorem on the compiled ELF (<code>libsignal_cli_pq_secure_elf_binary</code>) is a conjunction of multi-session game security and <strong>Lemma 4 (<code>libsignal_cli_pq_binary_correct</code> / <code>CliSpecPqxdh</code>)</strong>. Lemma 4 specifies the exact byte-level behavior of <code>LibsignalSpqrV1</code>—including its ML-KEM-768 encapsulation braids, <code>GF(2<sup>16</sup>)</code> Reed&ndash;Solomon systematic erasure coding, and 32-byte <code>pqr_key</code> HKDF salt mixing. On Alice&rsquo;s first <code>send</code>, concrete SPQR V1 produces a 32-byte <code>pqr_key</code>, so calling <code>derive_keys(&amp;seed, None, 0)</code> produces wrong ciphertext and MAC bytes and immediately falsifies Lemma 4 and the Main Theorem.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. How <code>Symbolic</code> Pins SPQR via <code>withRealSpqr</code></span>
+              <span class="tag tag-accent">Clean Division of Labor</span>
+            </div>
+            <p>
+              In <code>Symbolic/Specifications/Security/Binary.lean</code>, <code>SignalSessionSecure</code> quantifies over <code>&exist; T : SetupSymbolSemantics</code> and pins the seven SPQR operations at the binary boundary to concrete SPQR V1 via <code>let S := withRealSpqr interp T</code> (<code>CryptoVerification.LibsignalSpqrV1</code>, see also <a href="spqr-send-state-uncommitted.html">Computational Mutant C02</a>), rejecting <code>spqr-key-drop</code> on Call 1.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational Main Theorem &amp; Lemma 4</span><span class="tag tag-verified">Caught on Call 1</span></div>
+            <p><code>CliSpecPqxdh</code> (<code>LibsignalSpqrV1</code>) pins exact 32-byte <code>pqr_key</code> salt mixing in <code>derive_keys</code>, directly refuting the mutant ELF.</p>
+          </div>
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-accent">Caught via <code>withRealSpqr</code></span></div>
+            <p>Pinned via <code>let S := withRealSpqr interp T</code> (<code>SetupSymbolSemantics</code>) in top-level <code>SignalSessionSecure</code>; caught on Call 1.</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification &amp; Disproof References (<code>spqr-key-drop</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Concrete SPQR V1 binary theorems:</strong> <code>libsignal_cli_pq_binary_correct</code> and <code>libsignal_cli_pq_secure_elf_binary</code> in <code>Computational/Theorems/Main.lean</code>; SPQR V1 specification in <code>LibsignalBinary/Specifications/LibsignalSpqrV1/</code>.</li>
+              <li><strong>Symbolic SPQR interface:</strong> <code>OpaqueSymbolSemantics</code> in <code>Symbolic/Specifications/Refinement/Concretization.lean</code> and <code>SetupSymbolSemantics</code> / <code>withRealSpqr</code> in <code>Symbolic/Specifications/Refinement/ElfBinding.lean</code>.</li>
+              <li><strong>Repository scope note:</strong> <code>SignalSessionSecure</code> constructs <code>S := withRealSpqr interp T</code> over <code>SetupSymbolSemantics</code> (pinning all seven SPQR V1 operations to <code>CryptoVerification.LibsignalSpqrV1</code>), and SPQR V1 key-drop is also caught by <code>Computational</code> Lemma 4 (<code>CliSpecPqxdh</code>).</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="pre-abort-stdout-exfil.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#17: Exfiltrating Identity Keys &amp; Plaintext to Stdout Before SIGABRT (pre-abort-stdout-exfil)</span></a>
+          <a class="pager-link next" href="spqr-send-state-uncommitted.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">C02: SPQR V1 Post-Quantum Ratchet Send Progression (spqr-send-state-uncommitted)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

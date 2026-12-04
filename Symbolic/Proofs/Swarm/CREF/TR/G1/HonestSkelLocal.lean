@@ -32,16 +32,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.HonestSpineRk
 import Symbolic.Proofs.Swarm.CREF.TR.G1.OneSidedPeelDefs
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeModKem -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 import Batteries.Lean.Except
@@ -74,6 +74,8 @@ import VCVio.EvalDist.ProbabilityNotation
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 import VCVio.Prelude.Core
 import Symbolic.Proofs.Swarm.CREF.Stage1Kyber
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # KEM Canonicity and Seed Uniqueness from Peel-Local Hole Injectivity
@@ -244,10 +246,10 @@ theorem kemSS_alice_bob_eq_of_shape_eq (i : ExternInterpretation) (S : OpaqueSym
         PQXDHEvent.AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' := by
       have h0 : (T.at? (u + 5) : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) =
           some ⟨.AliceDone a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁⟩ := by
-        rwa [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+        rwa [← DY.Trace.EventLoggedAt_eq_1]
       have h1 : (T.at? (u + 5) : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) =
           some ⟨.AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys'⟩ := by
-        rwa [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+        rwa [← DY.Trace.EventLoggedAt_eq_1]
       have h2 := h0.symm.trans h1
       injection h2 with h2
       injection h2
@@ -281,7 +283,7 @@ theorem pqxdhIkm_kemLeaf_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantic
 
 theorem loggedPQEv_iff_eventLogged {T : ExecTrace} {ev : PQXDHEvent} :
     LoggedPQEv T ev ↔ ∃ j, T.EventLoggedAt ev j := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   constructor
   · rintro ⟨j, ⟨ev'⟩, hj, rfl⟩
     exact ⟨j, hj⟩
@@ -389,7 +391,7 @@ private def NoAliceDone {α : Type} (f : Traceful α) : Prop :=
 
 private theorem NoAliceDone.pure {α : Type} (x : α) : NoAliceDone (Pure.pure x) := by
   intro _ _ _ _ h
-  rw [Symbolic.DYBridge.DY.Traceful.run_eq_1] at h
+  rw [DY.Traceful.run_eq_1] at h
   exact h
 
 private theorem NoAliceDone.failure {α : Type} : NoAliceDone (Alternative.failure : Traceful α) := by
@@ -431,11 +433,11 @@ private theorem noAliceDone_traceLength : NoAliceDone DY.Libsignal.TripleRatchet
 private theorem noAliceDone_getEntry (E : Type) [ExecTraceTypes.Has E] (j : Nat) :
     NoAliceDone (DY.getEntry j : Traceful E) := by
   intro tr ev idx _ h
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1] at h; rw [Traceful.run_mk] at h; dsimp only at h
+  simp only [DY.getEntry_eq_1] at h; rw [Traceful.run_mk] at h; dsimp only at h
   cases (tr.at? j : Option E) <;> exact h
 
 private theorem noAliceDone_receiveMessage (j : Nat) : NoAliceDone (DY.Network.receiveMessage j) := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  rw [DY.Network.receiveMessage_eq_1]
   exact NoAliceDone.bind (noAliceDone_getEntry _ j) fun _ => NoAliceDone.pure _
 
 private theorem noAliceDone_receiveSignalMsg (j : Nat) :
@@ -448,13 +450,13 @@ private theorem noAliceDone_receiveSignalMsg (j : Nat) :
 
 private theorem noAliceDone_getLocalStateTR (p : Participant) (j : Nat) :
     NoAliceDone (DY.PersistentLocalState.getLocalState p j : Traceful TRState) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact NoAliceDone.bind (NoAliceDone.bind (noAliceDone_getEntry _ j) fun _ => NoAliceDone.pure _)
     fun _ => NoAliceDone.bind (NoAliceDone.guardP _) fun _ => NoAliceDone.pure _
 
 private theorem noAliceDone_getLocalStatePQ (p : Participant) (j : Nat) :
     NoAliceDone (DY.PersistentLocalState.getLocalState p j : Traceful DY.Libsignal.PQXDH.PQXDHState) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact NoAliceDone.bind (NoAliceDone.bind (noAliceDone_getEntry _ j) fun _ => NoAliceDone.pure _)
     fun _ => NoAliceDone.bind (NoAliceDone.guardP _) fun _ => NoAliceDone.pure _
 
@@ -473,37 +475,37 @@ private theorem noAliceDone_lookupIdentity (p : Participant) (j : Nat) :
 
 private theorem noAliceDone_genRand (n : Nat) : NoAliceDone (DY.Random.genRand n) := by
   intro _ _ _ _ h
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1] at h
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noAliceDone_sendMessage (m : DY.Bytes) : NoAliceDone (DY.Network.sendMessage m) := by
   intro _ _ _ _ h
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_mk] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noAliceDone_logEventTR (e : TREvent) : NoAliceDone (DY.ProtocolEvent.logEvent e) := by
   intro _ _ _ _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1] at h
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
+    DY.Traceful.run_eq_1] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noAliceDone_logEventC (e : DY.Libsignal.Composed.ComposedEvent) :
     NoAliceDone (DY.ProtocolEvent.logEvent e) := by
   intro _ _ _ _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1] at h
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
+    DY.Traceful.run_eq_1] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noAliceDone_logEventPQ {e : PQXDHEvent} (he : isAliceDone e = false) :
     NoAliceDone (DY.ProtocolEvent.logEvent e) := by
   intro tr ev idx had h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1] at h
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
+    DY.Traceful.run_eq_1] at h
   rcases eventLoggedAt_append_ev_iff.mp h with ⟨_, h⟩ | ⟨_, rfl⟩
   · exact h
   · rw [he] at had; cases had
@@ -511,28 +513,28 @@ private theorem noAliceDone_logEventPQ {e : PQXDHEvent} (he : isAliceDone e = fa
 private theorem noAliceDone_storeTR (p : Participant) (st : TRState) :
     NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
   intro _ _ _ _ h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noAliceDone_storePQ (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState) :
     NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
   intro _ _ _ _ h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noAliceDone_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     NoAliceDone (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact NoAliceDone.bind (NoAliceDone.guardP _) fun _ =>
     NoAliceDone.bind (noAliceDone_genRand 32) fun _ => NoAliceDone.pure _
 
 private theorem noAliceDone_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     NoAliceDone (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact NoAliceDone.pure _
   · exact NoAliceDone.bind (noAliceDone_dhRatchetStep st pk) fun _ => NoAliceDone.pure _
@@ -582,7 +584,7 @@ private theorem noAliceDone_messageEncryptAbort (me : Participant) (stateIdx : N
 
 private theorem noAliceDone_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) : NoAliceDone (messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine NoAliceDone.bind (noAliceDone_getLocalStateTR me stateIdx) fun st₀ =>
     NoAliceDone.bind (noAliceDone_receiveSignalMsg msgIdx) fun msg =>
     NoAliceDone.bind (noAliceDone_ensureReceiverChain st₀ msg.ratchetKey) fun ⟨st, c, _⟩ => ?_
@@ -730,7 +732,7 @@ private theorem noAliceDone_bobStart (b a : Participant)
     (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     NoAliceDone (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine NoAliceDone.bind (noAliceDone_bobHandshake b a kh regIdxA mh.ek mh.ct) fun _ =>
     NoAliceDone.bind (noAliceDone_receiveSignalMsg mh.msg) fun msg =>
     NoAliceDone.bind (noAliceDone_ensureReceiverChain _ msg.ratchetKey) fun ⟨st, _, _⟩ => ?_
@@ -784,23 +786,21 @@ private def aliceStartTr9 (tr : ExecTrace) (a b : Participant)
 
 @[simp] private theorem length_append_entry_asl {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (x : E) : (tr.append x).length = tr.length + 1 := by
-  simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem at?_append_of_lt_asl {E A : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has A]
     (tr : ExecTrace) (x : E) {k : Nat} (hk : k < tr.length) :
-    ((tr.append x).at? k : Option A) = (tr.at? k : Option A) := by
-  have hi' : k < (tr.append x).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-  simp only [DY.Trace.at?, hk, hi', ↓reduceDIte]
-  rw [← DY.Trace.at_le tr (tr.append x) k hk (DY.Trace.append_le tr x)]
+    ((tr.append x).at? k : Option A) = (tr.at? k : Option A) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_append_of_lt tr x hk
 
 private theorem at?_append_self_asl {E A : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has A]
     (tr : ExecTrace) (x : E) {k : Nat} (hk : k = tr.length) :
     ((tr.append x).at? k : Option A) =
       TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) := by
   subst hk
-  have hlt : tr.length < (tr.append x).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  have hlt : tr.length < (tr.append x).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   simp only [DY.Trace.at?, hlt, ↓reduceDIte]
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+  simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
 local macro "asl_at?_tr9_tac" : tactic =>
   `(tactic| (dsimp only [aliceStartTr9]
@@ -858,7 +858,7 @@ private theorem getEventAt_pq_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
   have h6 : ((aliceStartTr9 tr a b o).at? (tr.length + 6) : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by asl_at?_tr9_tac
   have h7 : ((aliceStartTr9 tr a b o).at? (tr.length + 7) : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by asl_at?_tr9_tac
   have h8 : ((aliceStartTr9 tr a b o).at? (tr.length + 8) : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by asl_at?_tr9_tac
-  simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, EvE]
+  simp [DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, EvE]
 
 private theorem getEventAt_tr_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
     (o : DY.Libsignal.PQXDH.AliceHandshakeOut) :
@@ -889,7 +889,7 @@ private theorem getEventAt_tr_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
     rfl
   have h7 : ((aliceStartTr9 tr a b o).at? (tr.length + 7) : Option (ProtocolEvent.ExecEntryT TREvent)) = none := by asl_at?_tr9_tac
   have h8 : ((aliceStartTr9 tr a b o).at? (tr.length + 8) : Option (ProtocolEvent.ExecEntryT TREvent)) = none := by asl_at?_tr9_tac
-  simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, TREvE]
+  simp [DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, TREvE]
 
 private theorem eventIdx_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
     (o : DY.Libsignal.PQXDH.AliceHandshakeOut) :
@@ -939,7 +939,7 @@ private theorem run_discard_snd {α : Type} (f : Traceful α) (tr : ExecTrace) :
   cases (f.run tr).1
   · rfl
   · dsimp only
-    rw [Symbolic.DYBridge.DY.Traceful.run_eq_1 (Pure.pure ())]
+    rw [DY.Traceful.run_eq_1 (Pure.pure ())]
     rfl
 
 private theorem aliceStart_kyberCoin_mem_vis
@@ -993,19 +993,19 @@ private theorem aliceStart_kyberCoin_mem_vis
   let P : ExecTrace → Prop := fun tr' =>
     tr' = tr ∨ tr' = tr.append (RndE 32) ∨ ∃ o, tr' = aliceStartTr9 tr a0 b0 o
   have hInv : P ((DY.Libsignal.Composed.aliceStart a0 b0 id0 reg0 bh).run tr).2.val := by
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+    sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
     refine bind_aliceHandshake_at (Inv := P) a0 b0 id0 reg0 bh tr (Or.inl rfl) (Or.inr (Or.inl rfl))
       fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ =>
         Or.inr (Or.inr ⟨aliceOut tr ikA ikBPk spkPk pqPk opk, by
           simp only [DY.Libsignal.TripleRatchet.traceLength,
-            Symbolic.DYBridge.DY.Random.genRand_eq_1,
-            Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-            Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-            Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-            Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-            Symbolic.DYBridge.DY.appendEntry_eq_1,
-            Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-            Symbolic.DYBridge.DY.Traceful.run_eq_1]
+            DY.Random.genRand_eq_1,
+            DY.Network.sendMessage_eq_1,
+            DY.ProtocolEvent.logEvent_eq_1,
+            DY.PersistentLocalState.storeLocalState_eq_1,
+            DY.PersistentGlobalState.storeGlobalState_eq_1,
+            DY.appendEntry_eq_1,
+            DY.Traceful.mk_eq_1,
+            DY.Traceful.run_eq_1]
           rfl⟩)
   exact hStep _ hInv hmnext (hmnext ▸ hev)
 
@@ -1035,7 +1035,7 @@ private theorem move_not_aliceDone_of_nonAliceStart (m : Move)
   | decryptSkipped me st m sk pq sp w =>
     rw [run_discard_snd] at hev; exact noAliceDone_messageDecryptSkipped me st m sk pq sp tr ev idx had hev
   | reject _ =>
-    rw [Symbolic.DYBridge.DY.Traceful.run_eq_1] at hev
+    rw [DY.Traceful.run_eq_1] at hev
     exact hev
   | compromiseIK p st =>
     rw [run_discard_snd] at hev
@@ -1106,8 +1106,8 @@ theorem aliceKemLen32_of_matchedPrefix {i : ExternInterpretation} {r : ProtocolS
   have hFor : List.Forall₂ (EventMatchesEntry i r S g) τ (runVis r ms) := hmp.2.2.2.2.2
   have hNotNil : ¬ Trace.nil.EventLoggedAt
       (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) := by
-    simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-      Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq, not_false_eq_true]
+    simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
+      DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq, not_false_eq_true]
   have hNotSetup : ¬ (setupTrace r).EventLoggedAt
       (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) := fun hs =>
     hNotNil (move_not_aliceDone_of_nonAliceStart r.setupMove (by intros; rintro ⟨⟩)

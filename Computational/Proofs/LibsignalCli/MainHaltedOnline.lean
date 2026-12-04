@@ -39,7 +39,8 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (BHModelInst BHE2EDrvState BHE2ESmResp Bytes ModelDriverInstanceMeta
   SampledSessionKey allTestedSessionsFresh bhDecodePreKeyMsgE bhDrvKiQueryOk bhE2EDrvInstClean
   bhE2EDrvWon bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhE2EMirror bhExpectedPreKeyMsg
-  bhHdrOfPreKeyMsg bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery bhKeySOf bhNoOpkRespPromoted
+  bhHdrOfPreKeyMsg bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery bhKeySOf bhKiRefusedByInstMeta
+  bhNoOpkRespPromoted
   bhPackSmResp bhTargetGameSpec bhUnpackSmResp compositionLocalStart configRefuseEarlyBobCorr
   liftStateT oracleImplRM paramsIdsWithSpqr sessionSchemeFixedSpk shortCiphertext
   smSchemeCoinLogged wirePrekey)
@@ -421,7 +422,12 @@ private theorem bhE2ELocalStartSessionTracked_proj {τ : Type} {S : SignalPqxdh.
       compositionLocalStart ki C K bMode? σ sid := by
   unfold bhE2ELocalStartSessionTracked compositionLocalStart
   dsimp only
-  cases bhE2EGuard σ sid <;> simp [map_eq_bind_pure_comp, bind_assoc]
+  cases bhE2EGuard σ sid with
+  | none => simp [map_eq_bind_pure_comp]
+  | some g =>
+    simp only [map_eq_bind_pure_comp, bind_assoc]
+    congr 1; funext ⟨kr1, st1⟩
+    cases kr1 <;> simp [map_eq_bind_pure_comp, bind_assoc]
 
 private theorem bhE2ELocalStartSessionTracked_support {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (initTrack : SampledSessionKey → τ)
@@ -439,15 +445,21 @@ private theorem bhE2ELocalStartSessionTracked_support {τ : Type} {S : SignalPqx
     simp only [h, support_pure, Set.mem_singleton_iff] at hp; subst hp; exact .inl ht
   | some g =>
     rcases g with ⟨_, _, u, j⟩
-    simp only [h, support_bind, Set.mem_iUnion, exists_prop, support_pure,
-      Set.mem_singleton_iff] at hp
-    rcases hp with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, ac, _, rfl⟩
-    dsimp only at ht
-    split at ht
-    · rcases List.mem_append.mp ht with hm | hm
-      · exact .inl hm
-      · exact .inr ⟨_, List.mem_singleton.mp hm⟩
-    · exact .inl ht
+    simp only [h, support_bind, Set.mem_iUnion, exists_prop] at hp
+    rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [support_bind, Set.mem_iUnion, exists_prop, support_pure,
+        Set.mem_singleton_iff] at hp
+      rcases hp with ⟨⟨kr2, st2⟩, _, ac, _, rfl⟩
+      dsimp only at ht
+      split at ht
+      · rcases List.mem_append.mp ht with hm | hm
+        · exact .inl hm
+        · exact .inr ⟨_, List.mem_singleton.mp hm⟩
+      · exact .inl ht
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact .inl ht
 
 private theorem bhE2EStepLocalSmCoinLogged_eq_decode {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (K : MlKem) (qep : ℕ)
@@ -617,7 +629,7 @@ private def drvImplCoupled {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt :
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftProb2 ((ki kq).run σ.st)
@@ -682,10 +694,7 @@ private theorem drvImplLogged_proj {τ : Type} {S : SignalPqxdh.Setup} {ℓ : �
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases h1 : (!bhDrvKiQueryOk P σ.toModelDriverBase kq)
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases kq <;> dsimp only
-      all_goals
-        try split_ifs
-      all_goals
+      cases bhKiRefusedByInstMeta σ.instMeta kq <;>
         simp [StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure, liftProb2_run,
           WriterT.run_bind, WriterT.run_pure, map_eq_bind_pure_comp, bind_assoc,
           List.append_nil]
@@ -774,10 +783,7 @@ private theorem drvImplHalted_proj {τ : Type} {S : SignalPqxdh.Setup} {ℓ : �
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases h1 : (!bhDrvKiQueryOk P σ.toModelDriverBase kq)
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases kq <;> dsimp only
-      all_goals
-        try split_ifs
-      all_goals
+      cases bhKiRefusedByInstMeta σ.instMeta kq <;>
         simp [StateT.run_bind, StateT.run_set, StateT.run_pure, liftProb2_run,
           map_eq_bind_pure_comp, bind_assoc]
     · simp
@@ -869,7 +875,7 @@ private theorem drvImplCoupled_agreeInv {τ : Type} {S : SignalPqxdh.Setup} {ℓ
     · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
       cases h1 : (!bhDrvKiQueryOk P σ.toModelDriverBase kq)
       · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hz
-        cases h2 : (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false)
+        cases h2 : bhKiRefusedByInstMeta σ.instMeta kq
         · simp only [h2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, liftProb2_run,
             StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp, bind_assoc, pure_bind,
             Function.comp_apply, support_bind, Set.mem_iUnion, exists_prop, support_pure,
@@ -882,7 +888,7 @@ private theorem drvImplCoupled_agreeInv {τ : Type} {S : SignalPqxdh.Setup} {ℓ
     · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
       cases h1 : (!bhDrvKiQueryOk P σ.toModelDriverBase kq)
       · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hz
-        cases h2 : (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false)
+        cases h2 : bhKiRefusedByInstMeta σ.instMeta kq
         · simp only [h2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, liftProb2_run,
             StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp, bind_assoc, pure_bind,
             Function.comp_apply, support_bind, Set.mem_iUnion, exists_prop, support_pure,

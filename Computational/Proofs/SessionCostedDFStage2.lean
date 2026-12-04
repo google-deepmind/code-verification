@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
 public import Computational.Proofs.SessionCostedFs -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8 -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.DFProgBoundsBase -- proof-setup: allow-public-import

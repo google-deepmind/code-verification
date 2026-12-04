@@ -21,15 +21,15 @@ import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Move-Run Algebra, Faithfulness Predicates, and `MatchedPrefix` Combinators
@@ -175,7 +175,7 @@ theorem modelRun_snoc {r : ProtocolSetup} {ms : List Move} {m : Move}
 @[simp] theorem attackerSend_next (msg : DY.Bytes) (tr : ExecTrace) :
     (Move.attackerSend msg).next tr = tr.append ({ msg := msg } : Network.ExecEntryT) := by
   unfold Move.next Move.act; dsimp only
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
 
@@ -382,32 +382,32 @@ theorem matchedPrefix_snoc_hidden {interpretation : ExternInterpretation} {r : P
 private theorem append_at_length {Entry E1 : Type} [DY.TraceEntryHas E1 Entry]
     (tr : DY.Trace Entry) (e : E1) (h : tr.length < (tr.append e).length) :
     (tr.append e).at tr.length h = DY.TraceEntryHas.inj e := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+  simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
 private theorem attackerSend_newIndices (msg : DY.Bytes) (tr : ExecTrace) :
     newIndices tr ((Move.attackerSend msg).next tr) = [tr.length] := by
   have hlen : (tr.append ({ msg := msg } : Network.ExecEntryT)).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   simp [attackerSend_next, newIndices, hlen]
 
 private theorem attackerSend_at?_pq (msg : DY.Bytes) (tr : ExecTrace) :
     ((tr.append ({ msg := msg } : Network.ExecEntryT)).at? tr.length :
       Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by
   have hlt : tr.length < (tr.append ({ msg := msg } : Network.ExecEntryT)).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [DY.Trace.at?, hlt, ↓reduceDIte, append_at_length]; rfl
 
 private theorem attackerSend_at?_tr (msg : DY.Bytes) (tr : ExecTrace) :
     ((tr.append ({ msg := msg } : Network.ExecEntryT)).at? tr.length :
       Option (ProtocolEvent.ExecEntryT TREvent)) = none := by
   have hlt : tr.length < (tr.append ({ msg := msg } : Network.ExecEntryT)).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [DY.Trace.at?, hlt, ↓reduceDIte, append_at_length]; rfl
 
 private theorem attackerSend_vis (msg : DY.Bytes) (tr : ExecTrace) : (Move.attackerSend msg).vis tr = [] := by
   unfold Move.vis; dsimp only [List.nil_append]; unfold exposures
   rw [attackerSend_newIndices, attackerSend_next]
-  simp [pqExposureAt, trExposureAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, attackerSend_at?_pq, attackerSend_at?_tr]
+  simp [pqExposureAt, trExposureAt, DY.Trace.getEventAt_eq_1, attackerSend_at?_pq, attackerSend_at?_tr]
 
 theorem matchedPrefix_attackerSend {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms : List Move} {msg : DY.Bytes} {τ : List MachineEvent}

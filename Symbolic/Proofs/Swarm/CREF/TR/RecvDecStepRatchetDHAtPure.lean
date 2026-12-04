@@ -32,14 +32,15 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # DH-Ratchet Single-Explanation Receive Step
@@ -147,7 +148,7 @@ theorem noAliceDone_setup (a b : Participant) (w : Bool) :
 private theorem noAliceDone_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
     (r : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32) :
     NoAliceDone (DY.Libsignal.Composed.bobStart b a kh r mh pq sp) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   dsimp only
   repeat' nad_step
   all_goals rfl
@@ -159,7 +160,7 @@ private theorem noAliceDone_messageEncrypt (me : Participant) (si cl pq : Nat) :
 
 private theorem noAliceDone_messageDecrypt (me : Participant) (si mi pq : Nat) (sp : UInt32) :
     NoAliceDone (DY.Libsignal.TripleRatchet.messageDecrypt me si mi pq sp) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   repeat' nad_step
 
 private theorem noAliceDone_messageDecryptSkipped (me : Participant) (si mi k pq : Nat) (sp : UInt32) :
@@ -277,15 +278,15 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
   have hshape : Inv (m.next tr) := by
     change Inv (((DY.Libsignal.Composed.aliceStart a b idH regB bh >>= fun _ => Pure.pure ()).run tr).2.val)
     rw [xrun_bind_unit]
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+    sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
     refine Symbolic.Swarm.COMPOSED.CompPresPQXDH.bind_aliceHandshake_at a b idH regB bh tr
       (Or.inl (by
         have hq := noAliceDone_of_quiet (xquiet_of_fix (xfix_pure ())) tr
-        rwa [Symbolic.DYBridge.DY.Traceful.run_eq_1] at hq))
+        rwa [DY.Traceful.run_eq_1] at hq))
       (Or.inl (by
         have hq := noAliceDone_of_quiet (xquiet_genRand 32) tr
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-          Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1] at hq
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+          DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1] at hq
         exact hq))
       fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ =>
         let hs := Symbolic.Swarm.COMPOSED.CompPresPQXDH.aliceOut tr ikA ikBPk spkPk pqPk opk
@@ -300,17 +301,17 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
             spqr := Spqr.spqrInit hs.keys.pqr spqrA2B }
         Or.inr ⟨hs, dhsA, stA, by
           simp only [DY.Libsignal.TripleRatchet.traceLength,
-            Symbolic.DYBridge.DY.Random.genRand_eq_1,
-            Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-            Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-            Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-            Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-            Symbolic.DYBridge.DY.appendEntry_eq_1,
+            DY.Random.genRand_eq_1,
+            DY.Network.sendMessage_eq_1,
+            DY.ProtocolEvent.logEvent_eq_1,
+            DY.PersistentLocalState.storeLocalState_eq_1,
+            DY.PersistentGlobalState.storeGlobalState_eq_1,
+            DY.appendEntry_eq_1,
             DY.Traceful.run_bind,
             DY.Traceful.run_pure,
             DY.Traceful.run_mk,
-            Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2,
+            DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2,
             Nat.add_assoc]; rfl⟩
   rcases hshape with hno | ⟨hs, dhsA, stA, htr'⟩
   · rw [hno.elim hi hev] at had; cases had
@@ -319,7 +320,7 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
       have hneff := noSessionEffect_aliceStart_short' hanc (Nat.lt_of_not_le hlt35)
       have hmem : i ∈ newIndices tr (m.next tr) := xpl_mem_newIndices hi (xlt_of_getEventAt hev)
       have hn := (hneff i hmem).2.1
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev
+      simp only [DY.Trace.getEventAt_eq_1] at hev
       rcases hat : (((Move.aliceStart a b idH regB bh shown).next tr).at? i :
           Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) with _ | e
       · rw [hat] at hev; cases hev
@@ -365,7 +366,7 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
               exact pqEv_at?_append_other _ _
                 (by simp only [Symbolic.Swarm.CREF.length_append']; try omega) rfl
         · exact (xnone_of_ge (by simp only [Symbolic.Swarm.CREF.length_append']; omega)).2.1
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev; rw [hnone] at hev; cases hev
+      simp only [DY.Trace.getEventAt_eq_1] at hev; rw [hnone] at hev; cases hev
     refine ⟨hi_eq, ?_⟩
     rw [hvis_eq]
     unfold aliceVis
@@ -410,7 +411,7 @@ theorem aliceDone_kyberCoin0_mem_runMoves
     rw [hfst] at hev
     by_cases hlt : i < (runMoves ms₀ tr₀).1.length
     · have hev₀ : (runMoves ms₀ tr₀).1.getEventAt DY.Libsignal.PQXDH.PQXDHEvent i = some ev := by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev ⊢
+        simp only [DY.Trace.getEventAt_eq_1] at hev ⊢
         rwa [← xat?_le_eq (xrun_le m.act (runMoves ms₀ tr₀).1) hlt]
       obtain ⟨t, rfl, hmem⟩ := ih hanc₀ hev₀ had
       exact ⟨t, rfl, hsnd ▸ List.mem_append_left _ hmem⟩
@@ -430,7 +431,7 @@ theorem noAliceDoneFrom_next {m : Move} (hm : NoAliceDone m.act) (tr : ExecTrace
 
 theorem noAliceDoneFrom_setupTrace (r₀ : ProtocolSetup) :
     NoAliceDoneFrom 0 (setupTrace r₀) := by
-  rw [← setupMove_next_nil, ← Symbolic.DYBridge.DY.Trace.length_eq_1]
+  rw [← setupMove_next_nil, ← DY.Trace.length_eq_1]
   exact noAliceDoneFrom_next (noAliceDone_setup r₀.alice r₀.bob r₀.withOpk) DY.Trace.nil
 
 theorem aliceDone_kyberCoin0_mem_runVis
@@ -468,8 +469,8 @@ theorem aliceSlot_sigma_len32_of_explains
   obtain ⟨_, _, _, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, _, _, hevA⟩ := hSlot
   have hev : (runTraceMoves r₀ ms).getEventAt DY.Libsignal.PQXDH.PQXDHEvent (t + 5) =
       some (.AliceDone a b ikA ikB spk pqpk opk ek ct keys) := by
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hevA
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [hevA]
+    rw [DY.Trace.EventLoggedAt_eq_1] at hevA
+    simp only [DY.Trace.getEventAt_eq_1]; rw [hevA]
   obtain ⟨t', ht_eq, hmem⟩ :=
     aliceDone_kyberCoin0_mem_runVis r₀ ms hEx.1.2.1.2.2.1.2.1 hev rfl
   have ht : t' = t := by omega

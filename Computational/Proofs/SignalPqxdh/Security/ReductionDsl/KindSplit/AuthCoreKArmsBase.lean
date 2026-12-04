@@ -33,6 +33,8 @@ set_option linter.unusedSimpArgs false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsBase
 
+open _root_.SignalPqxdh (authMaxMsgLen authMaxWireLen authMaxAdLen)
+
 open _root_.ReductionDsl (Ty Var Expr Comp Env Iface)
 open _root_.SignalPqxdh (Setup)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface B)
@@ -65,7 +67,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (
   iasEphAPk aRecvUnfresh aRecvHonest stUpd ahsfMk
 )
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthAead (
-  cpaSlotSendResTy getDBytes iasAdE iasAeadCtE iasMsgPlainE iasCk1_0E finishCpaC spkHonIdealFromPeerC
+  cpaSlotSendResTy getDBytes iasAdE iasAeadCtE iasMsgPlainE widenMsgW iasCk1_0E finishCpaC spkHonIdealFromPeerC
 )
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   muStTy intPrepTy schedPrepArgsTy schedPrepTy schedArgsTy schedResTy hmRecvDataTy hmResTy hmPreTy
@@ -89,7 +91,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   letV (.snd (.snd (.snd (.snd (v x))))) fun m1 =>
   letV (if opk then .inl (.pair (.fst (v x)) (.fst (.snd (v x))))
     else .inr (.inl (.pair (.fst (v x)) (.fst (.snd (v x)))))) fun sid =>
-  .ite (.not (natEq (bytesLen 32 (v m0)) (bytesLen 32 (v m1)))) (.ret (v noneDone)) <|
+  .ite (.not (natEq (bytesLen authMaxMsgLen (v m0)) (bytesLen authMaxMsgLen (v m1)))) (.ret (v noneDone)) <|
   .ite (eAny K_on (asUsedSendSessions (v st)) fun e => sidEq (v e) (v sid))
     (.ret (v noneDone)) <|
   caseOptV (eFind K_on (asPrincipals (v st)) fun e => natEq (.fst (v e)) (.fst (v x)))
@@ -97,7 +99,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   letV (.snd (v uPair)) fun uE =>
   bindV (findHonestC S K_on st (pkbIkB (v bu))) fun pp =>
   letV (eCaseOpt (v pp) (.bool false) fun p => .not (peCorrupted (.snd (v p)))) fun isFresh =>
-  .ite (.and (.not (v isFresh)) (.not (bytesBeq 32 (v m0) (v m1))))
+  .ite (.and (.not (v isFresh)) (.not (bytesBeq authMaxMsgLen (v m0) (v m1))))
     (.ret (v noneDone)) <|
   letV (.ite (v isFresh) (.ite (asSecb (v st)) (v m1) (v m0)) (v m0)) fun msgPlain =>
   bindV (koskBundleOkC S K_on st bu) fun koskOk =>
@@ -130,7 +132,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   .ite (v isIdealSend)
     (bindV (samplePrim .drKey96) fun drKey =>
      bindV (samplePrim .bytes32) fun rk1 =>
-     bindV (queryPrim (.spqrInitSend 32 32)
+     bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
      caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
      letV (.fst (.snd (v sp))) fun spqrSalt? =>
@@ -141,7 +143,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
      letV (.snd (v p)) fun ck1_1 =>
      bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v spqrSalt?))) fun mks =>
      letV (firstMsgADE (peIkAPk (v uE)) (pkbIkB (v bu)) (v ephAPk) (v pqMsg)) fun ad =>
-     bindV (queryPrim (.aeadEnc 158 32 32)
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen)
        (.pair (v mks) (.pair (v ad) (v msgPlain)))) fun aeadCt =>
      bindV (finishAuthHybridSendC S K_on hst
        (.pair (v sid) (.pair (v uE) (.pair (v pp) (.pair (v isFresh) (.pair (v bu)
@@ -170,14 +172,14 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
      letV (.snd (v rkOut)) fun rootC' =>
      bindV (queryPrim .chainKdfSeed (v ck1_0)) fun mkSeed =>
      bindV (queryPrim .chainKdfNext (v ck1_0)) fun ck1_1 =>
-     bindV (queryPrim (.spqrInitSend 32 32)
+     bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
      caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
      letV (.fst (.snd (v sp))) fun spqrSalt? =>
      letV (.snd (.snd (v sp))) fun pqMsg =>
      bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v spqrSalt?))) fun mks =>
      letV (firstMsgADE (peIkAPk (v uE)) (pkbIkB (v bu)) (v ephAPk) (v pqMsg)) fun ad =>
-     bindV (queryPrim (.aeadEnc 158 32 32)
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen)
        (.pair (v mks) (.pair (v ad) (v msgPlain)))) fun aeadCt =>
      bindV (finishAuthHybridSendC S K_on hst
        (.pair (v sid) (.pair (v uE) (.pair (v pp) (.pair (v isFresh) (.pair (v bu)
@@ -209,7 +211,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
     (caseOptV (parMatchedSess? (v prep))
       (bindV (samplePrim .drKey96) fun drKey =>
        bindV (samplePrim .bytes32) fun rk1 =>
-       bindV (queryPrim (.spqrInitRecv 32 32)
+       bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
          (.pair (.snd (.snd (v drKey))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
        caseOptV (v sp?)
          (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -221,7 +223,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
            .ret (.pair (.fst (v res)) (ahsfUpdSlots (.snd (v res)) (slots := .snd (v ra)))))
       fun s =>
         .ite (parSameEph (v prep))
-          (bindV (queryPrim (.spqrInitRecv 32 32)
+          (bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
               (.pair (.snd (.snd (iasDrKey (v s)))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
            caseOptV (v sp?)
              (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -231,7 +233,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
                  (v rc') (.pair (iasMkSeed (v s)) (iasCk1_1 (v s)))) fun res =>
                .ret (.pair (.fst (v res)) (ahsfUpdSlots (.snd (v res)) (slots := v ss))))
           (bindV (samplePrim .bytes32) fun rk1 =>
-           bindV (queryPrim (.spqrInitRecv 32 32)
+           bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
               (.pair (.snd (.snd (iasDrKey (v s)))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
            caseOptV (v sp?)
              (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -251,7 +253,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
      letV (.snd (v rkOut)) fun rootC' =>
      bindV (queryPrim .chainKdfSeed (v ck1_0)) fun mkSeed =>
      bindV (queryPrim .chainKdfNext (v ck1_0)) fun ck1_1 =>
-     bindV (queryPrim (.spqrInitRecv 32 32)
+     bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
      caseOptV (v sp?)
        (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -260,7 +262,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
          bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mks =>
          letV (firstMsgADE (hdrIkAPk (pkmHdr (v msg))) (peIkAPk (parKEntry (v prep)))
              (pkmEphAPk (v msg)) (pkmPqRatchetMsg (v msg))) fun ad =>
-         bindV (queryPrim (.aeadDec 158 32 32)
+         bindV (queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen)
            (.pair (v mks) (.pair (v ad) (pkmAeadCt (v msg))))) fun pt? =>
          letV (eCaseOpt (v pt?) .none fun pt =>
            .some (.pair (v drKey) (.pair (v rk1) (.pair (v ck1_1)
@@ -287,14 +289,14 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   letV (.snd (.snd (.snd (.snd (v x))))) fun m1 =>
   letV (if opk then .inl (.pair (.fst (v x)) (.fst (.snd (v x))))
     else .inr (.inl (.pair (.fst (v x)) (.fst (.snd (v x)))))) fun sid =>
-  .ite (.not (natEq (bytesLen 32 (v m0)) (bytesLen 32 (v m1)))) (.ret (v noneDone)) <|
+  .ite (.not (natEq (bytesLen authMaxMsgLen (v m0)) (bytesLen authMaxMsgLen (v m1)))) (.ret (v noneDone)) <|
   .ite (eAny K_on (asUsedSendSessions (v st)) fun e => sidEq (v e) (v sid)) (.ret (v noneDone)) <|
   caseOptV (eFind K_on (asPrincipals (v st)) fun e => natEq (.fst (v e)) (.fst (v x)))
     (.ret (v noneDone)) fun uPair =>
   letV (.snd (v uPair)) fun uE =>
   bindV (findHonestC S K_on st (pkbIkB (v bu))) fun pp =>
   letV (eCaseOpt (v pp) (.bool false) fun p => .not (peCorrupted (.snd (v p)))) fun isFresh =>
-  .ite (.and (.not (v isFresh)) (.not (bytesBeq 32 (v m0) (v m1))))
+  .ite (.and (.not (v isFresh)) (.not (bytesBeq authMaxMsgLen (v m0) (v m1))))
     (.ret (v noneDone)) <|
   letV (.ite (v isFresh) (.ite (asSecb (v st)) (v m1) (v m0)) (v m0)) fun msgPlain =>
   bindV (koskBundleOkC S K_on st bu) fun koskOk =>
@@ -327,7 +329,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   .ite (v isIdealSend)
     (bindV (samplePrim .drKey96) fun drKey =>
      bindV (samplePrim .bytes32) fun rk1 =>
-     bindV (queryPrim (.spqrInitSend 32 32)
+     bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
      caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
      letV (.fst (.snd (v sp))) fun spqrSalt? =>
@@ -376,14 +378,14 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
      letV (.snd (v rkOut)) fun rootC' =>
      bindV (queryPrim .chainKdfSeed (v ck1_0)) fun mkSeed =>
      bindV (queryPrim .chainKdfNext (v ck1_0)) fun ck1_1 =>
-     bindV (queryPrim (.spqrInitSend 32 32)
+     bindV (queryPrim (.spqrInitSend 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
      caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
      letV (.fst (.snd (v sp))) fun spqrSalt? =>
      letV (.snd (.snd (v sp))) fun pqMsg =>
      bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v spqrSalt?))) fun mks =>
      letV (firstMsgADE (peIkAPk (v uE)) (pkbIkB (v bu)) (v ephAPk) (v pqMsg)) fun ad =>
-     bindV (queryPrim (.aeadEnc 158 32 32)
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen)
        (.pair (v mks) (.pair (v ad) (v msgPlain)))) fun aeadCt =>
      bindV (finishAuthHybridSendC S K_on hst
        (.pair (v sid) (.pair (v uE) (.pair (v pp) (.pair (v isFresh) (.pair (v bu)
@@ -422,7 +424,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
     (caseOptV (parMatchedSess? (v prep))
       (bindV (samplePrim .drKey96) fun drKey =>
        bindV (samplePrim .bytes32) fun rk1 =>
-       bindV (queryPrim (.spqrInitRecv 32 32)
+       bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
          (.pair (.snd (.snd (v drKey))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
        caseOptV (v sp?)
          (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -436,7 +438,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
              (.fst (v ra)) (v rc'))
       fun s =>
         .ite (parSameEph (v prep))
-          (bindV (queryPrim (.spqrInitRecv 32 32)
+          (bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
               (.pair (.snd (.snd (iasDrKey (v s)))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
            caseOptV (v sp?)
              (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -494,7 +496,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
                     .ret (.inl (.pair (.fst (v res))
                       (mkcMk (v secb) (v idx) (v sentChal) (ahsfUpdSlots (.snd (v res)) (slots := v ss))))))))
           (bindV (samplePrim .bytes32) fun rk1 =>
-           bindV (queryPrim (.spqrInitRecv 32 32)
+           bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
               (.pair (.snd (.snd (iasDrKey (v s)))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
            caseOptV (v sp?)
              (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -515,7 +517,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
      letV (.snd (v rkOut)) fun rootC' =>
      bindV (queryPrim .chainKdfSeed (v ck1_0)) fun mkSeed =>
      bindV (queryPrim .chainKdfNext (v ck1_0)) fun ck1_1 =>
-     bindV (queryPrim (.spqrInitRecv 32 32)
+     bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
        (.pair (.snd (.snd (v drKey))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
      caseOptV (v sp?)
        (bindV (recvFinishTagRunC S K_on fTag .none) fun out =>
@@ -525,7 +527,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
          bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mks =>
          letV (firstMsgADE (hdrIkAPk (pkmHdr (v msg))) (peIkAPk (parKEntry (v prep)))
              (pkmEphAPk (v msg)) (pkmPqRatchetMsg (v msg))) fun ad =>
-         bindV (queryPrim (.aeadDec 158 32 32)
+         bindV (queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen)
            (.pair (v mks) (.pair (v ad) (pkmAeadCt (v msg))))) fun pt? =>
          letV (eCaseOpt (v pt?) .none fun pt =>
            .some (.pair (v drKey) (.pair (v rk1) (.pair (v ck1_1)
@@ -549,14 +551,14 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   letV (.snd (.snd (.snd (.snd (v x))))) fun m1 =>
   letV (if opk then .inl (.pair (.fst (v x)) (.fst (.snd (v x))))
     else .inr (.inl (.pair (.fst (v x)) (.fst (.snd (v x)))))) fun sid =>
-  .ite (.not (natEq (bytesLen 32 (v m0)) (bytesLen 32 (v m1)))) (.ret (v noneDone)) <|
+  .ite (.not (natEq (bytesLen authMaxMsgLen (v m0)) (bytesLen authMaxMsgLen (v m1)))) (.ret (v noneDone)) <|
   .ite (eAny K_on (asUsedSendSessions (v st)) fun e => sidEq (v e) (v sid)) (.ret (v noneDone)) <|
   caseOptV (eFind K_on (asPrincipals (v st)) fun e => natEq (.fst (v e)) (.fst (v x)))
     (.ret (v noneDone)) fun uPair =>
   letV (.snd (v uPair)) fun uE =>
   bindV (findHonestC S K_on st (pkbIkB (v bu))) fun pp =>
   letV (eCaseOpt (v pp) (.bool false) fun p => .not (peCorrupted (.snd (v p)))) fun isFresh =>
-  .ite (.and (.not (v isFresh)) (.not (bytesBeq 32 (v m0) (v m1))))
+  .ite (.and (.not (v isFresh)) (.not (bytesBeq authMaxMsgLen (v m0) (v m1))))
     (.ret (v noneDone)) <|
   bindV (koskBundleOkC S K_on st bu) fun koskOk =>
   .ite (.not (v koskOk)) (.ret (v noneDone)) <|
@@ -609,7 +611,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
        bindV (queryPrim .chainKdfNext (v ck1_0)) fun cn => .ret (.pair (v ms) (v cn)))) fun mkc =>
   letV (.fst (v mkc)) fun mkSeed =>
   letV (.snd (v mkc)) fun ck1_1 =>
-  bindV (queryPrim (.spqrInitSend 32 32) (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
+  bindV (queryPrim (.spqrInitSend 32 authMaxWireLen) (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
   caseOptV (v sp?) (.ret (v noneDone)) fun sp =>
   letV (.fst (.snd (v sp))) fun spqrSalt? =>
   letV (.snd (.snd (v sp))) fun pqMsg =>
@@ -628,13 +630,13 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
             (.pair (v pl) (.pair (v ns) (v fhst))))))
       else id) <|
      bindV (samplePrim .msgKeys80) fun mks =>
-     bindV (queryPrim (.aeadEnc 158 32 32)
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen)
        (.pair (v mks) (.pair (v ad) (v msgPlain)))) fun aeadCt =>
      bindV (finishCpaC fhst (.bool true) (.bool true) (v pl) (v aeadCt)) fun res =>
      .ret (.inl (.pair (.fst (v res)) (.pair (.add (v ns) (.nat 1)) (.snd (v res))))))
     (bindV (.ite (v isIdealSend) (samplePrim .msgKeys80)
         (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v spqrSalt?)))) fun mks =>
-     bindV (queryPrim (.aeadEnc 158 32 32) (.pair (v mks) (.pair (v ad) (v m0)))) fun aeadCt =>
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen) (.pair (v mks) (.pair (v ad) (v m0)))) fun aeadCt =>
      bindV (finishCpaC fhst (.bool false) (v isIdealSend) (v pl) (v aeadCt)) fun res =>
      .ret (.inl (.pair (.fst (v res)) (.pair (v ns) (.snd (v res))))))
 
@@ -742,7 +744,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
     fun mkc =>
   letV (.fst (v mkc)) fun mkSeed =>
   letV (.snd (v mkc)) fun ck1_1 =>
-  bindV (queryPrim (.spqrInitRecv 32 32)
+  bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
       (.pair (.snd (.snd (v drKey))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
   letV (ahsUpd (v hstDec)) fun hstDecV =>
   caseOptV (v sp?)
@@ -772,11 +774,11 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   letV (.pair aNone (ahsfMk (v hstDecV) (v rc') (v cache')) : Expr pqxdhOps _ RSF) fun noneDec =>
   bindV (.ite (v sameMk)
       (.ret (eCaseOpt (v matched?) .none fun s =>
-        .ite (.and (bytesBeq 158 (v ad) (iasAdE (v s)))
-            (bytesBeq 32 (pkmAeadCt (v msg)) (iasAeadCtE (v s))))
-          (.some (iasMsgPlainE (v s))) .none))
+        .ite (.and (bytesBeq 8318 (v ad) (iasAdE (v s)))
+            (bytesBeq authMaxWireLen (pkmAeadCt (v msg)) (iasAeadCtE (v s))))
+          (.some (widenMsgW (iasMsgPlainE (v s)))) .none))
       (.ite (v isUncorr) (.ret .none)
-        (queryPrim (.aeadDec 158 32 32)
+        (queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen)
           (.pair (v mks) (.pair (v ad) (pkmAeadCt (v msg))))))) fun pt? =>
   caseOptV (v pt?) (.ret (v noneDec)) fun pt =>
   bindV (findHonestC S K_on st (hdrIkAPk (v hdr))) fun snd2? =>
@@ -807,14 +809,14 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   letV (.snd (.snd (.snd (.snd (v x))))) fun m1 =>
   letV (if opk then .inl (.pair (.fst (v x)) (.fst (.snd (v x))))
     else .inr (.inl (.pair (.fst (v x)) (.fst (.snd (v x)))))) fun sid =>
-  .ite (.not (natEq (bytesLen 32 (v m0)) (bytesLen 32 (v m1)))) (.ret .none) <|
+  .ite (.not (natEq (bytesLen authMaxMsgLen (v m0)) (bytesLen authMaxMsgLen (v m1)))) (.ret .none) <|
   .ite (eAny K_on (asUsedSendSessions (v st)) fun e => sidEq (v e) (v sid)) (.ret .none) <|
   caseOptV (eFind K_on (asPrincipals (v st)) fun e => natEq (.fst (v e)) (.fst (v x)))
     (.ret .none) fun uPair =>
   letV (.snd (v uPair)) fun uE =>
   bindV (findHonestC S K_on st (pkbIkB (v bu))) fun pp =>
   letV (eCaseOpt (v pp) (.bool false) fun p => .not (peCorrupted (.snd (v p)))) fun isFresh =>
-  .ite (.and (.not (v isFresh)) (.not (bytesBeq 32 (v m0) (v m1)))) (.ret .none) <|
+  .ite (.and (.not (v isFresh)) (.not (bytesBeq authMaxMsgLen (v m0) (v m1)))) (.ret .none) <|
   letV (.ite (v isFresh) (.ite (asSecb (v st)) (v m1) (v m0)) (v m0)) fun msgPlain =>
   bindV (koskBundleOkC S K_on st bu) fun koskOk =>
   .ite (.not (v koskOk)) (.ret .none) <|
@@ -868,7 +870,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
        bindV (queryPrim .chainKdfNext (v ck1_0)) fun cn => .ret (.pair (v ms) (v cn)))) fun mkc =>
   letV (.fst (v mkc)) fun mkSeed =>
   letV (.snd (v mkc)) fun ck1_1 =>
-  bindV (queryPrim (.spqrInitSend 32 32) (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
+  bindV (queryPrim (.spqrInitSend 32 authMaxWireLen) (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
   caseOptV (v sp?) (.ret .none) fun sp =>
   letV (.fst (.snd (v sp))) fun spqrSalt? =>
   letV (.snd (.snd (v sp))) fun pqMsg =>
@@ -948,7 +950,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
     fun mkc =>
   letV (.fst (v mkc)) fun mkSeed =>
   letV (.snd (v mkc)) fun ck1_1 =>
-  bindV (queryPrim (.spqrInitRecv 32 32)
+  bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
       (.pair (.snd (.snd (v drKey))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
   caseOptV (v sp?) (.ret .none) fun sp =>
   .ret (.some (.pair (v isUncorr) (.pair (v matched?) (.pair (v useIdeal) (.pair (v drKey)

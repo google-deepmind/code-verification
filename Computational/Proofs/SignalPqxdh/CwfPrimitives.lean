@@ -152,6 +152,9 @@ scalar clamping, non-zero, and canonical (`< 237`). -/
 @[expose] def clampIdeal32 (bs : Bytes) : Bytes :=
   (fitBytes 32 bs).map clampIdealByte
 
+@[expose] def idealCanon (pk : Bytes) : Bool :=
+  pk.length == 32 && clampIdeal32 pk == pk
+
 @[expose] def reduceCanonIdeal32 (bs : Bytes) : Bytes :=
   if isCanonical32 bs then bs else clampIdeal32 bs
 
@@ -161,6 +164,52 @@ scalar clamping, non-zero, and canonical (`< 237`). -/
 theorem clampIdealByte_idem (b : UInt8) :
     clampIdealByte (clampIdealByte b) = clampIdealByte b := by
   revert b; decide
+
+theorem clampIdealByte_xor_zero_left (b : UInt8) :
+    clampIdealByte (clampIdealByte 0 ^^^ clampIdealByte b) = clampIdealByte b := by
+  revert b; decide
+
+theorem clampIdealByte_mask (x : UInt8) : clampIdealByte x &&& 0x10 = x &&& 0x10 := by
+  revert x; decide
+
+theorem clampIdealByte_eq_iff (x y : UInt8) :
+    clampIdealByte x = clampIdealByte y ↔ x &&& 0x10 = y &&& 0x10 := by
+  constructor
+  · intro h; rw [← clampIdealByte_mask x, ← clampIdealByte_mask y, h]
+  · intro h
+    have h1 : ∀ a : UInt8, clampIdealByte a = (a &&& 0x10) ||| 0x08 := by decide
+    rw [h1 x, h1 y, h]
+
+theorem clampIdealByte_xor_assoc (a b c : UInt8) :
+    clampIdealByte (clampIdealByte a ^^^ clampIdealByte (clampIdealByte b ^^^ clampIdealByte c)) =
+      clampIdealByte (clampIdealByte (clampIdealByte a ^^^ clampIdealByte b) ^^^ clampIdealByte c) := by
+  have hdist : ∀ x y : UInt8, (x ^^^ y) &&& 0x10 = (x &&& 0x10) ^^^ (y &&& 0x10) := by
+    intro x y
+    apply UInt8.toBitVec_inj.1
+    show (x.toBitVec ^^^ y.toBitVec) &&& (0x10 : UInt8).toBitVec =
+      (x.toBitVec &&& (0x10 : UInt8).toBitVec) ^^^ (y.toBitVec &&& (0x10 : UInt8).toBitVec)
+    ext j hj
+    simp only [BitVec.getElem_and, BitVec.getElem_xor]
+    cases x.toBitVec[j] <;> cases y.toBitVec[j] <;> cases (0x10 : UInt8).toBitVec[j] <;> rfl
+  rw [clampIdealByte_eq_iff, hdist, clampIdealByte_mask, clampIdealByte_mask, hdist,
+      clampIdealByte_mask, clampIdealByte_mask, hdist, clampIdealByte_mask, clampIdealByte_mask,
+      hdist, clampIdealByte_mask, clampIdealByte_mask, UInt8.xor_assoc]
+
+theorem clampIdealByte_xor_inj (a x y : UInt8)
+    (h : clampIdealByte (clampIdealByte a ^^^ clampIdealByte x) =
+      clampIdealByte (clampIdealByte a ^^^ clampIdealByte y)) :
+    clampIdealByte x = clampIdealByte y := by
+  have hdist : ∀ u v : UInt8, (u ^^^ v) &&& 0x10 = (u &&& 0x10) ^^^ (v &&& 0x10) := by
+    intro u v
+    apply UInt8.toBitVec_inj.1
+    show (u.toBitVec ^^^ v.toBitVec) &&& (0x10 : UInt8).toBitVec =
+      (u.toBitVec &&& (0x10 : UInt8).toBitVec) ^^^ (v.toBitVec &&& (0x10 : UInt8).toBitVec)
+    ext j hj
+    simp only [BitVec.getElem_and, BitVec.getElem_xor]
+    cases u.toBitVec[j] <;> cases v.toBitVec[j] <;> cases (0x10 : UInt8).toBitVec[j] <;> rfl
+  rw [clampIdealByte_eq_iff, hdist, hdist, clampIdealByte_mask, clampIdealByte_mask,
+      clampIdealByte_mask, UInt8.xor_right_inj] at h
+  exact (clampIdealByte_eq_iff x y).2 h
 
 theorem clampIdealByte_and_7f (b : UInt8) :
     clampIdealByte b &&& 0x7F = clampIdealByte b := by
@@ -184,6 +233,13 @@ theorem clampIdeal32_idem (bs : Bytes) : clampIdeal32 (clampIdeal32 bs) = clampI
   rw [fitBytes_of_length_eq (by simp [fitBytes_length])]
   exact map_clampIdealByte_idem (fitBytes 32 bs)
 
+theorem idealCanon_clampIdeal32 (bs : Bytes) : idealCanon (clampIdeal32 bs) = true := by
+  simp [idealCanon, clampIdeal32_length, clampIdeal32_idem]
+
+theorem idealCanon_spec {pk : Bytes} (h : idealCanon pk = true) :
+    pk.length = 32 ∧ clampIdeal32 pk = pk := by
+  simpa [idealCanon] using h
+
 theorem getD_31_clampIdeal32_and_80 (bs : Bytes) :
     ((clampIdeal32 bs).getD 31 0 &&& 0x80) = 0 := by
   have hlen : (fitBytes 32 bs).length = 32 := fitBytes_length 32 bs
@@ -197,7 +253,7 @@ theorem getD_31_clampIdeal32_and_80 (bs : Bytes) :
   { testPrimitivesBase with
     x25519 := idealX25519
     x25519Base := clampIdeal32
-    isCanonical := isCanonical32
+    isCanonical := idealCanon
     sigPkGen := clampIdeal32
     sigSign := fun sk msg _rand =>
       let r := clampIdeal32 (xorBytes (clampIdeal32 msg) (clampIdeal32 sk))
@@ -207,8 +263,8 @@ theorem getD_31_clampIdeal32_and_80 (bs : Bytes) :
     scalarFromBytesModOrder := clampIdeal32
     scalarFromWide := fun b => clampIdeal32 (b.take 32)
     montToEd := fun u s =>
-      if s == 0 && isCanonical32 u then some (toyEdOfBytes u) else none
-    isTorsionFree := fun pt => isCanonical32 (bytesOfToyEd pt)
+      if s == 0 && idealCanon u then some (toyEdOfBytes u) else none
+    isTorsionFree := fun pt => idealCanon (bytesOfToyEd pt)
     edNeg := fun pt => toyEdOfBytes (clampIdeal32 (bytesOfToyEd pt))
     doubleScalarMulBasepoint := fun _h _a s => toyEdOfBytes (clampIdeal32 s)
     compress := fun pt => clampIdeal32 (bytesOfToyEd pt)
@@ -223,10 +279,9 @@ theorem getD_31_clampIdeal32_and_80 (bs : Bytes) :
     sha512Compress := fun st blk => fitBytes 64 (xorBytes (fitBytes 64 st) (fitBytes 64 blk))
     aesEncBlock := fun k blk => xorBytes (fitBytes 16 k) (fitBytes 16 blk)
     aesDecBlock := fun k blk => xorBytes (fitBytes 16 k) (fitBytes 16 blk)
-    pow8 := reduceCanonIdeal32
+    pow8 := clampIdeal32
     isValidDhTriple := fun x y z =>
-      (clampIdeal32 x == x || clampIdeal32 y == y) &&
-        reduceCanonIdeal32 z == reduceCanonIdeal32 (idealX25519 x y) }
+      clampIdeal32 z == idealX25519 x y }
 
 /-- Ideal roundtrip primitives with composite KDF, AEAD, SHA-512, and XEdDSA fields tied to their
 `Model` reference constructions over `idealLeafPrimitives`. -/
@@ -554,7 +609,7 @@ theorem cwfDh_comm (x y : Bytes) : cwfDh x y = cwfDh y x := by
       if ct.length == kyberCtLen then some (fitBytes 32 (ct.take 32)) else none
     pow8 := cwfP8
     isValidDhTriple := fun x y z =>
-      cwfGood x && cwfGood y && (cwfC x == x || cwfC y == y) && cwfP8 z == cwfP8 (cwfDh x y) }
+      cwfGood x && cwfGood y && cwfP8 z == cwfP8 (cwfDh x y) }
 
 /-- Concrete `CryptoWellFormedPrimitives` witness over `cwfLeafPrimitives`. -/
 @[expose] def cwfPrimitives : Primitives :=
@@ -644,25 +699,110 @@ theorem cwfPrimitives_onCurveKey_iff (pk : Bytes) :
   · intro hg
     exact Or.inr ⟨cwfC pk, cwfC_length pk, by rw [cwfP8_good hg, cwfP8_cwfC, cwfC_idem]⟩
 
+theorem cwfPrimitives_onPrimeSubgroupKey_iff (pk : Bytes) :
+    onPrimeSubgroupKey cwfPrimitives pk ↔ cwfGood pk = true := by
+  unfold onPrimeSubgroupKey
+  rw [cwfPrimitives_onCurveKey_iff]
+  constructor
+  · rintro (hg | ⟨_, hcan⟩)
+    · exact hg
+    · cases h : cwfGood pk
+      · change cwfCanon (cwfP8 pk) = true at hcan
+        rw [cwfP8_bad h] at hcan
+        exact absurd (cwfCanon_spec hcan).2 (cwfC_ne_zero _)
+      · rfl
+  · exact Or.inl
+
+private theorem cwfByte_xor_zero_left (i : Nat) (b : UInt8) :
+    cwfByte i (cwfByte i 0 ^^^ cwfByte i b) = cwfByte i b := by
+  rw [cwfByte_eq_iff, uint8_and_xor, cwfByte_mask, cwfByte_mask]
+  have h0 : ((0 : UInt8) &&& cwfMask i) = 0 := by
+    rcases cwfByte_cases i with ⟨hm, _⟩ | ⟨hm, _⟩ | ⟨hm, _⟩ <;> rw [hm] <;> decide
+  rw [h0]
+  have hz : ∀ x : UInt8, (0 : UInt8) ^^^ x = x := by decide
+  exact hz _
+
+private theorem cwfByte_xor_assoc (i : Nat) (a b c : UInt8) :
+    cwfByte i (cwfByte i a ^^^ cwfByte i (cwfByte i b ^^^ cwfByte i c)) =
+      cwfByte i (cwfByte i (cwfByte i a ^^^ cwfByte i b) ^^^ cwfByte i c) := by
+  rw [cwfByte_eq_iff, uint8_and_xor, cwfByte_mask, cwfByte_mask, uint8_and_xor,
+      cwfByte_mask, cwfByte_mask, uint8_and_xor, cwfByte_mask, cwfByte_mask, uint8_and_xor,
+      cwfByte_mask, cwfByte_mask, UInt8.xor_assoc]
+
+private theorem cwfX25519_zero_left (x : Bytes) :
+    cwfX25519 (List.replicate 32 0) x = cwfC x := by
+  unfold cwfX25519
+  apply bytes32_ext (cwfC_length _) (cwfC_length _)
+  intro i hi
+  have hl : (xorBytes (cwfC (List.replicate 32 0)) (cwfC x)).length = 32 := by simp [cwfC_length]
+  rw [cwfC_getD _ i hi, fitBytes_of_length_eq hl,
+      xorBytes_getD _ _ i (by rw [cwfC_length]; exact hi) (by rw [cwfC_length]; exact hi),
+      cwfC_getD _ i hi, cwfC_getD _ i hi, fitBytes_of_length_eq (by simp)]
+  have h0 : (List.replicate 32 (0 : UInt8)).getD i 0 = 0 := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; exact hi),
+        List.getElem_replicate]; rfl
+  rw [h0, cwfByte_xor_zero_left]
+
+private theorem cwfX25519_assoc (a b c : Bytes) :
+    cwfX25519 a (cwfX25519 b c) = cwfX25519 (cwfX25519 a b) c := by
+  unfold cwfX25519
+  apply bytes32_ext (cwfC_length _) (cwfC_length _)
+  intro i hi
+  have hlen : ∀ u v : Bytes, (xorBytes (cwfC u) (cwfC v)).length = 32 := fun _ _ => by
+    simp [cwfC_length]
+  rw [cwfC_idem, cwfC_idem,
+      cwfC_getD _ i hi, cwfC_getD _ i hi,
+      fitBytes_of_length_eq (hlen _ _), fitBytes_of_length_eq (hlen _ _),
+      xorBytes_getD _ _ i (by rw [cwfC_length]; exact hi) (by rw [cwfC_length]; exact hi),
+      xorBytes_getD _ _ i (by rw [cwfC_length]; exact hi) (by rw [cwfC_length]; exact hi),
+      cwfC_getD _ i hi, cwfC_getD _ i hi, cwfC_getD _ i hi, cwfC_getD _ i hi,
+      fitBytes_of_length_eq (hlen _ _), fitBytes_of_length_eq (hlen _ _),
+      xorBytes_getD _ _ i (by rw [cwfC_length]; exact hi) (by rw [cwfC_length]; exact hi),
+      xorBytes_getD _ _ i (by rw [cwfC_length]; exact hi) (by rw [cwfC_length]; exact hi),
+      cwfC_getD a i hi, cwfC_getD b i hi, cwfC_getD c i hi]
+  exact cwfByte_xor_assoc i _ _ _
+
 theorem cwfPrimitives_isValidDhTriple_ref (X Y Z : Bytes) :
     cwfPrimitives.isValidDhTriple X Y Z = true ↔ isValidDhTripleRef cwfPrimitives X Y Z := by
-  unfold isValidDhTripleRef
-  rw [cwfPrimitives_onCurveKey_iff, cwfPrimitives_onCurveKey_iff]
-  show (cwfGood X && cwfGood Y && (cwfC X == X || cwfC Y == Y) &&
-      cwfP8 Z == cwfP8 (cwfDh X Y)) = true ↔
+  unfold isValidDhTripleRef dhTripleBranch
+  rw [cwfPrimitives_onPrimeSubgroupKey_iff, cwfPrimitives_onPrimeSubgroupKey_iff]
+  show (cwfGood X && cwfGood Y && cwfP8 Z == cwfP8 (cwfDh X Y)) = true ↔
     cwfGood X = true ∧ cwfGood Y = true ∧
-      ((∃ a, X = cwfC a ∧ cwfP8 Z = cwfP8 (cwfX a Y)) ∨
-        (∃ b, Y = cwfC b ∧ cwfP8 Z = cwfP8 (cwfX b X)))
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq]
+      (((∃ a, X = cwfC a ∧ cwfP8 Z = cwfP8 (cwfX a Y)) ∨
+        (∃ a b, a.length = 32 ∧ b.length = 32 ∧
+          cwfX a X = cwfC b ∧ cwfX a (cwfP8 Z) = cwfX b Y)) ∨
+       ((∃ b, Y = cwfC b ∧ cwfP8 Z = cwfP8 (cwfX b X)) ∨
+        (∃ a b, a.length = 32 ∧ b.length = 32 ∧
+          cwfX a Y = cwfC b ∧ cwfX a (cwfP8 Z) = cwfX b X)))
+  simp only [Bool.and_eq_true, beq_iff_eq]
+  have hBr (U V : Bytes) (hgU : cwfGood U = true) (hgV : cwfGood V = true) :
+      ((∃ a, U = cwfC a ∧ cwfP8 Z = cwfP8 (cwfX a V)) ∨
+        (∃ a b, a.length = 32 ∧ b.length = 32 ∧
+          cwfX a U = cwfC b ∧ cwfX a (cwfP8 Z) = cwfX b V)) →
+      cwfP8 Z = cwfP8 (cwfDh U V) := by
+    rintro (⟨a, rfl, hZ⟩ | ⟨a, b, _, _, h1, h2⟩)
+    · rw [cwfDh_cwfC_left]; exact hZ
+    · have h1' : cwfX25519 a U = cwfC b := by simpa [cwfX, hgU] using h1
+      have hdh_eq : cwfX b V = cwfX a (cwfDh U V) := by
+        have hgDh : cwfGood (cwfX25519 U V) = true := cwfGood_cwfC _
+        simp only [cwfX, hgV, cwfDh, hgU, Bool.and_self, ↓reduceIte, hgDh]
+        rw [← cwfX25519_idem_left b V, ← h1', ← cwfX25519_assoc]
+      rw [hdh_eq] at h2
+      have hp := cwfX_inj a (cwfP8 Z) (cwfDh U V) h2
+      rwa [cwfP8_idem] at hp
   constructor
-  · rintro ⟨⟨⟨hgX, hgY⟩, hX | hY⟩, hZ⟩
-    · refine ⟨hgX, hgY, Or.inl ⟨X, hX.symm, ?_⟩⟩
-      rw [← cwfDh_cwfC_left, hX]; exact hZ
-    · refine ⟨hgX, hgY, Or.inr ⟨Y, hY.symm, ?_⟩⟩
-      rw [← cwfDh_cwfC_left, hY, cwfDh_comm]; exact hZ
-  · rintro ⟨hgX, hgY, ⟨a, rfl, hZ⟩ | ⟨b, rfl, hZ⟩⟩
-    · exact ⟨⟨⟨hgX, hgY⟩, Or.inl (cwfC_idem a)⟩, by rw [cwfDh_cwfC_left]; exact hZ⟩
-    · exact ⟨⟨⟨hgX, hgY⟩, Or.inr (cwfC_idem b)⟩, by rw [cwfDh_comm, cwfDh_cwfC_left]; exact hZ⟩
+  · rintro ⟨⟨hgX, hgY⟩, hZ⟩
+    refine ⟨hgX, hgY, Or.inl (Or.inr ⟨List.replicate 32 0, cwfC X, by simp, cwfC_length X, ?_, ?_⟩)⟩
+    · simp only [cwfX, hgX, ↓reduceIte, cwfX25519_zero_left, cwfC_idem]
+    · have hgDh : cwfGood (cwfDh X Y) = true := by
+        simp [cwfDh, hgX, hgY, cwfGood_cwfC, cwfX25519]
+      rw [hZ, cwfP8_good hgDh]
+      simp only [cwfX, cwfGood_cwfC, hgY, ↓reduceIte, cwfX25519_zero_left, cwfC_idem]
+      simp only [cwfDh, hgX, hgY, Bool.and_self, ↓reduceIte, cwfX25519_idem_left]
+      unfold cwfX25519; rw [cwfC_idem]
+  · rintro ⟨hgX, hgY, hL | hR⟩
+    · exact ⟨⟨hgX, hgY⟩, hBr X Y hgX hgY hL⟩
+    · exact ⟨⟨hgX, hgY⟩, by rw [cwfDh_comm]; exact hBr Y X hgY hgX hR⟩
 
 theorem cwfPrimitives_wellFormed : WellFormedPrimitives cwfPrimitives where
   isValidDhTriple_eq_ref := cwfPrimitives_isValidDhTriple_ref
@@ -686,20 +826,16 @@ theorem cwfPrimitives_wellFormed : WellFormedPrimitives cwfPrimitives where
   ddh_consistent := by
     intro a b z
     show (cwfGood (cwfC a) && cwfGood (cwfC b) &&
-        (cwfC (cwfC a) == cwfC a || cwfC (cwfC b) == cwfC b) &&
         cwfP8 z == cwfP8 (cwfDh (cwfC a) (cwfC b))) = true ↔
       cwfP8 z = cwfP8 (cwfX a (cwfC b))
-    simp only [cwfGood_cwfC, cwfC_idem, cwfDh_cwfC_left, beq_self_eq_true, Bool.true_or,
-      Bool.true_and, beq_iff_eq]
+    simp only [cwfGood_cwfC, cwfDh_cwfC_left, Bool.true_and, beq_iff_eq]
   ddh_consistent_left := by
     intro a pk z hon
     have hg : cwfGood pk = true := (cwfPrimitives_onCurveKey_iff pk).mp hon
     show (cwfGood (cwfC a) && cwfGood pk &&
-        (cwfC (cwfC a) == cwfC a || cwfC pk == pk) &&
         cwfP8 z == cwfP8 (cwfDh (cwfC a) pk)) = true ↔
       cwfP8 z = cwfP8 (cwfX a pk)
-    simp only [cwfGood_cwfC, hg, cwfC_idem, cwfDh_cwfC_left, beq_self_eq_true, Bool.true_or,
-      Bool.true_and, beq_iff_eq]
+    simp only [cwfGood_cwfC, hg, cwfDh_cwfC_left, Bool.true_and, beq_iff_eq]
   x25519_congr_of_base_eq := by
     intro a1 a2 pk _ _ _ h
     change cwfC a1 = cwfC a2 at h
@@ -708,11 +844,9 @@ theorem cwfPrimitives_wellFormed : WellFormedPrimitives cwfPrimitives where
     rw [h]
   ddh_symm := by
     intro pk1 pk2 z
-    show (cwfGood pk1 && cwfGood pk2 && (cwfC pk1 == pk1 || cwfC pk2 == pk2) &&
-        cwfP8 z == cwfP8 (cwfDh pk1 pk2)) =
-      (cwfGood pk2 && cwfGood pk1 && (cwfC pk2 == pk2 || cwfC pk1 == pk1) &&
-        cwfP8 z == cwfP8 (cwfDh pk2 pk1))
-    rw [Bool.and_comm (cwfGood pk1) (cwfGood pk2), Bool.or_comm, cwfDh_comm]
+    show (cwfGood pk1 && cwfGood pk2 && cwfP8 z == cwfP8 (cwfDh pk1 pk2)) =
+      (cwfGood pk2 && cwfGood pk1 && cwfP8 z == cwfP8 (cwfDh pk2 pk1))
+    rw [Bool.and_comm (cwfGood pk1) (cwfGood pk2), cwfDh_comm]
   x25519_pow8_congr := fun a pk1 pk2 _ _ h => cwfX_pow8_congr a pk1 pk2 h
   canon_pow8_inj := by
     intro pk1 pk2 h1 h2 hpow

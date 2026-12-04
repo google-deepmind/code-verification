@@ -14,7 +14,7 @@ import Computational.Proofs.E2E.ComposedKeyIndHop
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.Theorem8And12Statements
 import VCVio.EvalDist.Monad.Basic
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore
 
 /-!
 # State-field independence lemmas for `bhKindRed`

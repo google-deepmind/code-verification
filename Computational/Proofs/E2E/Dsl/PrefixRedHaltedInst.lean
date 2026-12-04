@@ -327,7 +327,7 @@ theorem kiStep_preserves {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : T
     have hMirSt : DrvQueryBounded qKiDone qStartDone { σ with st := st' } :=
       ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
        hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
-       hInv.mirror.instMeta_le, hInv.mirror.revSpks_le⟩
+       hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
     have hMir' : DrvQueryBounded (qKiDone + 1) qStartDone (bhE2EMirror { σ with st := st' } kq kr) :=
       DrvMirrorBounded.mirror hMirSt kq kr
     have hInstsEq : (bhE2EMirror { σ with st := st' } kq kr).insts = σ.insts := by

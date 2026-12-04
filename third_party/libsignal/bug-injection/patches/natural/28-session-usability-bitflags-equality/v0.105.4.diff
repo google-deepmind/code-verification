@@ -1,0 +1,29 @@
+diff --git a/rust/protocol/src/state/session.rs b/rust/protocol/src/state/session.rs
+index 4dd08da..1185e3d 100644
+--- a/rust/protocol/src/state/session.rs
++++ b/rust/protocol/src/state/session.rs
+@@ -267,7 +267,7 @@ impl SessionState {
+         if self.session.sender_chain.is_none() {
+             return Ok(false);
+         }
+-        if requirements.contains(SessionUsabilityRequirements::NotStale) {
++        if requirements == SessionUsabilityRequirements::NotStale {
+             if let Some(pending_pre_key) = &self.session.pending_pre_key {
+                 let creation_timestamp =
+                     SystemTime::UNIX_EPOCH + Duration::from_secs(pending_pre_key.timestamp);
+@@ -277,13 +277,13 @@ impl SessionState {
+             }
+         }
+         #[allow(clippy::collapsible_if)]
+-        if requirements.contains(SessionUsabilityRequirements::EstablishedWithPqxdh) {
++        if requirements == SessionUsabilityRequirements::EstablishedWithPqxdh {
+             if self.session_version()? <= CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION.into() {
+                 return Ok(false);
+             }
+         }
+         #[allow(clippy::collapsible_if)]
+-        if requirements.contains(SessionUsabilityRequirements::Spqr) {
++        if requirements == SessionUsabilityRequirements::Spqr {
+             if self.pq_ratchet_state().is_empty() {
+                 return Ok(false);
+             }

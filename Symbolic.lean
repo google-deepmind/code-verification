@@ -21,8 +21,12 @@ public import Symbolic.Tests.HwAttackerKnowsNonVacuity
 public import Symbolic.Tests.RejKeyNonDerivability
 -- Composed protocol model and security (`PQXDH ∘ SPQR ∘ Triple Ratchet`)
 public import Symbolic.Theorems.ModelSecurity
+public import Symbolic.Theorems.RefinementPreservation
 public import Symbolic.Specifications.Security.Binary
-public import Symbolic.Proofs.Refinement.Composed.Cli.Transfer
+public import Symbolic.Proofs.Keygen.HonestBundleDrop
+public import Symbolic.Proofs.Keygen.RefinementKeygen
+public import Symbolic.Proofs.Refinement.Composed.Cli.ElfRealGuardBridge
+public import Symbolic.Proofs.Refinement.Composed.Cli.PksmParseEquiv
 public import Symbolic.Proofs.Tests.Refinement.Cli.ExternWitness
 public import Symbolic.Proofs.Tests.Refinement.Cli.Cheval26WeakState
 public import Symbolic.Proofs.Tests.Refinement.Cli.StmtAuditSym
@@ -31,16 +35,21 @@ public import Symbolic.Proofs.Tests.Refinement.Cli.SDetGuard
 public import Symbolic.Proofs.Tests.Refinement.Cli.SetupInitDirsGuard
 public import Symbolic.Proofs.Tests.Refinement.Cli.RecvWhisperNonVacuity
 public import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds
+public import Symbolic.Proofs.Swarm.SharedHelpers
+public import Symbolic.Proofs.Swarm.SharedLowHelpers
+public import Symbolic.Proofs.Swarm.SharedTactics
+public import Symbolic.Proofs.Swarm.UA.BI.G.RecvStep
+public import Symbolic.Proofs.Swarm.UA.BI.G.SendTransfer
+public import Symbolic.Proofs.Swarm.UA.BI.G.SendW
+public import Symbolic.Proofs.Swarm.UA.BI.G.SlotInitTransfer
+public import Symbolic.Proofs.Swarm.UA.BI.G.SlotRpkNOHelpers
+public import Symbolic.Proofs.Swarm.UA.BI.G.SlotRpkPromAux
+public import Symbolic.Proofs.Swarm.UA.BI.G.StepsStateFaithful
 public import Symbolic.Proofs.Swarm.WIT.RealX25519Laws
 public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.MlKemExternWitness
 public import Symbolic.Proofs.SpecLemmas.Refinement.Composed.Steps
--- Parametric CLI refinement and security (`CliElfLib` builds the `cliElfBytes` instantiations)
-public import Symbolic.Theorems.RefinementPreservation
-public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.AsmLevelSecurity
-public import Symbolic.Proofs.Refinement.Composed.Cli.ElfToModelV2BridgeF3Placed
-public import Symbolic.Proofs.Refinement.Composed.Cli.ElfToModelV2PlainBridge
-public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.ProgressElfPlacedG
-public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.ProgressElfPlainPlaced
+-- Parametric CLI refinement (`CliElfLib` builds the `cliElfBytes` instantiations)
+public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.ElfRefinementBridge
 
 /-!
 # Symbolic Library Umbrella

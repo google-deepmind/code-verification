@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed  -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
 public import Computational.Specifications.Assumptions.KeyInd1KeyReal
-public import Computational.Specifications.Reductions.ReductionDsl.Samplers
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
 
 /-!
@@ -103,11 +103,36 @@ inductive E2ESort where
   | .ghostSt, g => ghostStBlocks g
   | .binSt, bs => binStBlocks bs
 
+/-- Honest I/O size of an `E2ESort` value in 256-bit words (mirrors `ReductionDsl.AtomicSort.io`). -/
+@[expose] def E2ESort.io (ℓ : ℕ) : (s : E2ESort) → s.den ℓ → ℕ
+  | .pbytes _, x => (x.length + 31) / 32 + 1
+  | .bytes _, x => (x.length + 31) / 32 + 1
+  | .pu32, _ | .u8, _ | .u32, _ | .u64, _ | .bv128, _ | .bv256, _ => 1
+  | .plain, _ => ℓ / 32 + 1
+  | .bv512, _ | .pk, _ | .idKey, _ => 2
+  | .fin _, k => bits k.val / 256 + 1
+  | .ghostSt, g => ReductionDsl.ghostStIo g
+  | .binSt, bs => ReductionDsl.binStIo bs
+
+/-- Static cap on `E2ESort.io` for values with `E2ESort.blocks ≤ W` (mirrors
+`ReductionDsl.AtomicSort.ioCap`). -/
+@[expose] def E2ESort.ioCap : E2ESort → ℕ → ℕ
+  | .pbytes w, W => (w * W + 31) / 32 + 1
+  | .bytes w, W => (w * W + 31) / 32 + 1
+  | .pu32, _ | .u8, _ | .u32, _ | .u64, _ | .bv128, _ | .bv256, _ => 1
+  | .plain, W => W + 1
+  | .bv512, _ | .pk, _ | .idKey, _ => 2
+  | .fin _, W => W / 256 + 1
+  | .ghostSt, W => 64 * (W + 1) ^ 3
+  | .binSt, W => 8 * (W + 1) ^ 2
+
 /-- Shared E2E `ReductionDsl` signature at plaintext byte length `ℓ`. -/
 @[expose, reducible] def e2eSig (ℓ : ℕ) : Sig where
   Base := E2ESort
   den := E2ESort.den ℓ
   sz := E2ESort.blocks ℓ
+  io := E2ESort.io ℓ
+  ioCap := E2ESort.ioCap
 
 section TyAbbrevs
 
@@ -919,13 +944,13 @@ inductive E2EPureOp where
   | .pbytesCons _ w | .pbytesTake w | .pbytesDrop w => w + 1
   | .pbytesWiden w d => w + d
   | .pbytesTakeK w k => w + k
-  | .pbytesLen w => bits w + 1
+  | .pbytesLen w => (w + 31) / 32 + bits w + 1
   | .bytesLit w v => w + v.length
   | .bytesCat m n | .bytesEq m n | .bytesLtOp m n => m + n
   | .bytesCons _ w | .bytesTake w | .bytesDrop w => w + 1
   | .bytesWiden w d => w + d
   | .bytesTakeK w k => w + k
-  | .bytesLen w => bits w + 1
+  | .bytesLen w => (w + 31) / 32 + bits w + 1
   | .pbytesToBytes w | .bytesToPbytes w => w
   | .pu32Lit _ | .pu32OfNat | .pu32Eq | .pu32ToU32 | .u32ToPu32 => 1
   | .pu32ToNat | .u32ToNat => 32
@@ -1461,7 +1486,8 @@ export Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables (
 end CryptoVerification.E2E.Costed
 namespace CryptoVerification.E2E.Costed.E2ESort
 export Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2ESort (
-  binSt blocks bv128 bv256 bv512 bytes den fin ghostSt idKey pbytes pk plain pu32 u32 u64 u8
+  binSt blocks bv128 bv256 bv512 bytes den fin ghostSt idKey io ioCap pbytes pk plain pu32 u32 u64
+  u8
 )
 end CryptoVerification.E2E.Costed.E2ESort
 namespace CryptoVerification.E2E.Costed.E2EUnifBase

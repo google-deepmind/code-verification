@@ -192,15 +192,23 @@ private def existsBytesOfLen : Nat → (List UInt8 → Bool) → Bool
 private def onCurveKeyModelB (P₀ : SignalPqxdh.Primitives) (pk : List UInt8) : Bool :=
   P₀.isCanonical pk || existsBytesOfLen 32 (fun e => P₀.pow8 pk == P₀.pow8 (P₀.x25519Base e))
 
+private def onPrimeSubgroupKeyModelB (P₀ : SignalPqxdh.Primitives) (pk : List UInt8) : Bool :=
+  onCurveKeyModelB P₀ pk || (pk.length == 32 && P₀.isCanonical (P₀.pow8 pk))
+
+private def dhTripleBranchModelB (P₀ : SignalPqxdh.Primitives) (U V Z : List UInt8) : Bool :=
+  existsBytesOfLen 32 (fun a => U == P₀.x25519Base a && P₀.pow8 Z == P₀.pow8 (P₀.x25519 a V)) ||
+  existsBytesOfLen 32 (fun a =>
+    existsBytesOfLen 32 (fun b =>
+      P₀.x25519 a U == P₀.x25519Base b && P₀.x25519 a (P₀.pow8 Z) == P₀.x25519 b V))
+
 /-- Constructive finite-domain decision procedure for `isValidDhTripleRef (modelPrims X₀ W₀)`.
 Enumerates up to `256 ^ 32` 32-byte candidate scalars, so while computable, running it in practice
 (e.g. `#eval X255.isValidDhTriple [] [] []`) will not finish unless an early check short-circuits. -/
 def isValidDhTripleModelB (X₀ : UnreachedPqxdhPrimitives) (W₀ : PEParams)
     (A B Z : List UInt8) : Bool :=
   let P₀ := modelPrims X₀ W₀
-  onCurveKeyModelB P₀ A && onCurveKeyModelB P₀ B &&
-    (existsBytesOfLen 32 (fun a => A == P₀.x25519Base a && P₀.pow8 Z == P₀.pow8 (P₀.x25519 a B)) ||
-     existsBytesOfLen 32 (fun b => B == P₀.x25519Base b && P₀.pow8 Z == P₀.pow8 (P₀.x25519 b A)))
+  onPrimeSubgroupKeyModelB P₀ A && onPrimeSubgroupKeyModelB P₀ B &&
+    (dhTripleBranchModelB P₀ A B Z || dhTripleBranchModelB P₀ B A Z)
 
 /-- `X255_pre` with `isValidDhTriple` set to the constructive `256 ^ 32`-scalar search
 `isValidDhTripleModelB` (computable, though infeasible to evaluate exhaustively in practice). -/
@@ -251,10 +259,14 @@ theorem isValidDhTripleModelB_eq_ref (X₀ : UnreachedPqxdhPrimitives) (W₀ : P
     isValidDhTripleModelB X₀ W₀ A B Z = true ↔
       isValidDhTripleRef (modelPrims X₀ W₀) A B Z := by
   let P₀ := modelPrims X₀ W₀
-  have hOn (pk : List UInt8) : onCurveKeyModelB P₀ pk = true ↔ SignalPqxdh.onCurveKey P₀ pk := by
+  have hOnCurve (pk : List UInt8) : onCurveKeyModelB P₀ pk = true ↔ SignalPqxdh.onCurveKey P₀ pk := by
     unfold onCurveKeyModelB SignalPqxdh.onCurveKey
     simp only [Bool.or_eq_true, existsBytesOfLen_iff, beq_iff_eq]
-  have hBr (U V : List UInt8) :
+  have hOn (pk : List UInt8) :
+      onPrimeSubgroupKeyModelB P₀ pk = true ↔ SignalPqxdh.onPrimeSubgroupKey P₀ pk := by
+    unfold onPrimeSubgroupKeyModelB SignalPqxdh.onPrimeSubgroupKey
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, hOnCurve]
+  have hBr1 (U V : List UInt8) :
       existsBytesOfLen 32 (fun a => U == P₀.x25519Base a && P₀.pow8 Z == P₀.pow8 (P₀.x25519 a V)) =
           true ↔
         ∃ a, U = P₀.x25519Base a ∧ P₀.pow8 Z = P₀.pow8 (P₀.x25519 a V) := by
@@ -266,6 +278,20 @@ theorem isValidDhTripleModelB_eq_ref (X₀ : UnreachedPqxdhPrimitives) (W₀ : P
       rwa [u8Vec_32_vecU8_u8Vec]
     · dsimp only [P₀, modelPrims, blockLevelPrims] at h2 ⊢
       rwa [u8Vec_32_vecU8_u8Vec]
+  have hBr2 (U V : List UInt8) :
+      existsBytesOfLen 32 (fun a =>
+        existsBytesOfLen 32 (fun b =>
+          P₀.x25519 a U == P₀.x25519Base b && P₀.x25519 a (P₀.pow8 Z) == P₀.x25519 b V)) =
+          true ↔
+        ∃ a b, a.length = 32 ∧ b.length = 32 ∧
+          P₀.x25519 a U = P₀.x25519Base b ∧ P₀.x25519 a (P₀.pow8 Z) = P₀.x25519 b V := by
+    simp only [existsBytesOfLen_iff, Bool.and_eq_true, beq_iff_eq]
+    exact ⟨fun ⟨a, ha, b, hb, h1, h2⟩ => ⟨a, b, ha, hb, h1, h2⟩,
+      fun ⟨a, b, ha, hb, h1, h2⟩ => ⟨a, ha, b, hb, h1, h2⟩⟩
+  have hBr (U V : List UInt8) :
+      dhTripleBranchModelB P₀ U V Z = true ↔ SignalPqxdh.dhTripleBranch P₀ U V Z := by
+    unfold dhTripleBranchModelB SignalPqxdh.dhTripleBranch
+    simp only [Bool.or_eq_true, hBr1, hBr2]
   unfold isValidDhTripleModelB isValidDhTripleRef
   simp only [Bool.and_eq_true, Bool.or_eq_true, and_assoc]
   exact ⟨fun ⟨hA, hB, hAB⟩ => ⟨(hOn A).mp hA, (hOn B).mp hB,
@@ -1411,6 +1437,68 @@ theorem modelPrims_X255_cryptoAssumptions : ModelPrimsCryptoAssumptions X255 W25
       if_true_eq hg, if_true_eq hg, hQ,
       dh255_of_liftCanon hP, dh255_of_liftCanon hP,
       clampedScalarZMod_kOfBytes, clampedScalarZMod_kOfBytes, hu_P]
+  x25519_dh_assoc := fun a b a0 pk _ _ _ hcan h1 => by
+    obtain ⟨hg, Q, hpk_eq, his⟩ := modelPrims_X255_isCanonical_spec hcan
+    obtain ⟨P, hP⟩ := Option.isSome_iff_exists.mp his
+    rcases liftCanon255_some_props hP with ⟨_, honP, hneP, hLP, _⟩
+    have hpk : pk.length = 32 := (good255_spec.mp hg).1
+    have hdec : ∀ q : BitVec 255,
+        (HKDF.bytesToKey32 (ofU8 (toU8 (encPt255 q)))).truncate 255 = q := fun q => by
+      rw [ofU8_toU8, encPt255, bytesToKey32_keyToBytes32, zeroExtend_truncate_255]
+    have hQ : (HKDF.bytesToKey32 (ofU8 pk)).truncate 255 = Q := by rw [hpk_eq, hdec]
+    have hbase_len : ((modelPrims X255 W255).x25519Base a0).length = 32 := by
+      rw [modelPrims_X255_x25519Base, toU8_length, encPt255_length]
+    rw [modelPrims_X255_x25519 a _ hbase_len, modelPrims_X255_x25519Base,
+        modelPrims_X255_x25519Base, if_true_eq (good255_toU8_encPt255 _), hdec] at h1
+    have hdh_eq : dh255.dh (kOfBytes a) (dh255.dh (kOfBytes a0) dh255.base) =
+        dh255.dh (kOfBytes b) dh255.base := by
+      apply encPt255_inj
+      have ht := congrArg ofU8 h1
+      rwa [ofU8_toU8, ofU8_toU8] at ht
+    rw [dh255_dh_dh_of_liftCanon (kOfBytes a) (kOfBytes a0) liftCanon255_base,
+        dh255_of_liftCanon liftCanon255_base,
+        clampedScalarZMod_kOfBytes, clampedScalarZMod_kOfBytes,
+        clampedScalarZMod_kOfBytes] at hdh_eq
+    have hu_base : edToMontU (edNatSmul (clampedScalarZMod a * clampedScalarZMod a0).val edBasepoint) =
+        edToMontU (edNatSmul (clampedScalarZMod b).val edBasepoint) :=
+      bitVec255_ofNat_inj
+        (lt_trans (edToMontU_lt _) p25519_lt_two_pow_255)
+        (lt_trans (edToMontU_lt _) p25519_lt_two_pow_255)
+        hdh_eq
+    have hb_L : edNatSmul edOrderL edBasepoint = edZero := by
+      rw [← edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 edOnCurve_edBasepoint]
+      exact edSmul_edOrderL_edBasepoint
+    have hprod_ne : clampedScalarZMod a * clampedScalarZMod a0 ≠ 0 :=
+      mul_ne_zero (clampedScalarZMod_ne_zero a) (clampedScalarZMod_ne_zero a0)
+    have hpm := (edToMontU_edNatSmul_eq_iff edOnCurve_edBasepoint edBasepoint_ne_edZero hb_L
+      hprod_ne (clampedScalarZMod_ne_zero b)).mp hu_base
+    have hu_P : edToMontU (edNatSmul (clampedScalarZMod a * clampedScalarZMod a0).val P) =
+        edToMontU (edNatSmul (clampedScalarZMod b).val P) :=
+      (edToMontU_edNatSmul_eq_iff honP hneP hLP hprod_ne (clampedScalarZMod_ne_zero b)).mpr hpm
+    have hx0_len : ((modelPrims X255 W255).x25519 a0 pk).length = 32 := by
+      rw [modelPrims_X255_x25519 a0 pk hpk, if_true_eq hg, toU8_length, encPt255_length]
+    rw [modelPrims_X255_x25519 a _ hx0_len, modelPrims_X255_x25519 a0 pk hpk,
+        modelPrims_X255_x25519 b pk hpk]
+    simp only [hg, ↓reduceIte, good255_toU8_encPt255, hdec, hQ]
+    rw [dh255_dh_dh_of_liftCanon (kOfBytes a) (kOfBytes a0) hP, dh255_of_liftCanon hP,
+        clampedScalarZMod_kOfBytes, clampedScalarZMod_kOfBytes, clampedScalarZMod_kOfBytes, hu_P]
+  x25519_action_comm := fun a b pk _ _ hcan => by
+    obtain ⟨hg, Q, hpk_eq, his⟩ := modelPrims_X255_isCanonical_spec hcan
+    obtain ⟨P, hP⟩ := Option.isSome_iff_exists.mp his
+    have hpk : pk.length = 32 := (good255_spec.mp hg).1
+    have hdec : ∀ q : BitVec 255,
+        (HKDF.bytesToKey32 (ofU8 (toU8 (encPt255 q)))).truncate 255 = q := fun q => by
+      rw [ofU8_toU8, encPt255, bytesToKey32_keyToBytes32, zeroExtend_truncate_255]
+    have hQ : (HKDF.bytesToKey32 (ofU8 pk)).truncate 255 = Q := by rw [hpk_eq, hdec]
+    have hxb_len : ((modelPrims X255 W255).x25519 b pk).length = 32 := by
+      rw [modelPrims_X255_x25519 b pk hpk, if_true_eq hg, toU8_length, encPt255_length]
+    have hxa_len : ((modelPrims X255 W255).x25519 a pk).length = 32 := by
+      rw [modelPrims_X255_x25519 a pk hpk, if_true_eq hg, toU8_length, encPt255_length]
+    rw [modelPrims_X255_x25519 a _ hxb_len, modelPrims_X255_x25519 b pk hpk,
+        modelPrims_X255_x25519 b _ hxa_len, modelPrims_X255_x25519 a pk hpk]
+    simp only [hg, ↓reduceIte, good255_toU8_encPt255, hdec, hQ]
+    rw [dh255_dh_dh_of_liftCanon (kOfBytes a) (kOfBytes b) hP,
+        dh255_dh_dh_of_liftCanon (kOfBytes b) (kOfBytes a) hP, mul_comm]
   canon_pow8_inj := fun pk1 pk2 h1 h2 hpow => by
     have hg1 := (modelPrims_X255_isCanonical_spec h1).1
     have hg2 := (modelPrims_X255_isCanonical_spec h2).1

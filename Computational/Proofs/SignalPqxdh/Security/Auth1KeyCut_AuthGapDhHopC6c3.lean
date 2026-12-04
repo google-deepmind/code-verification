@@ -344,7 +344,9 @@ theorem authRecvOriginInv_of_recvOPK1Key {S : Setup} (P : Primitives)
         List.Sublist.refl _, List.Sublist.refl _⟩,
         List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
     exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub rfl
-      (fun _ hx => hx) (List.sublist_cons_self _ _) (List.Sublist.refl _)
+      (fun _ hx => hx)
+      (by dsimp only [wrapAuthAdvLatchedRecv]; split_ifs <;> simp)
+      (List.Sublist.refl _)
   | some pre =>
     rcases pre with ⟨kEntry, bEntry, oEntry, usedTriples', ss⟩
     rw [hPre] at hy3; dsimp only at hy3
@@ -363,7 +365,9 @@ theorem authRecvOriginInv_of_recvOPK1Key {S : Setup} (P : Primitives)
           List.Sublist.refl _, List.Sublist.refl _⟩,
           List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩
       exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub rfl
-        (fun _ hx => hx) (List.sublist_cons_self _ _) (List.Sublist.refl _)
+        (fun _ hx => hx)
+        (by dsimp only [finishLatchedRecvOPK, wrapAuthAdvLatchedRecv]; split_ifs <;> simp)
+        (List.Sublist.refl _)
     | some r =>
       rcases r with ⟨dk, rk1, ck1_1, pt, roCache', rootRoCache'⟩
       have hUtSub :=
@@ -407,7 +411,9 @@ theorem authRecvOriginInv_of_recvNoOPK1Key {S : Setup} (P : Primitives)
         List.Sublist.refl _, List.Sublist.refl _⟩,
         List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
     exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub rfl
-      (fun _ hx => hx) (List.sublist_cons_self _ _) (List.Sublist.refl _)
+      (fun _ hx => hx)
+      (by dsimp only [wrapAuthAdvLatchedRecv]; split_ifs <;> simp)
+      (List.Sublist.refl _)
   | some pre =>
     rcases pre with ⟨kEntry, bEntry, usedTriples', ss⟩
     rw [hPre] at hy3; dsimp only at hy3
@@ -426,7 +432,9 @@ theorem authRecvOriginInv_of_recvNoOPK1Key {S : Setup} (P : Primitives)
           List.Sublist.refl _, List.Sublist.refl _⟩,
           List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩
       exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub rfl
-        (fun _ hx => hx) (List.sublist_cons_self _ _) (List.Sublist.refl _)
+        (fun _ hx => hx)
+        (by dsimp only [finishLatchedRecvNoOPK, wrapAuthAdvLatchedRecv]; split_ifs <;> simp)
+        (List.Sublist.refl _)
     | some r =>
       rcases r with ⟨dk, rk1, ck1_1, pt, roCache', rootRoCache'⟩
       have hUtSub :=

@@ -19,12 +19,11 @@ The repository is organized as layered standalone Lake packages:
 - `ProofLib/lakefile.toml` (`prooflib`, requires `arm64`): untrusted verification tactics,
   symbolic execution, separation logic (`ProofLib`), and ProofLib tactic/linter regression tests
   (`ProofLib.Testing`).
-- `Arm64/Testing/lakefile.lean` (`arm64-testing`, requires `arm64` and `prooflib`): standalone
+- `Arm64/Testing/lakefile.toml` (`arm64-testing`, requires `arm64` and `prooflib`): standalone
   ISA/loader/syscall conformance & regression tests, guided tours (`Arm64Testing`), and test
   executables (`unit_tests`, `diff_eval`, `elf_eval`, `placed_eval`, `elf_run`).
 - `VerifiedLibraries/lakefile.lean` (`verified-libraries`, requires `prooflib`): reusable
-  verified C/Rust runtime foundations (`Mallocng`, `Musl`, `RustStd`, `SwissTable`) and shared
-  mathematical specifications (`VerifiedLibraries.Common.Spec.Curve25519`).
+  verified C/Rust runtime foundations (`Mallocng`, `Musl`, `MuslRust`, `RustStd`, `FrcCli`).
 - `Equivalence/lakefile.toml` (`equivalence`, requires `prooflib`): program-equivalence theory
   over placed ARM64 code (`Equivalence.Spec.*` trusted vocabulary, `Equivalence.Proofs.*`
   untrusted lemmas); not required by this root package.
@@ -79,20 +78,36 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
   let rootIr := dir / ".lake" / "build" / "ir"
   for ext in #["olean", "olean.hash", "ilean", "ilean.hash", "trace"] do
     removeFileIfExists ((rootLibLean / "Arm64").withExtension ext)
+    removeFileIfExists ((rootLibLean / "Arm64" / "Legacy").withExtension ext)
+    removeFileIfExists ((rootLibLean / "Specs").withExtension ext)
+    removeFileIfExists ((rootLibLean / "Specs" / "Codec").withExtension ext)
     removeFileIfExists ((rootLibLean / "ProofLib").withExtension ext)
+    removeFileIfExists ((rootLibLean / "Iris").withExtension ext)
     removeFileIfExists ((rootLibLean / "Arm64" / "Testing").withExtension ext)
     removeFileIfExists ((rootLibLean / "VerifiedLibraries").withExtension ext)
   for ext in #["c", "setup.json"] do
     removeFileIfExists ((rootIr / "Arm64").withExtension ext)
+    removeFileIfExists ((rootIr / "Arm64" / "Legacy").withExtension ext)
+    removeFileIfExists ((rootIr / "Specs").withExtension ext)
+    removeFileIfExists ((rootIr / "Specs" / "Codec").withExtension ext)
     removeFileIfExists ((rootIr / "ProofLib").withExtension ext)
+    removeFileIfExists ((rootIr / "Iris").withExtension ext)
     removeFileIfExists ((rootIr / "Arm64" / "Testing").withExtension ext)
     removeFileIfExists ((rootIr / "VerifiedLibraries").withExtension ext)
   removeDirAllIfExists (rootLibLean / "Arm64" / "Trusted")
   removeDirAllIfExists (rootIr / "Arm64" / "Trusted")
+  removeDirAllIfExists (rootLibLean / "Arm64" / "Legacy")
+  removeDirAllIfExists (rootIr / "Arm64" / "Legacy")
+  removeDirAllIfExists (rootLibLean / "Specs")
+  removeDirAllIfExists (rootIr / "Specs")
   removeDirAllIfExists (rootLibLean / "Arm64" / "Testing")
   removeDirAllIfExists (rootIr / "Arm64" / "Testing")
   removeDirAllIfExists (rootLibLean / "ProofLib")
   removeDirAllIfExists (rootIr / "ProofLib")
+  removeDirAllIfExists (rootLibLean / "Iris")
+  removeDirAllIfExists (rootIr / "Iris")
+  removeDirAllIfExists (rootLibLean / "Batteries")
+  removeDirAllIfExists (rootIr / "Batteries")
   removeDirAllIfExists (rootLibLean / "VerifiedLibraries")
   removeDirAllIfExists (rootIr / "VerifiedLibraries")
   -- 2. Evict any cached `<pkg>/.lake/config/*/lakefile.olean.trace` whose `.lakeExports.hash`
@@ -191,30 +206,14 @@ package «arm64-semantics» where
   leanOptions := standardLeanOptions
   weakLeanArgs := leanMemoryCapArgs
   moreGlobalServerArgs := leanMemoryCapArgs
-  testDriver := "«arm64-testing»/unit_tests"
 
+require arm64 from "Arm64"
 require prooflib from "ProofLib"
 require «arm64-testing» from "Arm64/Testing"
-require «verified-libraries» from "VerifiedLibraries"
 
 meta if get_config? env = some "dev" then
 require «doc-gen4» from git
   "https://github.com/leanprover/doc-gen4" @ "v4.35.0"
-
-/-- Default target of a bare `lake build` at the repository root: the core engine libraries
-`Arm64` (package `arm64`) and `ProofLib` (package `prooflib`), the part a downstream project gets
-with `require prooflib`. Neither needs a Rust toolchain. Test libraries and the
-`VerifiedLibraries` / `CaseStudies/<Lib>` packages are built by naming them (`lake build Testing`,
-`lake -d VerifiedLibraries build`, `lake -d CaseStudies/<Lib> build`). -/
-@[default_target]
-target core _pkg : Unit := do
-  let some arm64 ← findLeanLib? `Arm64
-    | error "lean_lib `Arm64` not found in the workspace"
-  let some proofLib ← findLeanLib? `ProofLib
-    | error "lean_lib `ProofLib` not found in the workspace"
-  let arm64Job ← arm64.leanArts.fetch
-  let proofLibJob ← proofLib.leanArts.fetch
-  return arm64Job.mix proofLibJob
 
 /-- No-op root `rustExports` target for backward compatibility (`VerifiedLibraries` and each
 `CaseStudies/<Lib>` package own their own `rustExports` target). -/

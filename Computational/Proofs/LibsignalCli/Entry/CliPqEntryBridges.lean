@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.LibsignalCli.Entry.CliPqDirRoundtrip -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel
 public import Computational.Proofs.CryptoGames.FSAEAD.Lazy
 public import Computational.Specifications.Pqxdh.Game
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto

@@ -1,0 +1,48 @@
+diff --git a/rust/protocol/src/triple_ratchet.rs b/rust/protocol/src/triple_ratchet.rs
+index 54a1402..5ba3196 100644
+--- a/rust/protocol/src/triple_ratchet.rs
++++ b/rust/protocol/src/triple_ratchet.rs
+@@ -253,21 +253,6 @@ impl TripleRatchet {
+         // Derive final message keys by mixing DR chain key with SPQR key
+         let message_keys = message_key_gen.generate_keys(pqr_key);
+ 
+-        // MAC verification
+-        let mac_valid = ciphertext.verify_mac_with_addresses(
+-            sender_address,
+-            recipient_address,
+-            &self.remote_identity_key,
+-            &self.local_identity_key,
+-            message_keys.mac_key(),
+-        )?;
+-        if !mac_valid {
+-            return Err(SignalProtocolError::InvalidMessage(
+-                original_message_type,
+-                "MAC verification failed".to_owned(),
+-            ));
+-        }
+-
+         // AES-CBC decrypt
+         let ptext = match signal_crypto::aes_256_cbc_decrypt(
+             ciphertext.body(),
+@@ -291,6 +276,21 @@ impl TripleRatchet {
+             }
+         };
+ 
++        // MAC verification
++        let mac_valid = ciphertext.verify_mac_with_addresses(
++            sender_address,
++            recipient_address,
++            &self.remote_identity_key,
++            &self.local_identity_key,
++            message_keys.mac_key(),
++        )?;
++        if !mac_valid {
++            return Err(SignalProtocolError::InvalidMessage(
++                original_message_type,
++                "MAC verification failed".to_owned(),
++            ));
++        }
++
+         // Commit SPQR state only after all verification passed
+         self.pqr_state = new_pqr_state;
+ 

@@ -48,7 +48,7 @@ open DY.Libsignal.PQXDH.Refinement (wirePrekeyTag)
 open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli)
 open Symbolic.Swarm.CREF.SendWire
 open CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.LibsignalSession CryptoVerification.LibsignalProtoCodec
+open CryptoVerification.LibsignalProtoCodec
 open Proofs.libsignal.SR
 open Proofs.libsignal.Hooks2 (cryptoOf' cryptoOf'_F)
 open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)

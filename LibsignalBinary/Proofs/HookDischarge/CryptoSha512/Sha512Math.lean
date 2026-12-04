@@ -9,14 +9,10 @@ limitations under the License.
 
 module
 
-public import Arm64
-public import ProofLib
-public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhHooksCommon
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Sha512Ref -- proof-setup: allow-public-import
 meta import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 meta import LibsignalBinary.Specifications.SignalPqxdh.Model
-meta import LibsignalBinary.Specifications.LibsignalE2E.PqxdhHooksCommon
 meta import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 meta import LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Sha512Ref
 
@@ -36,7 +32,6 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Sha512Math
 
-open Arm64 ProofLib
 open CryptoGames.HMAC (toBEBytes)
 open CryptoVerification.LibsignalAesCbc (toLEBytes)
 open CryptoVerification.E2E
@@ -218,47 +213,5 @@ private meta def sha512ModelRefCheck (msg : List UInt8) : List (BitVec 8) :=
   sha512With sha512CompressState
     ("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu".toUTF8.toList.map
       fun b => BitVec.ofNat 8 b.toNat)
-
-/-! ## 3. Little-Endian 64-Bit Chaining-State Encoding (`sha512StateBytesLE`) -/
-
-@[simp]
-theorem toLEBytes_8_eq_unpack64 (w : BitVec 64) :
-    toLEBytes 8 w = unpack64 w := rfl
-
-theorem pointsToBytes_toLEBytes_8 (a : BitVec 64) (w : BitVec 64) :
-    (a ↦ₛ toLEBytes 8 w) = (a ↦₆₄ w) :=
-  (pointsTo64_eq_pointsToBytes a w).symm
-
-theorem pointsToBytes_sha512StateBytesLE_list (a : BitVec 64) (st : List (BitVec 64))
-    (hst : st.length = 8) :
-    (a ↦ₛ st.flatMap (toLEBytes 8)) =
-      ((a ↦₆₄ st.getD 0 0#64) ∗
-       ((a + 8#64) ↦₆₄ st.getD 1 0#64) ∗
-       ((a + 16#64) ↦₆₄ st.getD 2 0#64) ∗
-       ((a + 24#64) ↦₆₄ st.getD 3 0#64) ∗
-       ((a + 32#64) ↦₆₄ st.getD 4 0#64) ∗
-       ((a + 40#64) ↦₆₄ st.getD 5 0#64) ∗
-       ((a + 48#64) ↦₆₄ st.getD 6 0#64) ∗
-       ((a + 56#64) ↦₆₄ st.getD 7 0#64)) := by
-  rcases st with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
-    try (simp at hst)
-  change (a ↦ₛ (toLEBytes 8 w0 ++ (toLEBytes 8 w1 ++ (toLEBytes 8 w2 ++ (toLEBytes 8 w3 ++
-    (toLEBytes 8 w4 ++ (toLEBytes 8 w5 ++ (toLEBytes 8 w6 ++ (toLEBytes 8 w7 ++ []))))))))) = _
-  rw [List.append_nil]
-  repeat rw [pointsToBytes_append, toLEBytes_8_eq_unpack64, unpack64_length, ← pointsTo64_eq_pointsToBytes]
-  rw [toLEBytes_8_eq_unpack64, ← pointsTo64_eq_pointsToBytes]
-  simp only [List.getD_cons_zero, List.getD_cons_succ, BitVec.add_assoc, BitVec.reduceAdd]
-
-theorem pointsToBytes_sha512StateBytesLE (a : BitVec 64) (st : Sha512State) :
-    (a ↦ₛ sha512StateBytesLE st) =
-      ((a ↦₆₄ st.toList.getD 0 0#64) ∗
-       ((a + 8#64) ↦₆₄ st.toList.getD 1 0#64) ∗
-       ((a + 16#64) ↦₆₄ st.toList.getD 2 0#64) ∗
-       ((a + 24#64) ↦₆₄ st.toList.getD 3 0#64) ∗
-       ((a + 32#64) ↦₆₄ st.toList.getD 4 0#64) ∗
-       ((a + 40#64) ↦₆₄ st.toList.getD 5 0#64) ∗
-       ((a + 48#64) ↦₆₄ st.toList.getD 6 0#64) ∗
-       ((a + 56#64) ↦₆₄ st.toList.getD 7 0#64)) :=
-  pointsToBytes_sha512StateBytesLE_list a st.toList st.2
 
 end LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Sha512Math

@@ -126,7 +126,7 @@ abbrev postImpl1Key (S : Setup) (q : AuthQuery S) (s : AuthShCrState S) :
 def shcrAuth1KeyMidAdv (S : Setup) (b : QueryBudget) (A : AuthAdversary S) : KemShCrAdv where
   State := MidSt S
   choosePk pk sk :=
-    if S.N_spk_tot * S.N_send_tot = 0 then
+    if S.N_spk_tot * min b.q_total S.N_send_tot = 0 then
       (do
         let secb ← embedUnif ($ᵗ Bool)
         let r ← stepUntilPauseFuel false (stepMid1Key S 0) A.run b.q_total
@@ -136,7 +136,7 @@ def shcrAuth1KeyMidAdv (S : Setup) (b : QueryBudget) (A : AuthAdversary S) : Kem
       (do
         let uIdx ← embedUnif (sampleIndexRange S.N_id)
         let jIdx ← embedUnif (sampleIndexRange S.N_recv)
-        let sIdx ← embedUnif (sampleIndexRange S.N_send_tot)
+        let sIdx ← embedUnif (sampleIndexRange (min b.q_total S.N_send_tot))
         let secb ← embedUnif ($ᵗ Bool)
         let r ← stepUntilPauseFuel false (stepMid1Key S sIdx) A.run b.q_total
           (initSh S secb (uIdx * S.N_recv + jIdx) pk sk)
@@ -154,7 +154,7 @@ def shcrAuth1KeyMidAdv (S : Setup) (b : QueryBudget) (A : AuthAdversary S) : Kem
 theorem midAdv1Key_kemShCrExp_eq_core (P : Primitives) (S : Setup) (b : QueryBudget)
     (A : AuthAdversary S) :
     KemShCr P (shcrReductionAuthCore1Key S b A) = KemShCr P (shcrAuth1KeyMidAdv S b A) := by
-  refine kemShCr_eq_of_choosePk_spk_send P S
+  refine kemShCr_eq_of_choosePk_spk_sendN P S (min b.q_total S.N_send_tot)
     (shcrReductionAuthCore1Key S b A) (shcrAuth1KeyMidAdv S b A)
     Fcore (fun bIdx sIdx pk sk => do
       let secb ← embedUnif ($ᵗ Bool)
@@ -271,7 +271,7 @@ theorem dslAdv1Key_kemShCrExp_eq_mid (P : Primitives) (S : Setup) (b : QueryBudg
   · intro pk sk
     simp only [shcrAuth1KeyDslAdv, shcrAuth1KeyMidAdv, TwoStageCostedReduction.eval1]
     rw [show (shcrReductionAuthProg1Key S b.q_total b.q_total).init =
-      (shcrReductionAuthProg S b.q_total b.q_total).init from rfl, shcrInit_eval]
+      shcrInit1KeyC S b.q_total from rfl, shcrInit1Key_eval]
     split_ifs with h0
     · simp only [bind_assoc, pure_bind, map_bind]
       refine bind_congr fun secb => ?_

@@ -14,8 +14,9 @@ public import Mathlib.Data.Nat.Notation
 /-!
 # Protocol parties and alternating epoch ownership
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use every definition in this file
-except `Party.senderOf`: read them. `Party.senderOf` and the theorems here are checked by Lean. See
+**Trusted: definitions used by the statement.** Every definition in this file (`Party`,
+`Party.other`, `Party.sendsIn`, `Party.senderOf`) is unfolded by the theorems of
+`Computational/Theorems/`: read them. The theorems here are checked by Lean. See
 `Computational/docs/TRUSTED_BASE.md`.
 
 Defines the two participants (`Party`), partner swap (`Party.other`), and alternating epoch

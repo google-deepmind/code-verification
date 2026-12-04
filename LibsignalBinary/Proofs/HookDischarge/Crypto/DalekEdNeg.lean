@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.SepLogic.ByteRegion
-public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhHooksCommon
+public import Mathlib.Data.Vector.Defs -- proof-setup: allow-public-import
 
 /-!
 # Untrusted Pure `curve25519-dalek` `<EdwardsPoint as Neg>::neg` Byte Function (`LibsignalBinary.Proofs.HookDischarge.Crypto.DalekEdNeg`)
@@ -25,21 +24,28 @@ set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.HookDischarge.Crypto.DalekEdNeg
 
-open ProofLib
+/-- Read `n` little-endian bytes starting at `off` in `bs` into a `BitVec 64`. -/
+@[expose] def readLE (bs : List (BitVec 8)) (off : Nat) : Nat → BitVec 64
+  | 0 => 0#64
+  | n + 1 => readLE bs off n ||| (((bs.getD (off + n) 0#8).zeroExtend 64) <<< (8 * n))
+
+/-- Unpack the low `n` little-endian bytes of `v`. -/
+@[expose] def unpackLE {w : Nat} (n : Nat) (v : BitVec w) : List (BitVec 8) :=
+  (List.range n).map fun i => v.extractLsb' (8 * i) 8
 
 /-- Pack five 64-bit limbs into a 40-byte little-endian buffer. -/
 @[expose] def packFe51Bytes (w0 w1 w2 w3 w4 : BitVec 64) : List (BitVec 8) :=
-  ByteSlice.unpackLE 8 w0 ++ ByteSlice.unpackLE 8 w1 ++ ByteSlice.unpackLE 8 w2 ++
-    ByteSlice.unpackLE 8 w3 ++ ByteSlice.unpackLE 8 w4
+  unpackLE 8 w0 ++ unpackLE 8 w1 ++ unpackLE 8 w2 ++
+    unpackLE 8 w3 ++ unpackLE 8 w4
 
 /-- Exact 5-limb `FieldElement51::neg` (`16 * p25519 - a`, followed by weak reduction) on the
     40-byte field element at byte offset `off` in `bs`. -/
 @[expose] def fe51NegBytesAt (bs : List (BitVec 8)) (off : Nat) : List (BitVec 8) :=
-  let l0 := ByteSlice.readLE bs off 8
-  let l1 := ByteSlice.readLE bs (off + 8) 8
-  let l2 := ByteSlice.readLE bs (off + 16) 8
-  let l3 := ByteSlice.readLE bs (off + 24) 8
-  let l4 := ByteSlice.readLE bs (off + 32) 8
+  let l0 := readLE bs off 8
+  let l1 := readLE bs (off + 8) 8
+  let l2 := readLE bs (off + 16) 8
+  let l3 := readLE bs (off + 24) 8
+  let l4 := readLE bs (off + 32) 8
   let d0 := 36028797018963664#64 - l0
   let d1 := 36028797018963952#64 - l1
   let d2 := 36028797018963952#64 - l2
@@ -57,13 +63,13 @@ open ProofLib
 @[expose] def dalekEdNegBytes (bs : List (BitVec 8)) : List (BitVec 8) :=
   fe51NegBytesAt bs 0 ++
     packFe51Bytes
-      (ByteSlice.readLE bs 40 8) (ByteSlice.readLE bs 48 8)
-      (ByteSlice.readLE bs 56 8) (ByteSlice.readLE bs 64 8)
-      (ByteSlice.readLE bs 72 8) ++
+      (readLE bs 40 8) (readLE bs 48 8)
+      (readLE bs 56 8) (readLE bs 64 8)
+      (readLE bs 72 8) ++
     packFe51Bytes
-      (ByteSlice.readLE bs 80 8) (ByteSlice.readLE bs 88 8)
-      (ByteSlice.readLE bs 96 8) (ByteSlice.readLE bs 104 8)
-      (ByteSlice.readLE bs 112 8) ++
+      (readLE bs 80 8) (readLE bs 88 8)
+      (readLE bs 96 8) (readLE bs 104 8)
+      (readLE bs 112 8) ++
     fe51NegBytesAt bs 120
 
 @[simp] theorem packFe51Bytes_length (w0 w1 w2 w3 w4 : BitVec 64) :

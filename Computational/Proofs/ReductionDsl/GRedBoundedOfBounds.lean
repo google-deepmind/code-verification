@@ -9,9 +9,9 @@ limitations under the License.
 
 module
 
+public import Computational.Proofs.ReductionDsl.IoHonest -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
-import ProofLib.Lemmas
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 
 /-!
 # Generic `GRedBounded` Constructor and Run-Local Size Lemmas
@@ -602,6 +602,53 @@ theorem TwoStageCostedReduction.fits_eval2_when {κ : Type} {G : OracleSpec κ} 
 
 end RunLocalSize
 
+section RunFitsMono
+
+theorem CostedReduction.RunFits.mono {S : Sig} {O : Ops S} {ι κ : Type}
+    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
+    {C : GameCodec S G} {rIn aIn aOut out : Ty S}
+    {R : CostedReduction O I G C rIn aIn aOut out}
+    {B W₁ W₂ : ℕ} {A : aIn.denote → OracleComp (unifSpec + G) aOut.denote}
+    {x : rIn.denote} (hW : W₁ ≤ W₂) (h : R.RunFits B W₁ A x) :
+    R.RunFits B W₂ A x := by
+  refine ⟨fun y hy => Ty.fits_mono hW out y (h.1 y hy), fun r0 hr0 => ?_⟩
+  obtain ⟨haIn, hs0, hSim⟩ := h.2 r0 hr0
+  exact ⟨Ty.fits_mono hW aIn r0.1 haIn, Ty.fits_mono hW R.σ r0.2 hs0,
+    fun r1 hr1 => ⟨Ty.fits_mono hW aOut r1.1 (hSim r1 hr1).1,
+      Ty.fits_mono hW R.σ r1.2 (hSim r1 hr1).2⟩⟩
+
+theorem TwoStageCostedReduction.RunFits.mono {S : Sig} {O : Ops S} {ι κ : Type}
+    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
+    {C : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
+    {R : TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out}
+    {B W₁ W₂ fuel : ℕ} {dflt : aOut.denote}
+    {A : aIn.denote → OracleComp (unifSpec + G) aOut.denote}
+    {x : rIn.denote} (hW : W₁ ≤ W₂) (h : R.RunFits B W₁ fuel dflt A x) :
+    R.RunFits B W₂ fuel dflt A x := by
+  refine ⟨fun r0 hr0 => ⟨Ty.fits_mono hW aIn r0.1 (h.1 r0 hr0).1,
+    Ty.fits_mono hW R.σ r0.2 (h.1 r0 hr0).2⟩, ?_⟩
+  rintro ⟨c0, m⟩ hcm
+  obtain ⟨hCh, hMid, hStg2⟩ := h.2 (c0, m) hcm
+  refine ⟨Ty.fits_mono hW ch c0 hCh, ?_, fun y hy => ?_⟩
+  · cases m with
+    | done b s =>
+      exact ⟨Ty.fits_mono hW aOut b hMid.1, Ty.fits_mono hW R.σ s hMid.2⟩
+    | paused _ c p s _ =>
+      exact ⟨Ty.fits_mono hW ch c hMid.1, Ty.fits_mono hW R.π p hMid.2.1,
+        Ty.fits_mono hW R.σ s hMid.2.2⟩
+  · obtain ⟨hRes, hOut⟩ := hStg2 y hy
+    refine ⟨?_, fun z hz => Ty.fits_mono hW out z (hOut z hz)⟩
+    cases m with
+    | done _ _ => trivial
+    | paused _ _ p s _ =>
+      intro r hr
+      obtain ⟨hr1, hr2, hPost⟩ := hRes r hr
+      exact ⟨Ty.fits_mono hW C.R r.1 hr1, Ty.fits_mono hW R.σ r.2 hr2,
+        fun r2 hr2' => ⟨Ty.fits_mono hW aOut r2.1 (hPost r2 hr2').1,
+          Ty.fits_mono hW R.σ r2.2 (hPost r2 hr2').2⟩⟩
+
+end RunFitsMono
+
 end ReductionDsl
 
 namespace CryptoVerification.E2E.Costed
@@ -755,6 +802,205 @@ theorem TwoStageCostedReduction.nq_le_totalCost {S : Sig} {O : Ops S} {ι κ : T
   have hMid := max_le_max hCh hRes
   omega
 
+theorem Comp.one_le_cost {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) : 1 ≤ c.cost := by
+  cases c with
+  | sample _ a | query _ a =>
+    have := Expr.one_le_cost a
+    simp only [Comp.cost]; omega
+  | _ =>
+    simp only [Comp.cost]; omega
+
+theorem _root_.ReductionDsl.CostedReduction.runFits_of_bounds {S : Sig} {O : Ops S} {ι κ : Type}
+    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
+    {C : GameCodec S G} {rIn aIn aOut out : Ty S}
+    (R : CostedReduction O I G C rIn aIn aOut out)
+    {q costBudget B W : ℕ}
+    (hCost : R.totalCost q ≤ costBudget)
+    (hO : OpsSizeHonest O)
+    (hS : SampSizeHonest I.smp)
+    {A : aIn.denote → OracleComp (unifSpec + G) aOut.denote}
+    (hA : ∀ v : aOut.denote, aOut.Fits B v)
+    (hb : ∀ a, (A a).IsQueryBoundP (isGameQuery (G := G)) q)
+    (hfit : ∀ a, AllGameQueriesFit B C (A a))
+    {x : rIn.denote} (hx : rIn.Fits B x)
+    (hW : 2 * costBudget * (B + 1) + 2 * (q + 1) * B ≤ W) :
+    R.RunFits B W A x := by
+  refine CostedReduction.RunFits.mono hW ?_
+  set W₀ := 2 * costBudget * (B + 1) + 2 * (q + 1) * B
+  have hW0 : W₀ = (2 * costBudget + 2 * q + 2) * B + 2 * costBudget := by
+    dsimp only [W₀]; ring
+  have hInitOne : 1 ≤ R.init.cost := Comp.one_le_cost R.init
+  have hFinOne : 1 ≤ R.finish.cost := Comp.one_le_cost R.finish
+  have hih : R.init.cost + q * R.handle.cost + R.finish.cost ≤ costBudget :=
+    le_trans (CostedReduction.init_handle_cost_le_totalCost R q) hCost
+  have hnq : R.nq q ≤ costBudget := le_trans (CostedReduction.nq_le_totalCost R q) hCost
+  have hinq : R.init.nq + q * R.handle.nq ≤ costBudget := by
+    have := hnq
+    dsimp only [CostedReduction.nq, CostedReduction.totalQueries, Comp.nq] at this ⊢
+    omega
+  have hBW0 : B ≤ W₀ := by
+    have h1 : 1 * B = B := one_mul B
+    have hM := Nat.mul_le_mul_right B (show 1 ≤ 2 * costBudget + 2 * q + 2 by omega)
+    omega
+  refine ⟨fun y hy => ?_, fun r0 hr0 => ?_⟩
+  · have hy' := R.fits_eval_when hO hS B B B hA A q B hb hfit x hx y hy
+    have hL : B + B + q * B + R.totalCost q + R.nq q * B =
+        (R.nq q + q + 2) * B + R.totalCost q := by ring
+    have hM := Nat.mul_le_mul_right B
+      (show R.nq q + q + 2 ≤ 2 * costBudget + 2 * q + 2 by omega)
+    exact Ty.fits_mono (by omega) out y hy'
+  · have h0 := Comp.fits_eval_when hO hS B R.init B (.cons x .nil) ⟨hx, trivial⟩ r0 hr0
+    have hB0 : B + R.init.cost + R.init.nq * B ≤ W₀ := by
+      have hL : B + R.init.cost + R.init.nq * B = (R.init.nq + 1) * B + R.init.cost := by ring
+      have hM := Nat.mul_le_mul_right B
+        (show R.init.nq + 1 ≤ 2 * costBudget + 2 * q + 2 by omega)
+      omega
+    refine ⟨Ty.fits_mono hB0 aIn r0.1 h0.1, Ty.fits_mono hB0 R.σ r0.2 h0.2,
+      fun r1 hr1 => ⟨Ty.fits_mono hBW0 aOut r1.1 (hA r1.1), ?_⟩⟩
+    have h1 := R.fits_simulateQ_when hO hS B B (hb r0.1) (hfit r0.1)
+      (B + R.init.cost + R.init.nq * B) r0.2 h0.2 r1 hr1
+    have hL : B + R.init.cost + R.init.nq * B + q * (B + R.handle.cost + R.handle.nq * B) =
+        (R.init.nq + q * R.handle.nq + q + 1) * B + (R.init.cost + q * R.handle.cost) := by
+      ring
+    have hM := Nat.mul_le_mul_right B
+      (show R.init.nq + q * R.handle.nq + q + 1 ≤ 2 * costBudget + 2 * q + 2 by omega)
+    exact Ty.fits_mono (by omega) R.σ r1.2 h1
+
+theorem _root_.ReductionDsl.TwoStageCostedReduction.runFits_of_bounds {S : Sig} {O : Ops S}
+    {ι κ : Type} {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
+    {C : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
+    (R : TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out)
+    {fuel costBudget B W : ℕ}
+    (hCost : R.totalCost fuel ≤ costBudget)
+    (hO : OpsSizeHonest O)
+    (hS : SampSizeHonest I.smp)
+    {A : aIn.denote → OracleComp (unifSpec + G) aOut.denote}
+    (hA : ∀ v : aOut.denote, aOut.Fits B v)
+    (hfit : ∀ a, AllGameQueriesFit B C (A a))
+    {x : rIn.denote} (hx : rIn.Fits B x)
+    (dflt : aOut.denote)
+    (hW : 2 * costBudget * (B + 1) + 2 * (fuel + 1) * B ≤ W) :
+    R.RunFits B W fuel dflt A x := by
+  refine TwoStageCostedReduction.RunFits.mono hW ?_
+  set W₀ := 2 * costBudget * (B + 1) + 2 * (fuel + 1) * B
+  have hW0 : W₀ = (2 * costBudget + 2 * fuel + 2) * B + 2 * costBudget := by
+    dsimp only [W₀]; ring
+  have hInitOne : 1 ≤ R.init.cost := Comp.one_le_cost R.init
+  have hFinOne : 1 ≤ R.finish.cost := Comp.one_le_cost R.finish
+  have hInitNq : R.init.nq ≤ R.init.cost := Comp.nq_le_cost R.init
+  have hPreNq : R.handlePre.nq ≤ R.handlePre.cost := Comp.nq_le_cost R.handlePre
+  have hPostNq : R.handlePost.nq ≤ R.handlePost.cost := Comp.nq_le_cost R.handlePost
+  have hResNq : R.resume.nq ≤ R.resume.cost := Comp.nq_le_cost R.resume
+  have hFinNq : R.finish.nq ≤ R.finish.cost := Comp.nq_le_cost R.finish
+  have hPreCost :
+      fuel * R.handlePre.cost ≤
+        fuel * max I.uCost (max R.handlePre.cost R.handlePost.cost + C.codecCost) :=
+    Nat.mul_le_mul_left fuel
+      (le_trans (le_trans (le_max_left _ _) (Nat.le_add_right _ _)) (le_max_right _ _))
+  have hPostCost :
+      fuel * R.handlePost.cost ≤
+        fuel * max I.uCost (max R.handlePre.cost R.handlePost.cost + C.codecCost) :=
+    Nat.mul_le_mul_left fuel
+      (le_trans (le_trans (le_max_right _ _) (Nat.le_add_right _ _)) (le_max_right _ _))
+  have hResCost : R.resume.cost ≤ max R.chDone.cost R.resume.cost := le_max_right _ _
+  have hPreNqMul : fuel * R.handlePre.nq ≤ fuel * R.handlePre.cost :=
+    Nat.mul_le_mul_left fuel hPreNq
+  have hPostNqMul : fuel * R.handlePost.nq ≤ fuel * R.handlePost.cost :=
+    Nat.mul_le_mul_left fuel hPostNq
+  have hnq : R.nq fuel ≤ costBudget :=
+    le_trans (TwoStageCostedReduction.nq_le_totalCost R fuel) hCost
+  have hC1 : R.init.cost + fuel * R.handlePre.cost + 1 ≤ costBudget := by
+    have := hCost; dsimp only [TwoStageCostedReduction.totalCost] at this; omega
+  have hC2 : R.resume.cost + fuel * R.handlePost.cost + R.finish.cost + 1 ≤ costBudget := by
+    have := hCost; dsimp only [TwoStageCostedReduction.totalCost] at this; omega
+  have hN1 : R.init.nq + fuel * R.handlePre.nq + 1 ≤ costBudget := by omega
+  have hN2 : R.resume.nq + fuel * R.handlePost.nq + R.finish.nq + 1 ≤ costBudget := by omega
+  have hBW0 : B ≤ W₀ := by
+    have h1 : 1 * B = B := one_mul B
+    have hM := Nat.mul_le_mul_right B (show 1 ≤ 2 * costBudget + 2 * fuel + 2 by omega)
+    omega
+  refine ⟨fun r0 hr0 => ?_, ?_⟩
+  · have h0 := Comp.fits_eval_when hO hS B R.init B (.cons x .nil) ⟨hx, trivial⟩ r0 hr0
+    have hB0 : B + R.init.cost + R.init.nq * B ≤ W₀ := by
+      have hL : B + R.init.cost + R.init.nq * B = (R.init.nq + 1) * B + R.init.cost := by ring
+      have hM := Nat.mul_le_mul_right B
+        (show R.init.nq + 1 ≤ 2 * costBudget + 2 * fuel + 2 by omega)
+      omega
+    exact ⟨Ty.fits_mono hB0 aIn r0.1 h0.1, Ty.fits_mono hB0 R.σ r0.2 h0.2⟩
+  · rintro ⟨c0, m⟩ hcm
+    obtain ⟨hChFits, hMidFits⟩ :=
+      R.fits_eval1_when hO hS B B B hA A hfit fuel B x hx dflt (c0, m) hcm
+    set B₁ := B + R.init.cost + R.init.nq * B + fuel * (B + R.handlePre.cost + R.handlePre.nq * B)
+    have hB1 : B₁ ≤ W₀ := by
+      have hL : B₁ = (R.init.nq + fuel * R.handlePre.nq + fuel + 1) * B +
+          (R.init.cost + fuel * R.handlePre.cost) := by dsimp only [B₁]; ring
+      have hM := Nat.mul_le_mul_right B
+        (show R.init.nq + fuel * R.handlePre.nq + fuel + 1 ≤ 2 * costBudget + 2 * fuel + 2 by omega)
+      omega
+    have hChW : ch.Fits W₀ c0 := by
+      refine Ty.fits_mono ?_ ch c0 hChFits
+      have hL : B + B + fuel * B + R.totalCost fuel + R.nq fuel * B =
+          (R.nq fuel + fuel + 2) * B + R.totalCost fuel := by ring
+      have hM := Nat.mul_le_mul_right B
+        (show R.nq fuel + fuel + 2 ≤ 2 * costBudget + 2 * fuel + 2 by omega)
+      omega
+    refine ⟨hChW, ?_, fun y hy => ⟨?_, fun z hz => ?_⟩⟩
+    · cases m with
+      | done b s =>
+        exact ⟨Ty.fits_mono hBW0 aOut b (hA b), Ty.fits_mono hB1 R.σ s hMidFits⟩
+      | paused _ c p s _ =>
+        exact ⟨Ty.fits_mono hB1 ch c hMidFits.1,
+          Ty.fits_mono hB1 R.π p hMidFits.2.1,
+          Ty.fits_mono hB1 R.σ s hMidFits.2.2.1⟩
+    · cases m with
+      | done _ _ => trivial
+      | paused t _ p s k =>
+        intro r hr
+        have hBB1 : B ≤ B₁ := by dsimp only [B₁]; omega
+        have henv : Env.Fits B₁ (.cons s (.cons p (.cons y .nil))) :=
+          ⟨hMidFits.2.2.1, hMidFits.2.1, Ty.fits_mono hBB1 rIn2 y hy, trivial⟩
+        have hres := Comp.fits_eval_when hO hS B R.resume B₁ _ henv r hr
+        have hBRes : B₁ + R.resume.cost + R.resume.nq * B ≤ W₀ := by
+          have hL : B₁ + R.resume.cost + R.resume.nq * B =
+              (R.init.nq + fuel * R.handlePre.nq + R.resume.nq + fuel + 1) * B +
+                (R.init.cost + fuel * R.handlePre.cost + R.resume.cost) := by
+            dsimp only [B₁]; ring
+          have hM := Nat.mul_le_mul_right B
+            (show R.init.nq + fuel * R.handlePre.nq + R.resume.nq + fuel + 1 ≤
+              2 * costBudget + 2 * fuel + 2 by omega)
+          omega
+        refine ⟨Ty.fits_mono hBRes C.R r.1 hres.1, Ty.fits_mono hBRes R.σ r.2 hres.2,
+          fun r2 hr2 => ⟨Ty.fits_mono hBW0 aOut r2.1 (hA r2.1), ?_⟩⟩
+        have hpost := runFuel_fits_when R.handlePost hO hS B B dflt (k (C.rdec t r.1))
+          (hMidFits.2.2.2 (C.rdec t r.1)) fuel (B₁ + R.resume.cost + R.resume.nq * B) r.2 hres.2
+          r2 hr2
+        refine Ty.fits_mono ?_ R.σ r2.2 hpost
+        have hL : B₁ + R.resume.cost + R.resume.nq * B +
+            fuel * (B + R.handlePost.cost + R.handlePost.nq * B) =
+            (R.init.nq + fuel * R.handlePre.nq + R.resume.nq + fuel * R.handlePost.nq +
+              2 * fuel + 1) * B +
+            (R.init.cost + fuel * R.handlePre.cost + R.resume.cost + fuel * R.handlePost.cost) := by
+          dsimp only [B₁]; ring
+        have hM := Nat.mul_le_mul_right B
+          (show R.init.nq + fuel * R.handlePre.nq + R.resume.nq + fuel * R.handlePost.nq +
+            2 * fuel + 1 ≤ 2 * costBudget + 2 * fuel + 2 by omega)
+        omega
+    · have hz' := R.fits_eval2_when hO hS B B B hA m B₁ hMidFits y B hy fuel dflt z hz
+      refine Ty.fits_mono ?_ out z hz'
+      have hL : B₁ + B + B + fuel * B +
+          (R.resume.cost + fuel * R.handlePost.cost + R.finish.cost) +
+          (R.resume.nq + fuel * R.handlePost.nq + R.finish.nq) * B =
+          (R.init.nq + fuel * R.handlePre.nq + R.resume.nq + fuel * R.handlePost.nq + R.finish.nq +
+            2 * fuel + 3) * B +
+          (R.init.cost + fuel * R.handlePre.cost + R.resume.cost + fuel * R.handlePost.cost +
+            R.finish.cost) := by
+        dsimp only [B₁]; ring
+      have hM := Nat.mul_le_mul_right B
+        (show R.init.nq + fuel * R.handlePre.nq + R.resume.nq + fuel * R.handlePost.nq +
+          R.finish.nq + 2 * fuel + 3 ≤ 2 * costBudget + 2 * fuel + 2 by omega)
+      omega
+
 /-- Assembles `GRedBounded` from static cost, program-size, and query bounds together with operator
 and sampler size honesty. -/
 theorem gRedBounded_of_bounds {S : Sig} {O : Ops S} {ι κ : Type}
@@ -767,32 +1013,21 @@ theorem gRedBounded_of_bounds {S : Sig} {O : Ops S} {ι κ : Type}
     (hSize : R.size ≤ reductionSizeBudget + 2 ^ 12 * bits costBudget)
     (hQueries : R.totalQueries wTag wSamp q ≤ qOut)
     (hO : OpsSizeHonest O)
-    (hS : SampSizeHonest I.smp) :
+    (hS : SampSizeHonest I.smp)
+    (hSig : SigIoCapSound S) (hNoTbl : OpsNoTbl O) (hIo : IoHonest O I C) :
     GRedBounded R wTag wSamp q qOut costBudget := by
   refine ⟨hCost, hSize, hQueries, costedOpsSizeHonest_of_opsSizeHonest hO,
-    costedSampSizeHonest_of_sampSizeHonest hS, fun B hA A hb hfit x hx => ?_⟩
+    costedSampSizeHonest_of_sampSizeHonest hS, hSig, hNoTbl,
+    fun B => R.time_le_timeBudget_of_ioHonest hIo hCost _, fun B hA A hb hfit x hx => ?_⟩
   have hA' : ∀ v : aOut.denote, aOut.Fits B v :=
     fun v => (costedFits_iff_fits B aOut v).1 (hA v)
   have hx' : rIn.Fits B x := (costedFits_iff_fits B rIn x).1 hx
   have hb' : ∀ a, (A a).IsQueryBoundP (isGameQuery (G := G)) q :=
     fun a => (hb a).of_imp (fun t ht => by cases t <;> simp_all [isGameQuery])
-  have hnq : R.nq q ≤ costBudget := le_trans (CostedReduction.nq_le_totalCost R q) hCost
-  have hih : R.init.cost + q * R.handle.cost + R.finish.cost ≤ costBudget :=
-    le_trans (CostedReduction.init_handle_cost_le_totalCost R q) hCost
-  have hinq : R.init.nq + q * R.handle.nq ≤ costBudget := by
-    have := hnq
-    dsimp only [CostedReduction.nq, CostedReduction.totalQueries, Comp.nq] at this ⊢
-    omega
-  refine ⟨fun y hy => ?_, fun r0 hr0 r1 hr1 => ?_⟩
-  · have hy' := R.fits_eval_when hO hS B B B hA' A q B hb' hfit x hx' y hy
-    refine (costedFits_iff_fits _ out y).2 (Ty.fits_mono ?_ out y hy')
-    nlinarith
-  · have h0 : R.σ.Fits (B + R.init.cost + R.init.nq * B) r0.2 :=
-      (Comp.fits_eval_when hO hS B R.init B (.cons x .nil) ⟨hx', trivial⟩ r0 hr0).2
-    have h1 := R.fits_simulateQ_when hO hS B B (hb' r0.1) (hfit r0.1)
-      (B + R.init.cost + R.init.nq * B) r0.2 h0 r1 hr1
-    refine (costedFits_iff_fits _ R.σ r1.2).2 (Ty.fits_mono ?_ R.σ r1.2 h1)
-    nlinarith
+  refine R.runFits_of_bounds hCost hO hS hA' hb' hfit hx' ?_
+  have hEq : 2 * costBudget * (B + 1) + 2 * (q + 1) * B + 2 * (q + 1) =
+      2 * (costBudget + q + 1) * (B + 1) := by ring
+  omega
 
 theorem gRedBounded_of_bounds_const {S : Sig} {O : Ops S} {ι κ : Type}
     {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
@@ -804,10 +1039,11 @@ theorem gRedBounded_of_bounds_const {S : Sig} {O : Ops S} {ι κ : Type}
     (hSize : R.size ≤ reductionSizeBudget)
     (hQueries : R.totalQueries wTag wSamp q ≤ qOut)
     (hO : OpsSizeHonest O)
-    (hS : SampSizeHonest I.smp) :
+    (hS : SampSizeHonest I.smp)
+    (hSig : SigIoCapSound S) (hNoTbl : OpsNoTbl O) (hIo : IoHonest O I C) :
     GRedBounded R wTag wSamp q qOut costBudget :=
   gRedBounded_of_bounds R wTag wSamp q qOut costBudget hCost
-    (Nat.le_trans hSize (Nat.le_add_right _ _)) hQueries hO hS
+    (Nat.le_trans hSize (Nat.le_add_right _ _)) hQueries hO hS hSig hNoTbl hIo
 
 theorem bits_le_self_add_one (n : ℕ) : bits n ≤ n + 1 := by
   unfold bits; have := Nat.log_le_self 2 n; omega

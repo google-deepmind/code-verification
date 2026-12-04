@@ -1,12 +1,44 @@
 # Reading the theorems as a cryptographer
 
 This guide translates the Lean computational security statements into standard Katz-Lindell and
-Bellare-Rogaway concrete-security notation. We focus on Lemma 1, the one-key PQXDH handshake
-theorem `SignalPqxdh.Security.headlineδ` in
-[`Computational/Theorems/Lemmas.lean`](../Theorems/Lemmas.lean), and walk through its adversary
-model, exact advantage and resource bounds, scale evaluation at `deploymentSetup` and under
-standard-model Curve25519 accounting within Lemma 1's one-key ROM game (`KeyInd1KeyRoAdvantage` /
-`HkdfRO`), reduction guarantees, and trust boundaries.
+Bellare-Rogaway concrete-security notation. For the top-down map of all currently promoted
+clean modular, reduction-free abstract word-RAM headlines (`HeadlineClean.lean`,
+`HeadlineKeygenClean.lean`, and `ConcreteProfiles.lean`, proved unconditionally with
+`0 sorry` and `std3`-only axioms in [`Lemmas.lean`](../Theorems/Lemmas.lean) and
+[`Main.lean`](../Theorems/Main.lean)), start with
+[`Computational/Specifications/README.md`](../Specifications/README.md) and the standalone Word-RAM
+complexity guide [`Computational/Specifications/Complexity/README.md`](../Specifications/Complexity/README.md).
+Sections 1–6 below walk through Lemma 1's adversary model, exact algebraic advantage bounds,
+`deploymentSetup` scale evaluation, and the **historical / intermediate `ReductionDsl` proof-layer
+form** (`PqxdhCorrectAndSecureδ`, proved by `headlineδ_proof` in
+[`Statements.lean`](../Proofs/SignalPqxdh/Delta/Statements.lean)), whose games and advantage
+expressions are shared with the promoted abstract word-RAM statements.
+
+> **Status (all 11 promoted computational theorems proved; `0` OPEN).** All 11 promoted
+> computational theorems in [`Lemmas.lean`](../Theorems/Lemmas.lean) (`headlineδ`,
+> `session_secure`, `model_secure_abstract`, `kyber1024_kem_delta_correct`) and
+> [`Main.lean`](../Theorems/Main.lean) (`libsignal_cli_pq_binary_correct`,
+> `libsignal_cli_pq_secure_elf_binary_any_kem`, `libsignal_cli_pq_secure_elf_binary`, plus the four
+> `keygen`-backed concrete `(t, ε) → (t', ε')` / contrapositive refutation corollaries
+> `libsignal_cli_pq_{concrete_secure,attack_breaks}_clause{1,2}`) are **proved
+> unconditionally (`0 sorry`, `std3`-only axioms)** in **clean modular, reduction-free abstract
+> word-RAM form** (`PqxdhCorrectAndSecure`, `SessionSecure`, `ModelSecure`,
+> `CliBinaryCorrectAndSecureAnyKem`, `CliBinaryKeygenSecure`, and `CliBinaryConcreteSecureClause{1,2}`
+> / `CliBinaryAttackBreaksClause{1,2}` in `HeadlineClean.lean`, `HeadlineKeygenClean.lean`, and
+> `ConcreteProfiles.lean` under `Computational/Specifications/`). Their public import
+> closures contain nothing from `ReductionDsl` or `IntermediateSpecs/` (checked by
+> `scripts/check_dsl_free_closure.py`). They supersede the quarantined monolithic
+> `HeadlineAbstract.lean` statements (kernel-checked `↔` equivalences in
+> `Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineEquiv.lean`), intermediate Form-1
+> `HeadlineRAM.lean` statements (`Computational/Proofs/IntermediateSpecs/*/HeadlineRAM.lean`), and
+> the earlier `ReductionDsl`-program statements under `Computational/Proofs/LegacySpec/` (which
+> remain as untrusted intermediate proof-layer lemmas, outside the trusted base). See
+> [`Computational/Specifications/README.md`](../Specifications/README.md) for the exact headline
+> table and [`Computational/Specifications/Complexity/README.md`](../Specifications/Complexity/README.md)
+> for the Word-RAM machine model, current step budgets, and concrete `(t, ε) → (t', ε')` bounds.
+> The adversary model, algebraic advantage expressions, and `deploymentSetup` coefficients below are
+> shared with the promoted abstract word-RAM statements; the `ReductionDsl` cost-table walkthrough
+> in §§2–6 is retained as historical / intermediate proof-layer context.
 
 ## 1. The adversary model
 
@@ -37,13 +69,13 @@ assumption adversaries running in time $t$ plus the reduction's explicit polynom
 
 ## 2. Textbook reading of `PqxdhKeyIndSecureδ`
 
-Lemma 1 (`SignalPqxdh.Security.headlineδ : PqxdhCorrectAndSecureδ` in
-[`Lemmas.lean`](../Theorems/Lemmas.lean), defined in
-[`HeadlineDelta.lean`](../Specifications/Pqxdh/Security/HeadlineDelta.lean)) pairs functional
+The DSL-form Lemma 1 statement (`PqxdhCorrectAndSecureδ`, proved by the untrusted
+`headlineδ_proof` in [`Statements.lean`](../Proofs/SignalPqxdh/Delta/Statements.lean), defined in
+[`HeadlineDelta.lean`](../Proofs/LegacySpec/Pqxdh/Security/HeadlineDelta.lean)) pairs functional
 correctness (`WellFormedPrimitivesδ P → PqxdhCorrect P` for all primitives `P : Primitives`) with
 one-key random-oracle key indistinguishability (`PqxdhKeyIndSecureδ S` for all replication setups
 `S : Setup`) and one-key first-message authentication and payload privacy (`PqxdhAuth1KeySecureδ S`,
-[`Auth/Headline.lean`](../Specifications/Pqxdh/Security/Auth/Headline.lean), DEV-C5); this section
+[`Auth/Headline.lean`](../Proofs/LegacySpec/Pqxdh/Security/Auth/Headline.lean), DEV-C5); this section
 reads the `KeyInd` conjunct.
 
 Unfolding `PqxdhKeyIndSecureδ S` together with `Headline.lean`, `Bound.lean`, `CostedBudgets.lean`,
@@ -100,8 +132,8 @@ Every symbol above maps to an exact Lean definition:
   pre-keys, times the `boolBias` factor `2`.
 
 The resource bounds in `KeyIndCostedReductionBounds` and `KeyIndReductionQueryBounds`
-([`Headline.lean`](../Specifications/Pqxdh/Security/Headline.lean),
-[`CostedBudgets.lean`](../Specifications/Pqxdh/Security/CostedBudgets.lean),
+([`Headline.lean`](../Proofs/LegacySpec/Pqxdh/Security/Headline.lean),
+[`CostedBudgets.lean`](../Proofs/LegacySpec/Pqxdh/Security/CostedBudgets.lean),
 [`Assumptions.lean`](../Specifications/Assumptions/Assumptions.lean)) guarantee:
 
 * Step-cost overhead (`sig_cost`, `shcr_cost`, `gdh_cost`): each $R_i$ has syntactic cost
@@ -160,7 +192,9 @@ closed-form terms symbolically in the assumption advantages and $\delta$:
   $c_3 = 2 \cdot \bigl(2^{25} \cdot (2^{20} + 2^{30}) + 2^{50} + 2^{59}\bigr) = 2^{60} + 2^{56} + 2^{51} + 2^{46} = \frac{17{,}441}{16{,}384} \cdot 2^{60} \approx 2^{60.09}$ ($\le 2^{60.1}$, or bounded by $O(b.\mathrm{q\_on}^2)$ when $b.\mathrm{q\_on} \ll 2^{25}$).
 * KEM $\delta$-term (`kemDecapsFailureTerm deploymentSetup δ`): $2 \cdot 2^{30} \cdot 2^{25} \cdot \delta = 2^{56} \cdot \delta$.
   At the Kyber-1024 round-3 specification heuristic $\delta = 2^{-174}$, this equals $2^{-118}$
-  exactly. The Main Theorem (`libsignal_cli_pq_secure_elf_binary`) instantiates $\delta$ via the
+  exactly. Both the promoted abstract word-RAM Main Theorem (`libsignal_cli_pq_secure_elf_binary` in
+  [`Main.lean`](../Theorems/Main.lean)) and the legacy DSL-form intermediate
+  (`libsignal_cli_pq_secure_elf_binary_proof`) instantiate $\delta$ via the
   proved bound `kyber1024_kem_delta_correct` ($\delta_{\mathrm{kem}} = \varepsilon + 2^{-112}$ under
   `KyberNoiseGap ε`, [DEV-PQ21](DEVIATIONS.md#dev-pq21)), giving $2^{56} \cdot \varepsilon + 2^{-56}$
   at `deploymentSetup`.
@@ -194,22 +228,32 @@ Curve25519 baselines such as $\varepsilon_{\mathrm{GapDh}} \le 2^{-127}$ or $2^{
 At moderate query counts ($b.\mathrm{q\_on}, b.\mathrm{q\_total} \le 2^{24}$), active-count clamping in `pqxdhKeyIndBoundActive` and dynamic $M_* = \min(b.\mathrm{q\_total}, S.N_*)$ clamping in `stepCostBudget`, `bhAdapterCostBudget`, and `bhE2ECostBudget` keep the reduction overhead near $2^{64}$ even at `deploymentSetup` as well as at enterprise and team scales, so standard-model Curve25519 runtime accounting
 ($t_{\mathrm{grp}} \le t'$, without generic-group restrictions on X25519) gives non-vacuous Gap-DH
 terms within Lemma 1's one-key random-oracle game (`KeyInd1KeyRoAdvantage` / `HkdfRO`; Lemma 1 still
-models handshake HKDF as `HkdfRO` rather than in the ROM-free standard model, while Clause 2 of `CliPqxdhSecurityFor` additionally carries the
-$+ 2 \cdot \varepsilon_{\mathrm{ro}}$ random-oracle-to-HKDF gap term under the `KeyIndRoGap` premise,
-[DEV-CLI16](DEVIATIONS.md#dev-cli16), not bounded in Lean, whereas Clause 1 keeps
-`KeyInd1KeyRealAdvantage` unbounded). The MAC-forgery supremum `macForgeryProb` and the five companion session forgery and spurious-step
+models handshake HKDF as `HkdfRO` rather than in the ROM-free standard model, while Clause 2 of the
+promoted Main Theorem (`CliBinaryKeygenSecure`, using the unified shared-lazy-RO
+premise `KeyIndRoSoundMPrimAt`, and legacy `CliPqxdhSecurityFor` via `KeyIndRoGap`,
+[DEV-CLI16](DEVIATIONS.md#dev-cli16)) additionally carries the $+ 2 \cdot \varepsilon_{\mathrm{ro}}$
+random-oracle-to-HKDF gap term, not bounded in Lean, whereas Clause 1 bounds against real-HKDF
+`InSecKeyInd1KeyRealMPrim` / `KeyInd1KeyRealAdvantage`). For current Word-RAM step budgets
+(incorporating the `stepCostLead = 2 ^ 16 + 64 * (authMaxWireLen - 32)` lead term and Word-RAM
+`ramTime` multipliers) and verified concrete `(t, ε) → (t', ε')` regime evaluations, see
+[`Specifications/Complexity/README.md`](../Specifications/Complexity/README.md). The MAC-forgery supremum `macForgeryProb` and the five companion session forgery and spurious-step
 suprema (`eps0IdealUnit`, `epoch0ChainForgeryTerm`, `spuriousStepTerm`,
 `forgedEpochStartSpuriousStepTerm`, and `spkSwapSpuriousStepTerm`) restrict `c < 2^32` and
 `ser.length < 2^32`, keeping all six non-vacuous in the random-function / ROM heuristic
 ($\approx 2^{-64}$ per uniform-key tag test, heuristic, not proved in Lean;
-[DEV-LS23](DEVIATIONS.md#dev-ls23), [`TRUSTED_BASE.md`](TRUSTED_BASE.md) §4). Active-session
-forgery in `SessionSecure`, `ModelSecure`, and `CliPqxdhSecurityFor` is therefore a proved guarantee
-whose session multiplicities are listed in [DEV-LS31](DEVIATIONS.md#dev-ls31) and
-[DEV-C14](DEVIATIONS.md#dev-c14) (scaling linearly in $q_{\mathrm{ep}}$ and $q$ as
+[DEV-LS23](DEVIATIONS.md#dev-ls23), [`TRUSTED_BASE.md`](TRUSTED_BASE.md) §4). Active-session forgery is a proved guarantee in both the promoted abstract word-RAM headlines
+(`SessionSecure`, `ModelSecure`, `CliBinaryKeygenSecure`) and the
+legacy intermediate DSL forms (`SessionSecure`, `ModelSecure`, `CliPqxdhSecurityFor`). In the
+legacy DSL / `BoundsNative` bounds (`sessionAdvantageBound`, hoisted MAC), the session
+multiplicities listed in [DEV-LS31](DEVIATIONS.md#dev-ls31) and [DEV-C14](DEVIATIONS.md#dev-c14)
+scale linearly in $q_{\mathrm{ep}}$ and $q$ as
 $(92 \cdot q_{\mathrm{ep}} + 96) \cdot q \cdot 2^{-64}$ per promoted session for
-$q_{\mathrm{ep}} \ge 1$ and $112 \cdot q \cdot 2^{-64}$ at $q_{\mathrm{ep}} = 0$, e.g.
-$\approx 2^{-12.47}$ across $2^{25}$ promoted sessions at $q = q_{\mathrm{ep}} = 1{,}024$), bounded below by
-Libsignal's protocol-inherent 8-byte wire-MAC floor ($\approx 4 \cdot q_{\mathrm{DR}} \cdot 2^{-64}$,
+$q_{\mathrm{ep}} \ge 1$ and $112 \cdot q \cdot 2^{-64}$ at $q_{\mathrm{ep}} = 0$ (e.g.
+$\approx 2^{-12.47}$ across $2^{25}$ promoted sessions at $q = q_{\mathrm{ep}} = 1{,}024$). **By
+contrast, in the current promoted `HeadlineClean.lean` / `HeadlineKeygenClean.lean` bounds** (via `sessionAbstractBound`),
+`E.multiWireOtcca` (`InSecMultiWireOtcca`) uses multi-slot wire OT-CCA (see [DEV-LS31](DEVIATIONS.md#dev-ls31) and
+[`Specifications/Complexity/README.md`](../Specifications/Complexity/README.md)). Both forms are
+bounded below by Libsignal's protocol-inherent 8-byte wire-MAC floor ($\approx 4 \cdot q_{\mathrm{DR}} \cdot 2^{-64}$,
 e.g. $2^{-38}$ at $q_{\mathrm{DR}} = 2^{24}$ and $2^{-32}$ at $q_{\mathrm{DR}} = 2^{30}$). Note
 that hoisting MAC forgeries into buckets makes this session bound formally incomparable with the
 earlier per-cell form rather than a strict tightening: it drops the MAC term from
@@ -229,7 +273,7 @@ in `pqxdhAuthBound`; $q_{\mathrm{Start}}$, per-session $q = qs(k)$, and $q_{\mat
 
 Each reduction in `KeyIndCostedReductionFamily S` is a first-order syntax tree (`CostedReduction` or
 `TwoStageCostedReduction` in
-[`ReductionDsl/Core.lean`](../Specifications/Reductions/ReductionDsl/Core.lean)):
+[`ReductionDsl/Core.lean`](../Proofs/IntermediateSpecs/ReductionDsl/Core.lean)):
 
 * Black-box and single-run: `CostedReduction.eval` runs `A` once through `simulateQ` without
   inspecting `A`'s code or internal state, and `TwoStageCostedReduction.eval1` / `eval2` pauses `A`
@@ -260,7 +304,7 @@ statement:
 * Trusted tables, weights, and game definitions: the headline types fix the shared operation table
   `pqAtomicOps`, interfaces `pqPrimIface` and `pqSigAndDdhIface`, uniform samplers `pqAtomicSamplers`, and
   game codec `pqKeyIndCodec S`
-  ([`AtomicOps.lean`](../Specifications/Reductions/ReductionDsl/AtomicOps.lean) and [`TargetCodecs.lean`](../Specifications/Reductions/ReductionDsl/TargetCodecs.lean)), along with
+  ([`AtomicOps.lean`](../Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean) and [`TargetCodecs.lean`](../Proofs/IntermediateSpecs/ReductionDsl/TargetCodecs.lean)), along with
   the query weights `primIfacePrimQueryWeight`, `chalIfacePrimQueryWeight`,
   `chalIfaceSigQueryWeight`, `chalIfaceDdhQueryWeight`, and `samplerZeroQueryWeight`
   (`CostedBudgets.lean`). Lean checks size honesty and the budget inequalities against those
@@ -276,17 +320,33 @@ statement:
 
 ## 6. Multi-session composition, compiled-binary headlines, and further pointers
 
-Sections 1 through 5 trace Lemma 1 (`headlineδ` / `PqxdhKeyIndSecureδ`). Lemma 2 (`session_secure` /
-`SessionSecure` in [`StatementSession.lean`](../Specifications/Session/StatementSession.lean)),
-Lemma 3 (`model_secure_costed` / `ModelSecure` in
-[`StatementModel.lean`](../Specifications/Composition/StatementModel.lean)), and the compiled-binary
-headlines (`libsignal_cli_pq_binary_correct` and `libsignal_cli_pq_secure_elf_binary` in
-[`Main.lean`](../Theorems/Main.lean), stated via `CliPqxdhSecurityFor` in
-[`StatementPqElf.lean`](../Specifications/LibsignalCli/StatementPqElf.lean) and
-[`CliBinaryPq.lean`](../../LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean)) follow the same pattern:
-adversaries are query-bounded `OracleComp` computations, advantage bounds are closed expressions in
-assumption advantages and statistical terms, and reductions are cost-bounded `ReductionDsl`
-programs.
+All 11 promoted computational theorems are now **proved unconditionally (`0 sorry`, `std3`-only axioms)**
+in clean modular, reduction-free abstract word-RAM form (`HeadlineClean.lean`,
+`HeadlineKeygenClean.lean`, `ConcreteProfiles.lean`; `ReductionDsl`-free import
+closure): Lemma 1 (`headlineδ`), Lemma 2 (`session_secure`), Lemma 3 (`model_secure_abstract`), and
+`kyber1024_kem_delta_correct` in [`Lemmas.lean`](../Theorems/Lemmas.lean), plus Lemma 4
+(`libsignal_cli_pq_binary_correct`), the pre-`keygen` KEM-generic intermediate
+(`libsignal_cli_pq_secure_elf_binary_any_kem`), the clean direct-style, L4-decoupled `keygen`-backed
+Main Theorem (`libsignal_cli_pq_secure_elf_binary`), and the four `keygen`-backed concrete
+`(t, ε) → (t', ε')` / contrapositive refutation corollaries
+(`libsignal_cli_pq_{concrete_secure,attack_breaks}_clause{1,2}`) in [`Main.lean`](../Theorems/Main.lean). For the current
+trusted statements, Word-RAM resource bounds, and concrete `(t, ε) → (t', ε')` instantiation rules,
+read [`Computational/Specifications/README.md`](../Specifications/README.md) and
+[`Computational/Specifications/Complexity/README.md`](../Specifications/Complexity/README.md).
+
+**Historical / intermediate `ReductionDsl` proof-layer context.** Sections 1 through 5 above and the
+bullets below document the earlier `ReductionDsl`-program forms, which remain proved as untrusted
+intermediate lemmas inside `Computational/Proofs/` (outside the trusted base) and feed the compiled
+word-RAM reductions: Lemma 2 (`session_secure_proof` /
+`SessionSecure` in [`StatementSession.lean`](../Proofs/LegacySpec/Session/StatementSession.lean)),
+Lemma 3 (`model_secure_costed_proof` / `ModelSecure` in
+[`StatementModel.lean`](../Proofs/LegacySpec/Composition/StatementModel.lean)), and the legacy
+DSL-form Main Theorem (`libsignal_cli_pq_secure_elf_binary_proof`, stated via `CliPqxdhSecurityFor`
+in [`StatementPqElf.lean`](../Proofs/LegacySpec/LibsignalCli/StatementPqElf.lean) alongside the
+trusted ELF binary spec [`CliBinaryPq.lean`](../../LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean)).
+In this intermediate DSL layer, adversaries are query-bounded `OracleComp` computations, advantage
+bounds are closed expressions in assumption advantages and statistical terms, and reductions are
+cost-bounded `ReductionDsl` programs:
 
 * Lemma 3 (`ModelSecure`, multi-session model composition): composes the one-key standard-model
   handshake `ki := pqxdhKeyIndImpl1KeyReal S P` with up to `qStart` Double Ratchet + SPQR V1
@@ -294,27 +354,28 @@ programs.
   lazy-to-exact prefix key-sampling equivalence is proved internally rather than assumed as a
   premise). It existentially quantifies a `(b, qStart, qDR, qInst)`-indexed reduction family
   `reds : CompositionCostedReductionFamily S ℓ P C K qep decT encT`
-  ([`StatementPqReds.lean`](../Specifications/Reductions/Pqxdh/StatementPqReds.lean), instantiated at
+  ([`StatementPqReds.lean`](../Proofs/LegacySpec/Reductions/Pqxdh/StatementPqReds.lean), instantiated at
   `qInst := Finset.sup (Finset.range qStart) qs`) over the
   shared 32-byte block signature `atomicSig ℓ Pt` (`AtomicSort.blocks ℓ Pt`, where `.plain` has size
   `ℓ / 32 + 1`), the single-step primitive table `atomicE2EOps`, the coin-only uniform sampler table
   `atomicBaseSamplers`, and `e2eTargetGameCodec` (`e2eGameCodec`, `codecCost = 64`) in
-  [`AtomicOps.lean`](../Specifications/Reductions/ReductionDsl/AtomicOps.lean), [`TargetCodecs.lean`](../Specifications/Reductions/ReductionDsl/TargetCodecs.lean),
-  and [`StatementBinaryHarnessCore.lean`](../Specifications/Game/StatementBinaryHarnessCore.lean),
+  [`AtomicOps.lean`](../Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean), [`TargetCodecs.lean`](../Proofs/IntermediateSpecs/ReductionDsl/TargetCodecs.lean),
+  and [`StatementBinaryHarnessCore.lean`](../Proofs/LegacySpec/Game/StatementBinaryHarnessCore.lean),
   with the 25,000-step Double Ratchet and SPQR symmetric-chain skips unpacked into bounded
   `ReductionDsl` loops. Conjunct 1 (`CompositionCostedReductionFamilyBounded P C K qep decT encT reds`)
   holds unconditionally for all `P`, while `SignalPqxdh.WellFormedPrimitivesδ P` scopes Conjunct 2
   (the query bounds `keyIndReductionBudget S qStart b` on `advK` and `qs k` on `prefixRed`, and the `ComposedAdvantage` security bound).
 * CLI and ELF security (`CliPqxdhSecurityFor`): specializes to `CliPqxdhElfSecure` (the
-  security conjunct of the Main Theorem `libsignal_cli_pq_secure_elf_binary`, with
+  security conjunct of the DSL-form Main Theorem statement proved by the untrusted
+  `libsignal_cli_pq_secure_elf_binary_proof`, with
   `exc? := some (CliReachesSampleNttStuckElf elf addrs)`, DEV-CLI22) and to the model-run
   statement `LibsignalCliPqSecure` (with `exc? := none`). Four existential `ReductionDsl` packages
   connect the binary game to the leaf
   assumptions, with closed-form polynomial step-cost budgets in
-  [`StatementBinaryHarnessCore.lean`](../Specifications/Game/StatementBinaryHarnessCore.lean),
-  [`CostedBudgets.lean`](../Specifications/Pqxdh/Security/CostedBudgets.lean),
-  [`StatementSpkModel.lean`](../Specifications/Session/StatementSpkModel.lean), and
-  [`LibsignalBound.lean`](../Specifications/Session/ACD19/Ratchet/LibsignalBound.lean):
+  [`StatementBinaryHarnessCore.lean`](../Proofs/LegacySpec/Game/StatementBinaryHarnessCore.lean),
+  [`CostedBudgets.lean`](../Proofs/LegacySpec/Pqxdh/Security/CostedBudgets.lean),
+  [`StatementSpkModel.lean`](../Proofs/LegacySpec/Session/StatementSpkModel.lean), and
+  [`LibsignalBound.lean`](../Proofs/LegacySpec/Session/ACD19/Ratchet/LibsignalBound.lean):
   * `L_cli : CliToModelAdapterProg` over `atomicAdapterOps`, `e2eBhAdapterIface` (`e2eAdapterIface`,
     `Samplers.empty`), and `e2eBhAdapterCodec` (`e2eAdapterCodec`, `codecCost = 64`), preserving
     every query budget 1-for-1 and bounded unconditionally by `CliAdapterCostBounded` against
@@ -335,10 +396,13 @@ programs.
     `ratchetCostBudget q (qep + 1)` (`ratchetCostBudget q qep = 2 ^ 12 * (q + 1) ^ 2 * (maxForwardJumps + bits qep)`), the four two-stage FS-AEAD hybrid reductions (`prgRedZero`, `multiRed`, `prgRedAuth`, `multiRedAuth`) under
     `fsRatchetCostBudget (min (2 * q) (q + 2)) (qep + 1)`, the lightweight FS-AEAD adapter reductions under
     `ratchetFsAdapterBudget (min (2 * q) (q + 2)) (qep + 1)`, and the leaked-SPK / Hop-2 bundle `SpkCostedReds` (`spkCostedBounds` in
-    [`StatementSpkModel.lean`](../Specifications/Session/StatementSpkModel.lean)) under
+    [`StatementSpkModel.lean`](../Proofs/LegacySpec/Session/StatementSpkModel.lean)) under
     `spkLeakRedUBudget q = 16 * (q + 2)` and `spkHopBudget q qep ℓ = min (spkTier1Budget q qep) (spkTier2Budget q qep ℓ)`
     (compared to the earlier per-cell session bound, the bucket-partitioned bound drops the MAC term from `O(qep²·q²·μ)` to `O(qep·q·μ)` while enlarging/re-indexing `D` and increasing PRF-PRNG and FS-AEAD term counts by up to `1.95×` and `1.74×` for `q ≥ 1`, making the two statements formally incomparable; [DEV-C14](DEVIATIONS.md#dev-c14)).
 
+For the current top-down reader's map and Word-RAM complexity guide, see
+[`Computational/Specifications/README.md`](../Specifications/README.md) and
+[`Computational/Specifications/Complexity/README.md`](../Specifications/Complexity/README.md).
 For symbol-by-symbol mappings and language details, see [`GLOSSARY.md`](GLOSSARY.md),
 [`REDUCTION_DSL_TUTORIAL.md`](REDUCTION_DSL_TUTORIAL.md), [`PQXDH.md`](PQXDH.md), and
 [`docs/PAPER_MAP.md`](../../docs/PAPER_MAP.md).

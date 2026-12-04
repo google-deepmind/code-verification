@@ -31,7 +31,8 @@ import Computational.Proofs.HeadlineV1.Stage2RouterHelpers
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Specifications.Reductions.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 
 public section
 
@@ -195,6 +196,8 @@ private theorem ite_fallback_gRedBounded {P : Prop} [Decidable P]
     (hQueriesPos : P → realR.totalQueries wTag wSamp q ≤ qOut)
     (hO : ReductionDsl.OpsSizeHonest O)
     (hS : ReductionDsl.SampSizeHonest I.smp)
+    (hSig : ReductionDsl.SigIoCapSound S) (hNoTbl : ReductionDsl.OpsNoTbl O)
+    (hIo : ReductionDsl.IoHonest O I C)
     (hdfltAIn : dfltAIn = .unit := by rfl)
     (hdfltOut : dfltOut = .bool false := by rfl)
     (hdfltRCost : dfltR_ctx.cost = dfltRCostE.cost := by rfl)
@@ -209,7 +212,7 @@ private theorem ite_fallback_gRedBounded {P : Prop} [Decidable P]
   subst hdfltAIn; subst hdfltOut
   split_ifs with hP
   · exact CryptoVerification.E2E.Costed.gRedBounded_of_bounds realR wTag wSamp q qOut costBudget
-      (hCostPos hP) (hSizePos hP) (hQueriesPos hP) hO hS
+      (hCostPos hP) (hSizePos hP) (hQueriesPos hP) hO hS hSig hNoTbl hIo
   · apply CryptoVerification.E2E.Costed.gRedBounded_of_bounds
     · simp only [CostedReduction.totalCost, Comp.cost, Expr.cost] at hCostNeg ⊢
       rw [hdfltRCost]
@@ -225,6 +228,9 @@ private theorem ite_fallback_gRedBounded {P : Prop} [Decidable P]
       exact Nat.zero_le qOut
     · exact hO
     · exact hS
+    · exact hSig
+    · exact hNoTbl
+    · exact hIo
 
 private def compHasListMOrFold {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {Γ : List (Ty S)} {t : Ty S} : Comp O I Γ t → Bool
@@ -1894,7 +1900,7 @@ private theorem routerSlotLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq
 private lemma add_max_eq (a b c : ℕ) : a + max b c = max (a + b) (a + c) := by omega
 private lemma max_add_eq (a b c : ℕ) : max a b + c = max (a + c) (b + c) := by omega
 
-private theorem routerQueryMacro_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
+theorem routerQueryMacro_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
     (hℓ : ℓ < 10 ^ 6) (stage la : Bool) {j qep qR B0 : ℕ}
@@ -2123,6 +2129,8 @@ theorem compileFsMultiAtomic_gRedBounded_base (stage la : Bool) (j qep qR B0 : �
         R' q).trans hQ')
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   have htc₁ : R'.totalCost q ≤ (q + 1) * fig8AtomicStepBound q qep := by
     refine (compilePureAuxRed_totalCost_le M A R
       (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0)
@@ -2264,6 +2272,8 @@ theorem compileFsMultiDFAtomic_gRedBounded_base (stage la : Bool) (j qep qR B0 :
         R' q).trans hQ')
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   have htc₁ : R'.totalCost q ≤ (q + 1) * fig8AtomicStepBound q qep := by
     refine (compilePureAuxRed_totalCost_le M A R
       (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0)

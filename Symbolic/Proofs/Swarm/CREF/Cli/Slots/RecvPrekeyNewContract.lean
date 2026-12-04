@@ -15,6 +15,8 @@ public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyNewModel
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+import Symbolic.Proofs.Swarm.CREF.Cli.Slots.InitiateShaHmac
 
 /-!
 # PQXDH Handshake `acceptKeys` Bridges
@@ -164,34 +166,8 @@ private theorem sha256Ref_length_local (P : SignalPqxdh.Primitives) (msg : List 
   SignalPqxdh.fitBytesRef_length 32 _
 
 private theorem beWord32_toBEBytes4_rpnc579 (w : BitVec 32) :
-    beWord 32 (HMAC.toBEBytes 4 w) 0 = w := by
-  ext i hi
-  change (((((0#32 <<< 8 ||| (w.extractLsb' 24 8).zeroExtend 32) <<< 8 |||
-    (w.extractLsb' 16 8).zeroExtend 32) <<< 8 |||
-    (w.extractLsb' 8 8).zeroExtend 32) <<< 8 |||
-    (w.extractLsb' 0 8).zeroExtend 32))[i] = w[i]
-  by_cases h8 : i < 8
-  · simp [h8, hi, BitVec.getLsbD_eq_getElem]
-  · by_cases h16 : i < 16
-    · have h1 : 8 ≤ i := by omega
-      have h2 : i - 8 < 8 := by omega
-      have h5 : 8 + (i - 8) = i := by omega
-      simp [h8, h1, h2, h5, hi, BitVec.getLsbD_eq_getElem]
-    · by_cases h24 : i < 24
-      · have h1 : 8 ≤ i := by omega
-        have h2 : ¬ (i - 8 < 8) := by omega
-        have h3 : 8 ≤ i - 8 := by omega
-        have h4 : i - 8 - 8 < 8 := by omega
-        have h6 : 16 + (i - 8 - 8) = i := by omega
-        simp [h8, h1, h2, h3, h4, h6, hi, BitVec.getLsbD_eq_getElem]
-      · have h1 : 8 ≤ i := by omega
-        have h2 : ¬ (i - 8 < 8) := by omega
-        have h3 : 8 ≤ i - 8 := by omega
-        have h4 : ¬ (i - 8 - 8 < 8) := by omega
-        have h5 : 8 ≤ i - 8 - 8 := by omega
-        have h6 : i - 8 - 8 - 8 < 8 := by omega
-        have h9 : 24 + (i - 8 - 8 - 8) = i := by omega
-        simp [h8, h1, h2, h3, h4, h5, h6, h9, hi, BitVec.getLsbD_eq_getElem]
+    beWord 32 (HMAC.toBEBytes 4 w) 0 = w :=
+  _root_.Symbolic.Swarm.CREF.Cli.Slots.beWord32_toBEBytes4 w
 
 private theorem sha256StateBytes_length_rpnc579 : ∀ h : HMAC.ShaState, (sha256StateBytes h).length = 32
   | ⟨[_w0, _w1, _w2, _w3, _w4, _w5, _w6, _w7], _⟩ => rfl
@@ -299,7 +275,7 @@ private theorem map_ofU8_chunkBlocks_64_rpnc579 (bs : List UInt8) :
     (SignalPqxdh.chunkBlocks 64 bs).map ofU8 = HMAC.chunks64 (ofU8 bs) := by
   unfold SignalPqxdh.chunkBlocks HMAC.chunks64
   apply List.ext_getElem
-  · simp [ofU8_length_rpnc579]
+  · simp
   · intro i h1 h2
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn,
       List.map_drop, List.map_take, ofU8, Nat.mul_comm]

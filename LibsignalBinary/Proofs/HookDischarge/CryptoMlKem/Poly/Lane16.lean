@@ -9,20 +9,19 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import Mathlib.Data.ZMod.Basic -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 
 /-!
-# 128-bit NEON `8 × i16` lane and 32-vector polynomial representation
+# 128-Bit NEON `8 × i16` Lane & 32-Vector Polynomial Representation (`Poly.Lane16`)
 
-1. `lane16` (`Fin 8 → BitVec 16`), `lane8`, `lane32`, `lane64`, `pack8x16`, `pack4x32`,
-   `pack2x64`, `pack16x8`, `dup8x16`, `dup4hLow`, `ZMod 3329` / `Int` lane views, and 64-bit
-   `hi ++ lo` load/store decomposition.
-2. `@[simp]` lane-extraction bridges for `Arm64` `getSimdLane`, `setSimdLane`, `simdLaneUInt`,
-   `simdLaneSInt`, `intToSimdLane`, `mapLanes`/`mapSimdLanes`, and `zipLanes`/`zipSimdLanes`.
-3. 32-vector polynomial representation (`PolyVec128`, `vec128ToPoly16`), `getLsbD_readLE`,
-   and `bytesToPoly16` bridge.
+- **Role**: `Role::Proof` (untrusted).
+- **Contents**:
+  1. `lane16` (`Fin 8 → BitVec 16`), `lane8`, `lane32`, `lane64`, `pack8x16`, `pack4x32`,
+     `pack2x64`, `pack16x8`, `dup8x16`, `dup4hLow`, `ZMod 3329` / `Int` lane views, and 64-bit
+     `hi ++ lo` load/store decomposition.
+  2. 32-vector polynomial representation (`PolyVec128`, `vec128ToPoly16`), `getLsbD_readLE`,
+     and `bytesToPoly16` bridge.
 -/
 
 set_option autoImplicit false
@@ -31,7 +30,6 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   Poly16 mlkemQ bytesToPoly16
 )
@@ -205,13 +203,29 @@ theorem ext_lane16 {u v : BitVec 128} (h : ∀ i : Fin 8, lane16 u i = lane16 v 
     lane32 (pack4x32 f) i = f i := by
   induction i using fin4_cases
   · change (pack4x32 f).extractLsb' 0 32 = f 0
-    dsimp only [pack4x32]; bv_bits
+    apply BitVec.eq_of_getLsbD_eq; intro b hb
+    simp only [pack4x32, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, Nat.zero_add, hb,
+      decide_true, Bool.true_and, ↓reduceIte]
   · change (pack4x32 f).extractLsb' 32 32 = f 1
-    dsimp only [pack4x32]; bv_bits
+    apply BitVec.eq_of_getLsbD_eq; intro b hb
+    have h1 : ¬ (32 + b < 32) := by omega
+    have h2 : 32 + b - 32 < 32 := by omega
+    simp only [pack4x32, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hb, decide_true,
+      Bool.true_and, h1, h2, ↓reduceIte]; congr 1; omega
   · change (pack4x32 f).extractLsb' 64 32 = f 2
-    dsimp only [pack4x32]; bv_bits
+    apply BitVec.eq_of_getLsbD_eq; intro b hb
+    have h1 : ¬ (64 + b < 32) := by omega
+    have h2 : ¬ (64 + b - 32 < 32) := by omega
+    have h3 : 64 + b - 32 - 32 < 32 := by omega
+    simp only [pack4x32, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hb, decide_true,
+      Bool.true_and, h1, h2, h3, ↓reduceIte]; congr 1; omega
   · change (pack4x32 f).extractLsb' 96 32 = f 3
-    dsimp only [pack4x32]; bv_bits
+    apply BitVec.eq_of_getLsbD_eq; intro b hb
+    have h1 : ¬ (96 + b < 32) := by omega
+    have h2 : ¬ (96 + b - 32 < 32) := by omega
+    have h3 : ¬ (96 + b - 32 - 32 < 32) := by omega
+    simp only [pack4x32, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hb, decide_true,
+      Bool.true_and, h1, h2, h3, ↓reduceIte]; congr 1; omega
 
 @[simp] theorem pack4x32_lane32 (v : BitVec 128) : pack4x32 (lane32 v) = v := by
   apply BitVec.eq_of_getLsbD_eq
@@ -239,9 +253,14 @@ theorem ext_lane32 {u v : BitVec 128} (h : ∀ i : Fin 4, lane32 u i = lane32 v 
     lane64 (pack2x64 f) i = f i := by
   rcases i with ⟨_ | _ | n, hi⟩
   · change (pack2x64 f).extractLsb' 0 64 = f 0
-    dsimp only [pack2x64]; bv_bits
+    apply BitVec.eq_of_getLsbD_eq; intro b hb
+    simp only [pack2x64, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, Nat.zero_add, hb,
+      decide_true, Bool.true_and, ↓reduceIte]
   · change (pack2x64 f).extractLsb' 64 64 = f 1
-    dsimp only [pack2x64]; bv_bits
+    apply BitVec.eq_of_getLsbD_eq; intro b hb
+    have h1 : ¬ (64 + b < 64) := by omega
+    simp only [pack2x64, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hb, decide_true,
+      Bool.true_and, h1, ↓reduceIte]; congr 1; omega
   · omega
 
 @[simp] theorem lane16_dup8x16 (x : BitVec 16) (i : Fin 8) : lane16 (dup8x16 x) i = x := by
@@ -307,273 +326,50 @@ theorem lane16_append64_hi (hi lo : BitVec 64) (i : Fin 8) (h : 4 ≤ i.val) :
 
 theorem extractLsb64_lo_pack8x16 (f : Fin 8 → BitVec 16) :
     (pack8x16 f).extractLsb' 0 64 = f 3 ++ f 2 ++ f 1 ++ f 0 := by
-  dsimp only [pack8x16]; bv_bits
+  apply BitVec.eq_of_getLsbD_eq; intro b hb
+  dsimp only [pack8x16]
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, Nat.zero_add, hb,
+    decide_true, Bool.true_and]
+  by_cases h1 : b < 16
+  · simp [h1]
+  · by_cases h2 : b < 32
+    · have ha : b - 16 < 16 := by omega
+      simp [h1, ha]
+    · by_cases h3 : b < 48
+      · have ha : ¬ (b - 16 < 16) := by omega
+        have hb2 : b - 16 - 16 < 16 := by omega
+        simp [h1, ha, hb2]
+      · have ha : ¬ (b - 16 < 16) := by omega
+        have hb2 : ¬ (b - 16 - 16 < 16) := by omega
+        have hc : b - 16 - 16 - 16 < 16 := by omega
+        simp [h1, ha, hb2, hc]
 
 theorem extractLsb64_hi_pack8x16 (f : Fin 8 → BitVec 16) :
     (pack8x16 f).extractLsb' 64 64 = f 7 ++ f 6 ++ f 5 ++ f 4 := by
-  dsimp only [pack8x16]; bv_bits
+  apply BitVec.eq_of_getLsbD_eq; intro b hb
+  dsimp only [pack8x16]
+  rw [BitVec.getLsbD_extractLsb']
+  simp only [hb, decide_true, Bool.true_and,
+    BitVec.getLsbD_append (x := f 7 ++ f 6 ++ f 5 ++ f 4 ++ f 3 ++ f 2 ++ f 1),
+    BitVec.getLsbD_append (x := f 7 ++ f 6 ++ f 5 ++ f 4 ++ f 3 ++ f 2),
+    BitVec.getLsbD_append (x := f 7 ++ f 6 ++ f 5 ++ f 4 ++ f 3),
+    BitVec.getLsbD_append (x := f 7 ++ f 6 ++ f 5 ++ f 4)]
+  have ha0 : ¬ (64 + b < 16) := by omega
+  have ha1 : ¬ (64 + b - 16 < 16) := by omega
+  have ha2 : ¬ (64 + b - 16 - 16 < 16) := by omega
+  have ha3 : ¬ (64 + b - 16 - 16 - 16 < 16) := by omega
+  have hsub : 64 + b - 16 - 16 - 16 - 16 = b := by omega
+  simp [ha0, ha1, ha2, ha3, hsub]
 
 theorem truncate16_eq_lane16_zero (v : BitVec 128) : v.truncate 16 = lane16 v 0 := by
-  change v.truncate 16 = v.extractLsb' 0 16; bv_bits
+  apply BitVec.eq_of_getLsbD_eq; intro b hb
+  simp [lane16, hb]
 
 theorem truncate8_eq_lane8_zero (v : BitVec 128) : v.truncate 8 = lane8 v 0 := by
-  change v.truncate 8 = v.extractLsb' 0 8; bv_bits
-
-/-! ## 2. `Arm64` `getSimdLane` / `setSimdLane` / `mapSimdLanes` / `zipSimdLanes` Bridges -/
-
-private theorem mask_getLsbD (w : Nat) (hw : w ≤ 64) (b : Nat) :
-    (1#128 <<< w - 1#128).getLsbD b = decide (b < w) := by
-  have hp : 2 ^ w < 2 ^ 128 := Nat.pow_lt_pow_right (by omega) (by omega)
-  have hp1 : 1 ≤ 2 ^ w := Nat.one_le_two_pow
-  have hval : (1#128 <<< w - 1#128).toNat = 2 ^ w - 1 := by
-    rw [BitVec.toNat_sub, BitVec.toNat_shiftLeft]
-    simp only [BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-    omega
-  change (1#128 <<< w - 1#128).toNat.testBit b = decide (b < w)
-  rw [hval, Nat.testBit_two_pow_sub_one]
-
-private theorem getLsbD_65535_128 (b : Nat) : (65535#128).getLsbD b = decide (b < 16) :=
-  mask_getLsbD 16 (by omega) b
-
-private theorem getLsbD_4294967295_128 (b : Nat) :
-    (4294967295#128).getLsbD b = decide (b < 32) :=
-  mask_getLsbD 32 (by omega) b
-
-private theorem getLsbD_255_128 (b : Nat) : (255#128).getLsbD b = decide (b < 8) :=
-  mask_getLsbD 8 (by omega) b
-
-@[simp] theorem getSimdLane_16_eq (v : BitVec 128) (i : Fin 8) :
-    getSimdLane v 16 i.val = (lane16 v i).zeroExtend 128 := by
-  have hm : (1#128 <<< 16 - 1#128) = 65535#128 := rfl
   apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rw [getSimdLane, hm]
-  simp only [lane16, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, getLsbD_65535_128,
-    BitVec.getLsbD_setWidth, hb, decide_true, Bool.true_and, BitVec.getLsbD_extractLsb']
-  by_cases h16 : b < 16
-  · simp [h16, Nat.mul_comm i.val 16]
-  · simp [h16]
+  simp [lane8, hb]
 
-@[simp] theorem getSimdLane_32_eq (v : BitVec 128) (i : Fin 4) :
-    getSimdLane v 32 i.val = (lane32 v i).zeroExtend 128 := by
-  have hm : (1#128 <<< 32 - 1#128) = 4294967295#128 := rfl
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rw [getSimdLane, hm]
-  simp only [lane32, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, getLsbD_4294967295_128,
-    BitVec.getLsbD_setWidth, hb, decide_true, Bool.true_and, BitVec.getLsbD_extractLsb']
-  by_cases h32 : b < 32
-  · simp [h32, Nat.mul_comm i.val 32]
-  · simp [h32]
-
-@[simp] theorem getSimdLane_8_eq (v : BitVec 128) (i : Fin 16) :
-    getSimdLane v 8 i.val = (lane8 v i).zeroExtend 128 := by
-  have hm : (1#128 <<< 8 - 1#128) = 255#128 := rfl
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rw [getSimdLane, hm]
-  simp only [lane8, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, getLsbD_255_128,
-    BitVec.getLsbD_setWidth, hb, decide_true, Bool.true_and, BitVec.getLsbD_extractLsb']
-  by_cases h8 : b < 8
-  · simp [h8, Nat.mul_comm i.val 8]
-  · simp [h8]
-
-@[simp] theorem lane16_setSimdLane_16 (v elem : BitVec 128) (idx i : Fin 8) :
-    lane16 (setSimdLane v 16 idx.val elem) i =
-      if i = idx then elem.truncate 16 else lane16 v i := by
-  have hm : (1#128 <<< 16 - 1#128) = 65535#128 := rfl
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  have hpos : 16 * i.val + b < 128 := by omega
-  rw [setSimdLane, hm]
-  by_cases heq : i = idx
-  · subst heq
-    have hge : ¬ (16 * i.val + b < i.val * 16) := by omega
-    have hsub : 16 * i.val + b - i.val * 16 = b := by omega
-    simp only [↓reduceIte, lane16, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, hb,
-      decide_true, Bool.true_and, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hpos,
-      BitVec.getLsbD_shiftLeft, hge, hsub, getLsbD_65535_128]
-    simp
-  · have hne_val : i.val ≠ idx.val := fun h => heq (Fin.ext h)
-    by_cases hlt : 16 * i.val + b < idx.val * 16
-    · simp only [heq, ↓reduceIte, lane16, BitVec.getLsbD_extractLsb', hb, decide_true,
-        Bool.true_and, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hpos,
-        BitVec.getLsbD_shiftLeft, hlt]
-      simp
-    · have hsub16 : ¬ (16 * i.val + b - idx.val * 16 < 16) := by omega
-      simp only [heq, ↓reduceIte, lane16, BitVec.getLsbD_extractLsb', hb, decide_true,
-        Bool.true_and, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hpos,
-        BitVec.getLsbD_shiftLeft, hlt, getLsbD_65535_128, hsub16, decide_false]
-      simp
-
-@[simp] theorem lane32_setSimdLane_32 (v elem : BitVec 128) (idx i : Fin 4) :
-    lane32 (setSimdLane v 32 idx.val elem) i =
-      if i = idx then elem.truncate 32 else lane32 v i := by
-  have hm : (1#128 <<< 32 - 1#128) = 4294967295#128 := rfl
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  have hpos : 32 * i.val + b < 128 := by omega
-  rw [setSimdLane, hm]
-  by_cases heq : i = idx
-  · subst heq
-    have hge : ¬ (32 * i.val + b < i.val * 32) := by omega
-    have hsub : 32 * i.val + b - i.val * 32 = b := by omega
-    simp only [↓reduceIte, lane32, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, hb,
-      decide_true, Bool.true_and, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hpos,
-      BitVec.getLsbD_shiftLeft, hge, hsub, getLsbD_4294967295_128]
-    simp
-  · have hne_val : i.val ≠ idx.val := fun h => heq (Fin.ext h)
-    by_cases hlt : 32 * i.val + b < idx.val * 32
-    · simp only [heq, ↓reduceIte, lane32, BitVec.getLsbD_extractLsb', hb, decide_true,
-        Bool.true_and, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hpos,
-        BitVec.getLsbD_shiftLeft, hlt]
-      simp
-    · have hsub32 : ¬ (32 * i.val + b - idx.val * 32 < 32) := by omega
-      simp only [heq, ↓reduceIte, lane32, BitVec.getLsbD_extractLsb', hb, decide_true,
-        Bool.true_and, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hpos,
-        BitVec.getLsbD_shiftLeft, hlt, getLsbD_4294967295_128, hsub32, decide_false]
-      simp
-
-@[simp] theorem simdLaneUInt_16_zeroExtend (x : BitVec 16) :
-    simdLaneUInt 16 (x.zeroExtend 128) = (x.toNat : Int) := by
-  have hx := x.isLt
-  simp only [simdLaneUInt]
-  have h : (x.zeroExtend 128 &&& (1#128 <<< 16 - 1#128)) = x.zeroExtend 128 := by bv_bits
-  rw [h, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; rfl
-
-@[simp] theorem simdLaneSInt_16_zeroExtend (x : BitVec 16) :
-    simdLaneSInt 16 (x.zeroExtend 128) = x.toInt := by
-  simp only [simdLaneSInt, simdLaneUInt_16_zeroExtend]
-  have hbit : (x.zeroExtend 128).getLsbD 15 = x.msb := by
-    rw [BitVec.msb_eq_getLsbD_last]; simp
-  rw [hbit, BitVec.toInt_eq_msb_cond]
-  cases x.msb <;> rfl
-
-@[simp] theorem simdLaneUInt_32_zeroExtend (x : BitVec 32) :
-    simdLaneUInt 32 (x.zeroExtend 128) = (x.toNat : Int) := by
-  have hx := x.isLt
-  simp only [simdLaneUInt]
-  have h : (x.zeroExtend 128 &&& (1#128 <<< 32 - 1#128)) = x.zeroExtend 128 := by bv_bits
-  rw [h, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; rfl
-
-@[simp] theorem simdLaneSInt_32_zeroExtend (x : BitVec 32) :
-    simdLaneSInt 32 (x.zeroExtend 128) = x.toInt := by
-  simp only [simdLaneSInt, simdLaneUInt_32_zeroExtend]
-  have hbit : (x.zeroExtend 128).getLsbD 31 = x.msb := by
-    rw [BitVec.msb_eq_getLsbD_last]; simp
-  rw [hbit, BitVec.toInt_eq_msb_cond]
-  cases x.msb <;> rfl
-
-@[simp] theorem truncate16_intToSimdLane_16 (z : Int) :
-    (intToSimdLane 16 z).truncate 16 = BitVec.ofInt 16 z := by
-  simp only [intToSimdLane]
-  have hmask : ((BitVec.ofInt 128 z &&& (1#128 <<< 16 - 1#128)).truncate 16) =
-      (BitVec.ofInt 128 z).truncate 16 := by bv_bits
-  rw [hmask]
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofInt, Nat.reducePow]
-  omega
-
-@[simp] theorem truncate32_intToSimdLane_32 (z : Int) :
-    (intToSimdLane 32 z).truncate 32 = BitVec.ofInt 32 z := by
-  simp only [intToSimdLane]
-  have hmask : ((BitVec.ofInt 128 z &&& (1#128 <<< 32 - 1#128)).truncate 32) =
-      (BitVec.ofInt 128 z).truncate 32 := by bv_bits
-  rw [hmask]
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofInt, Nat.reducePow]
-  omega
-
-private theorem mapLanes_16_getLsbD (v : BitVec 128) (f : BitVec 128 → BitVec 128) :
-    ∀ (n b : Nat), b < 128 →
-      (mapLanes 16 v f n).getLsbD b =
-        if b < 16 * n then
-          (f ((v.extractLsb' (16 * (b / 16)) 16).zeroExtend 128)).getLsbD (b % 16)
-        else false
-  | 0, b, _ => by simp [mapLanes]
-  | n + 1, b, hb => by
-    have ih := mapLanes_16_getLsbD v f n b hb
-    have hm16 : laneMask 16 = 65535#128 := rfl
-    simp only [mapLanes, BitVec.getLsbD_or, ih, BitVec.getLsbD_shiftLeft, hb, decide_true,
-      Bool.true_and, BitVec.getLsbD_and, hm16]
-    by_cases hbn : b < 16 * n
-    · have hlt : b < n * 16 := by omega
-      have hbn1 : b < 16 * (n + 1) := by omega
-      simp [hbn, hlt, hbn1]
-    · by_cases hbn1 : b < 16 * (n + 1)
-      · have hnlt : ¬ (b < n * 16) := by omega
-        have hdiv : b / 16 = n := by omega
-        have hsub : b - n * 16 = b % 16 := by omega
-        have hmod_lt : b % 16 < 16 := by omega
-        have hin : (v >>> (n * 16) &&& 65535#128) =
-            (v.extractLsb' (16 * n) 16).zeroExtend 128 := by
-          simpa [getSimdLane, lane16] using getSimdLane_16_eq v ⟨n, by omega⟩
-        simp [hbn, hbn1, hnlt, hdiv, hsub, getLsbD_65535_128, hmod_lt, hin]
-      · have hnlt : ¬ (b < n * 16) := by omega
-        have hsub_ge : ¬ (b - n * 16 < 16) := by omega
-        simp [hbn, hbn1, hnlt, getLsbD_65535_128, hsub_ge]
-
-@[simp] theorem lane16_mapLanes_8 (v : BitVec 128) (f : BitVec 128 → BitVec 128) (i : Fin 8) :
-    lane16 (mapLanes 16 v f 8) i = (f ((lane16 v i).zeroExtend 128)).truncate 16 := by
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  have hpos : 16 * i.val + b < 128 := by omega
-  have hdiv : (16 * i.val + b) / 16 = i.val := by omega
-  have hmod : (16 * i.val + b) % 16 = b := by omega
-  simp only [lane16, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, hb, decide_true,
-    Bool.true_and, mapLanes_16_getLsbD v f 8 _ hpos, hpos, hdiv, hmod, ↓reduceIte]
-
-@[simp] theorem lane16_mapSimdLanes_true_16 (v : BitVec 128) (f : BitVec 128 → BitVec 128)
-    (i : Fin 8) :
-    lane16 (mapSimdLanes true 16 v f) i = (f ((lane16 v i).zeroExtend 128)).truncate 16 := by
-  rw [mapSimdLanes_true_16, lane16_mapLanes_8]
-
-private theorem zipLanes_16_getLsbD (vn vm : BitVec 128)
-    (f : BitVec 128 → BitVec 128 → BitVec 128) :
-    ∀ (n b : Nat), b < 128 →
-      (zipLanes 16 vn vm f n).getLsbD b =
-        if b < 16 * n then
-          (f ((vn.extractLsb' (16 * (b / 16)) 16).zeroExtend 128)
-             ((vm.extractLsb' (16 * (b / 16)) 16).zeroExtend 128)).getLsbD (b % 16)
-        else false
-  | 0, b, _ => by simp [zipLanes]
-  | n + 1, b, hb => by
-    have ih := zipLanes_16_getLsbD vn vm f n b hb
-    have hm16 : laneMask 16 = 65535#128 := rfl
-    simp only [zipLanes, BitVec.getLsbD_or, ih, BitVec.getLsbD_shiftLeft, hb, decide_true,
-      Bool.true_and, BitVec.getLsbD_and, hm16]
-    by_cases hbn : b < 16 * n
-    · have hlt : b < n * 16 := by omega
-      have hbn1 : b < 16 * (n + 1) := by omega
-      simp [hbn, hlt, hbn1]
-    · by_cases hbn1 : b < 16 * (n + 1)
-      · have hnlt : ¬ (b < n * 16) := by omega
-        have hdiv : b / 16 = n := by omega
-        have hsub : b - n * 16 = b % 16 := by omega
-        have hmod_lt : b % 16 < 16 := by omega
-        have hin1 : (vn >>> (n * 16) &&& 65535#128) =
-            (vn.extractLsb' (16 * n) 16).zeroExtend 128 := by
-          simpa [getSimdLane, lane16] using getSimdLane_16_eq vn ⟨n, by omega⟩
-        have hin2 : (vm >>> (n * 16) &&& 65535#128) =
-            (vm.extractLsb' (16 * n) 16).zeroExtend 128 := by
-          simpa [getSimdLane, lane16] using getSimdLane_16_eq vm ⟨n, by omega⟩
-        simp [hbn, hbn1, hnlt, hdiv, hsub, getLsbD_65535_128, hmod_lt, hin1, hin2]
-      · have hnlt : ¬ (b < n * 16) := by omega
-        have hsub_ge : ¬ (b - n * 16 < 16) := by omega
-        simp [hbn, hbn1, hnlt, getLsbD_65535_128, hsub_ge]
-
-@[simp] theorem lane16_zipLanes_8 (vn vm : BitVec 128)
-    (f : BitVec 128 → BitVec 128 → BitVec 128) (i : Fin 8) :
-    lane16 (zipLanes 16 vn vm f 8) i =
-      (f ((lane16 vn i).zeroExtend 128) ((lane16 vm i).zeroExtend 128)).truncate 16 := by
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  have hpos : 16 * i.val + b < 128 := by omega
-  have hdiv : (16 * i.val + b) / 16 = i.val := by omega
-  have hmod : (16 * i.val + b) % 16 = b := by omega
-  simp only [lane16, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, hb, decide_true,
-    Bool.true_and, zipLanes_16_getLsbD vn vm f 8 _ hpos, hpos, hdiv, hmod, ↓reduceIte]
-
-@[simp] theorem lane16_zipSimdLanes_true_16 (vn vm : BitVec 128)
-    (f : BitVec 128 → BitVec 128 → BitVec 128) (i : Fin 8) :
-    lane16 (zipSimdLanes true 16 vn vm f) i =
-      (f ((lane16 vn i).zeroExtend 128) ((lane16 vm i).zeroExtend 128)).truncate 16 := by
-  rw [zipSimdLanes_true_16, lane16_zipLanes_8]
-
-/-! ## 3. 32-Vector Polynomial Representation (`PolyVec128`, `vec128ToPoly16`) -/
+/-! ## 2. 32-Vector Polynomial Representation (`PolyVec128`, `vec128ToPoly16`) -/
 
 @[expose] def PolyVec128 (p : Poly16) (vIdx : Fin 32) : BitVec 128 :=
   pack8x16 fun lane => p.getD (8 * vIdx.val + lane.val) 0#16
@@ -609,13 +405,24 @@ theorem vec128ToPoly16_polyVec128 {p : Poly16} (hp : p.size = 256) :
     have hidx : 8 * (idx / 8) + idx % 8 = idx := by omega
     simp [hidx, Array.getD, h2]
 
+@[expose] def readLE (bs : List (BitVec 8)) (off : Nat) : Nat → BitVec 64
+  | 0 => 0#64
+  | n + 1 => readLE bs off n ||| (((bs.getD (off + n) 0#8).zeroExtend 64) <<< (8 * n))
+
+@[simp] theorem readLE_zero (bs : List (BitVec 8)) (off : Nat) :
+    readLE bs off 0 = 0#64 := rfl
+
+theorem readLE_succ (bs : List (BitVec 8)) (off n : Nat) :
+    readLE bs off (n + 1) =
+      readLE bs off n ||| (((bs.getD (off + n) 0#8).zeroExtend 64) <<< (8 * n)) := rfl
+
 theorem getLsbD_readLE (bs : List (BitVec 8)) (off : Nat) :
     ∀ (n k : Nat), k < 64 →
-      (ByteSlice.readLE bs off n).getLsbD k =
+      (readLE bs off n).getLsbD k =
         if k < 8 * n then (bs.getD (off + k / 8) 0#8).getLsbD (k % 8) else false
   | 0, k, _ => by simp
   | n + 1, k, hk => by
-    rw [ByteSlice.readLE_succ, BitVec.getLsbD_or, getLsbD_readLE bs off n k hk,
+    rw [readLE_succ, BitVec.getLsbD_or, getLsbD_readLE bs off n k hk,
       BitVec.getLsbD_shiftLeft]
     by_cases hkn : k < 8 * n
     · have hkn1 : k < 8 * (n + 1) := by omega
@@ -629,7 +436,7 @@ theorem getLsbD_readLE (bs : List (BitVec 8)) (off : Nat) :
         simp [hkn, hkn1, hk, BitVec.getLsbD_of_ge _ _ hge8]
 
 theorem extractLsb16_readLE_8 (bs : List (BitVec 8)) (off j : Nat) (hj : j < 4) :
-    (ByteSlice.readLE bs off 8).extractLsb' (16 * j) 16 =
+    (readLE bs off 8).extractLsb' (16 * j) 16 =
       (bs.getD (off + 2 * j) 0#8).zeroExtend 16 |||
       ((bs.getD (off + 2 * j + 1) 0#8).zeroExtend 16 <<< 8) := by
   apply BitVec.eq_of_getLsbD_eq; intro b hb
@@ -655,7 +462,7 @@ private theorem getD_ofFn_256 {α : Type} (f : Fin 256 → α) (idx : Nat) (d : 
 
 theorem polyVec128_bytesToPoly16 (bs : List (BitVec 8)) (vIdx : Fin 32) :
     PolyVec128 (bytesToPoly16 bs) vIdx =
-      ByteSlice.readLE bs (16 * vIdx.val + 8) 8 ++ ByteSlice.readLE bs (16 * vIdx.val) 8 := by
+      readLE bs (16 * vIdx.val + 8) 8 ++ readLE bs (16 * vIdx.val) 8 := by
   apply ext_lane16; intro lane
   rw [lane16_polyVec128]
   have hlt : 8 * vIdx.val + lane.val < 256 := by omega

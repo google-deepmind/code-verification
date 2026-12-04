@@ -31,7 +31,7 @@ open OracleSpec OracleComp
 
 /-- Concrete polynomial step-cost budget granted to every black-box reduction in the DSL. -/
 @[expose] def stepCostBudget (S : Setup) (b : QueryBudget) : Nat :=
-  2 ^ 16 * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) +
+  _root_.SignalPqxdh.Security.stepCostLead * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) +
     2 ^ 11 * S.N_dh ^ 2 + 2 ^ 8 * S.N_dh * S.N_sess_tot
 
 theorem defaultMsgKeys_cipherKey_length : (default : MessageKeys).cipherKey.length = 0 := rfl
@@ -41,11 +41,16 @@ theorem defaultMsgKeys_iv_length : (default : MessageKeys).iv.length = 0 := rfl
 section
 attribute [local simp] Expr.cost Comp.cost
 
+@[simp] theorem cost_widenMsgW {Γ : List PT} (x : Expr pqxdhOps Γ (B authMaxMsgLen)) :
+    (widenMsgW x).cost = x.cost + 8192 := by
+  dsimp only [widenMsgW, widenB, Expr.cost]
+  simp only [pqxdhOps, Ops.sum, pqBytesOps, Sum.elim_inl, authMaxMsgLen_val, PNat.val_ofNat]
+
 @[simp] theorem finishCpaC_cost {Γ₁ Δ : List PT}
     (fhst : Var Γ₁ authHybridStateFixedTy) (fresh isIdeal : Expr pqxdhOps Δ .bool)
-    (p : Expr pqxdhOps Δ cpaPayloadTy) (aeadCt : Expr pqxdhOps Δ (B 32)) [Ext Γ₁ Δ] :
+    (p : Expr pqxdhOps Δ cpaPayloadTy) (aeadCt : Expr pqxdhOps Δ (B authMaxWireLen)) [Ext Γ₁ Δ] :
     (finishCpaC fhst fresh isIdeal p aeadCt).cost =
-      fresh.cost + isIdeal.cost + p.cost + aeadCt.cost + 814 := by
+      fresh.cost + isIdeal.cost + p.cost + aeadCt.cost + 13006 := by
   simp only [finishCpaC, letV, eCaseOpt, cost_letC, hdMk, pmMk, seMk, ikrMk, iasMk,
     ahsUpd, ahsMk, stUpd, stMk, ahsfUpd, ahsfMkSlots,
     ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, ahsfSlots,
@@ -58,12 +63,12 @@ attribute [local simp] Expr.cost Comp.cost
     optFst, optSnd, isSomeE, aSendFresh, aSendUnfresh, defaultMsgKeysE,
     cost_bytesBeq, cost_litB, defaultMsgKeys_cipherKey_length,
     defaultMsgKeys_macKey_length, defaultMsgKeys_iv_length,
-    v, Comp.cost, Expr.cost, PNat.val_ofNat, List.length_nil]
+    v, Comp.cost, Expr.cost, PNat.val_ofNat, List.length_nil, authMaxMsgLen_val]
   omega
 
 @[simp] theorem finishCpaC_queries {Γ₁ Δ : List PT}
     (fhst : Var Γ₁ authHybridStateFixedTy) (fresh isIdeal : Expr pqxdhOps Δ .bool)
-    (p : Expr pqxdhOps Δ cpaPayloadTy) (aeadCt : Expr pqxdhOps Δ (B 32)) [Ext Γ₁ Δ] :
+    (p : Expr pqxdhOps Δ cpaPayloadTy) (aeadCt : Expr pqxdhOps Δ (B authMaxWireLen)) [Ext Γ₁ Δ] :
     (finishCpaC fhst fresh isIdeal p aeadCt).queries primW primWS = 0 := by
   simp [finishCpaC, letV, queries_letC, Comp.queries]
 
@@ -100,8 +105,8 @@ theorem cpa_init_queries (S : Setup) (K : Nat) :
   simp [aeadCpaRedProg, authCodec, cpaInitC, bindV, samplePrim, primWS, Comp.queries]
 
 theorem cpa_chDone_cost (S : Setup) (K : Nat) :
-    (aeadCpaRedProg S K).chDone.cost = 230 := by
-  simp only [aeadCpaRedProg, authCodec, cpaDefaultChC, cost_litB,
+    (aeadCpaRedProg S K).chDone.cost = 16518 := by
+  simp only [aeadCpaRedProg, authCodec, cpaDefaultChC, cost_litB, authMaxMsgLen_val,
     Comp.cost, Expr.cost, PNat.val_ofNat, List.length_cons, List.length_nil]
 
 theorem cpa_chDone_queries (S : Setup) (K : Nat) :
@@ -109,10 +114,10 @@ theorem cpa_chDone_queries (S : Setup) (K : Nat) :
   simp [aeadCpaRedProg, authCodec, cpaDefaultChC, Comp.queries]
 
 theorem cpa_resume_cost (S : Setup) (K : Nat) :
-    (aeadCpaRedProg S K).resume.cost = 874 := by
+    (aeadCpaRedProg S K).resume.cost = 21226 := by
   simp only [aeadCpaRedProg, authCodec, cpaResumeC, finishCpaC_cost,
     letV, bindV, cost_letC, getDBytes, eCaseOpt, cost_litB,
-    v, Comp.cost, Expr.cost, PNat.val_ofNat, List.length_nil, bits_1]
+    v, Comp.cost, Expr.cost, List.length_nil, bits_1, authMaxWireLen_val]
   omega
 
 theorem cpa_resume_queries (S : Setup) (K : Nat) :
@@ -150,7 +155,7 @@ private theorem cpaSendSlotB_cost_le (S : Setup) (K : Nat) (opk allowPause : Boo
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (cpaSendSlotB S K opk allowPause idx ns fhst x :
       Comp pqxdhOps pqPrimIface Δ cpaSlotSendResTy).cost ≤
-      11700 + K * 4500 + min K S.N_dh * 1540 := by
+      85900 + K * 4500 + min K S.N_dh * 1540 := by
   cases opk <;> cases allowPause <;>
   · simp only [cpaSendSlotB,
       koskBundleOkC_cost, finishCpaC_cost, spkHonIdealFromPeerC_cost,
@@ -165,7 +170,8 @@ private theorem cpaSendSlotB_cost_le (S : Setup) (K : Nat) (opk allowPause : Boo
       cost_encEC, cost_encKEM, cost_letC, cost_samplePrim, cost_queryPrim,
       cost_bytesLen, cost_bytesBeq, cost_boolOr, cost_litB,
       PSamp.cost, PSamp.ty, Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, List.length_nil, bits_1, bits_32, ite_true, ite_false, Bool.false_eq_true, id_eq]
+      PNat.val_ofNat, List.length_nil, bits_1, ite_true, ite_false, Bool.false_eq_true, id_eq,
+      authMaxMsgLen_val, authMaxWireLen_val, bits_4096]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -174,7 +180,7 @@ private theorem cpaSendSlotB_cost_le (S : Setup) (K : Nat) (opk allowPause : Boo
 private theorem cpaRecvC_cost_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List PT}
     (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (cpaRecvC S K opk fhst x : Comp pqxdhOps pqPrimIface Δ RSF).cost ≤
-      11600 + K * 4500 + min K S.N_dh * 1540 + min K S.N_sess_tot * 7450 := by
+      83800 + K * 4500 + min K S.N_dh * 1540 + min K S.N_sess_tot * 7450 := by
   cases opk <;>
   · simp only [cpaRecvC,
       koskSenderOkC_cost, matchIdealAuthHandshakeC_cost,
@@ -199,7 +205,9 @@ private theorem cpaRecvC_cost_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂
       cost_u32OfNat, cost_u32Beq, cost_letC, cost_samplePrim,
       cost_queryPrim, cost_bytesLen, cost_bytesBeq, cost_boolOr,
       PSamp.cost, PSamp.ty, Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, bits_0, bits_1, bits_32, ite_true, ite_false, Bool.false_eq_true]
+      cost_widenMsgW,
+      PNat.val_ofNat, bits_0, bits_1, bits_32, ite_true, ite_false, Bool.false_eq_true,
+      authMaxWireLen_val]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -225,7 +233,7 @@ private theorem cpaSendSlotWrap_cost_le (S : Setup) (K : Nat) (opk allowPause : 
               (.pair (v idx) (.snd (.snd (v p)))))))
           else .ret (.inl (.pair aNone (.pair (v idx) (.pair (v ns) (v fhst))))))) :
       Comp pqxdhOps pqPrimIface Δ cpaPreTy).cost ≤
-      11740 + K * 4500 + min K S.N_dh * 1540 := by
+      85940 + K * 4500 + min K S.N_dh * 1540 := by
   have h := cpaSendSlotB_cost_le S K opk allowPause idx ns fhst x (Δ := Δ)
   cases allowPause <;>
   · simp only [bindV, caseSumV, aNone, v, Comp.cost, Expr.cost, ite_true, ite_false, Bool.false_eq_true]
@@ -233,11 +241,11 @@ private theorem cpaSendSlotWrap_cost_le (S : Setup) (K : Nat) (opk allowPause : 
 
 private theorem cpaStepC_cost_le_clamped (S : Setup) (K : Nat) (allowPause : Bool) :
     (cpaStepC S K allowPause).cost ≤
-      11800 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by
+      86000 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by
   unfold cpaStepC cpaNonSendSlotC
-  refine le_trans (letV_cost_le _ _ (N := 11790 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) ?_) (by simp [Expr.cost]; omega)
-  refine le_trans (letV_cost_le _ _ (N := 11784 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) ?_) (by simp [Expr.cost]; omega)
-  refine le_trans (letV_cost_le _ _ (N := 11776 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) ?_) (by simp [Expr.cost]; omega)
+  refine le_trans (letV_cost_le _ _ (N := 85990 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) ?_) (by simp [Expr.cost]; omega)
+  refine le_trans (letV_cost_le _ _ (N := 85984 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) ?_) (by simp [Expr.cost]; omega)
+  refine le_trans (letV_cost_le _ _ (N := 85976 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) ?_) (by simp [Expr.cost]; omega)
   refine le_trans
     (caseSumV_cost_le _ _ _ (cpaInlWrapSlot_cost_le _ _ _ (initPrinFixedB_cost_le K _ _)) <|
      caseSumV_cost_le _ _ _ (cpaInlWrapSlot_cost_le _ _ _ (corruptFixedB_cost_le K _ _)) <|
@@ -255,14 +263,14 @@ private theorem cpaStepC_cost_le_clamped (S : Setup) (K : Nat) (allowPause : Boo
 
 private theorem cpa_handlePre_cost_le_clamped (S : Setup) (K : Nat) :
     (aeadCpaRedProg S K).handlePre.cost ≤
-      12000 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by
+      86200 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by
   have h := cpaStepC_cost_le_clamped S K true
   simp only [aeadCpaRedProg, authCodec, cpaPreC]
   omega
 
 private theorem cpa_handlePost_cost_le_clamped (S : Setup) (K : Nat) :
     (aeadCpaRedProg S K).handlePost.cost ≤
-      12000 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by
+      86200 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by
   have h := cpaStepC_cost_le_clamped S K false
   simp only [aeadCpaRedProg, authCodec, cpaPostC, bindV, caseSumV, aNone, v, Comp.cost, Expr.cost]
   omega
@@ -351,8 +359,8 @@ end
 theorem aeadCpaRedProg_totalCost_poly_le_clamped (S : Setup) (K q : Nat) :
     (aeadCpaRedProg S K).totalCost q ≤
       80 + bits (min K S.N_send_tot) +
-      q * (12032 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) +
-      900 + (150 + min K S.N_dh * 413 + (min K S.N_dh) ^ 2 * 1088 + K * 97 + K ^ 2 * 9511) := by
+      q * (86232 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500) +
+      37540 + (150 + min K S.N_dh * 413 + (min K S.N_dh) ^ 2 * 1088 + K * 97 + K ^ 2 * 9511) := by
   unfold TwoStageCostedReduction.totalCost
   have hU : pqPrimIface.uCost = 1 := rfl
   have hC : (authCodec S).codecCost = 32 := rfl
@@ -360,7 +368,7 @@ theorem aeadCpaRedProg_totalCost_poly_le_clamped (S : Setup) (K q : Nat) :
   have hPre := cpa_handlePre_cost_le_clamped S K
   have hPost := cpa_handlePost_cost_le_clamped S K
   have hMax : max 1 (max (aeadCpaRedProg S K).handlePre.cost (aeadCpaRedProg S K).handlePost.cost + 32) ≤
-      12032 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by omega
+      86232 + K * 5000 + min K S.N_dh * 1550 + min K S.N_sess_tot * 7500 := by omega
   have hMul := Nat.mul_le_mul_left q hMax
   omega
 

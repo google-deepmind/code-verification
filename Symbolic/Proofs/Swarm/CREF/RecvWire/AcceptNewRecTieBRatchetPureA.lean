@@ -23,8 +23,8 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
 public import Symbolic.Proofs.Swarm.CREF.TR.SpqrSemDef -- proof-setup: allow-public-import
 
 /-!
@@ -100,12 +100,12 @@ theorem a2b_eventLoggedAt_decRatchetPreTr_lt
     (tr : ExecTrace) (me : Participant) (st1 : TRState) (pk key : DY.Bytes)
     {ev : TREvent} {i : Nat} (hi : i < tr.length) :
     (decRatchetPreTr tr me st1 pk key).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   change ((decRatchetPreTr tr me st1 pk key).at? i : Option TREntry) = some ⟨ev⟩ ↔
     (tr.at? i : Option TREntry) = some ⟨ev⟩
   unfold decRatchetPreTr
-  rw [at?_append_of_lt _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+  rw [at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]; omega),
+      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]; omega),
       at?_append_non_entry _ _ rfl,
       at?_append_non_entry _ _ rfl]
 

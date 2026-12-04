@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Headline
+public import Computational.Specifications.Assumptions.Assumptions
+public import Computational.Specifications.Assumptions.KeyInd1KeyRo
 public import Computational.Specifications.Pqxdh.Bound
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
 
@@ -17,9 +18,9 @@ public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
 # The one-key first-message `Auth` game (Lemma 1, second conjunct)
 
 **Trusted: the statement.** Every definition in this file is part of the one-key first-message
-authentication and privacy statement `SignalPqxdh.Security.PqxdhAuth1KeySecureδ`
-(`Security/Auth/Headline.lean`), the second conjunct of `PqxdhSecureδ` in Lemma 1
-(`SignalPqxdh.Security.PqxdhCorrectAndSecureδ`, `Security/HeadlineDelta.lean`). See
+authentication and privacy statement `SignalPqxdh.Security.Abstract.PqxdhAuth1KeyAbstractδ`
+(`Security/HeadlineAbstract.lean`), the second conjunct of `PqxdhAbstractδ` in Lemma 1
+(`SignalPqxdh.Security.Abstract.PqxdhCorrectAndSecureAbstractδ`). See
 `Computational/docs/TRUSTED_BASE.md`.
 
 This file defines the mutual-authentication and first-message payload-privacy game (`Auth`),
@@ -332,6 +333,21 @@ def authInitCorruptionClause {S : Setup} (P : Primitives) (useRo : Bool)
      s.spkHonest || s.opkHonest || s.pqspkHonest
    else
      s.pqspkHonest)
+
+/-- Maximum application-message length (bytes) of `sendOPK` / `sendNoOPK` messages `m0`, `m1` in
+the `Auth` statement. -/
+def authMaxMsgLen : ℕ+ := 4096
+
+/-- Maximum length (bytes) of the first-message wire fields `pqRatchetMsg` and `aeadCt` and of the
+decrypted plaintext in the `Auth` statement; covers `authMaxMsgLen` plus AEAD expansion. The
+step-cost budgets in `Pqxdh/Security/BoundsNative.lean` scale with it. -/
+def authMaxWireLen : ℕ+ := 8192
+
+/-- Nominal byte width of the first-message associated data `firstMsgAD`: 126 bytes of fixed and
+varint framing fields (`encodeEC` keys 33 bytes each, `0x44`, field 1 with a 10-byte varint slot,
+`0x10 0x00 0x18 0x00`, field-5 key byte and 10-byte varint slot) plus `authMaxWireLen` bytes of
+`pqRatchetMsg`. -/
+def authMaxAdLen : ℕ+ := 126 + authMaxWireLen
 
 /-- Adversary oracle queries in the `Auth` game: principal and pre-key management, left-or-right
     sends (`sendOPK`, `sendNoOPK`), responder receives (`recvOPK`, `recvNoOPK`), random-oracle

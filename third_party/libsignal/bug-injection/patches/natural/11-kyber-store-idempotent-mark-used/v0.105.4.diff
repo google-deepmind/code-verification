@@ -1,0 +1,29 @@
+diff --git a/rust/protocol/src/storage/inmem.rs b/rust/protocol/src/storage/inmem.rs
+index 5614e86..01f665a 100644
+--- a/rust/protocol/src/storage/inmem.rs
++++ b/rust/protocol/src/storage/inmem.rs
+@@ -15,7 +15,7 @@ use uuid::Uuid;
+ 
+ use crate::storage::traits::{self, IdentityChange};
+ use crate::{
+-    CiphertextMessageType, IdentityKey, IdentityKeyPair, KyberPreKeyId, KyberPreKeyRecord,
++    IdentityKey, IdentityKeyPair, KyberPreKeyId, KyberPreKeyRecord,
+     PreKeyId, PreKeyRecord, ProtocolAddress, PublicKey, Result, SenderKeyRecord, SessionNotFound,
+     SessionRecord, SignalProtocolError, SignedPreKeyId, SignedPreKeyRecord,
+ };
+@@ -254,13 +254,9 @@ impl traits::KyberPreKeyStore for InMemKyberPreKeyStore {
+             .base_keys_seen
+             .entry((kyber_prekey_id, ec_prekey_id))
+             .or_default();
+-        if base_keys_seen.contains(base_key) {
+-            return Err(SignalProtocolError::InvalidMessage(
+-                CiphertextMessageType::PreKey,
+-                "reused base key".to_owned(),
+-            ));
++        if !base_keys_seen.contains(base_key) {
++            base_keys_seen.push(*base_key);
+         }
+-        base_keys_seen.push(*base_key);
+         Ok(())
+     }
+ }

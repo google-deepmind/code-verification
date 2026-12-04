@@ -21,16 +21,17 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Quiet and Leak-Free Move Transitions
@@ -125,7 +126,7 @@ theorem xquietFrom_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e 
     XQuietFrom tr.length (tr.append e) := by
   intro i hi
   have hlen : (tr.append e).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : tr.length < (tr.append e).length := by omega
   rcases Nat.lt_or_ge tr.length i with hgt | hle
   · exact xnone_of_ge (by omega)
@@ -135,18 +136,18 @@ theorem xquietFrom_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e 
 
 theorem xquiet_genRand (n : Nat) : XQuiet (DY.Random.genRand n : Traceful DY.Bytes) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact xquietFrom_append tr (⟨n⟩ : DY.Random.ExecEntryT) rfl rfl rfl rfl
 
 theorem xquiet_sendMessage (b : DY.Bytes) : XQuiet (Network.sendMessage b) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact xquietFrom_append tr (⟨b⟩ : Network.ExecEntryT) rfl rfl rfl rfl
 
 theorem xfix_receiveMessage (i : Nat) : XFix (Network.receiveMessage i : Traceful DY.Bytes) := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact xfix_bind (xfix_getEntry _) fun _ => xfix_pure _
 
 theorem xfix_traceLength : XFix TripleRatchet.traceLength :=
@@ -179,12 +180,12 @@ theorem xquiet_receiveSignalMsg (i : Nat) : XQuiet (TripleRatchet.receiveSignalM
 
 theorem xquiet_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     XQuiet (TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   repeat' xquiet_step
 
 theorem xquiet_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     XQuiet (TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   repeat' (first | with_reducible exact xquiet_dhRatchetStep _ _ | xquiet_step)
 
 theorem xquiet_verifyMacAndDecrypt (st : TRState) (msg : TripleRatchet.TRSignalMsg)
@@ -266,13 +267,13 @@ theorem xest_bind_total {α β : Type} {Q : Nat → ExecTrace → Prop} (hQ : QA
 
 theorem xtotal_logEvent_tr (ev : TREvent) :
     XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
-  fun _ => ⟨(), by simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    DY.Traceful.run_bind, Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk,
+  fun _ => ⟨(), by simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Traceful.run_pure]⟩
 theorem xtotal_logEvent_pq (ev : PQXDHEvent) :
     XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
-  fun _ => ⟨(), by simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    DY.Traceful.run_bind, Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk,
+  fun _ => ⟨(), by simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Traceful.run_pure]⟩
 theorem xtotal_traceLength : XTotal TripleRatchet.traceLength :=
   fun tr => ⟨tr.length, by simp only [TripleRatchet.traceLength, DY.Traceful.run_mk]⟩
@@ -297,14 +298,14 @@ def XEvPQ (p : PQXDHEvent → Bool) (n : Nat) (t : ExecTrace) : Prop :=
 theorem xgetEventAt_le {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     {t t' : ExecTrace} (hle : t ≤ t') {i : Nat} {ev : E} (h : t.getEventAt E i = some ev) :
     t'.getEventAt E i = some ev := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h ⊢
+  simp only [DY.Trace.getEventAt_eq_1] at h ⊢
   rcases he : (t.at? i : Option (ProtocolEvent.ExecEntryT E)) with _ | e
   · rw [he] at h; cases h
   · rw [he] at h; rw [xat?_le_some hle he]; exact h
 
 theorem xlt_of_getEventAt {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     {t : ExecTrace} {i : Nat} {ev : E} (h : t.getEventAt E i = some ev) : i < t.length := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
+  simp only [DY.Trace.getEventAt_eq_1] at h
   rcases he : (t.at? i : Option (ProtocolEvent.ExecEntryT E)) with _ | e
   · rw [he] at h; cases h
   · exact xlt_of_at?_some he
@@ -323,22 +324,22 @@ theorem xest_logEvent_tr {p : TREvent → Bool} (ev : TREvent) (hp : p ev = true
   intro tr
   have h : ((((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val).at? tr.length :
       Option (ProtocolEvent.ExecEntryT TREvent)) = some ⟨ev⟩ := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact Trace.at?_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent)
   refine ⟨tr.length, ev, Nat.le_refl _, ?_, hp⟩
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [h]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [h]
 
 theorem xest_logEvent_pq {p : PQXDHEvent → Bool} (ev : PQXDHEvent) (hp : p ev = true) :
     XEst (XEvPQ p) (ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
   have h : ((((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val).at? tr.length :
       Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = some ⟨ev⟩ := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact Trace.at?_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDHEvent)
   refine ⟨tr.length, ev, Nat.le_refl _, ?_, hp⟩
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [h]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [h]
 
 def isReceivedEv : TREvent → Bool
   | .Received .. => true
@@ -365,7 +366,7 @@ theorem xmix_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat) (sp
     XMix (XEvTR isReceivedEv) (TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx sp) := by
   have hA := xevTR_anti isReceivedEv
   have hM := xevTR_mono isReceivedEv
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine xmix_bind_quiet hA (xquiet_of_fix (xfix_getLocalState _ _)) fun st => ?_
   refine xmix_bind_quiet hA (xquiet_receiveSignalMsg _) fun msg => ?_
   refine xmix_bind_quiet hA (xquiet_ensureReceiverChain _ _) fun x => ?_
@@ -401,9 +402,9 @@ theorem xmix_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat) (sp
 theorem xnl_of_quietFrom {n : Nat} {t : ExecTrace} (h : XQuietFrom n t) : XNL n t := by
   refine ⟨fun i ev hi he => ?_, fun i ev hi he => ?_⟩
   · have h2 := (h i hi).2.1
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at he; rw [h2] at he; simp at he
+    simp only [DY.Trace.getEventAt_eq_1] at he; rw [h2] at he; simp at he
   · have h3 := (h i hi).2.2.1
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at he; rw [h3] at he; simp at he
+    simp only [DY.Trace.getEventAt_eq_1] at he; rw [h3] at he; simp at he
 
 theorem xnoleak_of_quiet {α : Type} {x : Traceful α} (h : XQuiet x) : XNoLeak x :=
   fun tr => xnl_of_quietFrom (h tr)
@@ -411,7 +412,7 @@ theorem xnoleak_of_quiet {α : Type} {x : Traceful α} (h : XQuiet x) : XNoLeak 
 theorem xgetEventAt_le_eq {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     {t t' : ExecTrace} (hle : t ≤ t') {i : Nat} (hi : i < t.length) :
     t'.getEventAt E i = t.getEventAt E i := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [xat?_le_eq hle hi]
 
 theorem xnl_trans {n : Nat} {t t' : ExecTrace} (hle : t ≤ t') (h1 : XNL n t)
@@ -439,11 +440,11 @@ theorem xnl_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
       some ev → xplTrLeakEv ev.ev = false) :
     XNL tr.length (tr.append e) := by
   have hlen : (tr.append e).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   refine ⟨fun i ev hi he => ?_, fun i ev hi he => ?_⟩
   · have hlt := xlt_of_getEventAt he
     obtain rfl : i = tr.length := by omega
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at he
+    simp only [DY.Trace.getEventAt_eq_1] at he
     rcases hx : ((tr.append e).at? tr.length : Option (ProtocolEvent.ExecEntryT PQXDHEvent))
       with _ | x
     · rw [hx] at he; cases he
@@ -451,7 +452,7 @@ theorem xnl_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
       subst he; exact h1 x hx
   · have hlt := xlt_of_getEventAt he
     obtain rfl : i = tr.length := by omega
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at he
+    simp only [DY.Trace.getEventAt_eq_1] at he
     rcases hx : ((tr.append e).at? tr.length : Option (ProtocolEvent.ExecEntryT TREvent))
       with _ | x
     · rw [hx] at he; cases he
@@ -461,12 +462,12 @@ theorem xnl_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
 theorem xnoleak_logEvent_pq (ev : PQXDHEvent) (hl : xplPqLeakEv ev = false) :
     XNoLeak (ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   refine xnl_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDHEvent) (fun x hx => ?_) (fun x hx => ?_)
   · rw [Trace.at?_append] at hx; cases hx; exact hl
   · have hlt : tr.length < (tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDHEvent)).length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       omega
     simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx
     cases hx
@@ -474,11 +475,11 @@ theorem xnoleak_logEvent_pq (ev : PQXDHEvent) (hl : xplPqLeakEv ev = false) :
 theorem xnoleak_logEvent_tr (ev : TREvent) (hl : xplTrLeakEv ev = false) :
     XNoLeak (ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   refine xnl_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent) (fun x hx => ?_) (fun x hx => ?_)
   · have hlt : tr.length < (tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent)).length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       omega
     simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx
     cases hx
@@ -487,16 +488,16 @@ theorem xnoleak_logEvent_tr (ev : TREvent) (hl : xplTrLeakEv ev = false) :
 theorem xnoleak_logEvent_c (ev : ComposedEvent) :
     XNoLeak (ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   refine xnl_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent) (fun x hx => ?_) (fun x hx => ?_)
   · have hlt : tr.length < (tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent)).length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       omega
     simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx
     cases hx
   · have hlt : tr.length < (tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent)).length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       omega
     simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx
     cases hx
@@ -504,12 +505,12 @@ theorem xnoleak_logEvent_c (ev : ComposedEvent) :
 theorem xnoleak_storeLocalState (p : Participant) (st : TRState) :
     XNoLeak (PersistentLocalState.storeLocalState p st) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   have hlt : tr.length < (tr.append (⟨⟨p, st⟩⟩ : PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     omega
   have h1 : ((tr.append (⟨⟨p, st⟩⟩ : PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))).at? tr.length :
@@ -578,7 +579,7 @@ theorem xnoleak_messageEncryptAbort (me : Participant) (si : Nat) :
 
 theorem xnoleak_messageDecrypt (me : Participant) (si mi pq : Nat) (sp : UInt32) :
     XNoLeak (TripleRatchet.messageDecrypt me si mi pq sp) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   repeat' xnl_step
   all_goals rfl
 
@@ -590,14 +591,14 @@ theorem xnoleak_messageDecryptSkipped (me : Participant) (si mi k pq : Nat) (sp 
 
 theorem xnoleak_aliceStart (a b : Participant) (i r : Nat) (h : PQXDH.BundleHandles) :
     XNoLeak (Composed.aliceStart a b i r h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   repeat' xnl_step
   all_goals rfl
 
 theorem xnoleak_bobStart (b a : Participant) (kh : PQXDH.BobKeyHandles) (r : Nat)
     (mh : PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32) :
     XNoLeak (Composed.bobStart b a kh r mh pq sp) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   repeat' xnl_step
   all_goals rfl
 
@@ -695,7 +696,7 @@ theorem xmix_bobStart (b a : Participant) (kh : PQXDH.BobKeyHandles) (r : Nat)
     XMix (XEvPQ isBobDone) (Composed.bobStart b a kh r mh pq sp) := by
   have hA := xevPQ_anti isBobDone
   have hM := xevPQ_mono isBobDone
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine xmix_bind_quiet hA (xquiet_bobHandshake _ _ _ _ _ _) fun o => ?_
   refine xmix_bind_quiet hA (xquiet_receiveSignalMsg _) fun msg => ?_
   refine xmix_bind_quiet hA (xquiet_ensureReceiverChain _ _) fun x => ?_
@@ -723,7 +724,7 @@ theorem xmix_aliceStart (a b : Participant) (i r : Nat) (h : PQXDH.BundleHandles
     XMix (XEvPQ isAliceDone) (Composed.aliceStart a b i r h) := by
   have hA := xevPQ_anti isAliceDone
   have hM := xevPQ_mono isAliceDone
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine xmix_bind_quiet hA (xquiet_aliceHandshake _ _ _ _ _) fun o => ?_
   refine xmix_bind_quiet hA (xquiet_genRand _) fun dhsA => ?_
   try dsimp only

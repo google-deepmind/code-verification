@@ -26,13 +26,11 @@ set_option autoImplicit false
 
 namespace Proven.RefinementPreservation
 
-open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.SignalSession (Inputs Outcome)
 open DY.Libsignal.Composed.Refinement.Cli (CompRefinementPreservationCli)
 
-theorem comp_refinement_preservation_cli {ω : Type} (Agree : ExternInterpretation → ω → Prop)
-    (R : ExternInterpretation → ω → Inputs → Option Outcome → Prop) :
-    CompRefinementPreservationCli Agree R :=
+theorem comp_refinement_preservation_cli (R : Inputs → Option Outcome → Prop) :
+    CompRefinementPreservationCli R :=
   sorry
 
 end Proven.RefinementPreservation

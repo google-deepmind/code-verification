@@ -9,14 +9,14 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Proofs.LibsignalCli.MainOfLemmas -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.MainHaltedDefs
-import Computational.Proofs.LibsignalCli.MainHaltedAdapterBound
-import Computational.Proofs.LibsignalCli.MainHaltedSessBound
-import Computational.Proofs.LibsignalCli.MainHaltedCompBound
+public import Computational.Proofs.LibsignalCli.MainHaltedAdapterBound -- proof-setup: allow-public-import
+public import Computational.Proofs.LibsignalCli.MainHaltedSessBound -- proof-setup: allow-public-import
+public import Computational.Proofs.LibsignalCli.MainHaltedCompBound -- proof-setup: allow-public-import
 import VCVio.EvalDist.MeasureTVDist.Event
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -42,23 +42,31 @@ open CryptoVerification.E2E (bhPrefixFullBoundMixV1With cliGameAdversaryReassoc
 open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (gameRSessionTracked)
 open Computational.Proofs.LibsignalCli.MainHaltedDefs (TargetAdvPerInstanceBounded
   kemFailCoreTracker)
-open Computational.Proofs.LibsignalCli.MainHaltedAdapterBound (exists_cliHaltedAdapterCoupling)
-open Computational.Proofs.LibsignalCli.MainHaltedSessBound (exists_haltedSessionBound)
-open Computational.Proofs.LibsignalCli.MainHaltedCompBound (exists_haltedCompositionRedsBound)
-open Computational.Proofs.LibsignalCli.MainOfLemmas (CliHaltedBoundProp)
+open Computational.Proofs.LibsignalCli.MainHaltedAdapterBound (cliHaltedAdapterCoupling_tblAtomic)
+open Computational.Proofs.LibsignalCli.MainHaltedSessBound (haltedSessionBound_v1Clamped)
+open Computational.Proofs.LibsignalCli.MainHaltedCompBound (haltedCompositionRedsBound_redsHalted)
+open Computational.Proofs.LibsignalCli.MainOfLemmas (CliHaltedBoundProp CliHaltedBoundAt)
+open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (redsHalted)
+open CryptoVerification.E2E (v1SessionRedsHaltedClamped)
+open Computational.Proofs.E2E.Dsl.AtomicLift (cliToModelAdapterProgTblAtomic)
 
 section TopSpine
 
-/-- Proves `CliHaltedBoundProp` for `MainOfLemmas` by combining the halted adapter, session, and
-multi-session composition bounds. -/
-theorem cliHaltedBoundProp_holds
+/-- `CliHaltedBoundProp` at the concrete witnesses: the adapter `cliToModelAdapterProgTblAtomic`,
+the session family `v1SessionRedsHaltedClamped ℓ` and the composition family `redsHalted S ℓ`. -/
+theorem cliHaltedBoundAt_concrete
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (S : SignalPqxdh.Setup) (ℓ : ℕ) :
-    CliHaltedBoundProp (Pt := Pt) S ℓ := by
-  obtain ⟨L_cli, hL_cost, hL_qb, hCoupl⟩ := exists_cliHaltedAdapterCoupling (Pt := Pt) S ℓ
-  obtain ⟨D, hD_cost, hSess⟩ := exists_haltedSessionBound (Pt := Pt) S ℓ
-  obtain ⟨reds, hReds_cost, hComp⟩ := exists_haltedCompositionRedsBound (Pt := Pt) S ℓ
-  refine ⟨L_cli, D, reds, ⟨hD_cost, hL_cost, hReds_cost⟩, ?_⟩
+    CliHaltedBoundAt (Pt := Pt) S ℓ
+      (fun decT encT => cliToModelAdapterProgTblAtomic (S := S) (ℓ := ℓ) decT encT)
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ) (redsHalted (Pt := Pt) S ℓ) := by
+  obtain ⟨hL_cost, hL_qb, hCoupl⟩ := cliHaltedAdapterCoupling_tblAtomic (Pt := Pt) S ℓ
+  obtain ⟨hD_cost, hSess⟩ := haltedSessionBound_v1Clamped (Pt := Pt) S ℓ
+  obtain ⟨hReds_cost, hComp⟩ := haltedCompositionRedsBound_redsHalted (Pt := Pt) S ℓ
+  set L_cli := fun decT encT => cliToModelAdapterProgTblAtomic (S := S) (ℓ := ℓ) decT encT
+  set D := v1SessionRedsHaltedClamped (Pt := Pt) ℓ
+  set reds := redsHalted (Pt := Pt) S ℓ
+  refine ⟨⟨hD_cost, hL_cost, hReds_cost⟩, ?_⟩
   intro run X Wp hCli hK_tot hP δ_kem hKemBin Dh encPt encT decT qep hℓ hDh hX hdec
     hdum hz hD hkerAll b qStart qs hq32 δ hδ A hA
   let B_A := (L_cli decT encT).eval (fun _ => cliGameAdversaryReassoc A) ()
@@ -96,6 +104,14 @@ theorem cliHaltedBoundProp_holds
       _ B_A _ (qs k) (hq32 k hk_lt) k flip (fun o ho => hQ_sm k hk_lt o ho flip)
   refine ⟨hQ_ki, hQ_sm, ⟨_, δ_extra, hPtwise, ?_⟩⟩
   exact add_le_add (hTel.trans (add_le_add le_rfl hSum_le)) hδ_le
+
+/-- Proves `CliHaltedBoundProp` for `MainOfLemmas` by combining the halted adapter, session, and
+multi-session composition bounds. -/
+theorem cliHaltedBoundProp_holds
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) :
+    CliHaltedBoundProp (Pt := Pt) S ℓ :=
+  ⟨_, _, _, cliHaltedBoundAt_concrete (Pt := Pt) S ℓ⟩
 
 end TopSpine
 

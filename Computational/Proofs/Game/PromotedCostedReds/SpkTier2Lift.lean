@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import

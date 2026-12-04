@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
+import Computational.Proofs.SignalPqxdh.LegFixOk
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigWire -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndShcrWire -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeSigWire -- proof-setup: allow-public-import
@@ -75,6 +76,7 @@ import Computational.Proofs.SignalPqxdh.Security.AuthSubHops4to5M3a
 import Computational.Proofs.SignalPqxdh.Security.AuthSubHops4to5M3b
 import Computational.Proofs.SignalPqxdh.Security.AuthSubHops4to5M3c
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthGapDhStepBase
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 
 /-!
 # Atomic-Signature PQXDH Reduction Bundles and Bounds
@@ -86,6 +88,8 @@ simulators.
 -/
 
 public section
+
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 
 set_option autoImplicit false
 
@@ -2243,7 +2247,7 @@ set_option linter.unusedSimpArgs false in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV,
     caseOptV, caseSumV, findMV, consumeFirstMV, eMap,
-    bytesBeq, queryPrim, Comp.size, Expr.size]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
+    bytesBeq, bytesBeqWM, widenMsgW, widenB, queryPrim, Comp.size, Expr.size]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
   omega
 
 set_option linter.unusedSimpArgs false in
@@ -2266,7 +2270,7 @@ set_option linter.unusedSimpArgs false in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, findMV,
     eLet, eFind, eAny, eCaseOpt,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, u32OfNat, u32Beq,
     queryPrim, encEC, encKEM, Comp.size, Expr.size, ↓reduceIte]
   dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum,
     _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
@@ -2292,7 +2296,7 @@ set_option linter.unusedSimpArgs false in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, findMV,
     eLet, eFind, eAny, eCaseOpt,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, u32OfNat, u32Beq,
     queryPrim, encEC, encKEM, Comp.size, Expr.size, ↓reduceIte, Bool.false_eq_true]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
   have hb32 : bits 32 = 6 := by decide
   omega
@@ -2314,7 +2318,7 @@ set_option linter.unusedSimpArgs false in
     Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded,
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, findMV, anyMV,
-    eCaseOpt, eAny, bytesBeq, queryPrim, Comp.size, Expr.size]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
+    eCaseOpt, eAny, bytesBeq, bytesBeqWM, widenMsgW, widenB, queryPrim, Comp.size, Expr.size]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
   omega
 
 set_option linter.unusedSimpArgs false in
@@ -2334,7 +2338,7 @@ set_option linter.unusedSimpArgs false in
     Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded,
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV,
-    eLet, eAny, eMap, bytesBeq, samplePrim, queryPrim, Comp.size, Expr.size]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
+    eLet, eAny, eMap, bytesBeq, bytesBeqWM, widenMsgW, widenB, samplePrim, queryPrim, Comp.size, Expr.size]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
   omega
 
 set_option linter.unusedSimpArgs false in
@@ -2395,7 +2399,7 @@ private theorem ap_prfCkRedProg_size_bounds (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, queryPrim, encEC, encKEM,
     Comp.size, Expr.size, ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
   have hb0 : bits 0 = 1 := by decide
@@ -2479,7 +2483,7 @@ private theorem ap_prfMsgKeysRedProg_size_bounds (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, sampleChal, queryPrim, queryDeriveMk,
     encEC, encKEM,
     Comp.size, Expr.size, ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
@@ -2570,7 +2574,7 @@ private theorem ap_aeadCpaRedProg_size_bounds (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, queryPrim, encEC, encKEM,
     Comp.size, Expr.size, ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false, id_eq]; dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
   have hb0 : bits 0 = 1 := by decide
@@ -2614,7 +2618,7 @@ set_option linter.unusedSimpArgs false in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV,
     caseOptV, caseSumV, findMV, consumeFirstMV, eMap,
-    bytesBeq, queryPrim, compLitSize, exprLitSize, pqOpLitSize, Nat.add_zero, Nat.zero_add]
+    bytesBeq, bytesBeqWM, widenMsgW, widenB, queryPrim, compLitSize, exprLitSize, pqOpLitSize, Nat.add_zero, Nat.zero_add]
 
 set_option linter.unusedSimpArgs false in
 @[simp] private theorem ap_prepareAuthHybridRecvC_true_litSize (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
@@ -2635,7 +2639,7 @@ set_option linter.unusedSimpArgs false in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, findMV,
     eLet, eFind, eAny, eCaseOpt,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, u32OfNat, u32Beq,
     queryPrim, encEC, encKEM,
     compLitSize, exprLitSize, pqOpLitSize,
     List.length_nil, List.length_cons, List.length_replicate, hl_F_X25519_length,
@@ -2659,7 +2663,7 @@ set_option linter.unusedSimpArgs false in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, findMV,
     eLet, eFind, eAny, eCaseOpt,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, u32OfNat, u32Beq,
     queryPrim, encEC, encKEM,
     compLitSize, exprLitSize, pqOpLitSize,
     List.length_nil, List.length_cons, List.length_replicate, hl_F_X25519_length,
@@ -2681,7 +2685,7 @@ set_option linter.unusedSimpArgs false in
     Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded,
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, findMV, anyMV,
-    eCaseOpt, eAny, bytesBeq, queryPrim, compLitSize, exprLitSize, pqOpLitSize, Nat.add_zero, Nat.zero_add]
+    eCaseOpt, eAny, bytesBeq, bytesBeqWM, widenMsgW, widenB, queryPrim, compLitSize, exprLitSize, pqOpLitSize, Nat.add_zero, Nat.zero_add]
 
 set_option linter.unusedSimpArgs false in
 @[simp] private theorem ap_finalizeAuthFixedDsl_litSize (S : Setup) (K : Nat) {Γ : List PT} :
@@ -2699,7 +2703,7 @@ set_option linter.unusedSimpArgs false in
     Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded,
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC, bindV, letV,
-    eLet, eAny, eMap, bytesBeq, samplePrim, queryPrim, compLitSize, exprLitSize, pqOpLitSize]
+    eLet, eAny, eMap, bytesBeq, bytesBeqWM, widenMsgW, widenB, samplePrim, queryPrim, compLitSize, exprLitSize, pqOpLitSize]
 
 set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 100000 in
@@ -2757,7 +2761,7 @@ theorem ap_prfCkRedProg_litSize_le (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, queryPrim, encEC, encKEM,
     compLitSize, exprLitSize, pqOpLitSize,
     List.length_nil, List.length_cons, List.length_replicate, hl_F_X25519_length,
@@ -2823,7 +2827,7 @@ theorem ap_prfMsgKeysRedProg_litSize_le (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, sampleChal, queryPrim, queryDeriveMk,
     encEC, encKEM,
     compLitSize, exprLitSize, pqOpLitSize,
@@ -2888,7 +2892,7 @@ theorem ap_aeadCpaRedProg_litSize_le (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, queryPrim, encEC, encKEM,
     compLitSize, exprLitSize, pqOpLitSize,
     List.length_nil, List.length_cons, List.length_replicate, hl_F_X25519_length,
@@ -2925,7 +2929,7 @@ variable {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
 @[simp] private theorem hm_bytesDrop_size (w : ℕ+) (n : Expr pqxdhOps Γ .nat)
     (x : Expr pqxdhOps Γ (B w)) :
     (AuthPrfHmac.bytesDrop w n x).size = n.size + x.size + 2 := rfl
-@[simp] private theorem hm_queryHmacEval_size (x : Expr pqxdhOps Γ (B 359)) :
+@[simp] private theorem hm_queryHmacEval_size (x : Expr pqxdhOps Γ (B 24839)) :
     (queryHmacEval x).size = x.size + 1 := rfl
 @[simp] private theorem hm_mapMV_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ₁))
     (f : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂) :
@@ -3003,7 +3007,7 @@ private theorem hm_prfHmacRedProg_size_le_clamped (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, sampleChal, queryPrim,
     encEC, encKEM,
     AuthPrfHmac.bytesTake, AuthPrfHmac.bytesDrop, queryHmacEval, AuthPrfHmac.mapMV,
@@ -3095,7 +3099,7 @@ theorem hm_prfHmacRedProg_litSize_le (S : Setup) (K : Nat) :
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
     litB, catB, bytesCons, widenB, takeKB,
-    bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    bytesLen, bytesBeq, bytesBeqWM, widenMsgW, widenB, bytesVarint, u32OfNat, u32Beq,
     samplePrim, sampleChal, queryPrim,
     encEC, encKEM,
     AuthPrfHmac.bytesTake, AuthPrfHmac.bytesDrop, queryHmacEval, AuthPrfHmac.mapMV,
@@ -3170,8 +3174,9 @@ open OracleSpec OracleComp
 
 @[expose] def aeadCpaAtomicProg (S : Setup) (b : QueryBudget) :
     TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
-      .unit .unit .bool (.prod (PB 158) (.prod (PB 32) (PB 32)))
-      (.opt (PB 32)) .bool :=
+      .unit .unit .bool
+      (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
+      (.opt (PB authMaxWireLen)) .bool :=
   liftAuth2Stage tlAuthPrim S (aeadCpaDslProg S b)
 
 @[expose] def prfHmacAtomicProg (S : Setup) (b : QueryBudget) :
@@ -3179,6 +3184,37 @@ open OracleSpec OracleComp
       .unit .unit .bool .bool :=
   liftAuth1Stage tlPrfHmac S (prfHmacDslProg S b)
 
+/-- `11 * c` clamp against `stepCostBudget`, stated for any lead `L ≤ stepCostLead`: callers bound
+    `11 * c` by the expanded `11 * (L (q+1)^2 + …)` and pick `L` (`2 ^ 16`, or the
+    `stepCostLead_floor_le` floor for the gates that need the size-proportional lead). -/
+private theorem eleven_mul_clamped_le_of_lead {c L : ℕ}
+    (hL : L ≤ _root_.SignalPqxdh.Security.stepCostLead) (S : Setup) (b : QueryBudget)
+    (h11 : 11 * c ≤ 11 * L + 22 * L * b.q_total +
+      360448 * min b.q_total S.N_dh + 360448 * min b.q_total S.N_sess_tot +
+      11264 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
+      11 * L * (b.q_total * b.q_total) +
+      360448 * (b.q_total * min b.q_total S.N_dh) +
+      360448 * (b.q_total * min b.q_total S.N_sess_tot) +
+      22528 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
+      2816 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) :
+    c ≤ _root_.SignalPqxdh.Security.stepCostBudget S b := by
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le hL S b)
+  have hEq : 11 * (L * (b.q_total + 1) * (b.q_total + 1) +
+      2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
+      2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
+      2 ^ 11 * min b.q_total S.N_dh ^ 2 +
+      2 ^ 8 * min b.q_total S.N_dh * min b.q_total S.N_sess_tot) =
+      11 * L + 22 * L * b.q_total +
+        360448 * min b.q_total S.N_dh + 360448 * min b.q_total S.N_sess_tot +
+        11264 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
+        11 * L * (b.q_total * b.q_total) +
+        360448 * (b.q_total * min b.q_total S.N_dh) +
+        360448 * (b.q_total * min b.q_total S.N_sess_tot) +
+        22528 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
+        2816 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot) := by ring
+  exact Nat.le_of_mul_le_mul_left (h11.trans_eq hEq.symm) (by omega)
+
+/-- `eleven_mul_clamped_le_of_lead` at the `2 ^ 16` baseline lead. -/
 private theorem eleven_mul_clamped_le_stepCostBudget {c : ℕ} (S : Setup) (b : QueryBudget)
     (h11 : 11 * c ≤ 720896 + 1441792 * b.q_total +
       360448 * min b.q_total S.N_dh + 360448 * min b.q_total S.N_sess_tot +
@@ -3188,24 +3224,40 @@ private theorem eleven_mul_clamped_le_stepCostBudget {c : ℕ} (S : Setup) (b : 
       360448 * (b.q_total * min b.q_total S.N_sess_tot) +
       22528 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
       2816 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) :
+    c ≤ _root_.SignalPqxdh.Security.stepCostBudget S b :=
+  eleven_mul_clamped_le_of_lead (L := 65536) _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead
+    S b (by omega)
+
+/-- `2 * c` clamp against `stepCostBudget` for any lead `L ≤ stepCostLead` (see
+    `eleven_mul_clamped_le_of_lead`). -/
+private theorem two_mul_clamped_le_of_lead {c L : ℕ}
+    (hL : L ≤ _root_.SignalPqxdh.Security.stepCostLead) (S : Setup) (b : QueryBudget)
+    (h2 : 2 * c ≤ 2 * L + 4 * L * b.q_total +
+      65536 * min b.q_total S.N_dh + 65536 * min b.q_total S.N_sess_tot +
+      2048 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
+      2 * L * (b.q_total * b.q_total) +
+      65536 * (b.q_total * min b.q_total S.N_dh) +
+      65536 * (b.q_total * min b.q_total S.N_sess_tot) +
+      4096 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
+      512 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) :
     c ≤ _root_.SignalPqxdh.Security.stepCostBudget S b := by
-  unfold _root_.SignalPqxdh.Security.stepCostBudget
-  dsimp only
-  have hEq : 11 * (2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) +
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le hL S b)
+  have hEq : 2 * (L * (b.q_total + 1) * (b.q_total + 1) +
       2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
       2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
       2 ^ 11 * min b.q_total S.N_dh ^ 2 +
       2 ^ 8 * min b.q_total S.N_dh * min b.q_total S.N_sess_tot) =
-      720896 + 1441792 * b.q_total +
-        360448 * min b.q_total S.N_dh + 360448 * min b.q_total S.N_sess_tot +
-        11264 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
-        720896 * (b.q_total * b.q_total) +
-        360448 * (b.q_total * min b.q_total S.N_dh) +
-        360448 * (b.q_total * min b.q_total S.N_sess_tot) +
-        22528 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
-        2816 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot) := by ring
-  exact Nat.le_of_mul_le_mul_left (h11.trans_eq hEq.symm) (by omega)
+      2 * L + 4 * L * b.q_total +
+        65536 * min b.q_total S.N_dh + 65536 * min b.q_total S.N_sess_tot +
+        2048 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
+        2 * L * (b.q_total * b.q_total) +
+        65536 * (b.q_total * min b.q_total S.N_dh) +
+        65536 * (b.q_total * min b.q_total S.N_sess_tot) +
+        4096 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
+        512 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot) := by ring
+  exact Nat.le_of_mul_le_mul_left (h2.trans_eq hEq.symm) (by omega)
 
+/-- `two_mul_clamped_le_of_lead` at the `2 ^ 16` baseline lead. -/
 private theorem two_mul_clamped_le_stepCostBudget {c : ℕ} (S : Setup) (b : QueryBudget)
     (h2 : 2 * c ≤ 131072 + 262144 * b.q_total +
       65536 * min b.q_total S.N_dh + 65536 * min b.q_total S.N_sess_tot +
@@ -3215,23 +3267,9 @@ private theorem two_mul_clamped_le_stepCostBudget {c : ℕ} (S : Setup) (b : Que
       65536 * (b.q_total * min b.q_total S.N_sess_tot) +
       4096 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
       512 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) :
-    c ≤ _root_.SignalPqxdh.Security.stepCostBudget S b := by
-  unfold _root_.SignalPqxdh.Security.stepCostBudget
-  dsimp only
-  have hEq : 2 * (2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) +
-      2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
-      2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
-      2 ^ 11 * min b.q_total S.N_dh ^ 2 +
-      2 ^ 8 * min b.q_total S.N_dh * min b.q_total S.N_sess_tot) =
-      131072 + 262144 * b.q_total +
-        65536 * min b.q_total S.N_dh + 65536 * min b.q_total S.N_sess_tot +
-        2048 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
-        131072 * (b.q_total * b.q_total) +
-        65536 * (b.q_total * min b.q_total S.N_dh) +
-        65536 * (b.q_total * min b.q_total S.N_sess_tot) +
-        4096 * (min b.q_total S.N_dh * min b.q_total S.N_dh) +
-        512 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot) := by ring
-  exact Nat.le_of_mul_le_mul_left (h2.trans_eq hEq.symm) (by omega)
+    c ≤ _root_.SignalPqxdh.Security.stepCostBudget S b :=
+  two_mul_clamped_le_of_lead (L := 65536) _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead
+    S b (by omega)
 
 end Proofs.SignalPqxdh.Security
 
@@ -3722,6 +3760,9 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
 private theorem apc_bits_0 : _root_.ReductionDsl.bits 0 = 1 := rfl
 private theorem apc_bits_1 : _root_.ReductionDsl.bits 1 = 1 := rfl
 private theorem apc_bits_32 : _root_.ReductionDsl.bits 32 = 6 := by decide
+private theorem apc_msg_val : (_root_.SignalPqxdh.authMaxMsgLen : Nat) = 4096 := rfl
+private theorem apc_wire_val : (_root_.SignalPqxdh.authMaxWireLen : Nat) = 8192 := rfl
+private theorem apc_bits_4096 : _root_.ReductionDsl.bits 4096 = 13 := by decide
 
 @[local simp] private theorem apc_lookupSendSlotE_cost {Γ : List PT}
     (ss : Expr pqxdhOps Γ authSlotStateTy) (sid : Expr pqxdhOps Γ AuthPrf.sessionIdTy) :
@@ -3750,7 +3791,7 @@ private theorem apc_authCkSendB_cost_tight_le (S : Setup) (K : Nat) (opk : Bool)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (authCkSendB S K opk idx chalP fhst x :
       Comp pqxdhOps pqPrimIface Δ (.prod AuthPrf.authRespTy authHybridStateFixedTy)).cost ≤
-      19000 + K * 14000 + min K S.N_dh * 16000 := by
+      82000 + K * 14000 + min K S.N_dh * 28000 := by
   cases opk <;>
   · simp only [authCkSendB, sampAtCkC, sampCkPairC, koskBundleOkC_cost, finishAuthHybridSendC_cost,
       hkdfRoC_cost, rootRoC_cost, apc_allocSendSlotE_cost, sidEq_cost, firstMsgADE_cost,
@@ -3762,7 +3803,7 @@ private theorem apc_authCkSendB_cost_tight_le (S : Setup) (K : Nat) (opk : Bool)
       sbSpkPk, sbPqspkPk, pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
       aNone, cost_letC, cost_samplePrim, cost_queryPrim, cost_bytesLen, cost_bytesBeq,
       AuthPrf.cost_boolOr, cost_litB, PSamp.cost, Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, List.length_nil, apc_bits_32, ite_true, ite_false, Bool.false_eq_true]
+      PNat.val_ofNat, List.length_nil, apc_msg_val, apc_wire_val, apc_bits_4096, ite_true, ite_false, Bool.false_eq_true]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -3775,7 +3816,7 @@ private theorem apc_authCkRecvB_cost_tight_le (S : Setup) (K : Nat) (opk : Bool)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (authCkRecvB S K opk idx chalP fhst x :
       Comp pqxdhOps pqPrimIface Δ (.prod AuthPrf.authRespTy authHybridStateFixedTy)).cost ≤
-      19000 + K * 14000 + min K S.N_dh * 16000 := by
+      82000 + K * 14000 + min K S.N_dh * 28000 := by
   cases opk <;>
   · simp only [authCkRecvB, sampAtCkC, sampCkPairC, recvFinishTagRunC_cost,
       prepareAuthHybridRecvC_true_cost, prepareAuthHybridRecvC_false_cost,
@@ -3789,7 +3830,7 @@ private theorem apc_authCkRecvB_cost_tight_le (S : Setup) (K : Nat) (opk : Bool)
       parHstDec, parFinishTag, aNone,
       cost_letC, cost_samplePrim, cost_queryPrim, AuthPrf.cost_boolOr,
       PSamp.cost, Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, apc_bits_1]
+      PNat.val_ofNat, apc_wire_val, apc_bits_1]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -3801,7 +3842,7 @@ private theorem apc_authCkStepC_cost_tight_le (S : Setup) (K : Nat) {Γ₁ Γ₂
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (authCkStepC S K idx chalP fhst q :
       Comp pqxdhOps pqPrimIface Δ (.prod AuthPrf.authRespTy authHybridStateFixedTy)).cost ≤
-      19500 + K * 15000 + min K S.N_dh * 16000 := by
+      82500 + K * 15000 + min K S.N_dh * 28000 := by
   unfold authCkStepC
   refine le_trans
     (caseSumV_cost_le _ _ _ (initPrinFixedB_cost_le K _ _) <|
@@ -3820,7 +3861,7 @@ private theorem apc_authCkStepC_cost_tight_le (S : Setup) (K : Nat) {Γ₁ Γ₂
 
 private theorem apc_prfCkHandleDsl_cost_tight_le (S : Setup) (K : Nat) :
     (prfCkHandleDsl S K).cost ≤
-      20000 + K * 15000 + min K S.N_dh * 16000 := by
+      83000 + K * 15000 + min K S.N_dh * 28000 := by
   unfold prfCkHandleDsl
   have h := apc_authCkStepC_cost_tight_le S K
     (Δ := authHybridStateFixedTy :: .prod (B 32) (B 32) :: .nat :: .bool ::
@@ -3845,7 +3886,7 @@ private theorem apc_authMkSendPreB_cost_le_clamped (S : Setup) (K : Nat) (opk : 
     {Γ₁ Γ₂ Δ : List PT}
     (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (authMkSendPreB S K opk core x : Comp pqxdhOps pqPrimIface Δ prfMkStepPreTy).cost ≤
-      15000 + K * 10000 + min K S.N_dh * 20000 := by
+      82000 + K * 10000 + min K S.N_dh * 28000 := by
   cases opk <;>
   · simp only [authMkSendPreB, koskBundleOkC_cost, finishAuthHybridSendC_cost,
       finishAuthSendMkC_cost, hkdfRoC_cost, rootRoC_cost, apc_allocSendSlotE_cost, sidEq_cost,
@@ -3859,7 +3900,7 @@ private theorem apc_authMkSendPreB_cost_le_clamped (S : Setup) (K : Nat) (opk : 
       sbSpkPk, sbPqspkPk, pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
       aNone, cost_letC, cost_samplePrim, cost_queryPrim, cost_bytesLen, cost_bytesBeq,
       AuthPrf.cost_boolOr, cost_litB, PSamp.cost, Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, List.length_nil, apc_bits_32, ite_true, ite_false, Bool.false_eq_true]
+      PNat.val_ofNat, List.length_nil, apc_msg_val, apc_wire_val, apc_bits_4096, ite_true, ite_false, Bool.false_eq_true]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -3869,7 +3910,7 @@ private theorem apc_authMkRecvPreB_cost_le_clamped (S : Setup) (K : Nat) (opk : 
     {Γ₁ Γ₂ Δ : List PT}
     (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (authMkRecvPreB S K opk core x : Comp pqxdhOps pqPrimIface Δ prfMkStepPreTy).cost ≤
-      15000 + K * 10000 + min K S.N_dh * 20000 := by
+      82000 + K * 10000 + min K S.N_dh * 28000 := by
   cases opk <;>
   · simp only [authMkRecvPreB, recvFinishTagRunC_cost,
       prepareAuthHybridRecvC_true_cost, prepareAuthHybridRecvC_false_cost,
@@ -3886,7 +3927,7 @@ private theorem apc_authMkRecvPreB_cost_le_clamped (S : Setup) (K : Nat) (opk : 
       parHstDec, parFinishTag, aNone,
       cost_letC, cost_samplePrim, cost_queryPrim, AuthPrf.cost_boolOr,
       PSamp.cost, Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, apc_bits_0, apc_bits_1]
+      PNat.val_ofNat, apc_wire_val, apc_bits_0, apc_bits_1]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -3895,7 +3936,7 @@ private theorem apc_authMkRecvPreB_cost_le_clamped (S : Setup) (K : Nat) (opk : 
 private theorem apc_prfMkStepPreC_cost_le_clamped (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (core : Var Γ₁ prfMkCoreTy) (q : Var Γ₂ AuthPrf.authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (prfMkStepPreC S K core q : Comp pqxdhOps pqPrimIface Δ prfMkStepPreTy).cost ≤
-      16000 + K * 11000 + min K S.N_dh * 22000 := by
+      83000 + K * 11000 + min K S.N_dh * 29000 := by
   unfold prfMkStepPreC
   refine le_trans
     (letV_cost_le _ _
@@ -3918,7 +3959,7 @@ private theorem apc_prfMkStepPreC_cost_le_clamped (S : Setup) (K : Nat) {Γ₁ �
 private theorem apc_prfMkStepPostC_cost_le_clamped (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (cont : Var Γ₁ prfMkChalContTy) (mk : Var Γ₂ AuthPrf.msgKeysTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (prfMkStepPostC S K cont mk : Comp pqxdhOps pqPrimIface Δ (.prod AuthPrf.authRespTy prfMkCoreTy)).cost ≤
-      3500 + K * 4000 + min K S.N_dh * 9000 := by
+      56500 + K * 4000 + min K S.N_dh * 21000 := by
   simp only [prfMkStepPostC, finishAuthSendMkC_cost, finishAuthRecvMkC_cost,
     bindV, letV, caseSumV, eCaseOpt, mkcMk, ahsfUpdSlots, ahsfMkSlots,
     ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, cost_letC, cost_litB,
@@ -3930,7 +3971,7 @@ private theorem apc_prfMkStepPostC_cost_le_clamped (S : Setup) (K : Nat) {Γ₁ 
 
 private theorem apc_prfMsgKeysHandleDsl_cost_le_clamped (S : Setup) (K : Nat) :
     (prfMsgKeysHandleDsl S K).cost ≤
-      25000 + K * 20000 + min K S.N_dh * 35000 := by
+      145000 + K * 20000 + min K S.N_dh * 50000 := by
   unfold prfMsgKeysHandleDsl
   have hPre := apc_prfMkStepPreC_cost_le_clamped S K
     (Δ := prfMkCoreTy :: .nat :: prfMkStTy :: [prfMkStTy, AuthPrf.authQueryTy])
@@ -3967,7 +4008,7 @@ private theorem apc_prfMsgKeysInitDslK_cost_eq (S : Setup) (K : Nat) :
 private theorem apc_prfCkRedProg_totalCost_le_clamped (S : Setup) (K q : Nat) :
     (prfCkRedProg S K).totalCost q ≤
       71 + _root_.ReductionDsl.bits (min K S.N_sess_tot) +
-      q * (20032 + K * 15000 + min K S.N_dh * 16000) +
+      q * (83032 + K * 15000 + min K S.N_dh * 28000) +
       (114 + min K S.N_dh * 413 + (min K S.N_dh) ^ 2 * 1088 + K * 97 + K ^ 2 * 9511) := by
   simp only [CostedReduction.totalCost, prfCkRedProg, SignalPqxdh.LegacyCosted.authCodec,
     apc_prfCkInitDslK_cost_eq, prfCkFinishDsl_cost]
@@ -3978,7 +4019,7 @@ private theorem apc_prfCkRedProg_totalCost_le_clamped (S : Setup) (K q : Nat) :
     omega
   rw [hMax]
   have hMul : q * ((prfCkHandleDsl S K).cost + 32) ≤
-      q * (20032 + K * 15000 + min K S.N_dh * 16000) :=
+      q * (83032 + K * 15000 + min K S.N_dh * 28000) :=
     Nat.mul_le_mul_left q (by omega)
   omega
 
@@ -3986,7 +4027,7 @@ private theorem apc_prfMsgKeysRedProg_totalCost_le_clamped (S : Setup) (K q : Na
     (prfMsgKeysRedProg S K).totalCost q ≤
       72 + _root_.ReductionDsl.bits (min K S.N_sess_tot) +
       _root_.ReductionDsl.bits (min K S.N_recv_tot + 1) +
-      q * (25032 + K * 20000 + min K S.N_dh * 35000) +
+      q * (145032 + K * 20000 + min K S.N_dh * 50000) +
       (118 + min K S.N_dh * 413 + (min K S.N_dh) ^ 2 * 1088 + K * 97 + K ^ 2 * 9511) := by
   simp only [CostedReduction.totalCost, prfMsgKeysRedProg, SignalPqxdh.LegacyCosted.authCodec,
     apc_prfMsgKeysInitDslK_cost_eq, prfMsgKeysFinishDsl_cost]
@@ -3997,7 +4038,7 @@ private theorem apc_prfMsgKeysRedProg_totalCost_le_clamped (S : Setup) (K q : Na
     omega
   rw [hMax]
   have hMul : q * ((prfMsgKeysHandleDsl S K).cost + 32) ≤
-      q * (25032 + K * 20000 + min K S.N_dh * 35000) :=
+      q * (145032 + K * 20000 + min K S.N_dh * 50000) :=
     Nat.mul_le_mul_left q (by omega)
   omega
 
@@ -4169,12 +4210,12 @@ private theorem hm_genSpkFixedB_r64 (K : Nat) {Γ₁ Γ₂ Δ : List PT}
   simp [encPostC, letV, Comp.queries]
 
 @[local simp] private theorem hm_hmEncPreIdC_r64 (K : Nat) {Δ : List PT}
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy))))) :
     (hmEncPreIdC K a).queries hm_zP hm_r64S = 0 := by
   simp [hmEncPreIdC, letV, caseOptV, bindV, samplePrim, queryPrim, hm_zP, Comp.queries]
 
 @[local simp] private theorem hm_hmForgeIdC_r64 (K : Nat) {Δ : List PT}
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxWireLen) muStTy))))) :
     (hmForgeIdC K a).queries hm_zP hm_r64S = 0 := by
   simp [hmForgeIdC, letV, bindV, queryPrim, hm_zP, Comp.queries]
 
@@ -4225,7 +4266,7 @@ private theorem hm_genSpkFixedB_r64 (K : Nat) {Γ₁ Γ₂ Δ : List PT}
   omega
 
 @[local simp] private theorem hm_forgeRetIdC_r64 (K : Nat) {Γ₁ Δ : List PT}
-    (fc : Var Γ₁ (.prod .nat (.prod (B 158) (.prod (B 32) muStTy)))) [AuthPrf.Ext Γ₁ Δ]
+    (fc : Var Γ₁ (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))) [AuthPrf.Ext Γ₁ Δ]
     (idx : Expr pqxdhOps Δ muKeyIdTy) (cache' : Expr pqxdhOps Δ authMkSaltCacheTy) :
     (forgeRetIdC K fc idx cache').queries hm_zP hm_r64S = 0 := by
   simp [forgeRetIdC, letV, bindV, Comp.queries]
@@ -4297,7 +4338,7 @@ private theorem prfHmacRedProg_r64_le (S : Setup) (K q : ℕ) :
   have hF := hm_hmFinishC_r64 K
   have hH : (hmHandleC S K).queries zHmacW r64SHmac ≤ 4 := by
     unfold hmHandleC
-    simp only [bindV, letV, caseSumV, hm_queries_authPrf_letC,
+    simp only [bindV, letV, caseSumV, caseOptV, hm_queries_authPrf_letC,
       queries_liftPrimComp_hmac_r64, hm_hmPostC_r64, queryHmacEval, zHmacW, Comp.queries]
     have hPre := hm_hmPreC_r64 S K
     omega
@@ -4498,7 +4539,7 @@ theorem sigReductionAuthAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : 
 theorem shcrAuthAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     (shcrAuthAtomicProg S b).totalCost b.q_total ≤
       _root_.SignalPqxdh.Security.stepCostBudget S b := by
-  refine two_mul_clamped_le_stepCostBudget S b
+  refine two_mul_clamped_le_of_lead _root_.SignalPqxdh.Security.stepCostLead_floor_le S b
     (le_trans (liftAuth2Stage_totalCost_two_mul_le tlAuthPrim rfl S
       (shcrAuthDslProg S b) b.q_total) ?_)
   have hR64 := shcrReductionAuthProg_r64_le S b.q_total
@@ -4511,8 +4552,8 @@ theorem shcrAuthAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBud
   have hLog := sc_log_sum_le_prod S b.q_total
   dsimp only [shcrAuthDslProg] at hR64 ⊢
   have hRaw : (shcrReductionAuthProg S b.q_total b.q_total).totalCost b.q_total ≤
-      10300 + 4 * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
-        136532 * b.q_total + 22000 * (b.q_total * b.q_total) +
+      80300 + 4 * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
+        440532 * b.q_total + 22000 * (b.q_total * b.q_total) +
         6000 * (b.q_total * min b.q_total S.N_dh) := by
     change (shcrReductionAuthProg S b.q_total b.q_total).init.cost +
         b.q_total * max 1 (max (shcrReductionAuthProg S b.q_total b.q_total).handlePre.cost
@@ -4527,10 +4568,10 @@ theorem shcrAuthAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBud
     generalize (shcrReductionAuthProg S b.q_total b.q_total).init.cost = hc5 at hIni ⊢
     generalize (shcrReductionAuthProg S b.q_total b.q_total).chDone.cost = hc6 at hDef ⊢
     have hMax : max 1 (max hc1 hc2 + 32) ≤
-        120032 + 22000 * b.q_total + 6000 * min b.q_total S.N_dh := by omega
+        424032 + 22000 * b.q_total + 6000 * min b.q_total S.N_dh := by omega
     have hMul := Nat.mul_le_mul_left b.q_total hMax
-    have hExp : b.q_total * (120032 + 22000 * b.q_total + 6000 * min b.q_total S.N_dh) =
-        120032 * b.q_total + 22000 * (b.q_total * b.q_total) +
+    have hExp : b.q_total * (424032 + 22000 * b.q_total + 6000 * min b.q_total S.N_dh) =
+        424032 * b.q_total + 22000 * (b.q_total * b.q_total) +
           6000 * (b.q_total * min b.q_total S.N_dh) := by ring
     rw [hExp] at hMul
     omega
@@ -4563,7 +4604,7 @@ theorem shcrAuthAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBud
 theorem fgAuthGapDhAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     (fgAuthGapDhAtomicProg S b).totalCost b.q_total ≤
       _root_.SignalPqxdh.Security.stepCostBudget S b := by
-  refine eleven_mul_clamped_le_stepCostBudget S b
+  refine eleven_mul_clamped_le_of_lead _root_.SignalPqxdh.Security.stepCostLead_floor_le S b
     (le_trans (liftAuth1Stage_totalCost_eleven_mul_le tlAuthGapDh rfl S
       (fgAuthGapDhDslProg S b) b.q_total) ?_)
   have hH := fg_handle_cost_le_clamped S b.q_total
@@ -4579,10 +4620,10 @@ theorem fgAuthGapDhAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : Query
   generalize (fgAuthGapDhProg S b.q_total).finish.cost = hc2 at hF ⊢
   generalize (fgAuthGapDhProg S b.q_total).init.cost = hc3 at hI ⊢
   have hMax : max 1 (hc1 + 32) ≤
-      63032 + 25000 * b.q_total + 9000 * min b.q_total S.N_dh := by omega
+      352032 + 25000 * b.q_total + 9000 * min b.q_total S.N_dh := by omega
   have hMul := Nat.mul_le_mul_left b.q_total hMax
-  have hExp : b.q_total * (63032 + 25000 * b.q_total + 9000 * min b.q_total S.N_dh) =
-      63032 * b.q_total + 25000 * (b.q_total * b.q_total) +
+  have hExp : b.q_total * (352032 + 25000 * b.q_total + 9000 * min b.q_total S.N_dh) =
+      352032 * b.q_total + 25000 * (b.q_total * b.q_total) +
         9000 * (b.q_total * min b.q_total S.N_dh) := by ring
   rw [hExp] at hMul
   rw [Nat.mul_assoc 11264 (b.q_total + 1)]
@@ -4609,26 +4650,32 @@ theorem prfCkAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudget
     have := Nat.min_le_left b.q_total S.N_sess_tot
     omega
   have h2 : (prfCkRedProg S b.q_total).totalCost b.q_total ≤
-      186 + 20130 * b.q_total + 413 * min b.q_total S.N_dh +
+      186 + 83130 * b.q_total + 413 * min b.q_total S.N_dh +
         24511 * (b.q_total * b.q_total) +
-        16000 * (b.q_total * min b.q_total S.N_dh) +
+        28000 * (b.q_total * min b.q_total S.N_dh) +
         1088 * (min b.q_total S.N_dh * min b.q_total S.N_dh) := by
     have h2' : (prfCkRedProg S b.q_total).totalCost b.q_total ≤
         71 + (b.q_total + 1) +
-          b.q_total * (20032 + b.q_total * 15000 + min b.q_total S.N_dh * 16000) +
+          b.q_total * (83032 + b.q_total * 15000 + min b.q_total S.N_dh * 28000) +
           (114 + min b.q_total S.N_dh * 413 + (min b.q_total S.N_dh) ^ 2 * 1088 +
             b.q_total * 97 + b.q_total ^ 2 * 9511) := by
       omega
     exact h2'.trans_eq (by ring)
+  have hQMd : b.q_total * min b.q_total S.N_dh ≤ b.q_total * b.q_total :=
+    Nat.mul_le_mul_left b.q_total (Nat.min_le_left _ _)
   generalize (prfCkRedProg S b.q_total).totalCost b.q_total = tc at h2 ⊢
   generalize (prfCkRedProg S b.q_total).totalQueries (fun _ => 0)
     (sampR64W tlAuthPrim.hsmp) b.q_total = rq at hR64 ⊢
+  generalize b.q_total * b.q_total = qq at h2 hQMd ⊢
+  generalize b.q_total * min b.q_total S.N_dh = qmd at h2 hQMd ⊢
+  generalize min b.q_total S.N_dh * min b.q_total S.N_dh = mdd at h2 ⊢
+  generalize min b.q_total S.N_dh = md at h2 ⊢
   omega
 
 theorem prfMsgKeysAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     (prfMsgKeysAtomicProg S b).totalCost b.q_total ≤
       _root_.SignalPqxdh.Security.stepCostBudget S b := by
-  refine two_mul_clamped_le_stepCostBudget S b
+  refine two_mul_clamped_le_of_lead _root_.SignalPqxdh.Security.stepCostLead_floor_le S b
     (le_trans (liftAuth1Stage_totalCost_two_mul_le tlPrfMk rfl S
       (prfMsgKeysRedProg S b.q_total) b.q_total) ?_)
   have hR64 := prfMsgKeysRedProg_r64_le S b.q_total b.q_total
@@ -4644,13 +4691,13 @@ theorem prfMsgKeysAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryB
     have := Nat.min_le_left b.q_total S.N_recv_tot
     omega
   have h2 : (prfMsgKeysRedProg S b.q_total).totalCost b.q_total ≤
-      193 + 25131 * b.q_total + 413 * min b.q_total S.N_dh +
+      193 + 145131 * b.q_total + 413 * min b.q_total S.N_dh +
         29511 * (b.q_total * b.q_total) +
-        35000 * (b.q_total * min b.q_total S.N_dh) +
+        50000 * (b.q_total * min b.q_total S.N_dh) +
         1088 * (min b.q_total S.N_dh * min b.q_total S.N_dh) := by
     have h2' : (prfMsgKeysRedProg S b.q_total).totalCost b.q_total ≤
         72 + (b.q_total + 1) + (b.q_total + 2) +
-          b.q_total * (25032 + b.q_total * 20000 + min b.q_total S.N_dh * 35000) +
+          b.q_total * (145032 + b.q_total * 20000 + min b.q_total S.N_dh * 50000) +
           (118 + min b.q_total S.N_dh * 413 + (min b.q_total S.N_dh) ^ 2 * 1088 +
             b.q_total * 97 + b.q_total ^ 2 * 9511) := by
       omega
@@ -4683,16 +4730,16 @@ theorem aeadCpaAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudg
     omega
   dsimp only [aeadCpaDslProg] at hR64 ⊢
   have h2 : (aeadCpaRedProg S b.q_total).totalCost b.q_total ≤
-      1131 + 12130 * b.q_total + 413 * min b.q_total S.N_dh +
+      37771 + 86330 * b.q_total + 413 * min b.q_total S.N_dh +
         14511 * (b.q_total * b.q_total) +
         1550 * (b.q_total * min b.q_total S.N_dh) +
         7500 * (b.q_total * min b.q_total S.N_sess_tot) +
         1088 * (min b.q_total S.N_dh * min b.q_total S.N_dh) := by
     have h2' : (aeadCpaRedProg S b.q_total).totalCost b.q_total ≤
         (81 + b.q_total) +
-          b.q_total * (12032 + b.q_total * 5000 + min b.q_total S.N_dh * 1550 +
+          b.q_total * (86232 + b.q_total * 5000 + min b.q_total S.N_dh * 1550 +
             min b.q_total S.N_sess_tot * 7500) +
-          900 + (150 + min b.q_total S.N_dh * 413 + (min b.q_total S.N_dh) ^ 2 * 1088 +
+          37540 + (150 + min b.q_total S.N_dh * 413 + (min b.q_total S.N_dh) ^ 2 * 1088 +
             b.q_total * 97 + b.q_total ^ 2 * 9511) := by
       omega
     exact h2'.trans_eq (by ring)
@@ -4709,8 +4756,8 @@ theorem prfHmacAtomicProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudg
     prfHmacRedProg_totalCost_two_mul_security_le S b
   have hB : 65536 * (b.q_total + 1) * (b.q_total + 1) ≤
       _root_.SignalPqxdh.Security.stepCostBudget S b := by
-    unfold _root_.SignalPqxdh.Security.stepCostBudget
-    dsimp only
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead S b)
     have h216 : (2 : ℕ) ^ 16 = 65536 := rfl
     rw [h216]
     omega
@@ -4820,8 +4867,8 @@ private theorem h_bits_params_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     _root_.ReductionDsl.bits (min b.q_total S.N_send_tot) ≤
       _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b) := by
   have hq1 : b.q_total + 1 ≤ _root_.SignalPqxdh.Security.stepCostBudget S b := by
-    unfold _root_.SignalPqxdh.Security.stepCostBudget
-    dsimp only
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
     have hpos : 0 < b.q_total + 1 := Nat.succ_pos b.q_total
     have hmul : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
       Nat.le_mul_of_pos_right _ hpos
@@ -4977,10 +5024,12 @@ theorem gredBlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     (hsmp : I.smp = pqAtomicSamplers)
     (hCost : R.totalCost b.q_total ≤ _root_.SignalPqxdh.Security.stepCostBudget S b)
     (hSize : R.size ≤ _root_.ReductionDsl.reductionSizeBudget +
-      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b)) :
+      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b))
+    (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C) (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
     GRedBlockBounded S b ℓ R :=
   gredBlockBounded_atomic_of_totalCost_le (hsmp ▸ pqAtomicSamplers_sizeHonest) hqCost
-    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize
+    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize hIoF
+    (hsmp ▸ Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b) hFix
 
 theorem gred2BlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {G : OracleSpec κ} {C : GameCodec pqAtomicSig G}
@@ -4990,10 +5039,12 @@ theorem gred2BlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     (hsmp : I.smp = pqAtomicSamplers)
     (hCost : R.totalCost b.q_total ≤ _root_.SignalPqxdh.Security.stepCostBudget S b)
     (hSize : R.size ≤ _root_.ReductionDsl.reductionSizeBudget +
-      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b)) :
+      2 ^ 12 * _root_.ReductionDsl.bits (_root_.SignalPqxdh.Security.stepCostBudget S b))
+    (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C) (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
     GRed2BlockBounded S b ℓ R :=
   gred2BlockBounded_atomic_of_totalCost_le (hsmp ▸ pqAtomicSamplers_sizeHonest) hqCost
-    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize
+    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize hIoF
+    (hsmp ▸ Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b) hFix
 
 /-- Two-key `KeyInd` costed reduction family over `pqAtomicOps`. -/
 @[expose] def pqxdhKeyIndCostedSims (S : Setup) : KeyInd2KeyCostedReductionFamily S where
@@ -5060,17 +5111,26 @@ theorem pqxdhKeyIndCostedSims_costedBounds (S : Setup) :
     gredBlockBounded_of_cost (one_le_pqChalIface_qCost one_le_eufCmaSignOracle_qCost)
       S b ℓ (sigKeyIndAtomicProg true S b) rfl
       (sigKeyIndAtomicProg_totalCost_le_stepCostBudget true S b)
-      (sigKeyIndAtomicProg_size_le_budget true S b)
+      (sigKeyIndAtomicProg_size_le_budget true S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_keyInd_eufCma S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftKeyInd1Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlEufCmaKeyInd S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkKeyInd.sigKeyInd_legFix S b))
   shcr_blocks     := fun b ℓ =>
     gred2BlockBounded_of_cost one_le_pqPrimIface_qCost
       S b ℓ (shcrKeyIndAtomicProg S b) rfl
       (shcrKeyIndAtomicProg_totalCost_le_stepCostBudget S b)
-      (shcrKeyIndAtomicProg_size_le_budget S b)
+      (shcrKeyIndAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_keyInd_prim S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftKeyInd2Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlPrimKeyInd S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkKeyInd.shcrKeyInd_legFix S b))
   gdh_blocks      := fun b ℓ =>
     gredBlockBounded_of_cost (one_le_pqChalIface_qCost one_le_gapDhDdhOracle_qCost)
       S b ℓ (fgKeyIndGapDhAtomicProg S b) rfl
       (fgKeyIndGapDhAtomicProg_totalCost_le_stepCostBudget S b)
-      (fgKeyIndGapDhAtomicProg_size_le_budget S b)
+      (fgKeyIndGapDhAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_keyInd_gapDh S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftKeyInd1Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlGapDhKeyInd S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkKeyInd.fgKeyIndGapDh_legFix S b))
 
 /-- Semantic query bounds for `(pqxdhKeyIndCostedSims S).eval`. -/
 theorem pqxdhKeyIndCostedSims_simBounds (S : Setup) :
@@ -5245,37 +5305,58 @@ theorem pqxdhAuthCostedSims_costedBounds (S : Setup) :
     gredBlockBounded_of_cost (one_le_pqAuthChalIface_qCost one_le_eufCmaSignOracle_qCost)
       S b ℓ (sigReductionAuthAtomicProg S b) rfl
       (sigReductionAuthAtomicProg_totalCost_le_stepCostBudget S b)
-      (sigReductionAuthAtomicProg_size_le_budget S b)
+      (sigReductionAuthAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_eufCma S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftAuth1Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlAuthEufCma S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkAuth.sigRedAuth_legFix S b))
   shcr_blocks     := fun b ℓ =>
     gred2BlockBounded_of_cost one_le_pqAuthPrimIface_qCost
       S b ℓ (shcrAuthAtomicProg S b) rfl
       (shcrAuthAtomicProg_totalCost_le_stepCostBudget S b)
-      (shcrAuthAtomicProg_size_le_budget S b)
+      (shcrAuthAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_prim S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftAuth2Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlAuthPrim S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkAuth.shcrAuth_legFix S b))
   gdh_blocks      := fun b ℓ =>
     gredBlockBounded_of_cost (one_le_pqAuthChalIface_qCost one_le_gapDhDdhOracle_qCost)
       S b ℓ (fgAuthGapDhAtomicProg S b) rfl
       (fgAuthGapDhAtomicProg_totalCost_le_stepCostBudget S b)
-      (fgAuthGapDhAtomicProg_size_le_budget S b)
+      (fgAuthGapDhAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_gapDh S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftAuth1Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlAuthGapDh S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkAuth.fgAuthGapDh_legFix S b))
   ck_blocks       := fun b ℓ =>
     gredBlockBounded_of_cost one_le_pqAuthPrimIface_qCost
       S b ℓ (prfCkAtomicProg S b) rfl
       (prfCkAtomicProg_totalCost_le_stepCostBudget S b)
-      (prfCkAtomicProg_size_le_budget S b)
+      (prfCkAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_prim S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftAuth1Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlAuthPrim S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkPrfCk.prfCk_legFix S b))
   mk_blocks       := fun b ℓ =>
     gredBlockBounded_of_cost (one_le_pqAuthChalIface_qCost one_le_msgKeyPrfOracle_qCost)
       S b ℓ (prfMsgKeysAtomicProg S b) rfl
       (prfMsgKeysAtomicProg_totalCost_le_stepCostBudget S b)
-      (prfMsgKeysAtomicProg_size_le_budget S b)
+      (prfMsgKeysAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_msgKeyPrf S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftAuth1Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlPrfMk S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkPrfMk.prfMsgKeys_legFix S b))
   cpa_blocks      := fun b ℓ =>
     gred2BlockBounded_of_cost one_le_pqAuthPrimIface_qCost
       S b ℓ (aeadCpaAtomicProg S b) rfl
       (aeadCpaAtomicProg_totalCost_le_stepCostBudget S b)
-      (aeadCpaAtomicProg_size_le_budget S b)
+      (aeadCpaAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_prim S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftAuth2Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlAuthPrim S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkAead.aeadCpa_legFix S b))
   int_blocks      := fun b ℓ =>
     gredBlockBounded_of_cost (one_le_pqAuthChalIface_qCost one_le_hmacPrfOracle_qCost)
       S b ℓ (prfHmacAtomicProg S b) rfl
       (prfHmacAtomicProg_totalCost_le_stepCostBudget S b)
-      (prfHmacAtomicProg_size_le_budget S b)
+      (prfHmacAtomicProg_size_le_budget S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_hmacPrf S)
+      (Computational.Proofs.SignalPqxdh.PqFixLift.liftAuth1Stage_allOpsE
+        Computational.Proofs.SignalPqxdh.PqFixLift.queryFixOk_tlPrfHmac S _
+        (Computational.Proofs.SignalPqxdh.LegFixOkHmac.prfHmac_legFix S b))
 
 private def shcrAuthLegacyAdv (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) : KemShCrAdv where
@@ -5379,7 +5460,7 @@ theorem pqxdhAuthCostedSims_simBounds (S : Setup) :
       ?_ (fun st' c? => ?_) (aeadCpaDslAdv_bounded S b A.1)
     · exact cpa_choose_map_eq _ _ (liftAuth2Stage_eval1 tlAuthPrim S (fun _ => rfl)
         (aeadCpaDslProg S b) (fun _ => A.1.run) () b.q_total false)
-    · have hc : embedVal (.opt (SignalPqxdh.LegacyCosted.B 32)) c? = c? := by cases c? <;> rfl
+    · have hc : embedVal (.opt (SignalPqxdh.LegacyCosted.B _root_.SignalPqxdh.authMaxWireLen)) c? = c? := by cases c? <;> rfl
       have hId : embedVal .bool = id := rfl
       have hRet := embedMid_projMid
         (π := (aeadCpaDslProg S b).π) (σ := (aeadCpaDslProg S b).σ) (ch := cpaChOutTy) st'
@@ -5387,7 +5468,7 @@ theorem pqxdhAuthCostedSims_simBounds (S : Setup) :
           (embedMid (π := (aeadCpaDslProg S b).π) (σ := (aeadCpaDslProg S b).σ) (ch := cpaChOutTy)
             (projMid (π := (aeadCpaDslProg S b).π) (σ := (aeadCpaDslProg S b).σ)
               (ch := cpaChOutTy) st'))
-          (embedVal (.opt (SignalPqxdh.LegacyCosted.B 32)) c?) b.q_total false =
+          (embedVal (.opt (SignalPqxdh.LegacyCosted.B _root_.SignalPqxdh.authMaxWireLen)) c?) b.q_total false =
           embedVal .bool <$> (aeadCpaDslProg S b).eval2
             (projMid (π := (aeadCpaDslProg S b).π) (σ := (aeadCpaDslProg S b).σ)
               (ch := cpaChOutTy) st')

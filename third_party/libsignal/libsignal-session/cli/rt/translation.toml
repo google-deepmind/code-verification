@@ -8,7 +8,7 @@
 # ML-KEM-1024, `sha2::sha256::compress256`, `sha2::sha512::compress512`, `libcrux_hmac::hmac`,
 # `signal_crypto::aes_cbc::aes_256_cbc_{encrypt,decrypt}`,
 # `core::fmt::*`, and `alloc::fmt::format::format_inner`) plus their internal callees
-# (including `cpufeatures::aarch64::getauxval_hwcap` and `aes::armv8::*`) from the
+# (including `cpufeatures::aarch64::getauxval_hwcap`, `aes::armv8::*`, and `sha2` ARMv8 `SHA256*`/`SHA512*`) from the
 # `aarch64-unknown-linux-gnu` sysroot rlibs (`core`, `alloc`, `std`) and the `deps/` rlibs
 # (`curve25519_dalek`, `x25519_dalek`, `libcrux_ml_kem`, `sha2`, `libcrux_sha2`, `libcrux_hmac`,
 # `aes`, `signal_crypto`, `cpufeatures`) of the same cargo build that produced `lib0_*.o`.
@@ -31,7 +31,7 @@ hashed_inputs = [
     "Cargo.toml",
     "Cargo.lock",
 ]
-rustflags = ["--cfg", 'sha2_backend="soft"']
+rustflags = []
 license_header = [
     "Machine code trimmed from Rust `core`/`alloc`/`std` sysroot and `curve25519-dalek` /",
     "`x25519-dalek` / `libcrux-ml-kem` / `sha2` / `libcrux-sha2` / `libcrux-hmac` / `aes` /",
@@ -199,6 +199,9 @@ root = "_RNvMs0_NtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incrementalNtB5_22K
 
 [lib2_rows.compress256]
 root = "_RNvNtCsbvWyylYiyxg_4sha26sha25611compress256"
+helper_roots = [
+    "_RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap",
+]
 
 [lib2_rows.libcrux_hmac]
 root = "_RNvCs65XVORQObL2_12libcrux_hmac4hmac"
@@ -242,6 +245,9 @@ helper_roots = [
 
 [lib2_rows.compress512]
 root = "_RNvNtCsbvWyylYiyxg_4sha26sha51211compress512"
+helper_roots = [
+    "_RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap",
+]
 
 [lib2_rows.fmt_write]
 root = "_RNvNtCskxtBwYRO61I_4core3fmt5write"

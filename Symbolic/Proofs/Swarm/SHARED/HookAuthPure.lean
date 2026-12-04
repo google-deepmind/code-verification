@@ -222,7 +222,7 @@ theorem spqrAuthApiWithMac_hmacFnOfSha (F : ShaCompress) :
       | .ok st => .ok st.into_pb
       | .error _ => .error .v1
 
-private def spqrDepsOfAuth (auth : AuthApi) (K : MlKem) : SpqrApiDeps where
+@[expose] def spqrDepsOfAuth (auth : AuthApi) (K : MlKem) : SpqrApiDeps where
   V1StatePB := V1State
   decodeState := fun bs =>
     match Proto.decodeState bs with

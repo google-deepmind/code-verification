@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
-public import Computational.Specifications.LibsignalCli.StatementPqElfAnyKem
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElfAnyKem
 public import Computational.Proofs.LibsignalCli.StatementPqSecure -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedBinaryLinkV1
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group
@@ -45,7 +45,8 @@ namespace Computational.Proofs.LibsignalCli.ConcreteX25519Prims
 open scoped ENNReal
 open OracleComp OracleSpec MeasureTheory
 open Arm64.Process (ElfImage)
-open CryptoGames.RFC7748 (X25519Pt x25519Dh x25519EncPt x25519EncT x25519DecT x25519Delta)
+open CryptoGames.RFC7748 (X25519Pt x25519Dh x25519EncPt x25519EncT x25519DecT x25519Delta
+  x25519 x25519Ladder)
 open CryptoVerification.E2E (PEParams UnreachedPqxdhPrimitives ModelPrimsCryptoAssumptions
   CliPqxdhSecurityForAnyKem CliPqxdhSecurityForAbstract CliPqxdhAbstractBody
   modelPrims blockLevelPrims realPow8 realScalarMul realScalarAdd realUnreachedPrimsBase
@@ -54,14 +55,15 @@ open CryptoVerification.E2E (PEParams UnreachedPqxdhPrimitives ModelPrimsCryptoA
   u8Vec_clampScalar25519
   modelPrims_sigVerify_eq_ref cryptoWellFormedPrimitivesδ_modelPrims)
 open CryptoVerification.LibsignalCli (CliPqxdhElfSecureAnyKem)
-open CryptoVerification.SignalSession (CliElfAddrs CliRun Inputs CliReachesSampleNttStuckElf
-  cliRunElf realPEParams realCrypto)
+open CryptoVerification.SignalSession (CliRun Inputs CliReachesSampleNttStuck
+  cliRun realPEParams realCrypto)
 open VerifiedLibraries.Common (p25519 edOrderL fpAdd fpSub fpMul fpNeg fpInv recoverXEven
   leBytesToNat natToLeBytes EdPoint edZero edBasepoint edOnCurve edAdd edNeg edSmul
   encodeEd decodeEdRfc clampScalar clampScalarBytes)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref (
-  clampScalar_ratchet_clampScalar x25519PubFromSecretRef_toList)
+open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref (isCanonicalX25519
+  clampScalar_ratchet_clampScalar x25519Ref_toList x25519PubFromSecretRef_toList)
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder (
+  x25519Ladder_mod x25519Ladder_edToMontU clampScalar_lt_two_pow_255
   x25519Pubkey_eq_edNatSmul edToMontU_edNeg_of_onCurve)
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field (
   fpNeg_mod_two_of_ne_zero)
@@ -71,11 +73,13 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards (
   edNatSmul edOnCurve_edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_add edNatSmul_mul
   edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 edNatSmul_edOrderL_edBasepoint)
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec (
-  leBytesToNat_cons)
+  leBytesToNat_cons leBytesToNat_natToLeBytes_of_lt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.OrderPrimality (
   edOrderL_prime)
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational (
-  edToMontU montToEdwards_edToMontU montToEdwards_eq_some_iff)
+  edToMontU edToMontU_lt edToMontU_edNeg montToEdwards_some_onCurve
+  montToEdwards_some_ne_edZero montToEdwards_some_edToMontU
+  montToEdwards_edToMontU montToEdwards_eq_some_iff)
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist (
   edOnCurve_eq_of_edToMontU_eq edNatSmul_gcd_eq_zero edNatSmul_two_eq_zero_iff)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (
@@ -93,6 +97,7 @@ open Computational.Proofs.LibsignalCli.ConcreteX25519Group (
   x25519Dh_commutes x25519RealizesDh_realCrypto x25519DecT_x25519EncT
   x25519EncT_ne_dummyKey x25519Dh_zero x25519Dh_kerUniform x25519Dh_base_fiber_prob_le)
 open Computational.Proofs.LibsignalCli.ConcreteX25519Pow8 (
+  modelPrims_isCanonical_eq_isCanonicalX25519
   scalarIsInRange_eq_decide_lt_p25519 realPow8_len realPow8_idemp
   realX25519_zero_iff realX25519_canon_base realX25519_canon_x25519
   realX25519_pow8_congr realX25519_congr_of_base_eq realX25519_canon_pow8_inj
@@ -639,6 +644,175 @@ theorem realXeddsaSign_correct (kemKeyGen : List UInt8 → List UInt8 × List UI
 
 /-! ## 4. Full `CryptoWellFormedPrimitivesδ` Discharge & Abstract-to-Concrete Bridge -/
 
+private theorem p25519_lt_256_pow_32 : p25519 < 256 ^ 32 := by
+  unfold p25519; decide +kernel
+
+private theorem edOnCurve_eq_or_edNeg_of_edToMontU_eq {P Q : EdPoint}
+    (hP : edOnCurve P = true) (hQ : edOnCurve Q = true)
+    (hPx : P.x ≠ 0) (hQx : Q.x ≠ 0) (hu : edToMontU P = edToMontU Q) :
+    P = Q ∨ P = edNeg Q := by
+  by_cases hpar : P.x % 2 = Q.x % 2
+  · exact Or.inl (edOnCurve_eq_of_edToMontU_eq hP hQ hPx hQx hu hpar)
+  · right
+    have hQ_lt : Q.x < p25519 := edOnCurve_x_lt hQ
+    have hQ_mod_ne : Q.x % p25519 ≠ 0 := by rw [Nat.mod_eq_of_lt hQ_lt]; exact hQx
+    have hNegQx : (edNeg Q).x ≠ 0 := by
+      dsimp only [edNeg]; unfold fpNeg
+      rw [Nat.mod_eq_of_lt hQ_lt, Nat.mod_eq_of_lt (by omega)]; omega
+    have hNegPar : P.x % 2 = (edNeg Q).x % 2 := by
+      dsimp only [edNeg]
+      rw [fpNeg_mod_two_of_ne_zero hQ_mod_ne, Nat.mod_eq_of_lt hQ_lt]
+      rcases Nat.mod_two_eq_zero_or_one P.x with h0 | h1 <;>
+        rcases Nat.mod_two_eq_zero_or_one Q.x with q0 | q1 <;> omega
+    exact edOnCurve_eq_of_edToMontU_eq hP (edOnCurve_edNeg hQ) hPx hNegQx
+      (hu.trans (edToMontU_edNeg Q).symm) hNegPar
+
+private theorem edToMontU_edNatSmul_eq_iff {P : EdPoint} (hP : edOnCurve P = true)
+    (hne : P ≠ edZero) (hL : edNatSmul edOrderL P = edZero)
+    {a b : ZMod l25519} (ha : a ≠ 0) (hb : b ≠ 0) :
+    edToMontU (edNatSmul a.val P) = edToMontU (edNatSmul b.val P) ↔ a = b ∨ a = -b := by
+  have hPrime : Fact (Nat.Prime l25519) :=
+    ⟨by rw [← edOrderL_eq_l25519]; exact Nat.prime_def.mpr edOrderL_prime⟩
+  have hx_ne : ∀ {c : ZMod l25519}, c ≠ 0 → (edNatSmul c.val P).x ≠ 0 := fun {c} hc hx0 => by
+    have h2 := (edNatSmul_two_eq_zero_iff (edOnCurve_edNatSmul c.val hP)).mpr hx0
+    rw [← edNatSmul_mul 2 c.val hP, edNatSmul_mod_edOrderL hP hL, edOrderL_eq_l25519] at h2
+    have h2v : (2 * c.val) % l25519 = ((2 : ZMod l25519) * c).val := by
+      rw [ZMod.val_mul, show (2 : ZMod l25519).val = 2 from ZMod.val_natCast_of_lt two_lt_l25519]
+    rw [h2v] at h2
+    exact edNatSmul_ne_edZero_of_zmod_ne_zero hP hne hL
+      (mul_ne_zero two_ne_zero_zmod_l25519 hc) h2
+  constructor
+  · intro hu
+    rcases edOnCurve_eq_or_edNeg_of_edToMontU_eq
+        (edOnCurve_edNatSmul a.val hP) (edOnCurve_edNatSmul b.val hP)
+        (hx_ne ha) (hx_ne hb) hu with h | h
+    · exact Or.inl (edNatSmul_zmod_inj hP hne hL h)
+    · rw [← edNatSmul_zmod_neg hP hL b] at h
+      exact Or.inr (edNatSmul_zmod_inj hP hne hL h)
+  · rintro (rfl | rfl)
+    · rfl
+    · rw [edNatSmul_zmod_neg hP hL b, edToMontU_edNeg]
+
+private theorem modelPrims_realPE_x25519_of_len32 (X : UnreachedPqxdhPrimitives)
+    (a pk : List UInt8) (hpk : pk.length = 32) :
+    (modelPrims X realPEParams).x25519 a pk =
+      toU8 (x25519 (CryptoGames.Ratchet.clampScalar (u8Vec 32 a)).toList (ofU8 pk)) := by
+  dsimp only [modelPrims, blockLevelPrims, realPEParams, realCrypto]
+  unfold vecU8
+  rw [x25519Ref_toList, u8Vec_toList_of_length hpk]
+
+private theorem modelPrims_realPE_x25519_edToMontU (X : UnreachedPqxdhPrimitives)
+    (a : List UInt8) {P : EdPoint} (hP : edOnCurve P = true) (hL : edNatSmul edOrderL P = edZero) :
+    (modelPrims X realPEParams).x25519 a (toU8 (natToLeBytes 32 (edToMontU P))) =
+      toU8 (natToLeBytes 32 (edToMontU (edNatSmul (clampedScalarZMod a).val P))) := by
+  have hlen : (toU8 (natToLeBytes 32 (edToMontU P))).length = 32 := by
+    rw [toU8_length, natToLeBytes_len]
+  rw [modelPrims_realPE_x25519_of_len32 X a _ hlen, ofU8_toU8]
+  unfold x25519
+  have hdec : CryptoGames.RFC7748.decodeU255 (natToLeBytes 32 (edToMontU P)) = edToMontU P := by
+    unfold CryptoGames.RFC7748.decodeU255
+    rw [List.take_of_length_le (by rw [natToLeBytes_len]),
+        leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt P) p25519_lt_256_pow_32),
+        Nat.mod_eq_of_lt (lt_trans (edToMontU_lt P) p25519_lt_two_pow_255)]
+  rw [hdec, x25519Ladder_edToMontU (clampScalar_lt_two_pow_255 _) hP,
+      edNatSmul_mod_edOrderL hP hL, clampScalar_ratchet_u8Vec_mod_edOrderL a]
+
+private theorem cp_match_edPoint_eq_true (m : Option EdPoint) (f : EdPoint → Bool)
+    (h : (match m with | none => false | some P => f P) = true) :
+    ∃ P, m = some P ∧ f P = true := by
+  cases m with
+  | none => cases h
+  | some P => exact ⟨P, rfl, h⟩
+
+private theorem modelPrims_realPE_canon_lift {X : UnreachedPqxdhPrimitives} {pk : List UInt8}
+    (hcan : (modelPrims X realPEParams).isCanonical pk = true) :
+    ∃ P : EdPoint, edOnCurve P = true ∧ P ≠ edZero ∧ edNatSmul edOrderL P = edZero ∧
+      ∀ a : List UInt8,
+        (modelPrims X realPEParams).x25519 a pk =
+          toU8 (natToLeBytes 32 (edToMontU (edNatSmul (clampedScalarZMod a).val P))) := by
+  rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hcan
+  have hcan' : (((ofU8 pk).length == 32 && decide (leBytesToNat (ofU8 pk) < p25519)) &&
+      match LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 pk) 0 with
+      | none => false
+      | some P => edSmul edOrderL P == edZero) = true := hcan
+  obtain ⟨hhead, htail⟩ := (Bool.and_eq_true _ _).mp hcan'
+  obtain ⟨hlen_of, _⟩ := (Bool.and_eq_true _ _).mp hhead
+  have hpk : pk.length = 32 := by simpa using beq_iff_eq.mp hlen_of
+  obtain ⟨P, hmont, hmont_cond⟩ := cp_match_edPoint_eq_true
+    (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 pk) 0)
+    (fun P => edSmul edOrderL P == edZero) htail
+  have hP_on : edOnCurve P = true := montToEdwards_some_onCurve hmont
+  have hP_ne : P ≠ edZero := montToEdwards_some_ne_edZero hmont
+  have hP_ord : edNatSmul edOrderL P = edZero :=
+    (edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 hP_on).symm.trans (beq_iff_eq.mp hmont_cond)
+  have huP : edToMontU P =
+      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255 (ofU8 pk) % p25519 :=
+    montToEdwards_some_edToMontU hmont
+  refine ⟨P, hP_on, hP_ne, hP_ord, fun a => ?_⟩
+  rw [modelPrims_realPE_x25519_of_len32 X a pk hpk]
+  unfold x25519
+  rw [← x25519Ladder_mod, ← huP,
+      x25519Ladder_edToMontU (clampScalar_lt_two_pow_255 _) hP_on,
+      edNatSmul_mod_edOrderL hP_on hP_ord, clampScalar_ratchet_u8Vec_mod_edOrderL a]
+
+theorem realX25519_dh_assoc (X : UnreachedPqxdhPrimitives) (a b a0 pk : List UInt8)
+    (_ha : a.length = 32) (_hb : b.length = 32) (_ha0 : a0.length = 32)
+    (hcan : (modelPrims X realPEParams).isCanonical pk = true)
+    (h1 : (modelPrims X realPEParams).x25519 a ((modelPrims X realPEParams).x25519Base a0) =
+      (modelPrims X realPEParams).x25519Base b) :
+    (modelPrims X realPEParams).x25519 a ((modelPrims X realPEParams).x25519 a0 pk) =
+      (modelPrims X realPEParams).x25519 b pk := by
+  obtain ⟨P, hP_on, hP_ne, hP_ord, hEval⟩ := modelPrims_realPE_canon_lift hcan
+  have hQ0_on : edOnCurve (edNatSmul (clampedScalarZMod a0).val edBasepoint) = true :=
+    edOnCurve_edNatSmul _ edOnCurve_edBasepoint
+  have hQ0_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod a0).val edBasepoint) = edZero := by
+    rw [← edNatSmul_mul _ _ edOnCurve_edBasepoint, Nat.mul_comm,
+        edNatSmul_mul _ _ edOnCurve_edBasepoint, edNatSmul_edOrderL_edBasepoint, edNatSmul_edZero]
+  rw [modelPrims_realPE_x25519Base_eq X a0,
+      modelPrims_realPE_x25519_edToMontU X a hQ0_on hQ0_ord,
+      ← edNatSmul_zmod_mul edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint,
+      modelPrims_realPE_x25519Base_eq X b] at h1
+  have hu_base : edToMontU (edNatSmul (clampedScalarZMod a * clampedScalarZMod a0).val edBasepoint) =
+      edToMontU (edNatSmul (clampedScalarZMod b).val edBasepoint) := by
+    have hbv := congrArg (fun l => leBytesToNat (ofU8 l)) h1
+    rwa [ofU8_toU8, ofU8_toU8,
+         leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32),
+         leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32)] at hbv
+  have hPrime : Fact (Nat.Prime l25519) :=
+    ⟨by rw [← edOrderL_eq_l25519]; exact Nat.prime_def.mpr edOrderL_prime⟩
+  have hprod_ne : clampedScalarZMod a * clampedScalarZMod a0 ≠ 0 :=
+    mul_ne_zero (clampedScalarZMod_ne_zero a) (clampedScalarZMod_ne_zero a0)
+  have hpm := (edToMontU_edNatSmul_eq_iff edOnCurve_edBasepoint edBasepoint_ne_edZero
+    edNatSmul_edOrderL_edBasepoint hprod_ne (clampedScalarZMod_ne_zero b)).mp hu_base
+  have hu_P : edToMontU (edNatSmul (clampedScalarZMod a * clampedScalarZMod a0).val P) =
+      edToMontU (edNatSmul (clampedScalarZMod b).val P) :=
+    (edToMontU_edNatSmul_eq_iff hP_on hP_ne hP_ord hprod_ne (clampedScalarZMod_ne_zero b)).mpr hpm
+  have hP0_on : edOnCurve (edNatSmul (clampedScalarZMod a0).val P) = true :=
+    edOnCurve_edNatSmul _ hP_on
+  have hP0_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod a0).val P) = edZero := by
+    rw [← edNatSmul_mul _ _ hP_on, Nat.mul_comm, edNatSmul_mul _ _ hP_on, hP_ord, edNatSmul_edZero]
+  rw [hEval a0, modelPrims_realPE_x25519_edToMontU X a hP0_on hP0_ord,
+      ← edNatSmul_zmod_mul hP_on hP_ord, hEval b, hu_P]
+
+theorem realX25519_action_comm (X : UnreachedPqxdhPrimitives) (a b pk : List UInt8)
+    (_ha : a.length = 32) (_hb : b.length = 32)
+    (hcan : (modelPrims X realPEParams).isCanonical pk = true) :
+    (modelPrims X realPEParams).x25519 a ((modelPrims X realPEParams).x25519 b pk) =
+      (modelPrims X realPEParams).x25519 b ((modelPrims X realPEParams).x25519 a pk) := by
+  obtain ⟨P, hP_on, _, hP_ord, hEval⟩ := modelPrims_realPE_canon_lift hcan
+  have hPa_on : edOnCurve (edNatSmul (clampedScalarZMod a).val P) = true :=
+    edOnCurve_edNatSmul _ hP_on
+  have hPb_on : edOnCurve (edNatSmul (clampedScalarZMod b).val P) = true :=
+    edOnCurve_edNatSmul _ hP_on
+  have hPa_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod a).val P) = edZero := by
+    rw [← edNatSmul_mul _ _ hP_on, Nat.mul_comm, edNatSmul_mul _ _ hP_on, hP_ord, edNatSmul_edZero]
+  have hPb_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod b).val P) = edZero := by
+    rw [← edNatSmul_mul _ _ hP_on, Nat.mul_comm, edNatSmul_mul _ _ hP_on, hP_ord, edNatSmul_edZero]
+  rw [hEval b, hEval a,
+      modelPrims_realPE_x25519_edToMontU X a hPb_on hPb_ord,
+      modelPrims_realPE_x25519_edToMontU X b hPa_on hPa_ord,
+      ← edNatSmul_zmod_mul hP_on hP_ord, ← edNatSmul_zmod_mul hP_on hP_ord, mul_comm]
+
 /-- Discharges all 55 non-`kemKeyGen` fields of `SignalPqxdh.CryptoWellFormedPrimitivesδ` at
 `modelPrims (realUnreachedPrims kemKeyGen) realPEParams`, taking only the two Kyber-1024
 `kemKeyGen` hypotheses (`_hKemValid` and `_hKemColl`). -/
@@ -659,6 +833,8 @@ theorem cryptoWellFormedPrimitivesδ_realUnreachedPrims
       isValidDhTriple_eq_ref := realIsValidDhTriple_iff_ref kemKeyGen
       x25519_pow8_congr := realX25519_pow8_congr _
       x25519_congr_of_base_eq := realX25519_congr_of_base_eq _
+      x25519_dh_assoc := realX25519_dh_assoc _
+      x25519_action_comm := realX25519_action_comm _
       canon_pow8_inj := realX25519_canon_pow8_inj _
       pow8_len := realPow8_len
       ec_coll_bound := realX25519_ec_coll_bound _
@@ -711,16 +887,16 @@ theorem cliPqxdhSecurityForAnyKem_of_abstract
     x25519Dh_zero x25519Dh_kerUniform
     b qStart qs hq32 x25519Delta x25519Dh_base_fiber_prob_le A hA
 
-/-- ELF-direct specialization of `cliPqxdhSecurityForAnyKem_of_abstract`: the abstract-group ELF
-security statement at `Pt := X25519Pt` implies the KEM-generic concrete X25519 statement
-`CliPqxdhElfSecureAnyKem`. -/
+/-- `Program.pureMem` ELF specialization of `cliPqxdhSecurityForAnyKem_of_abstract`: the
+abstract-group ELF security statement at `Pt := X25519Pt` implies the KEM-generic concrete X25519
+statement `CliPqxdhElfSecureAnyKem`. -/
 theorem cliPqxdhElfSecureAnyKem_of_abstract
-    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) (addrs : CliElfAddrs)
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage)
     (hOld : CliPqxdhSecurityForAbstract (Pt := X25519Pt) S ℓ fun Bound =>
       ∀ (X : UnreachedPqxdhPrimitives),
-        Bound (cliRunElf elf addrs) X realPEParams
-          (some (CliReachesSampleNttStuckElf elf addrs))) :
-    CliPqxdhElfSecureAnyKem S ℓ elf addrs :=
+        Bound (cliRun elf) X realPEParams
+          (some (CliReachesSampleNttStuck elf))) :
+    CliPqxdhElfSecureAnyKem S ℓ elf :=
   cliPqxdhSecurityForAnyKem_of_abstract S ℓ _ _
     (fun _ _ hImp hOldRun kemKeyGen => hImp _ kemKeyGen _ (hOldRun (realUnreachedPrims kemKeyGen)))
     hOld

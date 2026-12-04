@@ -28,16 +28,17 @@ import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Reachable-Trace Preservation of `SafeCkTR` and Chain-Key Inversion
@@ -80,8 +81,8 @@ structure CkInv (tr : ExecTrace) : Prop where
   spqrSafe : ∀ me st idx, TRStoredAt tr me st idx → SafeCkTR tr st.spqr
 
 theorem ckInv_nil : CkInv Trace.nil :=
-  { baseSafe := fun _ h => False.elim ((Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_1 _).mp h)
-    spqrSafe := fun _ _ idx h => by simp [TRStoredAt, Trace.at?, Symbolic.DYBridge.DY.Trace.length_eq_1] at h }
+  { baseSafe := fun _ h => False.elim ((DY.Trace.BaseAttackerKnows_eq_1 _).mp h)
+    spqrSafe := fun _ _ idx h => by simp [TRStoredAt, Trace.at?, DY.Trace.length_eq_1] at h }
 
 theorem CkInv.of_attackerKnows {tr : ExecTrace} (hc : CkInv tr)
     {b : DY.Bytes} (hk : b.AttackerKnows tr) : SafeCkTR tr b :=
@@ -207,9 +208,9 @@ theorem ckSafe_preserves_registerIdentity (p : Participant) (tr : ExecTrace)
   refine bind_guardOnTrace_at _ tr hc fun _ => ?_
   rw [CompTrace.run_genRand_bind_snd, CompPresTRExp.run_logEvent_bind_snd (Ev := PQXDHEvent),
     CompPresTRExp.run_sendMessage_bind_snd, CompPresTRExp.run_sendMessage_bind_snd]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact ((((hc.append_rnd 32).append_ev _).append_net_of_safe
     (.dhPk (safeCkTR_random _ _))).append_net_of_safe (safeCkTR_vk _ _)).append_st p _
 
@@ -219,8 +220,8 @@ theorem ckSafe_preserves_registerCorruptIdentity (p : Participant) (skIdx : Nat)
   refine bind_guardOnTrace_at _ tr hc fun _ => ?_
   refine bind_receiveMessage_at skIdx tr hc fun _ _ _ => ?_
   rw [CompPresTRExp.run_logEvent_bind_snd (Ev := PQXDHEvent)]
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk, Traceful.run_pure]
   exact (hc.append_ev _).append_ev _
 
 theorem ckSafe_preserves_genSignedPrekey (b : Participant) (idStateIdx : Nat) (tr : ExecTrace)
@@ -229,9 +230,9 @@ theorem ckSafe_preserves_genSignedPrekey (b : Participant) (idStateIdx : Nat) (t
   refine bind_getKey_at b idStateIdx .identity tr hc fun _ _ => ?_
   rw [CompTrace.run_genRand_bind_snd, CompTrace.run_genRand_bind_snd,
     CompPresTRExp.run_logEvent_bind_snd (Ev := PQXDHEvent)]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1]
   rw [CompTrace.run_bind_snd, Traceful.run_mk]; dsimp only
   rw [CompPresTRExp.run_sendMessage_bind_snd, CompPresTRExp.run_sendMessage_bind_snd, Traceful.run_pure]
   exact (((((hc.append_rnd 32).append_rnd 64).append_ev _).append_st b _).append_net_of_safe
@@ -243,9 +244,9 @@ theorem ckSafe_preserves_genPQPrekey (b : Participant) (idStateIdx : Nat) (tr : 
   refine bind_getKey_at b idStateIdx .identity tr hc fun _ _ => ?_
   rw [CompTrace.run_genRand_bind_snd, CompTrace.run_genRand_bind_snd,
     CompPresTRExp.run_logEvent_bind_snd (Ev := PQXDHEvent)]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1]
   rw [CompTrace.run_bind_snd, Traceful.run_mk]; dsimp only
   rw [CompPresTRExp.run_sendMessage_bind_snd, CompPresTRExp.run_sendMessage_bind_snd, Traceful.run_pure]
   exact (((((hc.append_rnd 64).append_rnd 64).append_ev _).append_st b _).append_net_of_safe
@@ -255,9 +256,9 @@ theorem ckSafe_preserves_genOneTimePrekey (b : Participant) (tr : ExecTrace)
     (hc : CkInv tr) : CkInv ((genOneTimePrekey b).run tr).2.val := by
   unfold genOneTimePrekey
   rw [CompTrace.run_genRand_bind_snd, CompPresTRExp.run_logEvent_bind_snd (Ev := PQXDHEvent)]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1]
   rw [CompTrace.run_bind_snd, Traceful.run_mk]; dsimp only
   rw [CompPresTRExp.run_sendMessage_bind_snd, Traceful.run_pure]
   exact (((hc.append_rnd 32).append_ev _).append_st b _).append_net_of_safe
@@ -266,7 +267,7 @@ theorem ckSafe_preserves_genOneTimePrekey (b : Participant) (tr : ExecTrace)
 theorem ckSafe_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) (tr : ExecTrace) (hc : CkInv tr) :
     CkInv ((aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hc (hc.append_rnd 32)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ => ?_
   let hs := aliceOut tr ikA ikBPk spkPk pqPk opk
@@ -298,9 +299,9 @@ theorem ckSafe_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Na
   rw [CompPresTRExp.run_logEvent_bind_snd (Ev := PQXDHEvent),
     CompPresTRExp.run_logEvent_bind_snd (Ev := TREvent),
     CompPresTRExp.run_logEvent_bind_snd (Ev := ComposedEvent)]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   change CkInv tr9
   have hc3 : CkInv tr3 := ((hc.append_rnd 32).append_rnd 32).append_rnd 32
   have hc4 : CkInv tr4 := hc3.append_net_of_safe (.dhPk (safeCkTR_random _ _))
@@ -384,7 +385,7 @@ theorem ckSafe_preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regI
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace)
     (hc : CkInv tr) :
     CkInv ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hc
     fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ _ _ _ hbob => ?_
   refine ckSafe_receiveSignalMsg_at hc mh.msg fun msg hpq => ?_
@@ -556,13 +557,13 @@ theorem ckSafe_preserves_messageDecryptSkipped (me : Participant)
 theorem ckSafe_preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : CkInv tr) :
     CkInv ((DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   apply CompTrace.bind_getLocalState_tr_at me stateIdx tr hc
   intro st hst
   have hspqr0 : SafeCkTR tr st.spqr := hc.spqrSafe me st stateIdx hst
   apply ckSafe_receiveSignalMsg_at hc msgIdx
   intro msg hpq_safe
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
   rcases hfind : findRecvChain st.recv msg.ratchetKey with _ | c
   · dsimp only
     rcases hlow : x25519LowOrder msg.ratchetKey with _ | _
@@ -769,7 +770,7 @@ theorem ckSafe_preserves_exposeSkipped (skippedKeyEventIdx : Nat)
   | SkippedKeyStored s pk n seed rIdx src =>
     dsimp only
     have he_log : tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) skippedKeyEventIdx :=
-      (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he
+      (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he
     obtain ⟨_, _, _, _, hseed⟩ := hinv.skipOK s pk n seed rIdx src skippedKeyEventIdx he_log
     apply CompPresTRExp.bind_guardTrace_at _ tr hc
     intro _
@@ -825,15 +826,15 @@ theorem ckSafe_preserves_compromiseOPK (b : Participant) (stateIdx : Nat)
 theorem ckSafe_preserves_breakDH (tr : ExecTrace) (hc : CkInv tr) :
     CkInv (breakDH.run tr).2.val := by
   unfold breakDH
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk, Traceful.run_pure]
   exact hc.append_ev _
 
 theorem ckSafe_preserves_breakKEM (tr : ExecTrace) (hc : CkInv tr) :
     CkInv (breakKEM.run tr).2.val := by
   unfold breakKEM
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk, Traceful.run_pure]
   exact hc.append_ev _
 
 theorem ckSafe_preserves_invertDH (pkIdx : Nat) (tr : ExecTrace) (hc : CkInv tr) :

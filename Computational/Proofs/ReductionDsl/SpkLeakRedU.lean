@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.E2E.SpkLeakRedModel -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Reductions.E2E.CostedTables
 import Computational.Proofs.ReductionDsl.Soundness
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.Notation
 import Computational.Proofs.ReductionDsl.Size

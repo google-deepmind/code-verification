@@ -53,7 +53,10 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTRPq
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma -- shake: keep
 public import Symbolic.Proofs.Swarm.COMPOSED.CompInvDefs
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
+import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTR
+import Symbolic.Proofs.Swarm.CREF.TR.G1.SpqrRkForgedMac
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Authentic Encrypt MAC and SPQR Ciphertext Provenance
@@ -165,14 +168,8 @@ private theorem spqrSend_snd_fst_eq_prov (st coins : DY.Bytes) :
 private theorem spqrRecv_snd_eq_prov {st msg : DY.Bytes} {idx : UInt32} {r : DY.Bytes × DY.Bytes}
     (hrecv : Spqr.spqrRecv st msg idx = some r) :
     r.2 = Spqr.zeroKey ∨ (∃ k p i, r.2 = Spqr.spqrChainKey k p i) ∨
-    (∃ x : Spqr.RecvKey.SubF DY.Bytes, r.2 = x.pack) := by
-  unfold Spqr.spqrRecv at hrecv; split at hrecv
-  · cases hrecv
-  · split at hrecv
-    · split at hrecv
-      · injection hrecv with hr; rw [← hr]; dsimp only; split <;> [exact .inl rfl; exact .inr (.inl ⟨_, _, _, rfl⟩)]
-      · cases hrecv
-    · injection hrecv with hr; rw [← hr]; exact .inr (.inr ⟨_, rfl⟩)
+    (∃ x : Spqr.RecvKey.SubF DY.Bytes, r.2 = x.pack) :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.spqrRecv_snd_eq_rk hrecv
 
 private theorem concat_inj_prov {l₁ r₁ l₂ r₂ : DY.Bytes} (h : Concat.concat l₁ r₁ = Concat.concat l₂ r₂) : l₁ = l₂ ∧ r₁ = r₂ := by
   have h1 : DY.Bytes.view? (Concat.concat l₁ r₁) DY.Concat.Concat.SubF = some { lhs := l₁, rhs := r₁ } := DY.BytesView.view_pack _
@@ -666,7 +663,7 @@ private theorem truncPq_receiveSignalMsg_at {tr : ExecTrace} (hc : TruncPqInv tr
 
 private theorem truncPq_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) (tr : ExecTrace) (hc : TruncPqInv tr) :
     TruncPqInv ((aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]; refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hc (hc.append_rnd 32) fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ => ?_
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]; refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hc (hc.append_rnd 32) fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ => ?_
   let hs := aliceOut tr ikA ikBPk spkPk pqPk opk; let tr1 := tr.append (RndE 32); let tr2 := tr1.append (RndE 32)
   let dhsA := Symbolic.Swarm.COMPOSED.CompKeyInversion.rnd tr2.length 32
   let stA : TRState :=
@@ -728,7 +725,7 @@ private theorem truncPq_bobStart_commit {tr : ExecTrace} (hc : TruncPqInv tr) (b
 private theorem truncPq_preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : TruncPqInv tr) :
     TruncPqInv ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]; refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hc fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ _ _ _ hbob => ?_
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]; refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hc fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ _ _ _ hbob => ?_
   refine truncPq_receiveSignalMsg_at hc mh.msg fun msg hpq => ?_; dsimp only
   refine CompInv.CompPresBob.bind_ensureReceiverChain_bobInitSt a (DiffieHellman.dhPk sB) ikA keys sS msg.ratchetKey tr hc fun _ => ?_
   let dhs := Symbolic.Swarm.COMPOSED.CompKeyInversion.rnd tr.length 32
@@ -822,11 +819,11 @@ private theorem truncPq_preserves_messageDecryptSkipped (me : Participant)
 
 private theorem truncPq_preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : TruncPqInv tr) :
     TruncPqInv ((DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   apply CompTrace.bind_getLocalState_tr_at me stateIdx tr hc; intro st hst
   have hspqr0 : TruncSafeGen tr st.spqr := hc.spqrSafe me st stateIdx hst
   apply truncPq_receiveSignalMsg_at hc msgIdx; intro msg hpq_safe
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
   rcases hfind : findRecvChain st.recv msg.ratchetKey with _ | c
   · dsimp only; rcases hlow : x25519LowOrder msg.ratchetKey with _ | _
     · simp only [Bool.false_eq_true, ↓reduceIte, DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
@@ -1004,11 +1001,8 @@ private theorem parseTrSignalMsg_unpack_prov {t : DY.Bytes} {msg : TRSignalMsg}
     ∃ x : TrWire.TrWireMsg.SubF DY.Bytes,
       Concat.split t (t.length - Trunc.trunc8Length) = some (msg.wire, msg.mac) ∧
       TrWire.trWireMsgFields? msg.wire = some x ∧ msg.wire = x.pack ∧
-      msg.ratchetKey = x.senderRatchetKey ∧ msg.ciphertext = x.ciphertext ∧ msg.pqRatchet = x.pqRatchet := by
-  unfold parseTrSignalMsg at h
-  simp only [Bind.bind, Option.bind_eq_some_iff, Pure.pure, Option.some.injEq] at h
-  rcases h with ⟨⟨wire, mac⟩, hsplit, x, hx, rfl⟩; dsimp only at hx ⊢
-  exact ⟨x, hsplit, hx, TrWire.trWireMsg_of_fields? hx, rfl, rfl, rfl⟩
+      msg.ratchetKey = x.senderRatchetKey ∧ msg.ciphertext = x.ciphertext ∧ msg.pqRatchet = x.pqRatchet :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.parseTrSignalMsg_unpack h
 
 private theorem mem_availableStates_of_trStoredAt (r₀ : ProtocolSetup) (ms : List Move)
     {me : Participant} {st : TRState} {idx : Nat}

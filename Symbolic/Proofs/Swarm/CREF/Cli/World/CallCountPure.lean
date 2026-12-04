@@ -66,6 +66,7 @@ theorem coinSplit_callStarts_length_eq {τ τhw : List MachineEvent} (h : CoinSp
 /-- Input event of a `CliCall` (the unique `recv` or `pt` event at entry). -/
 @[expose] def cliInputEvent (c : CliCall) : MachineEvent :=
   match c.cmd with
+  | .keygen _ _ => .recv c.stdin
   | .init _ _ =>
     .recv (((DY.Libsignal.Composed.Refinement.Cli.parseBundleFiles
       (CryptoVerification.SignalSession.filesOf c.bundle)).map bundleBlob).getD [])

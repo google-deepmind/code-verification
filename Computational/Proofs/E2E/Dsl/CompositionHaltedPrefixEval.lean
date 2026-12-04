@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf  -- proof-setup: allow-public-import
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1
@@ -142,7 +142,7 @@ private theorem drvQueryBounded_of_prefixInv
     DrvQueryBounded b.q_total (min qStart (min b.q_total S.N_send_tot)) σH.1 :=
   let hm := h.drvMirrorBounded_clamped
   ⟨hm.prins_le, le_trans hm.bundles_le (Nat.min_le_left _ _), hm.opks_le, hm.sends_le,
-    hm.corrPrins_le, hm.insts_le, hm.instMeta_le, hm.revSpks_le⟩
+    hm.corrPrins_le, hm.insts_le, hm.instMeta_le, hm.revSpks_le, hm.consumedOpks_le⟩
 
 private theorem prefixKiStepHaltedC_eval_eq_inst
     {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}

@@ -12,10 +12,11 @@
 //!   `tools/run-trusted-tests`).
 //! - **Purpose:** Compiles the static AArch64 (`ET_EXEC`) test corpus (and rejected fail-closed
 //!   ELF variants) from `Arm64/Testing/ElfLoaderDiff/src/` using:
-//!   - the pinned zig's integrated assembler (`zig clang -cc1as`, else `llvm-mc`) + the pinned
+//!   - the pinned LLVM `22.1.8` integrated assembler (`clang -cc1as`, else `llvm-mc`) + the pinned
 //!     Rust toolchain's `ld.lld` (hand-written assembly and custom linker-script layouts: multiple RW
 //!     segments, mid-page `p_filesz < p_memsz` / `p_filesz == p_memsz`, `PT_TLS`, `PT_GNU_RELRO`),
-//!   - `zig cc -target aarch64-linux-musl -static` at `-O0` and `-O2`,
+//!   - pinned LLVM `22.1.8` `clang` + `ld.lld` against the hermetic `aarch64-linux-musl` sysroot
+//!     at `-O0` and `-O2`,
 //!   - `rustc --target=aarch64-unknown-linux-musl` (`no_std` and full `std` with `PT_TLS` + 64 KiB
 //!     `.bss`),
 //!   - `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build` (Go static binary with unusual segment
@@ -43,8 +44,8 @@ pub const COMMITTED_BINARIES: &[&str] = &[
     "layout_multi_rw.elf",
     "layout_midpage_bss.elf",
     "layout_tls_relro.elf",
-    "c_zig_o0.elf",
-    "c_zig_o2.elf",
+    "c_clang_o0.elf",
+    "c_clang_o2.elf",
     "rust_nostd_tls_bss.elf",
     "layout_text_only.elf",
     "layout_entry_deep.elf",
@@ -146,8 +147,114 @@ pub struct LiveExtraBinaries {
     pub rust_std_tls_bss: PathBuf,
     pub go_static: PathBuf,
     pub c_gcc_glibc: Option<PathBuf>,
-    pub reject_zig_pie: PathBuf,
-    pub reject_zig_dynamic: PathBuf,
+    pub reject_clang_pie: PathBuf,
+    pub reject_clang_dynamic: PathBuf,
+}
+
+const PINNED_LLVM_VERSION: &str = "22.1.8";
+
+fn non_empty_env(key: &str) -> Option<PathBuf> {
+    std::env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn find_pinned_clang() -> Option<PathBuf> {
+    if let Some(p) = non_empty_env("CLANG") {
+        if let Ok(resolved) = which::which(&p) {
+            return Some(resolved);
+        }
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    for env_key in ["ARM64_LLVM_DIR", "LLVM_PREFIX"] {
+        if let Some(prefix) = non_empty_env(env_key) {
+            let p = prefix.join("bin").join("clang");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    if let Some(home) = non_empty_env("HOME") {
+        let p = home
+            .join(".local/opt")
+            .join(format!("llvm-{PINNED_LLVM_VERSION}"))
+            .join("bin/clang");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    for cand in ["clang-22", "clang"] {
+        if let Ok(p) = which::which(cand) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn find_pinned_lld(clang: &Path) -> Option<PathBuf> {
+    for env_key in ["LD_LLD", "LLD"] {
+        if let Some(p) = non_empty_env(env_key) {
+            if let Ok(resolved) = which::which(&p) {
+                return Some(resolved);
+            }
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    for env_key in ["ARM64_LLVM_DIR", "LLVM_PREFIX"] {
+        if let Some(prefix) = non_empty_env(env_key) {
+            let p = prefix.join("bin").join("ld.lld");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    if let Some(parent) = clang.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let p = parent.join("ld.lld");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(home) = non_empty_env("HOME") {
+        let p = home
+            .join(".local/opt")
+            .join(format!("llvm-{PINNED_LLVM_VERSION}"))
+            .join("bin/ld.lld");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    which::which("ld.lld").ok()
+}
+
+fn find_musl_sysroot() -> Option<PathBuf> {
+    let sysroot = non_empty_env("ARM64_SYSROOT_DIR")
+        .or_else(|| non_empty_env("AARCH64_MUSL_SYSROOT"))
+        .or_else(|| {
+            non_empty_env("HOME").map(|h| {
+                h.join(".local/opt")
+                    .join(format!("aarch64-musl-sysroot-{PINNED_LLVM_VERSION}"))
+            })
+        })?;
+    if !sysroot.join("include/stdint.h").is_file() {
+        return None;
+    }
+    let lib = sysroot.join("lib");
+    for f in [
+        "crt1.o",
+        "crti.o",
+        "libc.a",
+        "libcompiler_builtins.a",
+        "crtn.o",
+    ] {
+        if !lib.join(f).is_file() {
+            return None;
+        }
+    }
+    Some(sysroot)
 }
 
 fn find_rustc_and_lld() -> Result<(PathBuf, PathBuf, PathBuf)> {
@@ -194,20 +301,27 @@ struct Assembler {
 }
 
 impl Assembler {
-    /// Prefer the pinned zig's bundled clang (`zig clang -cc1as`), whose LLVM version is fixed by
-    /// the zig pin; fall back to `llvm-mc` on `PATH`, whose output can differ across LLVM
-    /// releases (e.g. `.fill` pattern truncation) and so may not match the committed bytes.
-    fn find(zig: Option<&Path>) -> Result<Self> {
-        if let Some(zig) = zig {
+    /// Prefer the pinned LLVM `22.1.8` integrated assembler (`clang -cc1as`), whose output is
+    /// fixed by the LLVM pin; fall back to `llvm-mc` on `PATH`, whose output can differ across
+    /// LLVM releases (e.g. `.fill` pattern truncation) and so may not match the committed bytes.
+    fn find(clang: Option<&Path>) -> Result<Self> {
+        if let Some(clang) = clang {
             return Ok(Self {
-                program: zig.to_path_buf(),
-                prefix: vec!["clang", "-cc1as", "-triple", "aarch64-unknown-linux-gnu", "-filetype", "obj"],
+                program: clang.to_path_buf(),
+                prefix: vec![
+                    "-cc1as",
+                    "-triple",
+                    "aarch64-unknown-linux-gnu",
+                    "-filetype",
+                    "obj",
+                ],
             });
         }
-        let llvm_mc = which::which("llvm-mc")
-            .context("neither `zig` nor `llvm-mc` found in PATH (install the pinned zig)")?;
+        let llvm_mc = which::which("llvm-mc").context(
+            "neither pinned LLVM `clang` nor `llvm-mc` found (run `scripts/ci/install-toolchain.sh --llvm-cc` or set `CLANG` / `ARM64_LLVM_DIR`)",
+        )?;
         eprintln!(
-            "WARNING: `zig` not found; assembling with {} (bytes may differ from the committed corpus)",
+            "WARNING: pinned `clang` not found; assembling with {} (bytes may differ from the committed corpus)",
             llvm_mc.display()
         );
         Ok(Self {
@@ -303,7 +417,8 @@ pub fn build_or_check_corpus(repo_root: &Path, check_only: bool) -> Result<()> {
 
 /// Rebuild every committed corpus binary into a temporary directory and require it to be
 /// byte-identical to the committed file in `Arm64/Testing/ElfLoaderDiff/bin/`. Binaries whose
-/// compiler is unavailable (`c_zig_*.elf` without `zig`) are reported as skipped.
+/// compiler/sysroot is unavailable (`c_clang_*.elf` without pinned `clang` + `ld.lld` +
+/// `aarch64-linux-musl` sysroot) are reported as skipped.
 pub fn verify_corpus(repo_root: &Path) -> Result<()> {
     let bin_dir = fixture_dir(repo_root).join("bin");
     let out = tempfile::TempDir::new()?;
@@ -333,13 +448,16 @@ pub fn verify_corpus(repo_root: &Path) -> Result<()> {
 }
 
 /// Build every corpus binary into `bin_dir`, returning the names skipped because their compiler
-/// is unavailable (`c_zig_*.elf` when `zig` is not on `PATH`).
+/// or sysroot is unavailable (`c_clang_*.elf` when pinned `clang`, `ld.lld`, or the
+/// `aarch64-linux-musl` sysroot is not installed).
 fn build_corpus_into(repo_root: &Path, bin_dir: &Path) -> Result<Vec<&'static str>> {
     let src_dir = fixture_dir(repo_root).join("src");
     let bin_dir = bin_dir.to_path_buf();
     fs::create_dir_all(&bin_dir)?;
-    let zig = which::which("zig").ok();
-    let asm = Assembler::find(zig.as_deref())?;
+    let clang = find_pinned_clang();
+    let llvm_lld = clang.as_deref().and_then(find_pinned_lld);
+    let musl_sysroot = find_musl_sysroot();
+    let asm = Assembler::find(clang.as_deref())?;
     let (rustc, sysroot, lld) = find_rustc_and_lld()?;
     let mut skipped: Vec<&'static str> = Vec::new();
     let tmp = tempfile::TempDir::new()?;
@@ -461,37 +579,55 @@ fn build_corpus_into(repo_root: &Path, bin_dir: &Path) -> Result<Vec<&'static st
         link_lld(&lld, &args, &obj, &bin_dir.join(layout.out))?;
     }
 
-    // 3. C with zig cc / musl at -O0 and -O2
-    let c_src = src_dir.join("c_zig_musl.c");
-    for (opt, out_name) in [("-O0", "c_zig_o0.elf"), ("-O2", "c_zig_o2.elf")] {
-        let Some(zig) = &zig else {
-            eprintln!("SKIPPED: {out_name} (`zig` not found in PATH; install the pinned zig)");
+    // 3. C with pinned LLVM `clang` + `ld.lld` against the hermetic `aarch64-linux-musl` sysroot
+    // at -O0 and -O2
+    let c_src = src_dir.join("c_musl.c");
+    for (opt, out_name) in [("-O0", "c_clang_o0.elf"), ("-O2", "c_clang_o2.elf")] {
+        let (Some(clang), Some(llvm_lld), Some(musl_sysroot)) =
+            (&clang, &llvm_lld, &musl_sysroot)
+        else {
+            eprintln!(
+                "SKIPPED: {out_name} (pinned LLVM `clang` / `ld.lld` or `aarch64-linux-musl` sysroot not found; run `scripts/ci/install-toolchain.sh --llvm-cc --llvm-sysroot`)"
+            );
             skipped.push(out_name);
             continue;
         };
+        let lib = musl_sysroot.join("lib");
         let out_elf = bin_dir.join(out_name);
-        let st = Command::new(zig)
+        let st = Command::new(clang)
             .args([
-                "cc",
                 "-target",
                 "aarch64-linux-musl",
+                "-mcpu=generic",
+                "-nostdlib",
                 "-static",
                 "-fno-pie",
-                "-no-pie",
-                "-fno-sanitize=undefined",
                 "-ffunction-sections",
                 "-fdata-sections",
                 opt,
                 "-Wl,--gc-sections",
                 "-Wl,--build-id=none",
                 "-Wl,--strip-all",
-                "-o",
+                // `libcompiler_builtins.a` (packed from Rust's `.rlib`) carries `.eh_frame`
+                // references to `rust_eh_personality`; C binaries without Rust unwinding do not
+                // use it.
+                "-Wl,--defsym=rust_eh_personality=0",
             ])
-            .arg(&out_elf)
+            .arg(format!("--sysroot={}", musl_sysroot.display()))
+            .arg(format!("--ld-path={}", llvm_lld.display()))
+            .arg(lib.join("crt1.o"))
+            .arg(lib.join("crti.o"))
             .arg(&c_src)
+            .arg("-Wl,--start-group")
+            .arg(lib.join("libc.a"))
+            .arg(lib.join("libcompiler_builtins.a"))
+            .arg("-Wl,--end-group")
+            .arg(lib.join("crtn.o"))
+            .arg("-o")
+            .arg(&out_elf)
             .status()
-            .with_context(|| format!("invoking zig cc for {out_name}"))?;
-        ensure!(st.success(), "zig cc failed for {out_name}");
+            .with_context(|| format!("invoking clang for {out_name}"))?;
+        ensure!(st.success(), "clang failed for {out_name}");
     }
 
     // 4. Rust (`aarch64-unknown-linux-musl`, static, release, `#![no_std]` with `.tdata`/`.tbss` + 64 KiB `.bss`)
@@ -532,12 +668,18 @@ fn build_corpus_into(repo_root: &Path, bin_dir: &Path) -> Result<Vec<&'static st
 
 /// Build the larger multi-compiler live binaries (`rust_tls_bss.elf` with `std::thread_local!`,
 /// `go_static.elf` with `GOOS=linux GOARCH=arm64 CGO_ENABLED=0`, optional `c_gcc_glibc.elf`, and
-/// `zig cc` PIE/dynamic rejected binaries) in `stage_dir`.
+/// `clang` PIE/dynamic rejected binaries) in `stage_dir`.
 pub fn build_live_extras(repo_root: &Path, stage_dir: &Path) -> Result<LiveExtraBinaries> {
     fs::create_dir_all(stage_dir)?;
     let src_dir = fixture_dir(repo_root).join("src");
     let (rustc, sysroot, lld) = find_rustc_and_lld()?;
-    let zig = which::which("zig").context("`zig` not found in PATH")?;
+    let clang = find_pinned_clang().context(
+        "pinned LLVM `clang` not found (run `scripts/ci/install-toolchain.sh --llvm-cc` or set `CLANG` / `ARM64_LLVM_DIR`)",
+    )?;
+    let llvm_lld = find_pinned_lld(&clang).context(
+        "pinned LLVM `ld.lld` not found (run `scripts/ci/install-toolchain.sh --llvm-cc` or set `LD_LLD` / `ARM64_LLVM_DIR`)",
+    )?;
+    let musl_sysroot = find_musl_sysroot();
 
     // 1. Full `std` Rust (`aarch64-unknown-linux-musl`, static, release) with `PT_TLS` + 64 KiB `.bss`
     let rust_std_elf = stage_dir.join("rust_tls_bss.elf");
@@ -585,7 +727,7 @@ pub fn build_live_extras(repo_root: &Path, stage_dir: &Path) -> Result<LiveExtra
     // `ELF_LOADER_DIFF_REQUIRE_GCC_GLIBC=1`)
     let require_gcc =
         std::env::var("ELF_LOADER_DIFF_REQUIRE_GCC_GLIBC").as_deref() == Ok("1");
-    let c_src = src_dir.join("c_zig_musl.c");
+    let c_src = src_dir.join("c_musl.c");
     let c_gcc_glibc = if let Ok(gcc) = which::which("aarch64-linux-gnu-gcc") {
         let out_gcc = stage_dir.join("c_gcc_glibc.elf");
         let st = Command::new(&gcc)
@@ -621,72 +763,153 @@ pub fn build_live_extras(repo_root: &Path, stage_dir: &Path) -> Result<LiveExtra
         None
     };
 
-    // 4. Real `zig cc` PIE (`ET_DYN`) and dynamic (`PT_INTERP`) binaries for fail-closed testing
-    let reject_zig_pie = stage_dir.join("reject_zig_pie.elf");
-    let st = Command::new(&zig)
-        .args([
-            "cc",
-            "-target",
-            "aarch64-linux-musl",
-            "-nostdlib",
-            "-fPIE",
-            "-pie",
-            "-O1",
-            "-Wl,-e,main",
-            "-Wl,--strip-all",
-            "-o",
-        ])
-        .arg(&reject_zig_pie)
-        .arg(&c_src)
-        .status()
-        .context("invoking zig cc for reject_zig_pie.elf")?;
-    ensure!(st.success(), "zig cc -pie failed");
-
-    let dummy_so = stage_dir.join("libdummy.so");
-    let st = Command::new(&zig)
-        .args([
-            "cc",
-            "-target",
-            "aarch64-linux-gnu",
-            "-nostdlib",
-            "-shared",
-            "-fPIC",
-            "-O1",
-            "-o",
-        ])
-        .arg(&dummy_so)
-        .arg(&c_src)
-        .status()
-        .context("invoking zig cc for libdummy.so")?;
-    ensure!(st.success(), "zig cc -shared failed");
-
-    let reject_zig_dynamic = stage_dir.join("reject_zig_dynamic.elf");
-    let st = Command::new(&zig)
-        .args([
-            "cc",
-            "-target",
-            "aarch64-linux-gnu",
-            "-nostdlib",
-            "-fno-pie",
-            "-no-pie",
-            "-O1",
-            "-Wl,-e,main",
-            "-Wl,-dynamic-linker,/lib/ld-linux-aarch64.so.1",
-            "-Wl,--strip-all",
-            "-o",
-        ])
-        .arg(&reject_zig_dynamic)
-        .arg(&c_src)
-        .arg(&dummy_so)
-        .status()
-        .context("invoking zig cc for reject_zig_dynamic.elf")?;
-    ensure!(st.success(), "zig cc dynamic failed");
+    // 4. Real `clang` PIE (`ET_DYN`) and dynamic (`PT_INTERP`) binaries for fail-closed testing
+    let (reject_clang_pie, reject_clang_dynamic) = build_clang_rejected_extras(
+        &clang,
+        &llvm_lld,
+        musl_sysroot.as_deref(),
+        &c_src,
+        stage_dir,
+    )?;
 
     Ok(LiveExtraBinaries {
         rust_std_tls_bss: rust_std_elf,
         go_static,
         c_gcc_glibc,
-        reject_zig_pie,
-        reject_zig_dynamic,
+        reject_clang_pie,
+        reject_clang_dynamic,
     })
+}
+
+fn build_clang_rejected_extras(
+    clang: &Path,
+    llvm_lld: &Path,
+    musl_sysroot: Option<&Path>,
+    c_src: &Path,
+    stage_dir: &Path,
+) -> Result<(PathBuf, PathBuf)> {
+    let sysroot_or_freestanding = |cmd: &mut Command| {
+        if let Some(sr) = musl_sysroot {
+            cmd.arg(format!("--sysroot={}", sr.display()));
+        } else {
+            cmd.arg("-ffreestanding");
+        }
+    };
+
+    let reject_clang_pie = stage_dir.join("reject_clang_pie.elf");
+    let mut cmd = Command::new(clang);
+    cmd.args([
+        "-target",
+        "aarch64-linux-musl",
+        "-nostdlib",
+        "-fPIE",
+        "-pie",
+        "-O1",
+        "-Wl,-e,main",
+        "-Wl,--build-id=none",
+        "-Wl,--strip-all",
+    ])
+    .arg(format!("--ld-path={}", llvm_lld.display()));
+    sysroot_or_freestanding(&mut cmd);
+    let st = cmd
+        .arg("-o")
+        .arg(&reject_clang_pie)
+        .arg(c_src)
+        .status()
+        .context("invoking clang for reject_clang_pie.elf")?;
+    ensure!(st.success(), "clang -pie failed");
+
+    let dummy_so = stage_dir.join("libdummy.so");
+    let mut cmd = Command::new(clang);
+    cmd.args([
+        "-target",
+        "aarch64-linux-gnu",
+        "-nostdlib",
+        "-shared",
+        "-fPIC",
+        "-O1",
+        "-Wl,--build-id=none",
+    ])
+    .arg(format!("--ld-path={}", llvm_lld.display()));
+    sysroot_or_freestanding(&mut cmd);
+    let st = cmd
+        .arg("-o")
+        .arg(&dummy_so)
+        .arg(c_src)
+        .status()
+        .context("invoking clang for libdummy.so")?;
+    ensure!(st.success(), "clang -shared failed");
+
+    let reject_clang_dynamic = stage_dir.join("reject_clang_dynamic.elf");
+    let mut cmd = Command::new(clang);
+    cmd.args([
+        "-target",
+        "aarch64-linux-gnu",
+        "-nostdlib",
+        "-fno-pie",
+        "-no-pie",
+        "-O1",
+        "-Wl,-e,main",
+        "-Wl,-dynamic-linker,/lib/ld-linux-aarch64.so.1",
+        "-Wl,--build-id=none",
+        "-Wl,--strip-all",
+    ])
+    .arg(format!("--ld-path={}", llvm_lld.display()));
+    sysroot_or_freestanding(&mut cmd);
+    let st = cmd
+        .arg("-o")
+        .arg(&reject_clang_dynamic)
+        .arg(c_src)
+        .arg(&dummy_so)
+        .status()
+        .context("invoking clang for reject_clang_dynamic.elf")?;
+    ensure!(st.success(), "clang dynamic failed");
+
+    Ok((reject_clang_pie, reject_clang_dynamic))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use object::elf::{ET_DYN, ET_EXEC, PT_DYNAMIC, PT_INTERP};
+
+    #[test]
+    fn clang_rejected_extras_produce_pie_and_dynamic_elfs() {
+        let Some(clang) = find_pinned_clang() else {
+            eprintln!("skipping: pinned clang not found");
+            return;
+        };
+        let Some(lld) = find_pinned_lld(&clang) else {
+            eprintln!("skipping: pinned ld.lld not found");
+            return;
+        };
+        let repo_root = crate::default_repo_root();
+        let c_src = fixture_dir(&repo_root).join("src").join("c_musl.c");
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (pie, dyn_elf) = build_clang_rejected_extras(
+            &clang,
+            &lld,
+            find_musl_sysroot().as_deref(),
+            &c_src,
+            tmp.path(),
+        )
+        .unwrap();
+
+        let pie_bytes = fs::read(&pie).unwrap();
+        let pie_hdr = object::elf::FileHeader64::<Endianness>::parse(&*pie_bytes).unwrap();
+        assert_eq!(pie_hdr.e_ident.class, ELFCLASS64);
+        assert_eq!(pie_hdr.e_machine(Endianness::Little), EM_AARCH64);
+        assert_eq!(pie_hdr.e_type(Endianness::Little), ET_DYN);
+
+        let dyn_bytes = fs::read(&dyn_elf).unwrap();
+        let dyn_hdr = object::elf::FileHeader64::<Endianness>::parse(&*dyn_bytes).unwrap();
+        assert_eq!(dyn_hdr.e_ident.class, ELFCLASS64);
+        assert_eq!(dyn_hdr.e_machine(Endianness::Little), EM_AARCH64);
+        assert_eq!(dyn_hdr.e_type(Endianness::Little), ET_EXEC);
+        let phdrs = dyn_hdr
+            .program_headers(Endianness::Little, &*dyn_bytes)
+            .unwrap();
+        assert!(phdrs.iter().any(|p| p.p_type(Endianness::Little) == PT_INTERP));
+        assert!(phdrs.iter().any(|p| p.p_type(Endianness::Little) == PT_DYNAMIC));
+    }
 }

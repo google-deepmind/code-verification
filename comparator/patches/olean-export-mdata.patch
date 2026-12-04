@@ -1,0 +1,13 @@
+diff --git a/src/ndjson.rs b/src/ndjson.rs
+index d694c1d..cdcc36f 100644
+--- a/src/ndjson.rs
++++ b/src/ndjson.rs
+@@ -338,7 +338,7 @@ impl<W: Write> Sink for Ndjson<W> {
+             Record::MData(x) => {
+                 self.s(r#"{"ie":"#)
+                     .n(id)
+-                    .s(r#","mdata":{"expr":"#)
++                    .s(r#","mdata":{"data":{},"expr":"#)
+                     .n(*x)
+                     .s("}}");
+             }

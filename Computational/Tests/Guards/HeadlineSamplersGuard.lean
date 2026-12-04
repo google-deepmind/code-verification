@@ -10,10 +10,10 @@ limitations under the License.
 module
 
 meta import Lean
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.Composition.StatementModel
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 
 /-!

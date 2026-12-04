@@ -1,0 +1,18 @@
+diff --git a/rust/protocol/src/state/session.rs b/rust/protocol/src/state/session.rs
+index 4dd08da..84b5327 100644
+--- a/rust/protocol/src/state/session.rs
++++ b/rust/protocol/src/state/session.rs
+@@ -518,10 +518,9 @@ impl SessionState {
+             pre_key_id: pre_key_id.map(PreKeyId::into),
+             signed_pre_key_id: signed_ec_pre_key_id as i32,
+             base_key: base_key.serialize().to_vec(),
+-            timestamp: now
+-                .duration_since(SystemTime::UNIX_EPOCH)
+-                .unwrap_or_default()
+-                .as_secs(),
++            timestamp: crate::Timestamp::try_from(now)
++                .map(|t| t.epoch_millis())
++                .unwrap_or_default(),
+         };
+         self.session.pending_pre_key = Some(pending);
+     }

@@ -27,15 +27,15 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaReach
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Prefix Faithfulness Under Fresh Ghost Updates
@@ -111,7 +111,7 @@ theorem stampsLt_of_receivedPlaintext {i : ExternInterpretation} {S : OpaqueSymb
   · next me peer rk n msg hev =>
     cases hfind
     have hat' : (tr'.at? idx : Option TREntry) = some ⟨.Received me peer rk n m⟩ := by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev
+      simp only [DY.Trace.getEventAt_eq_1] at hev
       rcases he : (tr'.at? idx : Option TREntry) with _ | e
       · rw [he] at hev; cases hev
       · rw [he] at hev; injection hev with hev; cases e; subst hev; rfl
@@ -138,7 +138,7 @@ theorem stampsLt_of_mem_sessionBaseKeys {i : ExternInterpretation} {S : OpaqueSy
     · cases hfind
       split at hget
       · split at hget
-        · simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hget
+        · simp only [DY.Trace.getEventAt_eq_1] at hget
           rcases he : (tr.at? _ : Option PQEvEntry) with _ | e
           · rw [he] at hget; cases hget
           · rw [he] at hget; injection hget with hget; cases e; subst hget
@@ -156,7 +156,7 @@ theorem stampsLt_of_mem_bobDoneBaseKeys {i : ExternInterpretation} {S : OpaqueSy
   split at hfind
   · next hev =>
     cases hfind
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev
+    simp only [DY.Trace.getEventAt_eq_1] at hev
     rcases he : (tr.at? idx : Option PQEvEntry) with _ | e
     · rw [he] at hev; cases hev
     · rw [he] at hev; injection hev with hev; cases e; subst hev
@@ -295,7 +295,7 @@ theorem fst_lt_of_mem_setupRandomsAt {r : ProtocolSetup} (_hNe : r.alice ≠ r.b
     (hp : p ∈ setupRandomsAt r) : p.1 < (setupTrace r).length := by
   unfold setupRandomsAt newIndices at hp
   obtain ⟨i, hi, hp_eq⟩ := List.mem_filterMap.mp hp
-  simp only [Symbolic.DYBridge.DY.Trace.length_eq_1, Nat.sub_zero, List.mem_range'_1,
+  simp only [DY.Trace.length_eq_1, Nat.sub_zero, List.mem_range'_1,
     Nat.zero_add, Option.map_eq_some_iff] at hi hp_eq
   obtain ⟨_, _, rfl⟩ := hp_eq
   exact hi.2
@@ -308,8 +308,8 @@ theorem setupTrace_length_pos (r : ProtocolSetup) : 0 < (setupTrace r).length :=
       ((DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil).2.val.length = 5 := by
     refine ⟨hrun_a.1, ?_⟩
     rw [hrun_a.2]
-    simp only [Symbolic.Swarm.CREF.TR.setupTr1, Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [Symbolic.Swarm.CREF.TR.setupTr1, DY.Trace.append_eq_1,
+      DY.Trace.length_eq_1, DY.Trace.length_eq_2]
   rcases hrun1 : (DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil with ⟨o1, tr1, _⟩
   rw [hrun1] at h1; dsimp only at h1; rcases h1 with ⟨rfl, hlen1⟩; dsimp only
   have hle := DY.Trace.length_le _ _ ((do
@@ -366,8 +366,8 @@ private theorem isRegisteredB_setupTr1_self (a : Participant) :
     (!DY.Libsignal.PQXDH.isRegisteredB (setupTr1 a) a) = false := by
   have hbeq : (a == a) = true := beq_self_eq_true a
   have hlen : (setupTr1 a).length = 5 := by
-    simp only [Symbolic.Swarm.CREF.TR.setupTr1, Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [Symbolic.Swarm.CREF.TR.setupTr1, DY.Trace.append_eq_1,
+      DY.Trace.length_eq_1, DY.Trace.length_eq_2]
   have hrng : List.range 5 = [0, 1, 2, 3, 4] := rfl
   unfold DY.Libsignal.PQXDH.isRegisteredB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
   rw [hlen, hrng]

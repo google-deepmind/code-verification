@@ -35,7 +35,7 @@ open Computational.Proofs.SignalPqxdh.AtomicLift
    comp_queries_zero_of_zero mapComp_eval tlAuthPrim)
 open _root_.SignalPqxdh (Setup)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface B)
-open _root_.SignalPqxdh.Security.ReductionDsl (authStateTy preKeyBundleTy)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (authStateTy preKeyBundleTy)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
   (Ext authHybridStateFixedTy emptyAuthHybridStFixedE
    hkdfRoC rootRoC findHonestC
@@ -205,7 +205,7 @@ theorem prf_findMV_min_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
 theorem findHonestC_prf_fuel_eq (S : Setup) (K Q : ℕ) {n : ℕ}
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (ik : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (hK : n ≤ K) (hKQ : K ≤ Q) :
     (findHonestC S K st ik).eval env = (findHonestC S Q st ik).eval env :=
   AuthCoreKSimPrfBase.findHonestC_prf_fuel_eq S st ik env hb hK (Nat.le_trans hK hKQ)
@@ -266,7 +266,7 @@ theorem koskBundleOkC_fuel_eq (S : Setup) (K Q : ℕ) {n : ℕ}
     {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st) :))
     (hK : n ≤ K) (hKQ : K ≤ Q) :
     (koskBundleOkC S K st bu).eval env = (koskBundleOkC S Q st bu).eval env :=
   AuthCoreKSimPrfBase.koskBundleOkC_fuel_eq S st bu env hb hK (Nat.le_trans hK hKQ)
@@ -274,7 +274,7 @@ theorem koskBundleOkC_fuel_eq (S : Setup) (K Q : ℕ) {n : ℕ}
 theorem koskSenderOkC_fuel_eq (S : Setup) (K Q : ℕ) {n : ℕ}
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (ik : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (hK : n ≤ K) (hKQ : K ≤ Q) :
     (koskSenderOkC S K st ik).eval env = (koskSenderOkC S Q st ik).eval env :=
   AuthCoreKSimPrfBase.koskSenderOkC_fuel_eq S st ik env hb hK (Nat.le_trans hK hKQ)
@@ -283,7 +283,7 @@ theorem checkBundleProvenanceExactC_fuel_eq (S : Setup) (K Q : ℕ) {n : ℕ}
     {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st) :))
     (hK : n ≤ K) (hKQ : K ≤ Q) :
     (checkBundleProvenanceExactC S K st bu).eval env =
       (checkBundleProvenanceExactC S Q st bu).eval env :=
@@ -295,7 +295,7 @@ theorem spkHonIdealFromPeerC_fuel_eq (S : Setup) (K Q : ℕ) {n : ℕ}
     (pp : Var Γ₂ (.opt (.prod .nat _root_.SignalPqxdh.Security.ReductionDsl.principalEntryTy)))
     (bu : Var Γ₃ preKeyBundleTy)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st) :))
     (hK : n ≤ K) (hKQ : K ≤ Q) :
     (spkHonIdealFromPeerC S K st pp bu).eval env =
       (spkHonIdealFromPeerC S Q st pp bu).eval env :=
@@ -304,33 +304,33 @@ theorem spkHonIdealFromPeerC_fuel_eq (S : Setup) (K Q : ℕ) {n : ℕ}
 theorem hkdfRoC_fuel_eq (K Q : ℕ)
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (sec : Expr pqxdhOps Δ (B 192)) (env : Env Δ)
-    (hK : (valRoCache (env.get (h.wk st))).length ≤ K)
-    (hQ : (valRoCache (env.get (h.wk st))).length ≤ Q) :
+    (hK : (valRoCache (env.get (h.wk st) :)).length ≤ K)
+    (hQ : (valRoCache (env.get (h.wk st) :)).length ≤ Q) :
     (hkdfRoC K st sec).eval env = (hkdfRoC Q st sec).eval env :=
   AuthCoreKSimPrfBase.hkdfRoC_fuel_eq st sec env (le_refl _) hK hQ
 
 theorem hkdfRoC_step (K : ℕ)
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (sec : Expr pqxdhOps Δ (B 192)) (env : Env Δ)
-    (hK : (valRoCache (env.get (h.wk st))).length ≤ K) :
+    (hK : (valRoCache (env.get (h.wk st) :)).length ≤ K) :
     ∀ out ∈ support ((hkdfRoC K st sec).eval env),
-      CacheStepAtMostOne (valRoCache (env.get (h.wk st))) out.2 :=
+      CacheStepAtMostOne (valRoCache (env.get (h.wk st) :)) out.2 :=
   AuthCoreKSimPrfBase.hkdfRoC_step st sec env hK
 
 theorem rootRoC_fuel_eq (K Q : ℕ)
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (rk dh : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hK : (valRootRoCache (env.get (h.wk st))).length ≤ K)
-    (hQ : (valRootRoCache (env.get (h.wk st))).length ≤ Q) :
+    (hK : (valRootRoCache (env.get (h.wk st) :)).length ≤ K)
+    (hQ : (valRootRoCache (env.get (h.wk st) :)).length ≤ Q) :
     (rootRoC K st rk dh).eval env = (rootRoC Q st rk dh).eval env :=
   AuthCoreKSimPrfBase.rootRoC_fuel_eq st rk dh env (le_refl _) hK hQ
 
 theorem rootRoC_step (K : ℕ)
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (rk dh : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hK : (valRootRoCache (env.get (h.wk st))).length ≤ K) :
+    (hK : (valRootRoCache (env.get (h.wk st) :)).length ≤ K) :
     ∀ out ∈ support ((rootRoC K st rk dh).eval env),
-      CacheStepAtMostOne (valRootRoCache (env.get (h.wk st))) out.2 :=
+      CacheStepAtMostOne (valRootRoCache (env.get (h.wk st) :)) out.2 :=
   AuthCoreKSimPrfBase.rootRoC_step st rk dh env hK
 
 theorem prf_caseSumV_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
@@ -449,7 +449,7 @@ theorem finishCpaC_preserves {n : ℕ}
     (fhst : Var Γ₁ authHybridStateFixedTy) [h₁ : Ext Γ₁ Δ]
     (fresh isIdeal : Expr pqxdhOps Δ .bool)
     (p : Expr pqxdhOps Δ cpaPayloadTy)
-    (aeadCt : Expr pqxdhOps Δ (B 32))
+    (aeadCt : Expr pqxdhOps Δ (B _root_.SignalPqxdh.authMaxWireLen))
     (env : Env Δ)
     (hb : AuthFixedValOnlineBounded n (env.get (h₁.wk fhst))) :
     ∀ rsf ∈ support ((finishCpaC fhst fresh isIdeal p aeadCt).eval env),

@@ -33,6 +33,8 @@ public import Arm64.Trusted.ISA.Float
 
 namespace Arm64
 
+variable {OsExt VmExt : Type}
+
 
 /-- 32-bit `AddWithCarry`: returns `(result, PState)` with exact architectural `NZCV` flags. -/
 def AddWithCarry32 (x y : BitVec 32) (carryIn : Bool) : BitVec 32 × PState :=
@@ -282,14 +284,14 @@ def rev64 (v : BitVec 64) : BitVec 64 :=
     if `r = .sp`, then `s.spAligned` (`(s.sp &&& 0b1111#64) == 0#64`) must hold.
     Structured ASL: `arm-asl-extract query CheckSPAlignment` (`shared_pseudocode.xml`).
     See [ARM Architecture Reference Manual Section D1.4.10](https://developer.arm.com/documentation/ddi0487/latest/%2DPart-D-The-AArch64-System-Level-Architecture/%2DChapter-D1-The-AArch64-System-Level-Programmers--Model/%2DD1-4-Exceptions/%2DD1-4-10-Program-Counter-and-stack-pointer-alignment). -/
-@[inline] def checkRegSPAligned (s : State) (r : Reg) : Bool :=
+@[inline] def checkRegSPAligned (s : CpuState OsExt VmExt) (r : Reg) : Bool :=
   match r with
   | .sp => s.spAligned
   | _ => true
 
 /-- Architectural `CheckSPAlignment()` check for an `AddrMode`:
     if `addr.baseReg = .sp`, then `s.spAligned` must hold. -/
-@[inline] def checkAddrSPAligned (s : State) (addr : AddrMode) : Bool :=
+@[inline] def checkAddrSPAligned (s : CpuState OsExt VmExt) (addr : AddrMode) : Bool :=
   checkRegSPAligned s addr.baseReg
 
 -- https://developer.arm.com/documentation/ddi0487/latest/-Part-B-The-AArch64-Application-Level-Architecture/-Chapter-B2-The-AArch64-Application-Level-Memory-Model/-B2-8-Alignment-support/-B2-8-2-Alignment-of-data-accesses
@@ -305,7 +307,7 @@ def rev64 (v : BitVec 64) : BitVec 64 :=
   | .X64 => (ea &&& 0b111#64) == 0#64
 
 /-- Compute effective memory address and optional post-access base register value for `AddrMode`. -/
-def evalAddrMode (s : State) (addr : AddrMode) : BitVec 64 × Option (Reg × BitVec 64) :=
+def evalAddrMode (s : CpuState OsExt VmExt) (addr : AddrMode) : BitVec 64 × Option (Reg × BitVec 64) :=
   match addr with
   | .Offset base off =>
     (s.readReg64 base + off, none)
@@ -329,6 +331,17 @@ def evalAddrMode (s : State) (addr : AddrMode) : BitVec 64 × Option (Reg × Bit
 /-- Extract an `esize`-bit lane at `idx` from a 128-bit vector. -/
 def getSimdLane (v : BitVec 128) (esize : Nat) (idx : Nat) : BitVec 128 :=
   (v >>> (idx * esize)) &&& ((1#128 <<< esize) - 1#128)
+
+/-- Replicate the low `msz`-sized element of `elem` across all lanes of a 64-bit (`q = false`) or
+    128-bit (`q = true`) SIMD vector, zeroing bits `[127:64]` when `q = false`. -/
+def replicateSimdElem (q : Bool) (msz : MemWidth) (elem : BitVec 64) : BitVec 128 :=
+  let v64 : BitVec 64 :=
+    match msz with
+    | .B8  => let b := elem.truncate 8;  b ++ b ++ b ++ b ++ b ++ b ++ b ++ b
+    | .H16 => let h := elem.truncate 16; h ++ h ++ h ++ h
+    | .W32 => let w := elem.truncate 32; w ++ w
+    | .X64 => elem
+  if q then v64 ++ v64 else v64.zeroExtend 128
 
 /-- Apply a unary lane-wise function across `numLanes` lanes of `esize` bits. -/
 def mapSimdLanes (q : Bool) (esize : Nat) (v : BitVec 128) (f : BitVec 128 → BitVec 128) : BitVec 128 :=
@@ -485,7 +498,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
 -/
 
 /-- Execute an add/subtract (immediate) operation (`ADD`, `ADDS`, `SUB`, `SUBS`). -/
-@[simp, reducible] def execAddSubImm (w : Width) (op : AddSubOp) (rd rn : Reg) (imm12 : BitVec 12) (shift12 : Bool) (s : State) : State :=
+@[simp, reducible] def execAddSubImm (w : Width) (op : AddSubOp) (rd rn : Reg) (imm12 : BitVec 12) (shift12 : Bool) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let x := s.readReg w rn
   let imm : BitVec 64 := if shift12 then (imm12.zeroExtend 64) <<< 12 else imm12.zeroExtend 64
   let (res, optPs) := evalAddSub w op x imm none
@@ -494,7 +507,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   s2.advancePC
 
 /-- Execute an add/subtract (extended register) operation (`ADD`, `ADDS`, `SUB`, `SUBS`). -/
-@[simp, reducible] def execAddSubExt (w : Width) (op : AddSubOp) (rd rn rm : Reg) (ext : ExtendType) (amount : Nat) (s : State) : State :=
+@[simp, reducible] def execAddSubExt (w : Width) (op : AddSubOp) (rd rn rm : Reg) (ext : ExtendType) (amount : Nat) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let x := s.readReg w rn
   let y := extendVal w (s.readReg64 rm) ext amount
   let (res, optPs) := evalAddSub w op x y none
@@ -503,7 +516,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   s2.advancePC
 
 /-- Execute an add/subtract (shifted register) operation (`ADD`, `ADDS`, `SUB`, `SUBS`). -/
-@[simp, reducible] def execAddSubShift (w : Width) (op : AddSubOp) (rd rn rm : Reg) (shift : ShiftType) (amount : Nat) (s : State) : State :=
+@[simp, reducible] def execAddSubShift (w : Width) (op : AddSubOp) (rd rn rm : Reg) (shift : ShiftType) (amount : Nat) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let x := s.readReg w rn
   let y := shiftVal w (s.readReg w rm) shift amount
   let (res, optPs) := evalAddSub w op x y none
@@ -512,7 +525,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   s2.advancePC
 
 /-- Execute an `ADC` / `ADCS` / `SBC` / `SBCS` operation. -/
-@[simp, reducible] def execAddSubCarry (w : Width) (op : AddSubOp) (rd rn rm : Reg) (s : State) : State :=
+@[simp, reducible] def execAddSubCarry (w : Width) (op : AddSubOp) (rd rn rm : Reg) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let x := s.readReg w rn
   let y := s.readReg w rm
   let (res, optPs) := evalAddSub w op x y (some s.pstate.c)
@@ -521,7 +534,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   s2.advancePC
 
 /-- Execute a logical (immediate) operation (`AND`, `ORR`, `EOR`, `ANDS`). -/
-@[simp, reducible] def execLogicalImm (w : Width) (op : LogicalOp) (rd rn : Reg) (mask : BitVec 64) (s : State) : State :=
+@[simp, reducible] def execLogicalImm (w : Width) (op : LogicalOp) (rd rn : Reg) (mask : BitVec 64) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let x := s.readReg w rn
   let (res, optPs) := evalLogical w op x mask s.pstate
   let s1 := s.writeReg w rd res
@@ -529,7 +542,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   s2.advancePC
 
 /-- Execute a logical (shifted register) operation (`AND`, `BIC`, `ORR`, `ORN`, `EOR`, `EON`, `ANDS`, `BICS`). -/
-@[simp, reducible] def execLogicalShift (w : Width) (op : LogicalOp) (rd rn rm : Reg) (shift : ShiftType) (amount : Nat) (s : State) : State :=
+@[simp, reducible] def execLogicalShift (w : Width) (op : LogicalOp) (rd rn rm : Reg) (shift : ShiftType) (amount : Nat) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let x := s.readReg w rn
   let y := shiftVal w (s.readReg w rm) shift amount
   let (res, optPs) := evalLogical w op x y s.pstate
@@ -538,7 +551,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   s2.advancePC
 
 /-- Execute a move wide (`MOVZ`, `MOVN`, `MOVK`) operation. -/
-@[simp, reducible] def execMoveWide (w : Width) (op : MoveWideOp) (rd : Reg) (imm16 : BitVec 16) (hw : Nat) (s : State) : State :=
+@[simp, reducible] def execMoveWide (w : Width) (op : MoveWideOp) (rd : Reg) (imm16 : BitVec 16) (hw : Nat) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let shifted : BitVec 64 := (imm16.zeroExtend 64) <<< hw
   let res : BitVec 64 :=
     match op with
@@ -551,14 +564,14 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   (s.writeReg w rd res).advancePC
 
 /-- Execute a bitfield move (`SBFM`, `BFM`, `UBFM`) operation. -/
-@[simp, reducible] def execBitfield (w : Width) (op : BitfieldOp) (rd rn : Reg) (immr imms : Nat) (s : State) : State :=
+@[simp, reducible] def execBitfield (w : Width) (op : BitfieldOp) (rd rn : Reg) (immr imms : Nat) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let dst := s.readReg w rd
   let src := s.readReg w rn
   let res := evalBitfield w op dst src immr imms
   (s.writeReg w rd res).advancePC
 
 /-- Execute a conditional select (`CSEL`, `CSINC`, `CSINV`, `CSNEG`) operation. -/
-@[simp, reducible] def execCondSelect (w : Width) (op : CondSelectOp) (rd rn rm : Reg) (cond : CondCode) (s : State) : State :=
+@[simp, reducible] def execCondSelect (w : Width) (op : CondSelectOp) (rd rn rm : Reg) (cond : CondCode) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let holds := ConditionHolds cond s.pstate
   let res : BitVec 64 :=
     if holds then
@@ -574,7 +587,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
 
 /-- Execute a conditional compare (`CCMP`, `CCMN`) operation. -/
 @[simp, reducible] def execCondCompare (w : Width) (isSub : Bool) (isImm : Bool)
-    (rn : Reg) (rhs : BitVec 64) (rm : Reg) (nzcv : BitVec 4) (cond : CondCode) (s : State) : State :=
+    (rn : Reg) (rhs : BitVec 64) (rm : Reg) (nzcv : BitVec 4) (cond : CondCode) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   if ConditionHolds cond s.pstate then
     let x := s.readReg w rn
     let y := if isImm then rhs else s.readReg w rm
@@ -586,7 +599,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
     (s.setPState (PState.ofBits4 nzcv)).advancePC
 
 /-- Execute a 1-source data processing (`RBIT`, `REV16`, `REV32`, `REV`, `CLZ`, `CLS`) operation. -/
-@[simp, reducible] def execDataProc1 (w : Width) (op : DataProc1Op) (rd rn : Reg) (s : State) : State :=
+@[simp, reducible] def execDataProc1 (w : Width) (op : DataProc1Op) (rd rn : Reg) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let v := s.readReg w rn
   let res : BitVec 64 :=
     match w, op with
@@ -605,7 +618,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   (s.writeReg w rd res).advancePC
 
 /-- Execute a 2-source data processing (`UDIV`, `SDIV`, `LSLV`, `LSRV`, `ASRV`, `RORV`) operation. -/
-@[simp, reducible] def execDataProc2 (w : Width) (op : DataProc2Op) (rd rn rm : Reg) (s : State) : State :=
+@[simp, reducible] def execDataProc2 (w : Width) (op : DataProc2Op) (rd rn rm : Reg) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let x := s.readReg w rn
   let y := s.readReg w rm
   let res : BitVec 64 :=
@@ -633,7 +646,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   (s.writeReg w rd res).advancePC
 
 /-- Execute a 3-source multiply-accumulate (`MADD`, `MSUB`, `SMADDL`, `SMSUBL`, `SMULH`, `UMADDL`, `UMSUBL`, `UMULH`) operation. -/
-@[simp, reducible] def execDataProc3 (w : Width) (op : DataProc3Op) (rd rn rm ra : Reg) (s : State) : State :=
+@[simp, reducible] def execDataProc3 (w : Width) (op : DataProc3Op) (rd rn rm ra : Reg) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let res : BitVec 64 :=
     match op with
     | .MADD =>
@@ -671,7 +684,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   (s.writeReg w rd res).advancePC
 
 /-- Execute a single-register load (`LDR`, `LDUR`, `LDRB`, `LDURB`, `LDRSB`, `LDURSB`, `LDRH`, `LDURH`, `LDRSH`, `LDURSH`, `LDRSW`, `LDURSW`). -/
-@[simp, reducible] def execLdr (w : Width) (size : MemWidth) (signed : Bool) (rt : Reg) (addr : AddrMode) (s : State) : State :=
+@[simp, reducible] def execLdr [VmMeta VmExt] (w : Width) (size : MemWidth) (signed : Bool) (rt : Reg) (addr : AddrMode) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   if !checkAddrSPAligned s addr then
     s.setStatus (.Exception "SP alignment fault")
   else
@@ -684,7 +697,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
     (s1.writeReg w rt val).advancePC
 
 /-- Execute a PC-relative literal load (`LDR (literal)`, `LDRSW (literal)`). -/
-@[simp, reducible] def execLdrLit (w : Width) (size : MemWidth) (signed : Bool) (rt : Reg) (offset : BitVec 64) (s : State) : State :=
+@[simp, reducible] def execLdrLit [VmMeta VmExt] (w : Width) (size : MemWidth) (signed : Bool) (rt : Reg) (offset : BitVec 64) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   let ea := s.pc + offset
   if !s.mem.canRead ea size.bytes then
     s.setStatus (.Exception "permission fault")
@@ -693,7 +706,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
   (s.writeReg w rt val).advancePC
 
 /-- Execute a single-register store (`STR`, `STUR`, `STRB`, `STURB`, `STRH`, `STURH`). -/
-@[simp, reducible] def execStr (size : MemWidth) (rt : Reg) (addr : AddrMode) (s : State) : State :=
+@[simp, reducible] def execStr [VmMeta VmExt] (size : MemWidth) (rt : Reg) (addr : AddrMode) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   if !checkAddrSPAligned s addr then
     s.setStatus (.Exception "SP alignment fault")
   else
@@ -707,7 +720,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
     s2.advancePC
 
 /-- Execute a register-pair load (`LDP`, `LDPSW`). Each element's range is checked separately. -/
-@[simp, reducible] def execLdp (w : Width) (signed : Bool) (rt1 rt2 : Reg) (addr : AddrMode) (s : State) : State :=
+@[simp, reducible] def execLdp [VmMeta VmExt] (w : Width) (signed : Bool) (rt1 rt2 : Reg) (addr : AddrMode) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   if !checkAddrSPAligned s addr then
     s.setStatus (.Exception "SP alignment fault")
   else
@@ -726,7 +739,7 @@ def vfpExpandImm64 (imm8 : BitVec 8) : BitVec 64 :=
     s3.advancePC
 
 /-- Execute a register-pair store (`STP`). Each element's range is checked separately. -/
-@[simp, reducible] def execStp (w : Width) (rt1 rt2 : Reg) (addr : AddrMode) (s : State) : State :=
+@[simp, reducible] def execStp [VmMeta VmExt] (w : Width) (rt1 rt2 : Reg) (addr : AddrMode) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   if !checkAddrSPAligned s addr then
     s.setStatus (.Exception "SP alignment fault")
   else
@@ -992,22 +1005,24 @@ def SimdMemSize.ofQ (q : Bool) : SimdMemSize := if q then .Q128 else .D64
 
 /-- `ST1` (multiple structures): store `k` registers `vt, vt+1, …` (mod 32, read via `rd`) of
     `sz` (`D64` or `Q128`) bytes each, contiguously from `ea`. -/
-def simdStoreRegs (sz : SimdMemSize) (rd : BitVec 5 → BitVec 128) :
-    Nat → BitVec 5 → BitVec 64 → Memory → Memory
+def simdStoreRegs [VmMeta VmExt] (sz : SimdMemSize) (rd : BitVec 5 → BitVec 128) :
+    Nat → BitVec 5 → BitVec 64 → Mem VmExt → Mem VmExt
   | 0, _, _, m => m
   | k + 1, vt, ea, m =>
     simdStoreRegs sz rd k (vt + 1#5) (ea + BitVec.ofNat 64 sz.bytes) (m.writeSimdSized sz ea (rd vt))
 
 /-- `LD1` (multiple structures): load `k` registers `vt, vt+1, …` (mod 32) of `sz` (`D64`
     zero-extended, or `Q128`) bytes each, contiguously from `ea` in memory `m`. -/
-def simdLoadRegs (sz : SimdMemSize) (m : Memory) : Nat → BitVec 5 → BitVec 64 → State → State
+def simdLoadRegs (sz : SimdMemSize) (m : Mem VmExt) :
+    Nat → BitVec 5 → BitVec 64 → CpuState OsExt VmExt → CpuState OsExt VmExt
   | 0, _, _, s => s
   | k + 1, vt, ea, s =>
     simdLoadRegs sz m k (vt + 1#5) (ea + BitVec.ofNat 64 sz.bytes) (s.writeVReg128 vt (m.readSimdSized sz ea))
 
 /-- Apply a pure SIMD register result (`Except String (BitVec 128)`) to `rd` and advance `PC`,
     or transition to `.Exception msg` on an unsupported/UNDEFINED encoding. -/
-@[simp] def applySimdResult (s : State) (rd : BitVec 5) (r : Except String (BitVec 128)) : State :=
+@[simp] def applySimdResult (s : CpuState OsExt VmExt) (rd : BitVec 5) (r : Except String (BitVec 128)) :
+    CpuState OsExt VmExt :=
   match r with
   | .ok res => (s.writeVReg128 rd res).advancePC
   | .error msg => { s with status := .Exception msg }
@@ -1015,8 +1030,8 @@ def simdLoadRegs (sz : SimdMemSize) (m : Memory) : Nat → BitVec 5 → BitVec 6
 /-- Apply a pure SIMD register result (`Except String (BitVec 128)`) and optional `FPSR.QC`
     saturation flags to `rd`/`s.fpsr` and advance `PC`, or transition to `.Exception msg` on an
     unsupported/UNDEFINED encoding. -/
-@[simp] def applySimdSatResult (s : State) (rd : BitVec 5) (r : Except String (BitVec 128))
-    (satFlags : Option (BitVec 32)) : State :=
+@[simp] def applySimdSatResult (s : CpuState OsExt VmExt) (rd : BitVec 5) (r : Except String (BitVec 128))
+    (satFlags : Option (BitVec 32)) : CpuState OsExt VmExt :=
   match r, satFlags with
   | .ok res, none => (s.writeVReg128 rd res).advancePC
   | .ok res, some flags => ((s.writeVReg128 rd res).orFpsr flags).advancePC
@@ -1722,11 +1737,12 @@ def evalSimdTwoRegMiscExtSatFlags (q u : Bool) (size : BitVec 2) (opcode : BitVe
 
 /-- Supervisor-call handler that fails closed on every `SVC #0` with
     `.Exception "unmodeled syscall (svc)"`. -/
-def noSyscalls (s : State) : State :=
+def noSyscalls (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   s.setStatus (.Exception "unmodeled syscall (svc)")
 
 /-- Execute a single AArch64 `Instr` on machine state `s`, delegating `SVC #0` to `svc`. -/
-def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :=
+def execInstWithSvc [VmMeta VmExt] (svc : CpuState OsExt VmExt → CpuState OsExt VmExt)
+    (inst : Instr) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   match inst with
   -- Loads and Stores (GPR)
   | .ldr w sz signed rt addr =>
@@ -1935,8 +1951,17 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
         (s.writeReg64 rt 4#64).advancePC
       else
         { s with status := .Exception "unmodeled system register" }
+    else if sysreg == 0x5a15#15 then
+      -- `DIT` (`PSTATE.DIT` at bit 24; other bits RES0).
+      if isRead then
+        (s.writeReg64 rt (if s.dit then 1#64 <<< 24 else 0#64)).advancePC
+      else
+        (s.setDit ((s.readReg64 rt).getLsbD 24)).advancePC
     else
       { s with status := .Exception "unmodeled system register" }
+
+  | .msrDitImm imm4 =>
+    (s.setDit (imm4.getLsbD 0)).advancePC
 
   | .barrier _crm _op2 =>
     s.advancePC
@@ -2022,7 +2047,7 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
       else
       let sNat := if sBit then 1 else 0
       let qNat := if q then 1 else 0
-      let (m1, stepBytes) : Memory × BitVec 64 :=
+      let (m1, stepBytes) : Mem VmExt × BitVec 64 :=
         if opcHi == 0#2 then
           let idx := (qNat <<< 3) ||| (sNat <<< 2) ||| size.toNat
           let b8 := (v >>> (idx * 8)).truncate 8
@@ -2134,7 +2159,7 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
       else
         let imm8 : BitVec 8 := immb ++ rn
         let cmode := opc.extractLsb' 1 4
-        let writeD64 (d64 : BitVec 64) : State :=
+        let writeD64 (d64 : BitVec 64) : CpuState OsExt VmExt :=
           let res128 : BitVec 128 := if q then d64 ++ d64 else d64.zeroExtend 128
           (s.writeVReg128 rd res128).advancePC
         if !op && cmode == 0b1110#4 then
@@ -2907,6 +2932,10 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
     else
       (s.writeVReg128 rd (evalSimdDupScalar imm5 (s.readVReg128 rn))).advancePC
 
+  -- Scalar shift left by immediate `SHL Dd, Dn, #shift`.
+  | .simdShlScalar shift rn rd =>
+    (s.writeVReg64 rd (s.readVReg64 rn <<< shift.toNat)).advancePC
+
   -- `LD1` / `ST1` (single-structure lane transfer, no-offset or post-indexed).
   | .simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
     if !validSimdLdSt1Single opcode sBit size then
@@ -2948,7 +2977,7 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
       let sz := SimdMemSize.ofQ q
       let ea := s.readReg64 rn
       let total := nregs * sz.bytes
-      let finish (s' : State) : State :=
+      let finish (s' : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
         if postIdx then
           let inc := if rm == 31#5 then BitVec.ofNat 64 total else s.readReg64 (Reg.fromZRBits rm)
           (s'.writeReg64 rn (ea + inc)).advancePC
@@ -2973,7 +3002,7 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
       let ea := s.readReg64 rn
       let step := BitVec.ofNat 64 sz.bytes
       let total := selem * sz.bytes
-      let finish (s' : State) : State :=
+      let finish (s' : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
         if postIdx then
           let inc := if rm == 31#5 then BitVec.ofNat 64 total else s.readReg64 (Reg.fromZRBits rm)
           (s'.writeReg64 rn (ea + inc)).advancePC
@@ -3016,6 +3045,27 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
         let s1 := s.writeVReg128 vt res
         if postIdx then
           let inc := if rm == 31#5 then BitVec.ofNat 64 msz.bytes else s.readReg64 (Reg.fromZRBits rm)
+          (s1.writeReg64 rn (ea + inc)).advancePC
+        else s1.advancePC
+
+  -- `LD4R`: load four consecutive elements and replicate each across all lanes of `Vt..Vt+3`.
+  | .simdLd4r q size rn postIdx rm vt =>
+    if !checkRegSPAligned s rn then
+      s.setStatus (.Exception "SP alignment fault")
+    else
+      let msz := MemWidth.ofBits size
+      let step := BitVec.ofNat 64 msz.bytes
+      let total := 4 * msz.bytes
+      let ea := s.readReg64 rn
+      if !s.mem.canRead ea total then
+        s.setStatus (.Exception "permission fault")
+      else
+        let rep (off : BitVec 64) : BitVec 128 :=
+          replicateSimdElem q msz (s.mem.readSized msz false (ea + off))
+        let s1 := (((s.writeVReg128 vt (rep 0#64)).writeVReg128 (vt + 1#5) (rep step)).writeVReg128
+          (vt + 2#5) (rep (step + step))).writeVReg128 (vt + 3#5) (rep (step + step + step))
+        if postIdx then
+          let inc := if rm == 31#5 then BitVec.ofNat 64 total else s.readReg64 (Reg.fromZRBits rm)
           (s1.writeReg64 rn (ea + inc)).advancePC
         else s1.advancePC
 
@@ -3068,5 +3118,58 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
   -- `FEAT_SHA3` Exclusive-OR and Rotate (`XAR`).
   | .cryptoXar rm imm6 rn rd =>
     (s.writeVReg128 rd (evalCryptoXar imm6 (s.readVReg128 rn) (s.readVReg128 rm))).advancePC
+
+  -- AdvSIMD scalar `FABD <Sd>, <Sn>, <Sm>` / `<Dd>, <Dn>, <Dm>`.
+  | .simdFabdScalar is64 rm rn rd =>
+    if is64 then
+      let vn := s.readVReg64 rn
+      let vm := s.readVReg64 rm
+      ((s.writeVReg64 rd (fpAbs64 (fpSub64 vn vm))).orFpsr (fpSub64Flags vn vm)).advancePC
+    else
+      let vn := s.readVReg32 rn
+      let vm := s.readVReg32 rm
+      ((s.writeVReg32 rd (fpAbs32 (fpSub32 vn vm))).orFpsr (fpSub32Flags vn vm)).advancePC
+
+  -- AdvSIMD scalar `SCVTF` / `UCVTF <Sd>, <Sn>` and `<Dd>, <Dn>`.
+  | .simdIntToFpScalar unsigned is64 rn rd =>
+    if is64 then
+      let x := s.readVReg64 rn
+      ((s.writeVReg64 rd (evalIntToFp64_64 unsigned x)).orFpsr (evalIntToFpFlags64_64 unsigned x)).advancePC
+    else
+      let x := s.readVReg32 rn
+      ((s.writeVReg32 rd (evalIntToFp32_32 unsigned x)).orFpsr (evalIntToFpFlags32_32 unsigned x)).advancePC
+
+  -- AdvSIMD scalar `FCVTZS` / `FCVTZU <Sd>, <Sn>` and `<Dd>, <Dn>`.
+  | .simdFpToIntScalar unsigned is64 rn rd =>
+    if is64 then
+      let x := s.readVReg64 rn
+      ((s.writeVReg64 rd (evalFpToInt64_64 unsigned 0b11#2 x)).orFpsr (evalFpToIntFlags64_64 unsigned 0b11#2 x)).advancePC
+    else
+      let x := s.readVReg32 rn
+      ((s.writeVReg32 rd (evalFpToInt32_32 unsigned 0b11#2 x)).orFpsr (evalFpToIntFlags32_32 unsigned 0b11#2 x)).advancePC
+
+  -- AdvSIMD `FMUL <Vd>.2S, <Vn>.2S, <Vm>.S[<idx>]`.
+  | .simdFmulElem2s idx rm rn rd =>
+    let vn := s.readVReg64 rn
+    let vm := s.readVReg128 rm
+    let e0 := vn.truncate 32
+    let e1 := vn.extractLsb' 32 32
+    let em := vm.extractLsb' (idx.toNat * 32) 32
+    let res : BitVec 64 := fpMul32 e1 em ++ fpMul32 e0 em
+    let flags := fpMul32Flags e0 em ||| fpMul32Flags e1 em
+    ((s.writeVReg64 rd res).orFpsr flags).advancePC
+
+  -- AdvSIMD scalar `FADDP <Sd>, <Vn>.2S` / `<Dd>, <Vn>.2D`.
+  | .simdFaddpScalar is64 rn rd =>
+    if is64 then
+      let vn := s.readVReg128 rn
+      let e0 := vn.truncate 64
+      let e1 := vn.extractLsb' 64 64
+      ((s.writeVReg64 rd (fpAdd64 e0 e1)).orFpsr (fpAdd64Flags e0 e1)).advancePC
+    else
+      let vn := s.readVReg64 rn
+      let e0 := vn.truncate 32
+      let e1 := vn.extractLsb' 32 32
+      ((s.writeVReg32 rd (fpAdd32 e0 e1)).orFpsr (fpAdd32Flags e0 e1)).advancePC
 
 end Arm64

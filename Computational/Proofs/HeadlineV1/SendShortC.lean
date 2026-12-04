@@ -18,7 +18,6 @@ import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalBound
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalRefinesCDefs
 public import Computational.Specifications.Session.StatementIdsModel
 import Computational.Proofs.SpqrV1Sync.SendTotalExtras
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.OracleComp.QueryTracking.SubSpec
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.SessionShort -- proof-setup: allow-public-import

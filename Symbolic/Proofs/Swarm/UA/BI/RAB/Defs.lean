@@ -13,8 +13,8 @@ public import Symbolic.Proofs.Swarm.UA.Defs
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
 public import Symbolic.Specifications.Concrete.ExternInterpretation
 public import Symbolic.Specifications.Concrete.MachineEvents
-public import Symbolic.Specifications.Refinement.CliSetup
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.CliSetup
+public import Symbolic.Proofs.LegacyFromInit.Statement
 public import Symbolic.Proofs.Refinement.Composed.Cli.LeakRecordsCompat -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.Composed.Cli.Model
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import

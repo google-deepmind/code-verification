@@ -9,12 +9,13 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 public import Symbolic.Specifications.Concrete.SessionRecordDecidable
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Refinement.EncodeWithCovered
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.EvalDist.ProbabilityNotation
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Session-Record Encoding Injectivity
@@ -55,78 +56,9 @@ private def PbOk (p : Nat × PbValue) : Prop :=
   | .varint _ | .bytes _ => True
   | .unknown _ _ => False
 
-private theorem readVarint_encodeField_varint (tag : Nat) (n : Nat) (rest : HwBytes) :
-    readVarint (encodeField tag 0 0 (.varint n) ++ rest) =
-      some (tag * 8, paddedVarint n 0 ++ rest) := by
-  rw [encodeField, List.append_assoc, readVarint_paddedVarint]
-
-private theorem readVarint_encodeField_bytes (tag : Nat) (b : HwBytes) (rest : HwBytes) :
-    readVarint (encodeField tag 0 0 (.bytes b) ++ rest) =
-      some (tag * 8 + 2, paddedVarint b.length 0 ++ (b ++ rest)) := by
-  rw [encodeField, List.append_assoc, List.append_assoc, readVarint_paddedVarint]
-
-private theorem encodeField_append_ne_nil {t : Nat} {v : PbValue} (rest : HwBytes)
-    (hok : PbOk (t, v)) : encodeField t 0 0 v ++ rest ≠ [] := by
-  intro h
-  cases v with
-  | varint n => have hr := readVarint_encodeField_varint t n rest; rw [h] at hr; nomatch hr
-  | bytes b => have hr := readVarint_encodeField_bytes t b rest; rw [h] at hr; nomatch hr
-  | unknown _ _ => exact hok
-
 private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)}
-    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x) (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ := by
-  induction l₁ generalizing l₂ with
-  | nil =>
-    cases l₂ with
-    | nil => rfl
-    | cons p₂ rest₂ =>
-      exact absurd h.symm (encodeField_append_ne_nil (pbFields rest₂) (h₂ p₂ (by simp)))
-  | cons p₁ rest₁ ih =>
-    cases l₂ with
-    | nil =>
-      exact absurd h (encodeField_append_ne_nil (pbFields rest₁) (h₁ p₁ (by simp)))
-    | cons p₂ rest₂ =>
-      obtain ⟨t₁, v₁⟩ := p₁; obtain ⟨t₂, v₂⟩ := p₂
-      have hok₁ := h₁ (t₁, v₁) (by simp); have hok₂ := h₂ (t₂, v₂) (by simp)
-      change encodeField t₁ 0 0 v₁ ++ pbFields rest₁ =
-        encodeField t₂ 0 0 v₂ ++ pbFields rest₂ at h
-      cases v₁ with
-      | unknown _ _ => contradiction
-      | varint n₁ =>
-        have hr₁ := readVarint_encodeField_varint t₁ n₁ (pbFields rest₁)
-        cases v₂ with
-        | unknown _ _ => contradiction
-        | bytes b₂ =>
-          have hr₂ := readVarint_encodeField_bytes t₂ b₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂; injection hr₂ with hp; injection hp with hk; omega
-        | varint n₂ =>
-          have hr₂ := readVarint_encodeField_varint t₂ n₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂; injection hr₂ with hp; injection hp with hk hrest'
-          have ht : t₁ = t₂ := by omega
-          have hrp₁ := readVarint_paddedVarint n₁ (pbFields rest₁)
-          have hrp₂ := readVarint_paddedVarint n₂ (pbFields rest₂)
-          rw [hrest'] at hrp₁; rw [hrp₁] at hrp₂; injection hrp₂ with hp'; injection hp' with hn hr
-          have hrest_eq := ih (fun x hx => h₁ x (List.mem_cons_of_mem _ hx))
-                              (fun x hx => h₂ x (List.mem_cons_of_mem _ hx)) hr
-          subst t₁; subst n₁; subst rest₁; rfl
-      | bytes b₁ =>
-        have hr₁ := readVarint_encodeField_bytes t₁ b₁ (pbFields rest₁)
-        cases v₂ with
-        | unknown _ _ => contradiction
-        | varint n₂ =>
-          have hr₂ := readVarint_encodeField_varint t₂ n₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂; injection hr₂ with hp; injection hp with hk; omega
-        | bytes b₂ =>
-          have hr₂ := readVarint_encodeField_bytes t₂ b₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂; injection hr₂ with hp; injection hp with hk hrest'
-          have ht : t₁ = t₂ := by omega
-          have hrp₁ := readVarint_paddedVarint b₁.length (b₁ ++ pbFields rest₁)
-          have hrp₂ := readVarint_paddedVarint b₂.length (b₂ ++ pbFields rest₂)
-          rw [hrest'] at hrp₁; rw [hrp₁] at hrp₂; injection hrp₂ with hp'; injection hp' with hlen happ
-          obtain ⟨hb, hr⟩ := List.append_inj happ hlen
-          have hrest_eq := ih (fun x hx => h₁ x (List.mem_cons_of_mem _ hx))
-                              (fun x hx => h₂ x (List.mem_cons_of_mem _ hx)) hr
-          subst t₁; subst b₁; subst rest₁; rfl
+    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x) (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj h₁ h₂ h
 
 private theorem pbFields_append (l₁ l₂ : List (Nat × PbValue)) :
     pbFields (l₁ ++ l₂) = pbFields l₁ ++ pbFields l₂ := by simp [pbFields, List.flatMap_append]

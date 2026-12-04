@@ -31,8 +31,8 @@ import Symbolic.Proofs.Swarm.CREF.TR.HonestPqNoTrWire -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
 public import Symbolic.Proofs.Refinement.RecordBytesBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.TR.GhostsPure
 import Symbolic.Proofs.Swarm.CREF.TR.SpqrSemDef
@@ -114,8 +114,8 @@ private theorem stateRel_sessionToRecordRec_iff_tr_rkSwap
     (st : TRState) (s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))) :
     StateRel interpretation S g st (sessionToRecordRec s) ↔
       eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) =
-        sessionOf interpretation (gamma interpretation S g) st := by
-  simp [StateRel, sessionToRecordRec]
+        sessionOf interpretation (gamma interpretation S g) st :=
+  _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.stateRel_sessionToRecordRec_iff_tr interpretation S g st s
 
 private theorem receiverChains_of_stateRel_tr_rkSwap
     {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost}
@@ -178,12 +178,12 @@ unseal DY.Bytes in
 private instance subLit_rkSwap (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant_rkSwap (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem gamma_literalToBytes_rkSwap
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (b : ByteArray) :

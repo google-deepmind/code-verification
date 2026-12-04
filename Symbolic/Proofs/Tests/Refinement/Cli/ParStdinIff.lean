@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 
 /-!
 # Equivalence of `StdinBounded` and its Pre-Key-Only Variant
@@ -94,6 +94,7 @@ theorem stdinBounded_imp_p3 : ∀ c,
     StdinBounded c →
     (
       match c.cmd with
+      | .keygen _ _ => True
       | .init _ _ => True
       | .send _ => c.stdin.length < 2 ^ 32
       | .recv _ =>
@@ -107,6 +108,8 @@ theorem stdinBounded_imp_p3 : ∀ c,
   intro c h
   unfold StdinBounded at h
   cases hc : c.cmd with
+  | keygen _ _ =>
+    exact trivial
   | init peer dir =>
     exact trivial
   | send peer =>
@@ -120,6 +123,7 @@ theorem stdinBounded_iff_p3_init : ∀ (c : CliCall) (peer : Address) (dir : Str
     c.cmd = .init peer dir →
     (StdinBounded c ↔
       match c.cmd with
+      | .keygen _ _ => True
       | .init _ _ => True
       | .send _ => c.stdin.length < 2 ^ 32
       | .recv _ =>
@@ -138,6 +142,7 @@ theorem stdinBounded_iff_p3_send : ∀ (c : CliCall) (peer : Address),
     c.cmd = .send peer →
     (StdinBounded c ↔
       match c.cmd with
+      | .keygen _ _ => True
       | .init _ _ => True
       | .send _ => c.stdin.length < 2 ^ 32
       | .recv _ =>
@@ -156,6 +161,7 @@ theorem stdinBounded_iff_p3_send : ∀ (c : CliCall) (peer : Address),
 and whisper or canonical pre-key `.recv` calls. -/
 theorem stdinBounded_iff_p3 : ∀ c,
     (match c.cmd with
+    | .keygen _ _ => True
     | .init _ _ => True
     | .send _ => True
     | .recv _ =>
@@ -167,6 +173,7 @@ theorem stdinBounded_iff_p3 : ∀ c,
       )) →
     (StdinBounded c ↔
       match c.cmd with
+      | .keygen _ _ => True
       | .init _ _ => True
       | .send _ => c.stdin.length < 2 ^ 32
       | .recv _ =>
@@ -180,6 +187,9 @@ theorem stdinBounded_iff_p3 : ∀ c,
   intro c
   unfold StdinBounded
   cases hc : c.cmd with
+  | keygen _ _ =>
+    intro _
+    exact Iff.rfl
   | init peer dir =>
     intro _
     exact Iff.rfl

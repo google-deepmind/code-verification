@@ -1,0 +1,90 @@
+{
+  "bug_id": "synthetic-implicit-reject-mac",
+  "impl_subdir": "ImplicitRejectMac",
+  "spec_ident": "irSpec",
+  "valid_thm": "irSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticImplicitRejectMac.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "irRunK0",
+      "real_inp_expr": "irFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf irKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "irFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "irKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "irFastKgInpA",
+        "irKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "irRunK1",
+      "real_inp_expr": "irFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf irKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "irFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "irKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "irFastKgInpB",
+        "irKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "irRun0",
+      "real_inp_expr": "irFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf irFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "irFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "irFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "irFastInp0",
+        "irFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "irRun1",
+      "real_inp_expr": "irFastInp1",
+      "real_out_expr": ".exited 0 irFastOut1 (filesOf irFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "irFastInp1",
+      "default_fast_stdout": "irFastOut1",
+      "default_out_files": "irFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "irFastInp1",
+        "irFastOut1",
+        "irFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "irRun2",
+      "real_inp_expr": "irFastInp2",
+      "real_out_expr": ".exited 0 [] (filesOf irFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "irFastInp2",
+      "default_fast_stdout": "[]",
+      "default_out_files": "irFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "irFastInp2",
+        "irFiles2"
+      ],
+      "exit_code": 0
+    }
+  }
+}

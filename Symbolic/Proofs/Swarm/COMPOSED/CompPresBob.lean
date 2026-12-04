@@ -33,6 +33,7 @@ import Symbolic.Proofs.Swarm.COMPOSED.CompHsClass
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 public import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `bobStart` Preservation and Composed MAC Origin
@@ -938,11 +939,11 @@ theorem bind_ensureReceiverChain_bobInitSt {Inv : ExecTrace → Prop} {α : Type
       Inv ((f (bobRatchetedSt a ikB ikA keys sS rt (rnd tr.length 32),
         bobRatchetedChain keys rt sS, true)).run (tr.append (RndE 32))).2.val) :
     Inv (((DY.Libsignal.TripleRatchet.ensureReceiverChain (bobInitSt a ikB ikA keys sS rt) rt >>= f).run tr).2.val) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor findRecvChain
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor findRecvChain
   dsimp only [bobInitSt, List.find?_nil]
   rcases hlo : x25519LowOrder rt with _ | _
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+    sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
     rw [run_bind_assoc_snd, run_bind_assoc_snd]
     refine bind_guardP_at _ tr hInv fun hlo' => ?_
     exact hf hlo'
@@ -1053,7 +1054,7 @@ theorem preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : N
     ∀ (tr : ExecTrace), SpqrInv tr → CikOK tr →
       SpqrInv ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
   intro tr hinv hcik
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hinv
     fun sB sS sQ o ikA vkA ek ct hon keys hstB hstS hstQ hopk hregA _ _ hek hbob => ?_
   refine bind_receiveSignalMsg_at hinv mh.msg fun msg hmac hpq => ?_

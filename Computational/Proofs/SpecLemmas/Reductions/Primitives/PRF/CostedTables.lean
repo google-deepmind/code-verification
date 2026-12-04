@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EtMDefs
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 /-!
 # PRF reduction tables

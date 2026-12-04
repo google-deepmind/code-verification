@@ -15,7 +15,6 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.HelpersC
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.KnownSeedEval
 import Computational.Proofs.CryptoGames.SM.Theorem7Proof
-import ProofLib.SepLogic.WP.StepsCore
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 import Mathlib.Algebra.Order.Ring.Star

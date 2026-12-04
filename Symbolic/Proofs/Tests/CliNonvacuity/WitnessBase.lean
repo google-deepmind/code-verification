@@ -43,7 +43,7 @@ open DY.Libsignal.PQXDH.Refinement
 open DY.Libsignal.Composed.Refinement
   (ProtocolSetup OpaqueSymbolSemantics Ghost GhostAndSemMatchSetup MatchesEvents
    ExternInterpretationTotalOnUsedSymbols ReturnsLength ProtocolSetupWF
-   PreKeyFields KyberMismatch kyberKey kyberEncapsBytes kyberDecapsBytes
+   PreKeyFields kyberKey kyberEncapsBytes kyberDecapsBytes
    gamma gamma' concretizeAll concretizeRandom concretizeLit concretizeConcat
    concretizeKemPk concretizeSign node ofByteArray
    setupRandomsAt setupPublic slice randTerm)

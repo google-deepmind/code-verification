@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECell -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Ratchet.LibsignalSimDF -- proof-setup: allow-public-import
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEClamp
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForge

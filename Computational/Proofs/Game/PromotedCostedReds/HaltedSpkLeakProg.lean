@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProgStep -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakTier2 -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.E2E.HaltedSpkDefs
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SpkHop2Red
@@ -261,6 +262,9 @@ private theorem spkLeakRedHaltedTier1_gRedBounded (ℓ q qep : ℕ) (hqep : qep 
     (spkLeakRedHaltedTier1_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 /-- Tracker-halted `CostedReduction` for `spkLeakRedTrackHalted`, branching on `spkTier1Budget` vs
 `spkTier2Budget`. -/

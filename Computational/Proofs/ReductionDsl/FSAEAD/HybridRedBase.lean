@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.FSAEAD.HybridInv -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out
 import Computational.Proofs.ReductionDsl.Notation
 public import Computational.Proofs.ReductionDsl.SimRel -- proof-setup: allow-public-import

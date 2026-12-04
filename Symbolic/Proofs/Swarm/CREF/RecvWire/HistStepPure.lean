@@ -14,6 +14,7 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure -- proof-setu
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistDecAvail
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `CHist` Step Reduction Across Whisper Decrypt Moves
@@ -103,7 +104,7 @@ theorem rcvHist_idx_of_current {tr : ExecTrace} {p : Participant} {i : Nat} {st 
     have := Trace.at?_eq_some_implies_length_le (EntryT := HStE) tr i
     rw [hat] at this; exact this
   by_contra hne
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur
   rw [hat] at hcur
   simp only [List.all_eq_true] at hcur
   have hj := hcur (tr.length - 1) (List.mem_range'_1.mpr ⟨by omega, by omega⟩)

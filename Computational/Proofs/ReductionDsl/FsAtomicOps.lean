@@ -11,7 +11,7 @@ module
 
 import Computational.Proofs.ReductionDsl.FsAtomicMacros
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalShortDefs
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 public import Computational.Proofs.ReductionDsl.FsAtomicMacrosBase
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip

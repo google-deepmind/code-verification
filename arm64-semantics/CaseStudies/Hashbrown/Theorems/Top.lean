@@ -7,26 +7,28 @@ Unless required by applicable law or agreed to in writing, software distributed 
 limitations under the License.
 -/
 
-import CaseStudies.Hashbrown.Spec
-import CaseStudies.Hashbrown
+module
+
+public import CaseStudies.Hashbrown.Spec.Top
+import CaseStudies.Hashbrown.Proofs.Link
 
 /-!
-# `hashbrown` v0.17.1 End-to-End Theorems (`CaseStudies.Hashbrown.Theorems`)
+# End-to-End Whole-Binary Correctness Theorem (`CaseStudies.Hashbrown.Theorems.Top`)
 
-Role: `Role::Theorems` (trusted end-to-end theorem layer). Discharges the top-level whole-binary
-CLI statement from [`CaseStudies/Hashbrown/Spec/Top.lean`](../Spec/Top.lean):
-
-- `hashbrownCliUniversal_ok` (proved in `CaseStudies.Hashbrown.Proofs.CliProof`): for every
-  `inputs : ProcessInputs` satisfying `inputs.Valid` and `HashbrownStdinBudget inputs`, the static
-  AArch64 safe-Rust `std` + stock `musl` `mallocng` binary `hashbrown_cli.elf` runs from `_start` to
-  `SYS_exit_group` with zero hooks or overrides (`oom := fun _ _ => False`) and satisfies
-  `HashbrownCliPost inputs.stdin`.
+Exports the closed, zero-`sorry` whole-binary theorem
+`hashbrown_cli_universal : HashbrownCliUniversalStmt` (`Role::Theorems`).
 -/
 
-namespace CaseStudies.Hashbrown.Theorems
+public section
 
-/-- Headline whole-binary ELF process theorem for `hashbrown_cli.elf` (`CaseStudies/Hashbrown/Spec/Top.lean`). -/
-theorem hashbrownCliUniversal_ok : _root_.CaseStudies.Hashbrown.HashbrownCliUniversalStmt :=
-  _root_.CaseStudies.Hashbrown.hashbrownCliUniversal_ok
+set_option autoImplicit false
 
-end CaseStudies.Hashbrown.Theorems
+namespace CaseStudies.Hashbrown
+
+/-- End-to-end total-correctness and memory-safety theorem for `hashbrown_cli.elf`. -/
+theorem hashbrown_cli_universal : HashbrownCliUniversalStmt :=
+  _root_.CaseStudies.Hashbrown.hashbrown_cli_universal_proof
+
+end CaseStudies.Hashbrown
+
+end

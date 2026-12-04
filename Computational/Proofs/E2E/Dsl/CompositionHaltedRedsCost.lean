@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Specifications.Composition.ModelBoundsNative
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.CompositionHaltedWitness -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.HaltedStartSessionSim -- proof-setup: allow-public-import
@@ -49,7 +50,7 @@ open CryptoVerification.LibsignalSession (GRedBounded GRedCostByKind GRed2CostBy
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E (Bytes SampledSessionKey GRed2Bounded bhTargetGameSpec
   e2eTargetGameCodec bhQueryKind bhKindCounts bhE2ECostBudget bhE2ECostBudgetByKind
-  keyIndReductionBudget)
+  bhE2ECostBudgetMin bhE2ECostBudgetSplit keyIndReductionBudget)
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (KemFailSessionTrack)
 open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (SessionHaltTracker)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedWitness (HaltedTargetAdvPerInstanceBounded
@@ -78,7 +79,7 @@ theorem mirrorClampedE_cost_bits {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
     (krE : Expr (atomicE2EOps ℓ P C K decT encT) Γ (keyIndRT (ℓ := ℓ) (Pt := Pt))) :
     (mirrorClampedE (S := S) (Pt := Pt) (ℓ := ℓ) (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) b σE kqE krE).cost ≤
-      σE.cost + kqE.cost + krE.cost + (2 * bits b.q_total + 880) := by
+      σE.cost + kqE.cost + krE.cost + (2 * bits b.q_total + 1250) := by
   let nSpk := min b.q_total S.N_spk_tot
   let nOpk := min b.q_total S.N_opk_tot
   have hb := cost_bhE2EMirrorE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
@@ -301,7 +302,7 @@ private theorem liftE2EExpr_kiQueryOkE_roQuery_costAt_le
       (E2EStateRepr.kiQueryOkE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) nPrins nInst (Γ := [τ0])
         (.fst (.var .zero)) (.snd (.var .zero)))).costAt
-      (.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) .nil) ≤ 565 := by
+      (.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) .nil) ≤ 700 := by
   dsimp only
   unfold E2EStateRepr.kiQueryOkE E2EStateRepr.bhDrvKiQueryOkE
   simp only [E2EStateRepr.kqAcceptHdr?, E2EStateRepr.kqAsTestSession?,
@@ -331,7 +332,7 @@ theorem kiQueryOkClampedE_roQuery_costAt_le {S : SignalPqxdh.Setup} {Pt : Type} 
     (hkq : kqE.eval ρ = keyIndQenc (.roQuery sec)) :
     (kiQueryOkClampedE (S := S) (Pt := Pt) (ℓ := ℓ) (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) b qStart σE kqE).costAt ρ ≤
-      σE.costAt ρ + kqE.costAt ρ + 570 := by
+      σE.costAt ρ + kqE.costAt ρ + 710 := by
   let τ0 : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ) :=
     .prod (e2eDrvStateTy S ℓ) (CryptoVerification.E2E.Costed.keyIndQT S)
   have hbody : ∀ (d : (drvTy S ℓ Pt).denote),
@@ -339,7 +340,7 @@ theorem kiQueryOkClampedE_roQuery_costAt_le {S : SignalPqxdh.Setup} {Pt : Type} 
         (E2EStateRepr.kiQueryOkE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
           (decT := decT) (encT := encT) b.q_total (min qStart (min b.q_total S.N_send_tot))
           (Γ := [τ0]) (.fst (.var .zero)) (.snd (.var .zero)))).costAt
-        (.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) .nil) ≤ 565 := by
+        (.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) .nil) ≤ 700 := by
     intro d
     unfold E2EStateRepr.kiQueryOkE E2EStateRepr.bhDrvKiQueryOkE
     simp only [E2EStateRepr.kqAcceptHdr?, E2EStateRepr.kqAsTestSession?,
@@ -412,7 +413,7 @@ theorem kiStepHaltedClampedC_roQuery_costAt_le {S : SignalPqxdh.Setup} {Pt : Typ
     (hkq : kqE.eval ρ = keyIndQenc (.roQuery sec)) :
     (kiStepHaltedClampedC (S := S) (Pt := Pt) (ℓ := ℓ) (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) qStart b σE kqE).costAt ρ ≤
-      σE.costAt ρ + kqE.costAt ρ + 1660 := by
+      σE.costAt ρ + kqE.costAt ρ + 2150 := by
   let nInst := min qStart (min b.q_total S.N_send_tot)
   let τ0 : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ) :=
     .prod (e2eDrvStateTy S ℓ) (CryptoVerification.E2E.Costed.keyIndQT S)
@@ -459,7 +460,7 @@ theorem kiStepHaltedClampedC_roQuery_costAt_le {S : SignalPqxdh.Setup} {Pt : Typ
     (decT := decT) (encT := encT) (Γ := [τr, τ0])
     (M3Interfaces.drvSetStE (.fst (.var (.succ .zero))) (.snd .v0))
     (.snd (.var (.succ .zero))) (.fst .v0)
-  have hkMir : (liftSessionComp (Pt := Pt) kMir).cost ≤ 880 := by
+  have hkMir : (liftSessionComp (Pt := Pt) kMir).cost ≤ 1250 := by
     rw [liftSessionComp_cost]
     dsimp only [kMir, Comp.cost, Expr.cost, Expr.v0] at hset hmir ⊢
     omega
@@ -475,7 +476,7 @@ theorem kiStepHaltedClampedC_roQuery_costAt_le {S : SignalPqxdh.Setup} {Pt : Typ
           (PqxdhSim.pqxdh1KeyRealStepClampedC (Pt := Pt) ℓ S P C K decT encT
             (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) b.q_total (Γ := [τ0])
             (StartAndExtSmAux.drvSt (.fst .v0)) (.snd .v0)))
-        (liftSessionComp (Pt := Pt) kMir)).costAt ρ_b ≤ 1045 :=
+        (liftSessionComp (Pt := Pt) kMir)).costAt ρ_b ≤ 1415 :=
     (costAt_bind_le_cost_right
       (liftSessionComp (Pt := Pt)
         (PqxdhSim.pqxdh1KeyRealStepClampedC (Pt := Pt) ℓ S P C K decT encT
@@ -494,7 +495,7 @@ theorem kiStepHaltedClampedC_roQuery_costAt_le {S : SignalPqxdh.Setup} {Pt : Typ
   have hBody :
       (liftSessionComp (Pt := Pt)
         (kiStepBodyClampedC (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          qStart b)).costAt ρ_b ≤ 1630 := by
+          qStart b)).costAt ρ_b ≤ 2120 := by
     have hIte : liftSessionComp (Pt := Pt)
         (kiStepBodyClampedC (P := P) (C := C) (K := K) (decT := decT) (encT := encT) qStart b) =
         Comp.ite
@@ -516,12 +517,12 @@ theorem kiStepHaltedClampedC_roQuery_costAt_le {S : SignalPqxdh.Setup} {Pt : Typ
     have hOkCost' :
         (HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
           (E2EStateRepr.kiQueryOkE b.q_total nInst (Γ := [τ0]) (.fst .v0) (.snd .v0))).costAt ρ_b ≤
-          565 := hOkCost
+          700 := hOkCost
     omega
   dsimp only [ρ_b] at hBody
   omega
 
-private theorem e2eFactors_mono_qTotal (S : SignalPqxdh.Setup)
+theorem e2eFactors_mono_qTotal (S : SignalPqxdh.Setup)
     {b₁ b₂ : SignalPqxdh.QueryBudget} (hb : b₁.q_total ≤ b₂.q_total)
     (qStart qInst qep ℓ : ℕ) :
     e2ePerStepWeightedFactor S b₁ qStart qInst qep ℓ ≤
@@ -600,7 +601,7 @@ theorem kindRedHalted_bOn_gRedCostByKind {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt
   let b_on := onlineClampedBudget b
   let subs := KindRedHaltedInst.mkKindSubprogramsHaltedClamped smStep b_on
   refine PrefixRedHaltedByKind.kindRedHalted_gRedCostByKind subs b_on qStart qInst qep
-    570 (2 * bits b_on.q_total + 880) (bhKindCounts b qStart qDR)
+    710 (2 * bits b_on.q_total + 1250) (bhKindCounts b qStart qDR)
     (bhE2ECostBudgetByKind S b qStart qDR qInst qep ℓ)
     (fun σE kqE ρ sec hkq => kiQueryOkClampedE_roQuery_costAt_le b_on qStart σE kqE ρ sec hkq)
     (fun σE kqE krE => mirrorClampedE_cost_bits b_on σE kqE krE) ?_
@@ -624,7 +625,7 @@ theorem kindRedHalted_bOn_gRedCostByKind {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt
     dsimp only [subs] at hEnd hmul ⊢
     omega
   have hRo := roStep_mul_le_roTableTerm (min b.q_on b.q_total) (min b.q_ro b.q_total) qStart qDR
-    (570 + (2 * bits b_on.q_total + 880) + 224) (by dsimp only [b_on, onlineClampedBudget]; omega)
+    (710 + (2 * bits b_on.q_total + 1250) + 224) (by dsimp only [b_on, onlineClampedBudget]; omega)
   dsimp only at hRo
   exact Nat.add_le_add hOn hRo
 
@@ -705,7 +706,7 @@ theorem prefixRedHalted_bOn_gRed2CostByKind {S : SignalPqxdh.Setup} {Pt : Type} 
       (kqE : Expr (atomicE2EOps ℓ P C K decT encT) Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S))
       (ρ : Env Γ) (sec : SignalPqxdh.Bytes),
       kqE.eval ρ = keyIndQenc (.roQuery sec) →
-      (subs.kiStepC (onlineClampedBudget b) σE kqE).costAt ρ ≤ σE.costAt ρ + kqE.costAt ρ + 1660)
+      (subs.kiStepC (onlineClampedBudget b) σE kqE).costAt ρ ≤ σE.costAt ρ + kqE.costAt ρ + 2150)
     (hk : k < qStart)
     (hk_inst : k ≤ min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) :
     let qKind := bhKindCounts b qStart qDR
@@ -726,26 +727,26 @@ theorem prefixRedHalted_bOn_gRed2CostByKind {S : SignalPqxdh.Setup} {Pt : Type} 
       bhE2ECostBudget S (onlineClampedBudget b) qStart qDR qInst qep ℓ +
         bhKindCounts b qStart qDR 1 *
           max (e2eSessionTargetIface ℓ Pt).uCost
-            ((1660 + 29) + (e2eTargetGameCodec S ℓ Pt).codecCost) ≤
+            ((2150 + 29) + (e2eTargetGameCodec S ℓ Pt).codecCost) ≤
       bhE2ECostBudgetByKind S b qStart qDR qInst qep ℓ := by
     have hu : (e2eSessionTargetIface ℓ Pt).uCost = 1 := rfl
     have hcc : (e2eTargetGameCodec S ℓ Pt).codecCost = 64 := rfl
     rw [hu, hcc, bhE2ECostBudgetByKind_eq_online_add_roTable, bhKindCounts_one]
     have hRo := roStep_mul_le_roTableTerm (min b.q_on b.q_total) (min b.q_ro b.q_total) qStart qDR
-      1753 (by omega)
+      2243 (by omega)
     dsimp only at hRo
     exact Nat.add_le_add_left hRo _
   exact gRed2CostByKind_of_totalCost_and_ro
     (PrefixRedHalted.prefixRedHalted subs (onlineClampedBudget b) qStart qInst qep k)
     (fun _ => 1) (fun _ => 0) (bhKindCounts b qStart qDR)
-    (List.ofFn (bhKindCounts b qStart qDR)).sum (1660 + 29)
+    (List.ofFn (bhKindCounts b qStart qDR)).sum (2150 + 29)
     (bhE2ECostBudget S (onlineClampedBudget b) qStart qDR qInst qep ℓ)
     (bhE2ECostBudgetByKind S b qStart qDR qInst qep ℓ)
     hOnCost
     (PrefixRedHaltedByKind.prefixHandlePreHalted_roQuery_costAt_le subs (onlineClampedBudget b)
-      qStart qInst qep k 1660 hKiRo)
+      qStart qInst qep k 2150 hKiRo)
     (PrefixRedHaltedByKind.prefixHandlePostHalted_roQuery_costAt_le subs (onlineClampedBudget b)
-      qStart qInst qep k 1660 hKiRo)
+      qStart qInst qep k 2150 hKiRo)
     hSum
     (PrefixRedHalted.prefixRedHalted_stage1Queries subs (onlineClampedBudget b) qStart qInst qep k)
     (PrefixRedHalted.prefixRedHalted_totalQueries_le subs (onlineClampedBudget b)
@@ -804,5 +805,155 @@ theorem kindRedHalted_queryBounded_inst_fuel {S : SignalPqxdh.Setup} {Pt : Type}
       (keyIndReductionBudget S qStart b) :=
   KindRedHaltedInst.kindRedHalted_queryBounded_of_inst_gen
     (freezeKindBudget subs b_sub) b qStart qInst qep qs B_A hB
+
+/-- `bhE2ECostBudget` at `onlineClampedBudget b` is bounded by `bhE2ECostBudgetSplit` at `b`. -/
+theorem bhE2ECostBudget_online_le_split (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
+    (qStart qDR qInst qep ℓ : ℕ) :
+    bhE2ECostBudget S (onlineClampedBudget b) qStart qDR qInst qep ℓ ≤
+      bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ := by
+  have hq : (onlineClampedBudget b).q_total + qStart + qDR + 1 ≤ b.q_total + qStart + qDR + 1 := by
+    have := onlineClampedBudget_q_total_le b; omega
+  have h1 : 2 ^ 10 * ((onlineClampedBudget b).q_total + qStart + qDR + 1) ≤
+      2 ^ 11 * (b.q_total + qStart + qDR + 1) := by omega
+  change 2 ^ 10 * ((onlineClampedBudget b).q_total + qStart + qDR + 1) *
+        e2ePerStepWeightedFactor S (onlineClampedBudget b) qStart qInst qep ℓ + _ ≤
+      2 ^ 11 * (b.q_total + qStart + qDR + 1) *
+        e2ePerStepWeightedFactor S (onlineClampedBudget b) qStart qInst qep ℓ + _
+  exact Nat.add_le_add_right (Nat.mul_le_mul_right _ h1) _
+
+/-- Split-aware uniform `totalCost` bound: `endpointCost + qTot * stepCost ≤ bhE2ECostBudgetSplit`
+from online-clamped (`onlineClampedBudget b`) endpoint and step cost bounds. -/
+theorem totalCost_le_bhE2ECostBudgetSplit_of_step_endpoint
+    (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
+    (qStart qDR qInst qep ℓ qTot endpointCost stepCost : ℕ)
+    (hqTot : qTot ≤ b.q_total + qStart + qDR)
+    (hEnd : endpointCost ≤
+      2 ^ 10 * e2ePerStepWeightedFactor S (onlineClampedBudget b) qStart qInst qep ℓ +
+        2 ^ 13 * min qStart (min (onlineClampedBudget b).q_total S.N_send_tot) *
+          e2eFreshScanInnerFactor S (onlineClampedBudget b))
+    (hStep : stepCost ≤
+      2 ^ 10 * e2ePerStepWeightedFactor S (onlineClampedBudget b) qStart qInst qep ℓ) :
+    endpointCost + qTot * stepCost ≤ bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ := by
+  let W := e2ePerStepWeightedFactor S (onlineClampedBudget b) qStart qInst qep ℓ
+  let F := 2 ^ 13 * min qStart (min (onlineClampedBudget b).q_total S.N_send_tot) *
+      e2eFreshScanInnerFactor S (onlineClampedBudget b)
+  change endpointCost + qTot * stepCost ≤ 2 ^ 11 * (b.q_total + qStart + qDR + 1) * W + F
+  have hmul : qTot * stepCost ≤ (b.q_total + qStart + qDR) * (2 ^ 10 * W) :=
+    Nat.mul_le_mul hqTot hStep
+  have hsplit : 2 ^ 10 * W + (b.q_total + qStart + qDR) * (2 ^ 10 * W) =
+      2 ^ 10 * (b.q_total + qStart + qDR + 1) * W := by ring
+  have h2x : 2 ^ 10 * (b.q_total + qStart + qDR + 1) * W ≤
+      2 ^ 11 * (b.q_total + qStart + qDR + 1) * W := by
+    have : 2 ^ 10 * (b.q_total + qStart + qDR + 1) ≤ 2 ^ 11 * (b.q_total + qStart + qDR + 1) := by
+      omega
+    exact Nat.mul_le_mul_right W this
+  omega
+
+/-- Split-aware uniform `totalCost` bound against `bhE2ECostBudgetSplit` for `kindRedHalted` at
+`onlineClampedBudget b`. -/
+theorem kindRedHalted_bOn_totalCost_le_split {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {TrackInv : ℕ → KemFailSessionTrack C.F Bytes → Prop}
+    (smStep : KindRedHaltedInst.HaltedLocalSmKindStepInst S ℓ Pt P C K decT encT TrackInv)
+    (b : SignalPqxdh.QueryBudget) (qStart qDR qInst qep : ℕ) :
+    let b_on := onlineClampedBudget b
+    let qTot := b.q_total + qStart + qDR
+    (KindRedHalted.kindRedHalted
+        (KindRedHaltedInst.mkKindSubprogramsHaltedClamped smStep b_on) b_on qStart qInst qep).totalCost
+      qTot ≤ bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ := by
+  dsimp only
+  let b_on := onlineClampedBudget b
+  have hEnd := KindRedHaltedInst.mkKindSubprogramsHaltedClamped_endpointCost_le
+    smStep b_on qStart qInst qep
+  have hStep := KindRedHaltedInst.mkKindSubprogramsHaltedClamped_stepCost_le
+    smStep b_on qStart qInst qep
+  have hBits := bits_mono (bhE2ECostBudget_online_le_split S b qStart qDR qInst qep ℓ)
+  have hSz := (KindRedHaltedInst.mkKindSubprogramsHaltedClamped_sizeBound_le
+    smStep b_on qStart qDR qInst qep).trans
+    (Nat.add_le_add_left (Nat.mul_le_mul_left 530 hBits) 510000)
+  exact (KindRedHalted.kindRedHalted_gRedBounded
+    (KindRedHaltedInst.mkKindSubprogramsHaltedClamped smStep b_on) b_on qStart qInst qep
+    (b.q_total + qStart + qDR) (bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ)
+    (totalCost_le_bhE2ECostBudgetSplit_of_step_endpoint S b qStart qDR qInst qep ℓ
+      (b.q_total + qStart + qDR) _ _ (le_refl _) hEnd hStep)
+    (KindRedHalted.kindRedHalted_size_le_budget
+      (KindRedHaltedInst.mkKindSubprogramsHaltedClamped smStep b_on) b_on qStart qInst qep
+      (bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ) 510000 530 (by omega) (by omega) hSz)).1
+
+/-- Split-aware uniform `totalCost` bound against `bhE2ECostBudgetSplit` for `prefixRedHalted` at
+`onlineClampedBudget b`. -/
+theorem prefixRedHalted_bOn_totalCost_le_split {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {SessH : Type}
+    {subs : PrefixRedHalted.HaltedPrefixSubprograms S (Pt := Pt) ℓ P C K decT encT SessH}
+    {T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey SessH}
+    {TrackInv : ℕ → SessH → Prop} {b : SignalPqxdh.QueryBudget} {qStart qDR qInst qep k : ℕ}
+    (hValid : PrefixRedHaltedInst.ValidHaltedPrefixSubprogramsInst subs T TrackInv
+      (onlineClampedBudget b) qStart qInst qep)
+    (hk_inst : k ≤ min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) :
+    let qTot := b.q_total + qStart + qDR
+    (PrefixRedHalted.prefixRedHalted subs (onlineClampedBudget b) qStart qInst qep k).totalCost
+      qTot ≤ bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ := by
+  dsimp only
+  let b_on := onlineClampedBudget b
+  exact le_trans
+    (PrefixRedHaltedInst.prefixRedHalted_totalCost_le_tight subs b_on qStart qInst qep
+      (b.q_total + qStart + qDR) hk_inst)
+    (totalCost_le_bhE2ECostBudgetSplit_of_step_endpoint S b qStart qDR qInst qep ℓ
+      (b.q_total + qStart + qDR) _ _ (le_refl _) hValid.endpointCost_le hValid.stepCost_le)
+
+/-- `bhE2ECostBudget` at `onlineClampedBudget b` is bounded by `bhE2ECostBudgetMin` at `b`. -/
+theorem bhE2ECostBudget_online_le_min (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
+    (qStart qDR qInst qep ℓ : ℕ) :
+    bhE2ECostBudget S (onlineClampedBudget b) qStart qDR qInst qep ℓ ≤
+      bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ :=
+  Nat.le_min.mpr
+    ⟨bhE2ECostBudget_mono_qTotal S (onlineClampedBudget_q_total_le b) qStart qDR qInst qep ℓ,
+      bhE2ECostBudget_online_le_split S b qStart qDR qInst qep ℓ⟩
+
+/-- Split-aware uniform `totalCost` bound against `bhE2ECostBudgetMin` for `kindRedHalted` at
+`onlineClampedBudget b`. -/
+theorem kindRedHalted_bOn_totalCost_le_min {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {TrackInv : ℕ → KemFailSessionTrack C.F Bytes → Prop}
+    (smStep : KindRedHaltedInst.HaltedLocalSmKindStepInst S ℓ Pt P C K decT encT TrackInv)
+    (b : SignalPqxdh.QueryBudget) (qStart qDR qInst qep : ℕ) :
+    let b_on := onlineClampedBudget b
+    let qTot := b.q_total + qStart + qDR
+    (KindRedHalted.kindRedHalted
+        (KindRedHaltedInst.mkKindSubprogramsHaltedClamped smStep b_on) b_on qStart qInst qep).totalCost
+      qTot ≤ bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ :=
+  Nat.le_min.mpr
+    ⟨(kindRedHalted_bOn_gRedBounded smStep b qStart qDR qInst qep).1,
+      kindRedHalted_bOn_totalCost_le_split smStep b qStart qDR qInst qep⟩
+
+/-- Split-aware uniform `totalCost` bound against `bhE2ECostBudgetMin` for `prefixRedHalted` at
+`onlineClampedBudget b`. -/
+theorem prefixRedHalted_bOn_totalCost_le_min {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {SessH : Type}
+    {subs : PrefixRedHalted.HaltedPrefixSubprograms S (Pt := Pt) ℓ P C K decT encT SessH}
+    {T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey SessH}
+    {TrackInv : ℕ → SessH → Prop} {b : SignalPqxdh.QueryBudget} {qStart qDR qInst qep k : ℕ}
+    (hValid : PrefixRedHaltedInst.ValidHaltedPrefixSubprogramsInst subs T TrackInv
+      (onlineClampedBudget b) qStart qInst qep)
+    (hk_inst : k ≤ min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) :
+    let qTot := b.q_total + qStart + qDR
+    (PrefixRedHalted.prefixRedHalted subs (onlineClampedBudget b) qStart qInst qep k).totalCost
+      qTot ≤ bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ := by
+  dsimp only
+  let b_on := onlineClampedBudget b
+  refine Nat.le_min.mpr ⟨?_, prefixRedHalted_bOn_totalCost_le_split hValid hk_inst⟩
+  obtain ⟨hW, hF⟩ := e2eFactors_mono_qTotal S (onlineClampedBudget_q_total_le b) qStart qInst qep ℓ
+  have hEnd := hValid.endpointCost_le.trans
+    (Nat.add_le_add (Nat.mul_le_mul_left (2 ^ 10) hW) hF)
+  have hStep := hValid.stepCost_le.trans (Nat.mul_le_mul_left (2 ^ 10) hW)
+  exact le_trans
+    (PrefixRedHaltedInst.prefixRedHalted_totalCost_le_tight subs b_on qStart qInst qep
+      (b.q_total + qStart + qDR) hk_inst)
+    (totalCost_le_bhE2ECostBudget_of_step_endpoint S b qStart qDR qInst qep ℓ
+      (b.q_total + qStart + qDR) _ _ (le_refl _) hEnd hStep)
 
 end Computational.Proofs.E2E.Dsl.CompositionHaltedRedsCost

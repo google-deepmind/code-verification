@@ -44,25 +44,25 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.SymEnc
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import VCVio.Prelude.Core
 import Symbolic.Proofs.Tests.CliNonvacuity.Witness -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.Comparse.Basic
-import Symbolic.DYBridge.DY.Comparse
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.Literal
-import Symbolic.DYBridge.DY.EquationalTheory.Concat
-import Symbolic.DYBridge.DY.EquationalTheory.DiffieHellman
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.Comparse.Basic
+import DyLeanLemmas.DY.Comparse
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.Literal
+import DyLeanLemmas.DY.EquationalTheory.Concat
+import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.EquationalTheory.Sign
 
 /-!
 # Trace-Randomness Constructors, Serialization, and `TRand` Primitives
@@ -169,7 +169,7 @@ private theorem rec_eq_concretizeAll
         DY.Libsignal.Composed.Refinement.sigFuns,
         DY.Libsignal.Composed.Refinement.spqrFuns,
         DY.Libsignal.Composed.Refinement.trWireFuns,
-        Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+        DY.Bytes.PartialFunction.combine_eq]
       rfl) :
     DY.Bytes.rec (concretizeAll i S g) (DY.BytesView.pack x) =
       pf x (fun y _ => DY.Bytes.rec (concretizeAll i S g) y) := by
@@ -188,33 +188,33 @@ theorem termRandAt_rand {tr : ExecTrace} {ts sz : Nat} (h : RandAt tr ts sz) :
 
 private theorem termRandAt_lit (tr : ExecTrace) (x : DY.Literal.Literal.SubF DY.Bytes) : TermRandAt i S g tr x.pack := by
   unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g concretizeLit x]
-  exact (memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)).mpr fun _ hc => nomatch hc
+  exact (memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)).mpr fun _ hc => nomatch hc
 private theorem termRandAt_concat_pack (tr : ExecTrace) (x : DY.Concat.Concat.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.lhs ∧ TermRandAt i S g tr x.rhs := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g concretizeConcat x]; dsimp only [concretizeConcat]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g concretizeConcat x]; dsimp only [concretizeConcat]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 theorem termRandAt_dhPk_pack (tr : ExecTrace) (x : DY.DiffieHellman.DhPk.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.sk := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeDhPk i) x]; dsimp only [concretizeDhPk]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeDhPk i) x]; dsimp only [concretizeDhPk]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 private theorem termRandAt_dh_pack (tr : ExecTrace) (x : DY.DiffieHellman.Dh.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.pk ∧ TermRandAt i S g tr x.sk := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeDh i) x]; dsimp only [concretizeDh]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeDh i) x]; dsimp only [concretizeDh]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 private theorem termRandAt_kdf_pack (tr : ExecTrace) (x : DY.KdfExtract.KdfExtract.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.salt ∧ TermRandAt i S g tr x.ikm := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeKdf i) x]; dsimp only [concretizeKdf]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeKdf i) x]; dsimp only [concretizeKdf]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 private theorem termRandAt_sym_pack (tr : ExecTrace) (x : DY.SymEnc.Enc.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.key ∧ TermRandAt i S g tr x.iv ∧ TermRandAt i S g tr x.msg := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeSym i) x]; dsimp only [concretizeSym]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeSym i) x]; dsimp only [concretizeSym]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 private theorem termRandAt_trunc_pack (tr : ExecTrace) (x : DY.Trunc.Trunc8.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.input := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g concretizeTrunc x]; dsimp only [concretizeTrunc]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g concretizeTrunc x]; dsimp only [concretizeTrunc]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 private theorem termRandAt_variant_pack (tr : ExecTrace) (x : DY.X25519.Variant.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.key := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeVariant i) x]; dsimp only [concretizeVariant]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeVariant i) x]; dsimp only [concretizeVariant]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 theorem termRandAt_kemPk_pack (tr : ExecTrace) (x : DY.PQKem.Pk.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.sk := by
   unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeKemPk S) x]; dsimp only [concretizeKemPk]; rw [memoRandAt_opaqueNode]; simp
 private theorem termRandAt_kemEncap_pack (tr : ExecTrace) (x : DY.PQKem.Encap.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.pk ∧ TermRandAt i S g tr x.entropy := by
   unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeKemEncap i) x]; dsimp only [concretizeKemEncap]; split
-  · rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  · rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
   · rw [memoRandAt_opaqueNode]; simp
 private theorem termRandAt_kemSS_pack (tr : ExecTrace) (x : DY.PQKem.SharedSecret.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.pk ∧ TermRandAt i S g tr x.entropy := by
   unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeKemSS i S) x]; dsimp only [concretizeKemSS]; split
-  · rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  · rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
   · rw [memoRandAt_opaqueNode]; simp
 theorem termRandAt_kemRej_pack (tr : ExecTrace) (x : DY.PQKem.RejKey.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.sk ∧ TermRandAt i S g tr x.cipher := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeKemRej S) x]; dsimp only [concretizeKemRej]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeKemRej S) x]; dsimp only [concretizeKemRej]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 private theorem termRandAt_vk_pack (tr : ExecTrace) (x : DY.Signature.Vk.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.sk := by
   unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeVk S) x]; dsimp only [concretizeVk]; rw [memoRandAt_opaqueNode]; simp
 private theorem termRandAt_sign_pack (tr : ExecTrace) (x : DY.Signature.Sign.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.sk ∧ TermRandAt i S g tr x.nonce ∧ TermRandAt i S g tr x.msg := by
@@ -234,7 +234,7 @@ private theorem termRandAt_spqrRecvKey_pack (tr : ExecTrace) (x : DY.Spqr.RecvKe
 private theorem termRandAt_spqrChainKey_pack (tr : ExecTrace) (x : DY.Spqr.ChainKey.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.authKey ∧ TermRandAt i S g tr x.params ∧ TermRandAt i S g tr x.idx := by
   unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeSpqrChainKey S) x]; dsimp only [concretizeSpqrChainKey]; rw [memoRandAt_spqrKeyNode]; simp
 private theorem termRandAt_trWire_pack (tr : ExecTrace) (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) : TermRandAt i S g tr x.pack ↔ TermRandAt i S g tr x.senderRatchetKey ∧ TermRandAt i S g tr x.ciphertext ∧ TermRandAt i S g tr x.pqRatchet := by
-  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeTrWire g) x]; dsimp only [concretizeTrWire]; rw [memoRandAt_node (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+  unfold TermRandAt gamma'; rw [rec_eq_concretizeAll i S g (concretizeTrWire g) x]; dsimp only [concretizeTrWire]; rw [memoRandAt_node (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 end UnsealedRandAt
 
 /-! ## Derived Constructors, `AttackerKnows`, and Serialization -/
@@ -329,40 +329,40 @@ private theorem attackerKnowledge_implies_termRandAt (i : ExternInterpretation)
   apply DY.SubAttackerKnowledge.combine.implies; intro id; match id with
   | ⟨0, _⟩ =>
     intro _ h; dsimp [DY.Libsignal.Composed.attackerKnowledge.internal] at h
-    rw [Symbolic.DYBridge.DY.Random.attKnowsRand_pred] at h; exact h.elim
+    rw [DY.Random.attKnowsRand_pred] at h; exact h.elim
   | ⟨1, _⟩ =>
     apply DY.SubAttackerKnowledge.combine'.implies; intro ⟨0, _⟩ _ h
     dsimp [DY.Literal.attackerKnowledge.internal] at h
-    rw [Symbolic.DYBridge.DY.Literal.literalToBytes.attackerKnowledge_pred] at h
+    rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at h
     rcases h with ⟨lit, rfl⟩; exact termRandAt_lit i S g T ⟨lit⟩
   | ⟨2, _⟩ => apply DY.SubAttackerKnowledge.combine'.implies; intro id2; match id2 with
     | ⟨0, _⟩ =>
       intro _ h; dsimp [DY.Concat.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Concat.concat.attackerKnowledge_pred] at h
+      rw [DY.Concat.concat.attackerKnowledge_pred] at h
       rcases h with ⟨l, r, rfl, hl, hr⟩; exact (termRandAt_concat_pack i S g T ⟨l, r⟩).mpr ⟨hl, hr⟩
     | ⟨1, _⟩ =>
       intro b h; dsimp [DY.Concat.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred] at h
+      rw [DY.Concat.splitLeft.attackerKnowledge_pred] at h
       rcases h with ⟨inp, r, idx, hsp, hinp⟩; rw [← DY.Concat.concat_split inp idx b r hsp.symm] at hinp
       exact ((termRandAt_concat_pack i S g T ⟨b, r⟩).mp hinp).1
     | ⟨2, _⟩ =>
       intro b h; dsimp [DY.Concat.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred] at h
+      rw [DY.Concat.splitRight.attackerKnowledge_pred] at h
       rcases h with ⟨inp, l, idx, hsp, hinp⟩; rw [← DY.Concat.concat_split inp idx l b hsp.symm] at hinp
       exact ((termRandAt_concat_pack i S g T ⟨l, b⟩).mp hinp).2
   | ⟨3, _⟩ => apply DY.SubAttackerKnowledge.combine'.implies; intro id2; match id2 with
     | ⟨0, _⟩ =>
       intro _ h; dsimp [DY.DiffieHellman.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred] at h
+      rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at h
       rcases h with ⟨sk, rfl, hsk⟩; exact (termRandAt_dhPk_pack i S g T ⟨sk⟩).mpr hsk
     | ⟨1, _⟩ =>
       intro _ h; dsimp [DY.DiffieHellman.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dh.attackerKnowledge_pred] at h
+      rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at h
       rcases h with ⟨pk, sk, rfl, hpk, hsk⟩; exact termRandAt_dh hpk hsk
   | ⟨4, _⟩ =>
     apply DY.SubAttackerKnowledge.combine'.implies; intro ⟨0, _⟩ _ h
     dsimp [DY.KdfExtract.attackerKnowledge.internal] at h
-    rw [Symbolic.DYBridge.DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at h
+    rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at h
     rcases h with ⟨salt, ikm, rfl, ha, hb⟩; exact (termRandAt_kdf_pack i S g T ⟨salt, ikm⟩).mpr ⟨ha, hb⟩
   | ⟨5, _⟩ => apply DY.SubAttackerKnowledge.combine'.implies; intro id2; match id2 with
     | ⟨0, _⟩ => rintro _ ⟨k, iv, msg, rfl, hk, hiv, hm⟩; exact (termRandAt_sym_pack i S g T ⟨k, iv, msg⟩).mpr ⟨hk, hiv, hm⟩
@@ -389,11 +389,11 @@ private theorem attackerKnowledge_implies_termRandAt (i : ExternInterpretation)
   | ⟨9, _⟩ => apply DY.SubAttackerKnowledge.combine'.implies; intro id2; match id2 with
     | ⟨0, _⟩ =>
       intro _ h; dsimp [DY.Signature.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Signature.vk.attackerKnowledge_pred] at h
+      rw [DY.Signature.vk.attackerKnowledge_pred] at h
       rcases h with ⟨sk, rfl, hsk⟩; exact termRandAt_vk hsk
     | ⟨1, _⟩ =>
       intro _ h; dsimp [DY.Signature.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Signature.sign.attackerKnowledge_pred] at h
+      rw [DY.Signature.sign.attackerKnowledge_pred] at h
       rcases h with ⟨sk, nonce, msg, rfl, hsk, hn, hm⟩; exact termRandAt_sign hsk hn hm
   | ⟨10, _⟩ => apply DY.SubAttackerKnowledge.combine'.implies; intro id2; match id2 with
     | ⟨0, _⟩ => rintro _ ⟨authKey, params, rfl, ha, hp⟩; exact termRandAt_spqrInit ha hp
@@ -422,7 +422,7 @@ theorem attackerKnows_termRandAt {tr : ExecTrace} (hbase : ∀ m, tr.BaseAttacke
     {b : DY.Bytes} (hkn : b.AttackerKnows tr) : TermRandAt i S g T b := by
   refine DY.Bytes.AttackerKnows.is_least_fixpoint (TermRandAt i S g T) b tr
     (attackerKnowledge_implies_termRandAt i S g T) (fun m hm => ?_) hkn
-  simp only [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hm
+  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hm
   exact hbase m hm
 
 theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
@@ -476,30 +476,30 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
     refine ⟨hak, ?_⟩
     rcases id with ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, hlt⟩
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal] at hr
-      rw [Symbolic.DYBridge.DY.Random.attKnowsRand_pred] at hr; exact hr.elim
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Literal.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+      rw [DY.Random.attKnowsRand_pred] at hr; exact hr.elim
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Literal.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩ <;> [skip; omega]
       dsimp [DY.Literal.attackerKnowledge.internal] at hr
-      rw [Symbolic.DYBridge.DY.Literal.literalToBytes.attackerKnowledge_pred] at hr
+      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hr
       rcases hr with ⟨bs, rfl⟩; exact hlit bs hak
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Concat.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Concat.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · dsimp [DY.Concat.attackerKnowledge.internal] at hr
-        rw [Symbolic.DYBridge.DY.Concat.concat.attackerKnowledge_pred] at hr
+        rw [DY.Concat.concat.attackerKnowledge_pred] at hr
         rcases hr with ⟨lhs, rhs, rfl, hlhs, hrhs⟩; exact hconcat lhs rhs hak hlhs.2 hrhs.2
       · dsimp [DY.Concat.attackerKnowledge.internal] at hr
-        rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred] at hr
+        rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hr
         rcases hr with ⟨inp, rhs, idx, hsplit, hinp⟩; exact (hconcat_elim b rhs (DY.Concat.concat_split inp idx b rhs hsplit.symm ▸ hinp.2)).1
       · dsimp [DY.Concat.attackerKnowledge.internal] at hr
-        rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred] at hr
+        rw [DY.Concat.splitRight.attackerKnowledge_pred] at hr
         rcases hr with ⟨inp, lhs, idx, hsplit, hinp⟩; exact (hconcat_elim lhs b (DY.Concat.concat_split inp idx lhs b hsplit.symm ▸ hinp.2)).2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.DiffieHellman.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.DiffieHellman.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · dsimp [DY.DiffieHellman.attackerKnowledge.internal] at hr
-        rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hr
+        rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hr
         rcases hr with ⟨sk, rfl, hsk⟩; exact hdhPk sk hak hsk.2
       · dsimp [DY.DiffieHellman.attackerKnowledge.internal] at hr
-        rw [Symbolic.DYBridge.DY.DiffieHellman.dh.attackerKnowledge_pred] at hr
+        rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hr
         rcases hr with ⟨pk, sk, rfl, hpk, hsk⟩
         have hp := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
         cases hv : pk.view? DY.DiffieHellman.DhPk.SubF with
@@ -511,10 +511,10 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
           have hsk2 : Q sk2 := hdhPk_elim sk2 hpk.2
           have hdhpk_sk_ak : (DY.DiffieHellman.dhPk sk).AttackerKnows tr := by
             refine DY.Bytes.AttackerKnows.prove DY.DiffieHellman.attackerKnowledge (DY.DiffieHellman.dhPk sk) tr ?_
-            rw [DY.DiffieHellman.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred]
+            rw [DY.DiffieHellman.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred]
             refine ⟨⟨0, by decide⟩, ?_⟩
             dsimp [DY.DiffieHellman.attackerKnowledge.internal]
-            rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred]
+            rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred]
             exact ⟨sk, rfl, hsk.1⟩
           have hdhpk_sk : Q (DY.DiffieHellman.dhPk sk) := hdhPk sk hdhpk_sk_ak hsk.2
           by_cases hle : sk ≤ sk2
@@ -526,22 +526,22 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
                 ({ pk := ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack, sk := sk2 } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
               simp [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh, hv, hle]
             rw [h_eq] at hak ⊢; exact hdh_pack _ sk2 hak hdhpk_sk hsk2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.KdfExtract.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.KdfExtract.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩ <;> [skip; omega]
       dsimp [DY.KdfExtract.attackerKnowledge.internal] at hr
-      rw [Symbolic.DYBridge.DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hr
+      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hr
       rcases hr with ⟨salt, ikm, rfl, hs, hm⟩
       exact hkdf salt ikm hak hs.2 hm.2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.SymEnc.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.SymEnc.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · rcases hr with ⟨k, iv, msg, rfl, hk, hiv, hmsg⟩; exact hsymEnc k iv msg hak hk.2 hiv.2 hmsg.2
       · rcases hr with ⟨key, iv, ct, hdec, _, _, hct⟩
         rw [DY.SymEnc.symDec_eq_some key iv ct b hdec.symm] at hct
         exact hsymEnc_elim ⟨key, iv, b⟩ hct.2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Trunc.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Trunc.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩ <;> [rcases hr with ⟨m, rfl, hm⟩; omega]
       exact htrunc8 m hak hm.2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.X25519.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.X25519.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · rcases hr with ⟨key, v, t, rfl, hkey⟩
         dsimp [DY.X25519.x25519TorsionVariant] at hak ⊢
@@ -549,7 +549,7 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
         · exact hx25519Key key hkey.2
         · exact hvariant_pack ⟨DY.X25519.normalizeX25519Key key, v, t⟩ hak (hx25519Key key hkey.2)
       · rcases hr with ⟨x, hpack, rfl⟩; exact hvariant_elim x hpack.2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.PQKem.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.PQKem.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | _ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · rcases hr with ⟨sk, rfl, hsk⟩; exact hkemPk sk hsk.2
       · rcases hr with ⟨pk, e, rhs, heq, hpk, he⟩
@@ -561,15 +561,15 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
         exact hkemEncap_snd (DY.PQKem.kemPk sk) e hak (hkemPk sk hsk.2) (hkemEncap_fst_elim ⟨DY.PQKem.kemPk sk, e⟩ hct.2).2
       · rcases hr with ⟨sk, ct, rfl, hsk, hct⟩
         exact hkemRej sk ct hak hsk.2 hct.2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Signature.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Signature.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · dsimp [DY.Signature.attackerKnowledge.internal] at hr
-        rw [Symbolic.DYBridge.DY.Signature.vk.attackerKnowledge_pred] at hr
+        rw [DY.Signature.vk.attackerKnowledge_pred] at hr
         rcases hr with ⟨sk, rfl, hsk⟩; exact hvk sk hsk.2
       · dsimp [DY.Signature.attackerKnowledge.internal] at hr
-        rw [Symbolic.DYBridge.DY.Signature.sign.attackerKnowledge_pred] at hr
+        rw [DY.Signature.sign.attackerKnowledge_pred] at hr
         rcases hr with ⟨sk, nonce, msg, rfl, hsk, hn, hm⟩; exact hsign sk nonce msg hsk.2 hn.2 hm.2
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Spqr.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Spqr.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · rcases hr with ⟨authKey, params, rfl, hk, hp⟩; exact hspqrInit authKey params hk.2 hp.2
       · rcases hr with ⟨authKey, params, idx, rfl, hk, hp, hidx⟩; exact hspqrChainKey authKey params idx hk.2 hp.2 hidx.2
@@ -610,7 +610,7 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
               split <;> [exact hlit_uncond _; exact hspqrChainKey authKey _ _ hk (hlit_uncond _) (hlit_uncond _)]
       · rcases hr with (⟨x, hpack, rfl | rfl⟩ | ⟨x, hpack, rfl | rfl⟩ | ⟨x, hpack, rfl | rfl⟩)
         exacts [(hspqrInit_elim x hpack.2).1, (hspqrInit_elim x hpack.2).2, (hspqrSendState_elim x hpack.2).1, (hspqrSendState_elim x hpack.2).2, (hspqrRecvState_elim x hpack.2).1, (hspqrRecvState_elim x hpack.2).2]
-    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.TrWire.attackerKnowledge, Symbolic.DYBridge.DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
+    · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DY.TrWire.attackerKnowledge, DY.SubAttackerKnowledge.combine'_pred, DY.Fixpoint.combine] at hr
       rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
       · rcases hr with ⟨⟨v, rk, c, pc, ct, pq, ev⟩, rfl, hrk, hct, hpq⟩; exact htrWire v rk c pc ct pq ev hak hrk.2 hct.2 hpq.2
       · rcases hr with ⟨w, hw, hmem⟩
@@ -618,7 +618,7 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
         rcases hmem with rfl | rfl | rfl <;> assumption
     · omega
   · intro y hy
-    simp only [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hy
+    simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hy
     exact ⟨DY.Bytes.AttackerKnows.prove_from_base y tr hy, hbase y hy⟩
 local instance termRandAt_compat (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (T : ExecTrace) : Comparse.BytesCompatiblePred (TermRandAt i S g T) where
@@ -642,13 +642,13 @@ abbrev CEvEntry := DY.ProtocolEvent.ExecEntryT ComposedEvent
   TermRandAt i S g T st.spqr ∧ ∀ c ∈ st.recv, TermRandAt i S g T c.ratchetKey ∧ TermRandAt i S g T c.chainKey
 theorem termRandAt_serialize_tr (ls : PersistentLocalState.LocalState TRState)
     (hst : StateRandAt i S g T ls.state) : TermRandAt i S g T (Comparse.serialize ls) := by
-  rw [Symbolic.DYBridge.DY.Comparse.serialize_eq_1, ← Comparse.ExtensibleMessageFormat.wf_eq _ (TermRandAt i S g T) ls]
+  rw [DY.Comparse.serialize_eq_1, ← Comparse.ExtensibleMessageFormat.wf_eq _ (TermRandAt i S g T) ls]
   obtain ⟨hmy, hpeer, hrk, hdhs, hcks, hsid, hspqr, hrecv⟩ := hst
   simp [Comparse.ParseableSerializeable.mf, Comparse.ParseableSerializeableNE.mf]
   exact ⟨hmy, hpeer, hrk, hdhs, hcks, hsid, hspqr, hrecv⟩
 theorem termRandAt_serialize_pq (ls : PersistentLocalState.LocalState PQXDHState)
     (hsk : TermRandAt i S g T ls.state.sk) : TermRandAt i S g T (Comparse.serialize ls) := by
-  rw [Symbolic.DYBridge.DY.Comparse.serialize_eq_1, ← Comparse.ExtensibleMessageFormat.wf_eq _ (TermRandAt i S g T) ls]
+  rw [DY.Comparse.serialize_eq_1, ← Comparse.ExtensibleMessageFormat.wf_eq _ (TermRandAt i S g T) ls]
   simp [Comparse.ParseableSerializeable.mf]; exact hsk
 @[expose] def EventRandAt (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (T : ExecTrace) : TREvent → Prop
   | .SkippedKeyStored _ pk _ seed _ _ => TermRandAt i S g T seed ∧ TermRandAt i S g T pk
@@ -669,8 +669,8 @@ theorem termRandAt_serialize_pq (ls : PersistentLocalState.LocalState PQXDHState
 @[expose] def TraceEntriesRand (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (T tr : ExecTrace) : Prop :=
   (∀ b, tr.BaseAttackerKnows b → TermRandAt i S g T b) ∧ (∀ j (hj : j < tr.length), EntryRandAt i S g T (tr.at j hj))
 theorem traceEntriesRand_nil : TraceEntriesRand i S g T (DY.Trace.nil : ExecTrace) :=
-  ⟨fun _ h => by rw [Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_1] at h; exact h.elim,
-   fun _ hj => by simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at hj⟩
+  ⟨fun _ h => by rw [DY.Trace.BaseAttackerKnows_eq_1] at h; exact h.elim,
+   fun _ hj => by simp [DY.Trace.length_eq_1] at hj⟩
 theorem traceEntriesRand_knows {tr : ExecTrace} (htr : TraceEntriesRand i S g T tr) {b : DY.Bytes} (hkn : b.AttackerKnows tr) : TermRandAt i S g T b :=
   attackerKnows_termRandAt htr.1 hkn
 private theorem traceEntriesRand_append {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] {e : E}
@@ -678,8 +678,8 @@ private theorem traceEntriesRand_append {tr : ExecTrace} {E : Type} [ExecTraceTy
     (hent : EntryRandAt i S g T (TraceEntryHas.inj e)) (htr : TraceEntriesRand i S g T tr) : TraceEntriesRand i S g T (tr.append e) := by
   refine ⟨hbase, fun j hj => ?_⟩; by_cases hlt : j < tr.length
   · rw [← DY.Trace.at_le tr (tr.append e) j hlt (DY.Trace.append_le tr e)]; exact htr.2 j hlt
-  · have heq : j = tr.length := by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj; omega
-    subst heq; simpa [Symbolic.DYBridge.DY.Trace.append_eq_1, DY.Trace.snoc, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.nil_length_not_lt, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] using hent
+  · have heq : j = tr.length := by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj; omega
+    subst heq; simpa [DY.Trace.append_eq_1, DY.Trace.snoc, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, DY.Trace.length_eq_1, DY.Trace.length_eq_2] using hent
 
 theorem traceEntriesRand_at?_net {tr : ExecTrace} (htr : TraceEntriesRand i S g T tr)
     {j : Nat} {e : Network.ExecEntryT} (h : (tr.at? j : Option Network.ExecEntryT) = some e) : TermRandAt i S g T e.msg := by
@@ -746,23 +746,23 @@ theorem TRand.requireTracePredicate (p : ExecTrace → Bool) :
 theorem TRand.traceLength : TRand (i := i) (S := S) (g := g) (T := T) (fun _ => True) DY.Libsignal.TripleRatchet.traceLength := by
   intro tr _ htr; unfold DY.Libsignal.TripleRatchet.traceLength; erw [Traceful.run_mk]; exact ⟨htr, fun _ _ => trivial⟩
 private theorem TRand.getEntry_net (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (fun e : Network.ExecEntryT => TermRandAt i S g T e.msg) (DY.getEntry j) := by
-  intro tr _ htr; rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_net htr he⟩
+  intro tr _ htr; rw [DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_net htr he⟩
 private theorem TRand.getEntry_st (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (fun e : StEntry => StateRandAt i S g T e.st.state) (DY.getEntry j) := by
-  intro tr _ htr; rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_st htr he⟩
+  intro tr _ htr; rw [DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_st htr he⟩
 theorem TRand.getEntry_tr (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (fun e : TREntry => EventRandAt i S g T e.ev) (DY.getEntry j) := by
-  intro tr _ htr; rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_tr htr he⟩
+  intro tr _ htr; rw [DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_tr htr he⟩
 private theorem TRand.getEntry_pqst (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (fun e : PQStEntry => TermRandAt i S g T e.st.state.sk) (DY.getEntry j) := by
-  intro tr _ htr; rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_pqst htr he⟩
+  intro tr _ htr; rw [DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_pqst htr he⟩
 private theorem TRand.getEntry_pqev (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (fun e : PQEvEntry => PQEventRandAt i S g T e.ev) (DY.getEntry j) := by
-  intro tr _ htr; rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_pqev htr he⟩
+  intro tr _ htr; rw [DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨htr, fun _ he => traceEntriesRand_at?_pqev htr he⟩
 theorem TRand.receiveMessage (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (TermRandAt i S g T) (Network.receiveMessage j) := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  rw [DY.Network.receiveMessage_eq_1]
   exact TRand.bind (TRand.getEntry_net j) fun _ he => TRand.pure he
 theorem TRand.getLocalState (p : Participant) (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (StateRandAt i S g T) (PersistentLocalState.getLocalState p j) := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  rw [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact TRand.bind (TRand.bind (TRand.getEntry_st j) fun _ he => TRand.pure (Q := fun ls : PersistentLocalState.LocalState TRState => StateRandAt i S g T ls.state) he) fun _ hst => TRand.bind (TRand.guardP _) fun _ _ => TRand.pure hst
 private theorem TRand.getPQLocalState (p : Participant) (j : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (fun s : PQXDHState => TermRandAt i S g T s.sk) (PersistentLocalState.getLocalState p j) := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  rw [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact TRand.bind (TRand.bind (TRand.getEntry_pqst j) fun _ he => TRand.pure (Q := fun ls : PersistentLocalState.LocalState PQXDHState => TermRandAt i S g T ls.state.sk) he) fun _ hst => TRand.bind (TRand.guardP _) fun _ _ => TRand.pure hst
 theorem TRand.getKey (p : Participant) (stateIdx : Nat) (kind : KeyKind) : TRand (i := i) (S := S) (g := g) (T := T) (TermRandAt i S g T) (DY.Libsignal.PQXDH.getKey p stateIdx kind) :=
   TRand.bind (TRand.getPQLocalState p stateIdx) fun _ hst => TRand.bind (TRand.guardP _) fun _ _ => TRand.pure hst
@@ -774,107 +774,107 @@ theorem TRand.lookupIdentity (p : Participant) (regIdx : Nat) :
   | _ => exact TRand.failure
 private theorem proj_inj {E : Type} [ExecTraceTypes.Has E] (e : E) : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E) = some e := by rw [TraceEntryHas.inj_proj_eq]
 private theorem randAt_append_self (tr : ExecTrace) (n : Nat) : RandAt (tr.append (DY.Random.ExecEntryT.mk n)) tr.length n := by
-  have hlt : tr.length < (tr.append (DY.Random.ExecEntryT.mk n)).length := by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+  have hlt : tr.length < (tr.append (DY.Random.ExecEntryT.mk n)).length := by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   unfold RandAt; simp only [DY.Trace.at?, hlt, ↓reduceDIte]
-  simpa [Symbolic.DYBridge.DY.Trace.append_eq_1, DY.Trace.snoc, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.nil_length_not_lt, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] using proj_inj (DY.Random.ExecEntryT.mk n)
+  simpa [DY.Trace.append_eq_1, DY.Trace.snoc, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, DY.Trace.length_eq_1, DY.Trace.length_eq_2] using proj_inj (DY.Random.ExecEntryT.mk n)
 theorem TRand.genRand (n : Nat) : TRand (i := i) (S := S) (g := g) (T := T) (TermRandAt i S g T) (DY.Random.genRand n) := by
   intro tr hle htr
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk] at hle ⊢
+  rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk] at hle ⊢
   dsimp only at hle ⊢; rw [Traceful.run_pure] at hle ⊢
   have hrnd : RandAt T tr.length n := RandAt.mono hle (randAt_append_self tr n)
   refine ⟨traceEntriesRand_append (fun b hb => ?_)
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr, ?_⟩
-  · rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2] at hb
+  · rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2] at hb
     rcases hb with h0 | hb'
-    · have h1 := (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    · have h1 := (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         DY.Libsignal.Composed.baseAttackerKnowledge.internal tr (TraceEntryHas.inj (DY.Random.ExecEntryT.mk n) : ExecTrace.Entry) b).trans
-        (Symbolic.DYBridge.DY.Random.baseAttackerKnowledge_attackerKnows tr (DY.Random.ExecEntryT.mk n) b)
+        (DY.Random.baseAttackerKnowledge_attackerKnows tr (DY.Random.ExecEntryT.mk n) b)
       exact False.elim (Eq.mp h1 h0)
     · exact htr.1 b hb'
   · intro a ha; injection ha with ha; subst ha; exact termRandAt_rand i S g hrnd
 theorem TRand.sendMessage {msg : DY.Bytes} (hm : TermRandAt i S g T msg) : TRand (i := i) (S := S) (g := g) (T := T) (fun _ => True) (Network.sendMessage msg) := by
   intro tr _ htr
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   refine ⟨traceEntriesRand_append (fun b hb => ?_)
     ⟨(fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hm), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr, fun _ _ => trivial⟩
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2] at hb
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2] at hb
   rcases hb with h0 | hb'
-  · have h1 := (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+  · have h1 := (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr (TraceEntryHas.inj (Network.ExecEntryT.mk msg) : ExecTrace.Entry) b).trans
-      (Symbolic.DYBridge.DY.Network.baseAttackerKnowledge_attackerKnows tr (Network.ExecEntryT.mk msg) b)
+      (DY.Network.baseAttackerKnowledge_attackerKnows tr (Network.ExecEntryT.mk msg) b)
     exact (Eq.mp h1 h0) ▸ hm
   · exact htr.1 b hb'
 theorem TRand.storeLocalState (p : Participant) {st : TRState} (hst : StateRandAt i S g T st) : TRand (i := i) (S := S) (g := g) (T := T) (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   intro tr _ htr
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   refine ⟨traceEntriesRand_append (fun b hb => ?_)
     ⟨(fun _ h => by cases h), (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hst), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr, fun _ _ => trivial⟩
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2] at hb
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2] at hb
   rcases hb with h0 | hb'
   · let e : ExecTrace.Entry := TraceEntryHas.inj (⟨⟨p, st⟩⟩ : StEntry)
-    have h1 := (((Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    have h1 := (((DY.SubBaseAttackerKnowledge.combine_attackerKnows
         DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.CompromisableState.baseAttackerKnowledge.internal TRState) tr e.entry b)).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.State.baseAttackerKnowledge.internal TRState) tr e.entry.entry b)).trans
-      (Symbolic.DYBridge.DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows (PersistentLocalState.LocalState TRState) tr ⟨⟨p, st⟩⟩ b)
+      (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows (PersistentLocalState.LocalState TRState) tr ⟨⟨p, st⟩⟩ b)
     exact False.elim (Eq.mp h1 h0)
   · exact htr.1 b hb'
 theorem TRand.storePQLocalState (p : Participant) {st : PQXDHState} (hsk : TermRandAt i S g T st.sk) : TRand (i := i) (S := S) (g := g) (T := T) (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   intro tr _ htr
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   refine ⟨traceEntriesRand_append (fun b hb => ?_)
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hsk), (fun _ h => by cases h)⟩ htr, fun _ _ => trivial⟩
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2] at hb
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2] at hb
   rcases hb with h0 | hb'
   · let e : ExecTrace.Entry := TraceEntryHas.inj (⟨⟨p, st⟩⟩ : PQStEntry)
-    have h1 := (((Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    have h1 := (((DY.SubBaseAttackerKnowledge.combine_attackerKnows
         DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.CompromisableState.baseAttackerKnowledge.internal PQXDHState) tr e.entry b)).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.State.baseAttackerKnowledge.internal PQXDHState) tr e.entry.entry b)).trans
-      (Symbolic.DYBridge.DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows (PersistentLocalState.LocalState PQXDHState) tr ⟨⟨p, st⟩⟩ b)
+      (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows (PersistentLocalState.LocalState PQXDHState) tr ⟨⟨p, st⟩⟩ b)
     exact False.elim (Eq.mp h1 h0)
   · exact htr.1 b hb'
 theorem TRand.logEvent {ev : TREvent} (hev : EventRandAt i S g T ev) : TRand (i := i) (S := S) (g := g) (T := T) (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr _ htr
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   refine ⟨traceEntriesRand_append (fun b hb => ?_)
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hev), (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr, fun _ _ => trivial⟩
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2] at hb
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2] at hb
   rcases hb with h0 | hb'
-  · have h1 := (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+  · have h1 := (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr (TraceEntryHas.inj (⟨ev⟩ : TREntry) : ExecTrace.Entry) b).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr ⟨ev⟩ b)
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr ⟨ev⟩ b)
     exact False.elim (Eq.mp h1 h0)
   · exact htr.1 b hb'
 theorem TRand.logPQEvent {ev : PQXDHEvent} (hev : PQEventRandAt i S g T ev) : TRand (i := i) (S := S) (g := g) (T := T) (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr _ htr
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   refine ⟨traceEntriesRand_append (fun b hb => ?_)
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hev)⟩ htr, fun _ _ => trivial⟩
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2] at hb
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2] at hb
   rcases hb with h0 | hb'
-  · have h1 := (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+  · have h1 := (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr (TraceEntryHas.inj (⟨ev⟩ : PQEvEntry) : ExecTrace.Entry) b).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr ⟨ev⟩ b)
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr ⟨ev⟩ b)
     exact False.elim (Eq.mp h1 h0)
   · exact htr.1 b hb'
 theorem TRand.logCEvent (ev : ComposedEvent) : TRand (i := i) (S := S) (g := g) (T := T) (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr _ htr
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   refine ⟨traceEntriesRand_append (fun b hb => ?_)
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr, fun _ _ => trivial⟩
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2] at hb
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2] at hb
   rcases hb with h0 | hb'
-  · have h1 := (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+  · have h1 := (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr (TraceEntryHas.inj (⟨ev⟩ : CEvEntry) : ExecTrace.Entry) b).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr ⟨ev⟩ b)
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr ⟨ev⟩ b)
     exact False.elim (Eq.mp h1 h0)
   · exact htr.1 b hb'
 

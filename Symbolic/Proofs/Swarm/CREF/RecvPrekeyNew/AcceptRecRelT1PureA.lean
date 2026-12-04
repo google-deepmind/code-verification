@@ -27,16 +27,16 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.DecCryptoAPure
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepRatchetDHaPure
 import Symbolic.Proofs.Swarm.CREF.ModelMono
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SessionPrimsPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.SR.SendSpecWPure
 
@@ -384,15 +384,15 @@ private theorem rpkT1_mem_newIndices_lt {tr₀ tr₁ : ExecTrace} {i : Nat}
 private theorem rpkT1_newIndices_append_singleton {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E) : newIndices tr (tr.append e) = [tr.length] := by
   unfold newIndices
-  have hlen : (tr.append e).length - tr.length = 1 := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  have hlen : (tr.append e).length - tr.length = 1 := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rw [hlen]; rfl
 
 private theorem rpkT1_at?_append_self_proj {E1 E2 : Type}
     [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1) :
     ((tr.append e).at? tr.length : Option E2) =
       (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) := by
-  have hlt : tr.length < (tr.snoc (DY.TraceEntryHas.inj e)).length := by simp [Symbolic.DYBridge.DY.Trace.length_eq_2]
-  simp only [DY.Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, hlt, ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+  have hlt : tr.length < (tr.snoc (DY.TraceEntryHas.inj e)).length := by simp [DY.Trace.length_eq_2]
+  simp only [DY.Trace.at?, DY.Trace.append_eq_1, hlt, ↓reduceDIte, DY.Trace.at_eq_2]
 
 theorem rpkT1_newRandoms_trans {tr₀ tr₁ tr₂ : ExecTrace} (h01 : tr₀ ≤ tr₁)
     (h12 : tr₁ ≤ tr₂) :

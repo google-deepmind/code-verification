@@ -40,7 +40,8 @@ open CryptoGames.LibsignalSession (Crypto PublicKey GhostState)
 open CryptoVerification.LibsignalSession (GRedBounded)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E (Bytes BHDRCtlQuery BHE2EDrvState BHE2ESmResp BHTargetResp
-  bhTargetQenc bhTargetRdec BhShallowRed bhDrvKiQueryOk bhNoOpkRespPromoted bhE2EMirror bhE2EGuard
+  bhTargetQenc bhTargetRdec BhShallowRed bhDrvKiQueryOk bhNoOpkRespPromoted bhKiRefusedByInstMeta
+  bhE2EMirror bhE2EGuard
   bhE2EDrvWon bhE2EStepLocalSm bhE2EFinishStartSpk bhTargetGameSpec bhClassifyTarget
   bhClassifyTargetOnly keyIndReductionBudget bhKindHandleWith bhKindRedWith
   pqxdhKeyIndExpForHandshake)
@@ -50,11 +51,13 @@ open CryptoVerification.E2E.KeyInd1RealRedsAux (wqb_ite wqb0_ite wqb0_caseOpt
 open CryptoVerification.E2E.Costed (E2EUnifBase E2EKeyIndTag e2eSig BV256 FinT sidT sidV
   keyIndQT keyIndQenc keyIndQdec keyIndRT keyIndRenc smQT smQenc e2eOps e2eKeyIndTargetIface
   gRedBounded_of_bounds)
-open Computational.Proofs.E2E.Dsl.TablesHonest (keyIndQdec_keyIndQenc sidOfV_sidV)
+open Computational.Proofs.E2E.Dsl.TablesHonest (keyIndQdec_keyIndQenc keyIndRdec_keyIndRenc
+  sidOfV_sidV)
 open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (stepAIface)
 open Computational.Proofs.E2E.Dsl.M3Interfaces (e2eDrvStateTy e2eDrvStateEnc drvBitE eval_drvBitE
   cost_drvBitE size_drvBitE packSmRespEnc e2eGameQT e2eGameRT mkTestSessionE mkRevealSpkSkE
-  eval_mkTestSessionE eval_mkRevealSpkSkE size_mkTestSessionE size_mkRevealSpkSkE DrvMirrorBounded
+  krIsDrKeyRespE eval_mkTestSessionE eval_mkRevealSpkSkE eval_krIsDrKeyRespE
+  cost_krIsDrKeyRespE size_krIsDrKeyRespE size_mkTestSessionE size_mkRevealSpkSkE DrvMirrorBounded
   DrvMetaAligned DrvSessionsBounded drvMetaAligned_empty drvMetaAligned_mirror
   drvMetaAligned_finishStartSpk bhE2EStepLocalSm_preserves M3SubprogramsIface
   M3SubprogramsSizeIface)
@@ -94,18 +97,20 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
       (.ret (.pair .none (.fst .v0)))
       (.bind
         (.query E2EKeyIndTag.keyInd (mkTestSessionE (.snd .v1)))
-        (.bind
-          (.query E2EKeyIndTag.keyInd (mkRevealSpkSkE .v1))
+        (.ite (krIsDrKeyRespE .v0)
           (.bind
-            (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
-            (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
-              qStart b.q_total b.q_total b.q_total b.q_total
-              (.some (drvBitE (.fst .v4)))
-              (.fst .v4)
-              (.snd .v4)
-              .v2
-              .v1
-              .v0)))))
+            (.query E2EKeyIndTag.keyInd (mkRevealSpkSkE .v1))
+            (.bind
+              (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
+              (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
+                qStart b.q_total b.q_total b.q_total b.q_total
+                (.some (drvBitE (.fst .v4)))
+                (.fst .v4)
+                (.snd .v4)
+                .v2
+                .v1
+                .v0)))
+          (.ret (.pair .none (.fst .v2))))))
 
 @[expose] def kindHandleHonest (subs : M3SubprogramsIface ℓ S P C K decT encT)
     (b : SignalPqxdh.QueryBudget) (qStart qDR qep : ℕ) :
@@ -165,7 +170,7 @@ theorem kindStartStepC_queries (subs : M3SubprogramsIface ℓ S P C K decT encT)
       Ty.prod (e2eDrvStateTy S ℓ) (sidT S) :: Γ)
     (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0 (fun _ => 1)
   simp only [kindStartStepC, Comp.queries, Nat.zero_add]
-  exact congrArg (fun x => max 0 (1 + (1 + x))) hfin
+  exact congrArg (fun x => max 0 (1 + max (1 + x) 0)) hfin
 
 theorem kindHandleHonest_queries_le (subs : M3SubprogramsIface ℓ S P C K decT encT)
     (b : SignalPqxdh.QueryBudget) (qStart qDR qep : ℕ) :
@@ -225,12 +230,13 @@ theorem kindStartStepC_cost (subs : M3SubprogramsIface ℓ S P C K decT encT)
     simp [mkTestSessionE, Expr.cost, Expr.v1]
   have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) .v1).cost = 14 := by
     simp [mkRevealSpkSkE, Expr.cost, Expr.v1]
+  have hkr := cost_krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) .v0
   have hbit := cost_drvBitE (O := e2eOps ℓ P C K decT encT) (Γ := Γ5) (.fst .v4)
   have hfin := subs.startExt.finishStartSpkC_cost (e2eKeyIndTargetIface S ℓ)
     qStart b.q_total b.q_total b.q_total b.q_total (Γ := Γ5)
     (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
   dsimp only [kindStartStepC, Comp.cost, E2EUnifBase.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hbit hfin ⊢
+    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hkr hbit hfin ⊢
   omega
 
 theorem kindHandleHonest_cost_le (subs : M3SubprogramsIface ℓ S P C K decT encT)
@@ -302,7 +308,7 @@ theorem kindStartStepC_size_le {subs : M3SubprogramsIface ℓ S P C K decT encT}
     (kindStartStepC subs b qStart σE sidE).size ≤
       σE.size + sidE.size +
         sz.prepStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total +
-        sz.finishStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total + 90 := by
+        sz.finishStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total + 110 := by
   let Γ1 := Ty.prod (e2eDrvStateTy S ℓ) (sidT S) :: Γ
   let Γ2 := Ty.prod (FinT S.N_id) (FinT S.N_recv) :: Γ1
   let Γ3 := keyIndRT :: Γ2
@@ -312,12 +318,13 @@ theorem kindStartStepC_size_le {subs : M3SubprogramsIface ℓ S P C K decT encT}
     (Γ := Γ1) (.fst .v0) (.snd .v0)
   have hts := size_mkTestSessionE (O := e2eOps ℓ P C K decT encT) (Γ := Γ2) (.snd .v1)
   have hrv := size_mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) .v1
+  have hkr := size_krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) .v0
   have hbit := size_drvBitE (O := e2eOps ℓ P C K decT encT) (Γ := Γ5) (.fst .v4)
   have hfin := sz.finishStartSpkC_size (e2eKeyIndTargetIface S ℓ)
     qStart b.q_total b.q_total b.q_total b.q_total (Γ := Γ5)
     (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
   dsimp only [kindStartStepC, Comp.size,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hbit hfin ⊢
+    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hts hrv hkr hbit hfin ⊢
   omega
 
 theorem kindHandleHonest_size_le {subs : M3SubprogramsIface ℓ S P C K decT encT}
@@ -527,7 +534,8 @@ private theorem isQueryBoundP_kindHandleHonest_subpred
         Computational.Proofs.E2E.Dsl.M4ReductionsIface.bhCtlUnStart,
         Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, sidOfV_sidV, keyIndQdec_keyIndQenc]
         using hTest sid
-    · refine wqb0_bind P_ki (wqb0_query P_ki ?_) (fun kr2V => ?_)
+    · refine wqb0_ite P_ki ?_ (wqb0_ret P_ki)
+      refine wqb0_bind P_ki (wqb0_query P_ki ?_) (fun kr2V => ?_)
       · simpa [e2eKeyIndTargetIface, eval_mkRevealSpkSkE,
           Expr.eval, Expr.v1, Env.get, keyIndQdec_keyIndQenc] using hRev uj.1 uj.2
       · refine wqb0_bind P_ki
@@ -919,11 +927,14 @@ theorem kindStartStepC_eval_eq (subs : M3SubprogramsIface ℓ S P C K decT encT)
       | some (u, j) =>
         query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.testSession sid)) >>=
           fun kr1 =>
-        query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.revealSpkSk u j)) >>=
-          fun kr2 =>
-        (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
-          let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid kr1 kr2 ac
-          pure (fin.1, e2eDrvStateEnc fin.2) := by
+        match kr1 with
+        | .drKeyResp dk =>
+          query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.revealSpkSk u j)) >>=
+            fun kr2 =>
+          (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
+            let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid (.drKeyResp dk) kr2 ac
+            pure (fin.1, e2eDrvStateEnc fin.2)
+        | _ => pure (none, e2eDrvStateEnc σ) := by
   let Γ1 := Ty.prod (e2eDrvStateTy S ℓ) (sidT S) :: Γ
   let ρ1 : Env Γ1 := Env.cons (t := Ty.prod (e2eDrvStateTy S ℓ) (sidT S))
     ((σE.pair sidE).eval ρ) ρ
@@ -953,41 +964,54 @@ theorem kindStartStepC_eval_eq (subs : M3SubprogramsIface ℓ S P C K decT encT)
     refine bind_congr fun kr1 => ?_
     let Γ3 := keyIndRT :: Γ2
     let ρ3 : Env Γ3 := Env.cons (t := keyIndRT) (keyIndRenc kr1) ρ2
-    have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 =
-        keyIndQenc (.revealSpkSk u j) := by
-      rw [eval_mkRevealSpkSkE]; rfl
-    rw [hrv, keyIndQdec_keyIndQenc, bind_map_left]
-    refine bind_congr fun kr2 => ?_
-    change ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _) =
-      ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _)
-    refine bind_congr fun ac => ?_
-    let Γ4 := keyIndRT :: Γ3
-    let ρ4 : Env Γ4 := Env.cons (t := keyIndRT) (keyIndRenc kr2) ρ3
-    let Γ5 := BV256 :: Γ4
-    let ρ5 : Env Γ5 := Env.cons (t := BV256) ac ρ4
-    have hfin := subs.startExt.finishStartSpkC_eval (e2eKeyIndTargetIface S ℓ)
-      qStart b.q_total b.q_total b.q_total b.q_total b.q_total
-      (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
-      ρ5 σ sid kr1 kr2
-      (by dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)
-      (by dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hsid)
-      rfl rfl hMir le_rfl
-    have hbit : (Expr.some (O := e2eOps ℓ P C K decT encT) (drvBitE (.fst .v4))).eval ρ5 =
-        some σ.b := by
-      simp only [Expr.eval]
-      rw [eval_drvBitE (.fst .v4) ρ5
-        (by dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)]
-    have hfin' :
-        (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
-          qStart b.q_total b.q_total b.q_total b.q_total
-          (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0).eval ρ5 =
-        let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid kr1 kr2 ac
-        pure (fin.1, e2eDrvStateEnc fin.2) := by
-      rw [hfin]
-      dsimp only [ρ5, Expr.eval, Expr.v0, Env.get] at hbit ⊢
-      rw [hbit]
-      rfl
-    exact hfin'
+    have hkr_eval :
+        (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) .v0).eval ρ3 =
+          match kr1 with | .drKeyResp _ => true | _ => false := by
+      rw [eval_krIsDrKeyRespE]
+      simp only [ρ3, Expr.eval, Expr.v0, Env.get, keyIndRdec_keyIndRenc]
+      cases kr1 <;> rfl
+    change (if (krIsDrKeyRespE .v0).eval ρ3 = true then _ else _) = _
+    rw [hkr_eval]
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [↓reduceIte]
+      have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 =
+          keyIndQenc (.revealSpkSk u j) := by
+        rw [eval_mkRevealSpkSkE]; rfl
+      rw [hrv, keyIndQdec_keyIndQenc, bind_map_left]
+      refine bind_congr fun kr2 => ?_
+      change ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _) =
+        ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _)
+      refine bind_congr fun ac => ?_
+      let Γ4 := keyIndRT :: Γ3
+      let ρ4 : Env Γ4 := Env.cons (t := keyIndRT) (keyIndRenc kr2) ρ3
+      let Γ5 := BV256 :: Γ4
+      let ρ5 : Env Γ5 := Env.cons (t := BV256) ac ρ4
+      have hfin := subs.startExt.finishStartSpkC_eval (e2eKeyIndTargetIface S ℓ)
+        qStart b.q_total b.q_total b.q_total b.q_total b.q_total
+        (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
+        ρ5 σ sid (.drKeyResp dk) kr2
+        (by dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)
+        (by dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hsid)
+        rfl rfl hMir le_rfl
+      have hbit : (Expr.some (O := e2eOps ℓ P C K decT encT) (drvBitE (.fst .v4))).eval ρ5 =
+          some σ.b := by
+        simp only [Expr.eval]
+        rw [eval_drvBitE (.fst .v4) ρ5
+          (by dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)]
+      have hfin' :
+          (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
+            qStart b.q_total b.q_total b.q_total b.q_total
+            (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0).eval ρ5 =
+          let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid (.drKeyResp dk) kr2 ac
+          pure (fin.1, e2eDrvStateEnc fin.2) := by
+        rw [hfin]
+        dsimp only [ρ5, Expr.eval, Expr.v0, Env.get] at hbit ⊢
+        rw [hbit]
+        rfl
+      exact hfin'
+    | _ =>
+      simp [Expr.eval, Expr.v2, hσ]
 
 private abbrev bhKindImplWith (P : SignalPqxdh.Primitives)
     (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
@@ -1002,7 +1026,7 @@ private theorem bhKindHandleWith_eval_ki
     (qep : ℕ) (σ : BHE2EDrvState S ℓ) (kq : SignalPqxdh.KeyIndQuery S) :
     bhKindHandleWith P ki C K qep decT encT σ (bhTargetQenc (.inl (.inl kq))) =
       if (bhDrvKiQueryOk P σ.toModelDriverBase kq &&
-          !(match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false)) = true then
+          !bhKiRefusedByInstMeta σ.instMeta kq) = true then
         query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr kq) >>= fun kr =>
           pure ((.inl (.inl kr) : BHTargetResp ℓ), bhE2EMirror σ kq kr)
       else
@@ -1018,12 +1042,15 @@ private theorem bhKindHandleWith_eval_ctl
       | some uj =>
         query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.testSession sid)) >>=
           fun kr1 =>
-        query (spec := unifSpec + SignalPqxdh.keyIndSpec S)
-            (.inr (.revealSpkSk uj.1 uj.2)) >>=
-          fun kr2 =>
-        (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
-          let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid kr1 kr2 ac
-          pure ((.inl (.inr fin.1) : BHTargetResp ℓ), fin.2) := by
+        match kr1 with
+        | .drKeyResp dk =>
+          query (spec := unifSpec + SignalPqxdh.keyIndSpec S)
+              (.inr (.revealSpkSk uj.1 uj.2)) >>=
+            fun kr2 =>
+          (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
+            let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid (.drKeyResp dk) kr2 ac
+            pure ((.inl (.inr fin.1) : BHTargetResp ℓ), fin.2)
+        | _ => pure ((.inl (.inr none) : BHTargetResp ℓ), σ) := by
   dsimp [bhKindHandleWith, bhTargetQenc]
   cases (bhE2EGuard σ sid).map (fun (_, _, uj) => uj) with
   | none => rfl
@@ -1206,9 +1233,7 @@ private theorem kindRedHonest_simulateQ_eq_and_inv
               rfl
           dsimp only [ρ_ki] at hBr ⊢
           clear ρ_ki
-          cases kq
-          case corruptIK u => exact hBr (bhNoOpkRespPromoted σ.instMeta u)
-          all_goals exact hBr false
+          exact hBr (bhKiRefusedByInstMeta σ.instMeta kq)
         have hHandleInv :
             ∀ rs ∈ support (bhKindHandleWith P ki C K qep decT encT σ
                 (bhTargetQenc (.inl (.inl kq)))),
@@ -1246,10 +1271,7 @@ private theorem kindRedHonest_simulateQ_eq_and_inv
                   mirror := hInv.mirror.mirror kq kr
                   metaAligned := drvMetaAligned_mirror hInv.metaAligned kq kr
                   sessions := hInv.sessions.mirror kq kr }
-          revert hrs
-          cases kq
-          case corruptIK u => exact hBrInv (bhNoOpkRespPromoted σ.instMeta u)
-          all_goals exact hBrInv false
+          exact hBrInv (bhKiRefusedByInstMeta σ.instMeta kq) hrs
         rw [hHandleEq]
         simp only [bind_map_left, bind_assoc, pure_bind]
         refine ⟨bind_congr_of_forall_mem_support _ fun rs hrs => ?_, fun p hp => ?_⟩
@@ -1299,9 +1321,15 @@ private theorem kindRedHonest_simulateQ_eq_and_inv
             simp [e2eGameRespEnc]
           | some uj =>
             rcases uj with ⟨u, j⟩
-            simp only [bind_assoc, pure_bind, map_bind, map_pure]
-            refine bind_congr fun kr1 => bind_congr fun kr2 => bind_congr fun ac => ?_
-            rfl
+            simp only [bind_assoc, map_bind]
+            refine bind_congr fun kr1 => ?_
+            cases kr1 with
+            | drKeyResp dk =>
+              simp only [bind_assoc, pure_bind, map_bind, map_pure]
+              refine bind_congr fun kr2 => bind_congr fun ac => ?_
+              rfl
+            | _ =>
+              simp [e2eGameRespEnc]
         have hHandleInv :
             ∀ rs ∈ support (bhKindHandleWith P ki C K qep decT encT σ
                 (bhTargetQenc (.inl (.inr (.startDR sid))))),
@@ -1322,18 +1350,32 @@ private theorem kindRedHonest_simulateQ_eq_and_inv
                 sessions := hInv.sessions }
           | some uj =>
             rcases uj with ⟨u, j⟩
-            simp only [hG, mem_support_bind_iff,
-              support_pure, Set.mem_singleton_iff] at hrs
-            rcases hrs with ⟨kr1, -, kr2, -, ac, -, rfl⟩
-            exact
-              { ki_le := hInv.ki_le
-                start_le := by omega
-                dr_le := hInv.dr_le
-                mirror := DrvMirrorBounded.finishStartSpk C K (some σ.b) hInv.mirror sid kr1 kr2 ac
-                metaAligned := drvMetaAligned_finishStartSpk C K (some σ.b) hInv.metaAligned
-                  sid kr1 kr2 ac
-                sessions := DrvSessionsBounded.finishStartSpk C K (some σ.b) hInv.sessions
-                  sid kr1 kr2 ac }
+            simp only [hG, mem_support_bind_iff] at hrs
+            rcases hrs with ⟨kr1, -, hrs⟩
+            cases kr1 with
+            | drKeyResp dk =>
+              simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hrs
+              rcases hrs with ⟨kr2, -, ac, -, rfl⟩
+              exact
+                { ki_le := hInv.ki_le
+                  start_le := by omega
+                  dr_le := hInv.dr_le
+                  mirror := DrvMirrorBounded.finishStartSpk C K (some σ.b) hInv.mirror sid (.drKeyResp dk) kr2 ac
+                  metaAligned := drvMetaAligned_finishStartSpk C K (some σ.b) hInv.metaAligned
+                    sid (.drKeyResp dk) kr2 ac
+                  sessions := DrvSessionsBounded.finishStartSpk C K (some σ.b) hInv.sessions
+                    sid (.drKeyResp dk) kr2 ac }
+            | _ =>
+              simp only [support_pure, Set.mem_singleton_iff] at hrs
+              subst hrs
+              exact
+                { ki_le := hInv.ki_le
+                  start_le := by omega
+                  dr_le := hInv.dr_le
+                  mirror := hInv.mirror.mono (le_refl _) (le_refl _) (le_refl _) (le_refl _)
+                    (le_refl _) (Nat.le_succ _)
+                  metaAligned := hInv.metaAligned
+                  sessions := hInv.sessions }
         rw [hHandleEq]
         simp only [bind_map_left, bind_assoc, pure_bind]
         refine ⟨bind_congr_of_forall_mem_support _ fun rs hrs => ?_, fun p hp => ?_⟩

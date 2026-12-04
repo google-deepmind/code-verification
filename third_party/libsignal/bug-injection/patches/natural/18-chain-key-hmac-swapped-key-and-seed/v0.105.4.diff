@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs
+index 4950715..c3d8271 100644
+--- a/rust/protocol/src/ratchet/keys.rs
++++ b/rust/protocol/src/ratchet/keys.rs
+@@ -178,7 +178,7 @@ impl ChainKey {
+ 
+     fn calculate_base_material(&self, seed: [u8; 1]) -> [u8; 32] {
+         let _trace = libsignal_debug::trace_block!("keys::calculate_base_material");
+-        crypto::hmac_sha256(&self.key, &seed)
++        crypto::hmac_sha256(&seed, &self.key)
+     }
+ }
+ 

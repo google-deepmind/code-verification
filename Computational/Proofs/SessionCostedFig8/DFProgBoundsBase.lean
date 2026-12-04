@@ -17,6 +17,7 @@ import Computational.Proofs.GameHop.ReductionDsl.CostUB
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
 import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 
 /-!
 # Cost Bounds for Atomic `DeliverForge` Reductions
@@ -98,6 +99,8 @@ theorem compileSmDFAtomic_gRedBounded
   unfold Bundles.compileSmDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R smOpC smSampC smQueryC ?_ ?_ ?_ q).trans
       (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)
     · intro o; have := Computational.Proofs.ReductionDsl.Fig8Atomic.eqMExpr_cost ℓ Pt C Dh encPt encT lam
@@ -142,6 +145,8 @@ theorem compileCkaDFAtomic_gRedBounded (B0 : ℕ)
   unfold Bundles.compileCkaDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC ckaQueryC
       (ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ q).trans
       (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)
@@ -183,6 +188,8 @@ theorem compilePrngDFAtomic_gRedBounded (B0 : ℕ)
   unfold Bundles.compilePrngDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC prngQueryC
       (ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ q).trans
       (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)
@@ -224,6 +231,8 @@ theorem compileFsDFAtomic_gRedBounded (B0 : ℕ)
   unfold Bundles.compileFsDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC fsQueryC
       (ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ q).trans
       (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)

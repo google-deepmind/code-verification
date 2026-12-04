@@ -63,7 +63,7 @@ def patternedRwMem (baseLo baseHi : Nat) : Memory :=
     let n := a.toNat
     cond (Nat.ble baseLo n && Nat.ble n baseHi)
       (let mask := cond (Nat.ble n (baseLo + PAGE_SIZE - 1)) 0xa5#8 0x3c#8
-       some (some Perm.rw, (BitVec.ofNat 8 (n % 256)) ^^^ mask))
+       some (some (Perm.rw, {}), (BitVec.ofNat 8 (n % 256)) ^^^ mask))
       none⟩
 
 /-! ## `ppoll` (`SYS_PPOLL = 73`) -/
@@ -90,14 +90,11 @@ def checkPpollValidProbes : Bool :=
     |>.setFd 2#64 (some (stdioDesc .wronly))
   let fsFd1Closed := fsAllOpen.setFd 1#64 none
   let fsAllClosed : FsState := {}
-  let sBase : State := { pc := 0x1000#64, mem := mem0, fs := fsAllOpen }
+  let sBase : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsAllOpen } }
   let sOpen8   := callSyscall6 sBase SYS_PPOLL ufds 3#64 tsp 0#64 8#64 0#64
   let sOpen0   := callSyscall6 sBase SYS_PPOLL ufds 3#64 tsp 0#64 0#64 0#64
-  let sBundle  := Syscall.poll
-    ((((((sBase.writeReg64 .x8 SYS_PPOLL).writeReg64 .x0 ufds).writeReg64 .x1 3#64).writeReg64
-      .x2 tsp).writeReg64 .x3 0#64).writeReg64 .x4 8#64)
-  let sClosed1 := callSyscall6 { sBase with fs := fsFd1Closed } SYS_PPOLL ufds 3#64 tsp 0#64 8#64 0#64
-  let sClosed3 := callSyscall6 { sBase with fs := fsAllClosed } SYS_PPOLL ufds 3#64 tsp 0#64 8#64 0#64
+  let sClosed1 := callSyscall6 (sBase.setFs fsFd1Closed) SYS_PPOLL ufds 3#64 tsp 0#64 8#64 0#64
+  let sClosed3 := callSyscall6 (sBase.setFs fsAllClosed) SYS_PPOLL ufds 3#64 tsp 0#64 8#64 0#64
   let sZeroN   := callSyscall6 sBase SYS_PPOLL 0#64 0#64 tsp 0#64 8#64 0#64
   POLLNVAL == 0x0020#16 &&
   sOpen8.status == .Running && sOpen8.pc == 0x1004#64 && sOpen8.readReg64 .x0 == 0#64 &&
@@ -108,7 +105,6 @@ def checkPpollValidProbes : Bool :=
   sOpen0.mem.read16 (ufds + 6#64) == 0#16 &&
   sOpen0.mem.read16 (ufds + 14#64) == 0#16 &&
   sOpen0.mem.read16 (ufds + 22#64) == 0#16 &&
-  sBundle.status == .Running && sBundle.pc == 0x1004#64 && sBundle.readReg64 .x0 == 0#64 &&
   sClosed1.status == .Running && sClosed1.pc == 0x1004#64 && sClosed1.readReg64 .x0 == 1#64 &&
   sClosed1.mem.read16 (ufds + 6#64) == 0#16 &&
   sClosed1.mem.read16 (ufds + 14#64) == POLLNVAL &&
@@ -122,6 +118,30 @@ def checkPpollValidProbes : Bool :=
 theorem ppoll_valid_probes_ok : checkPpollValidProbes = true := by
   decide +kernel
 
+/-- Isolated `Syscall.poll` non-allocator bundle probe (kept separate from `callSyscall6` so its
+    constant closure stays strictly outside `Arm64.Trusted.Syscalls.Alloc`). -/
+def checkPpollBundleProbe : Bool :=
+  let ufds := 0x20000#64
+  let tsp  := 0x20040#64
+  let mem0 := memOfRegions
+    [{ start := ufds
+       perm := .rw
+       bytes := pollfdBytes 0#32 0#16 0x7fff#16 ++
+                pollfdBytes 1#32 0#16 0x7fff#16 ++
+                pollfdBytes 2#32 0#16 0x7fff#16 },
+     { start := tsp, perm := .rw, bytes := timespecBytes 0#64 0#64 }]
+  let fsAllOpen := (({} : FsState).setFd 0#64 (some (stdioDesc .rdonly)))
+    |>.setFd 1#64 (some (stdioDesc .wronly))
+    |>.setFd 2#64 (some (stdioDesc .wronly))
+  let sBase : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsAllOpen } }
+  let sBundle := Syscall.poll
+    ((((((sBase.writeReg64 .x8 SYS_PPOLL).writeReg64 .x0 ufds).writeReg64 .x1 3#64).writeReg64
+      .x2 tsp).writeReg64 .x3 0#64).writeReg64 .x4 8#64)
+  sBundle.status == .Running && sBundle.pc == 0x1004#64 && sBundle.readReg64 .x0 == 0#64
+
+theorem ppoll_bundle_probe_ok : checkPpollBundleProbe = true := by
+  decide +kernel
+
 /-- Negative errno and fail-closed `.Exception` checks for `ppoll`. -/
 def checkPpollErrorsAndTraps : Bool :=
   let ufds := 0x20000#64
@@ -132,7 +152,7 @@ def checkPpollErrorsAndTraps : Bool :=
   let mkState (fd : BitVec 32) (ev : BitVec 16) (uPerm : Perm)
       (sec nsec : BitVec 64) (fs : FsState := fsOpen) : State :=
     { pc := 0x1000#64
-      fs := fs
+      os := { fs := fs }
       mem := memOfRegions
         [{ start := ufds, perm := uPerm, bytes := pollfdBytes fd ev 0#16 },
          { start := tsp,  perm := .rw,   bytes := timespecBytes sec nsec }] }
@@ -184,25 +204,23 @@ def callAnonRwMmap (s : State) (len : BitVec 64) : State :=
     and `.OutOfMemory` on VA-space exhaustion (`len = 2^48`) or `physMemAvail` exhaustion. -/
 def checkSanitizedMmap : Bool :=
   let sDefault0 : State :=
-    { pc := 0x1000#64, physMemAvail := 0x10000, oracle := Process.defaultOracle, oracleIdx := 0 }
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := Process.defaultOracle, oracleIdx := 0 } }
   let sDirect := callAnonRwMmap sDefault0 0x1000#64
   -- 256 KiB (`0x40000`) mapped at `0x600000000000` (`oracleIdx = 0`), then 4 KiB (`0x1000`) at
   -- `oracleIdx = 1` (`defaultOracle.mmap 1 = 0x600000010000`, inside `[0x600000000000, +0x40000)`):
   -- falls back to `0x10000` (`MMAP_MIN_ADDR`).
   let s256k : State :=
     { pc := 0x1004#64
-      mem := Memory.empty.mapZero 0x600000000000#64 0x40000
-      physMemAvail := 0x10000
-      oracle := Process.defaultOracle
-      oracleIdx := 1 }
+      mem := Mem.empty.mapZero 0x600000000000#64 0x40000
+      os := { physMemAvail := 0x10000, oracle := Process.defaultOracle, oracleIdx := 1 } }
   let sColl := callAnonRwMmap s256k 0x1000#64
   let sZero1 := callAnonRwMmap
-    { pc := 0x1000#64, physMemAvail := 0x10000, oracle := { mmap := fun _ => 0#64 } } 0x1000#64
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := { mmap := fun _ => 0#64 } } } 0x1000#64
   let sZero2 := callAnonRwMmap sZero1 0x1000#64
   let sMisal := callAnonRwMmap
-    { pc := 0x1000#64, physMemAvail := 0x10000, oracle := { mmap := fun _ => 0x10001#64 } } 0x1000#64
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := { mmap := fun _ => 0x10001#64 } } } 0x1000#64
   let sPastVa := callAnonRwMmap
-    { pc := 0x1000#64, physMemAvail := 0x10000, oracle := { mmap := fun _ => 0x0001000000000000#64 } } 0x1000#64
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := { mmap := fun _ => 0x0001000000000000#64 } } } 0x1000#64
   let sOom := callAnonRwMmap sDefault0 0x0001000000000000#64
   BitVec.ofNat 64 MMAP_MIN_ADDR == 0x10000#64 &&
   Process.defaultOracle.mmap 0 == 0x600000000000#64 &&
@@ -248,10 +266,10 @@ def checkMremapRelocateGrowth : Bool :=
   let oldAddr := 0x20000#64
   let mem4k := patternedRwMem 0x20000 0x20fff
   let sReloc := callMremap
-    { pc := 0x1000#64, mem := mem4k, physMemAvail := 0x1000, oracle := { mmap := fun _ => 0x600000000000#64 } }
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000, oracle := { mmap := fun _ => 0x600000000000#64 } } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sSan := callMremap
-    { pc := 0x1000#64, mem := mem4k, physMemAvail := 0x1000, oracle := { mmap := fun _ => 0#64 } }
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000, oracle := { mmap := fun _ => 0#64 } } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   sReloc.status == .Running && sReloc.pc == 0x1004#64 && sReloc.oracleIdx == 1 &&
   sReloc.readReg64 .x0 == 0x600000000000#64 &&
@@ -285,23 +303,23 @@ def checkMremapInPlaceAndRefusal : Bool :=
   let mem4k := patternedRwMem 0x20000 0x20fff
   let mem8k := patternedRwMem 0x20000 0x21fff
   let sGrowInPlace := callMremap
-    { pc := 0x1000#64, mem := mem4k, physMemAvail := 0x1000, oracle := { mmap := fun _ => oldAddr } }
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000, oracle := { mmap := fun _ => oldAddr } } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sShrinkInPlace := callMremap
-    { pc := 0x1000#64, mem := mem8k, oracle := { mmap := fun _ => oldAddr } }
+    { pc := 0x1000#64, mem := mem8k, os := { oracle := { mmap := fun _ => oldAddr } } }
     oldAddr 0x2000#64 0x1000#64 MREMAP_MAYMOVE
   let sRefuse := callMremap
     { pc := 0x1000#64
       mem := mem4k
-      oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .enomem } }
+      os := { oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .enomem } } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sRefuseEf := callMremap
     { pc := 0x1000#64
       mem := mem4k
-      oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .efault } }
+      os := { oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .efault } } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sVaFull := callMremap
-    { pc := 0x1000#64, mem := mem4k, oracle := { mmap := fun _ => 0x600000000000#64 } }
+    { pc := 0x1000#64, mem := mem4k, os := { oracle := { mmap := fun _ => 0x600000000000#64 } } }
     oldAddr 0x1000#64 0x0001000000000000#64 MREMAP_MAYMOVE
   (-ENOMEM) == (-12#64) &&
   sGrowInPlace.status == .Running && sGrowInPlace.pc == 0x1004#64 && sGrowInPlace.oracleIdx == 1 &&
@@ -349,9 +367,10 @@ def checkMremapErrorsAndTraps : Bool :=
     { pc := 0x1000#64
       mem := ⟨fun a =>
         let n := a.toNat
-        cond (Nat.ble lo n && Nat.ble n hi) (some (some p, 0#8)) none⟩ }
+        cond (Nat.ble lo n && Nat.ble n hi) (some (some (p, {}), 0#8)) none⟩
+      os := {} }
   let sRw      := mkPage 0x20000 0x20fff .rw
-  let sEmpty   : State := { pc := 0x1000#64, mem := Memory.empty }
+  let sEmpty   : State := { pc := 0x1000#64, mem := Mem.empty, os := {} }
   let sPartMem := mkPage 0x20000 0x20000 .rw
   let sMisal    := callMremap sRw 0x20001#64 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sMisal0   := callMremap sRw 0x20001#64 0x1000#64 0x2000#64 0#64
@@ -370,7 +389,7 @@ def checkMremapErrorsAndTraps : Bool :=
   let sOldShrinkMm   := callMremap sTopMapped 0x0000fffffffff000#64 0x2000#64 0x1000#64 MREMAP_MAYMOVE
   -- S3: `check_map_count_against_split_early` (`mremapRefusal = some .enomem`) runs before `vma_lookup` (`-EFAULT`).
   let sEarlyEnomemUnmapped := callMremap
-    { sEmpty with oracle := { mremapRefusal := fun _ => some .enomem } }
+    { sEmpty with os := { sEmpty.os with oracle := { mremapRefusal := fun _ => some .enomem } } }
     0x50000#64 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sUnmapped := callMremap sEmpty 0x50000#64 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sUnmapped0 := callMremap sEmpty 0x50000#64 0x1000#64 0x2000#64 0#64
@@ -433,37 +452,40 @@ def checkMremapFlagsZero : Bool :=
   let memBlocked : Memory := ⟨fun a =>
     let n := a.toNat
     cond (Nat.ble 0x20000 n && Nat.ble n 0x20fff)
-      (some (some Perm.rw, (BitVec.ofNat 8 (n % 256)) ^^^ 0xa5#8))
+      (some (some (Perm.rw, {}), (BitVec.ofNat 8 (n % 256)) ^^^ 0xa5#8))
       (cond (Nat.ble 0x21000 n && Nat.ble n 0x21fff)
-        (some (some Perm.rw, 0x77#8)) none)⟩
+        (some (some (Perm.rw, {}), 0x77#8)) none)⟩
   let topPageAddr := 0x0000fffffffff000#64
   let memTopPage : Memory := ⟨fun a =>
     let n := a.toNat
     cond (Nat.ble 0x0000fffffffff000 n && Nat.ble n 0x0000ffffffffffff)
-      (some (some Perm.rw, 0x11#8)) none⟩
+      (some (some (Perm.rw, {}), 0x11#8)) none⟩
   -- `oracle.mmap` points elsewhere (`0x600000000000`), verifying `flags = 0` never relocates.
   let oraElsewhere : Oracle := { mmap := fun _ => 0x600000000000#64 }
   let sShrink := callMremap
-    { pc := 0x1000#64, mem := mem8k, physMemAvail := 0x3000, oracle := oraElsewhere }
+    { pc := 0x1000#64, mem := mem8k, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
     oldAddr 0x2000#64 0x1000#64 0#64
   let sSamePage := callMremap
-    { pc := 0x1000#64, mem := mem4k, physMemAvail := 0x3000, oracle := oraElsewhere }
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
     oldAddr 0x1000#64 2000#64 0#64
   let sGrow := callMremap
-    { pc := 0x1000#64, mem := mem4k, physMemAvail := 0x3000, oracle := oraElsewhere }
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
     oldAddr 0x1000#64 0x2000#64 0#64
   let sBlocked := callMremap
-    { pc := 0x1000#64, mem := memBlocked, physMemAvail := 0x3000, oracle := oraElsewhere }
+    { pc := 0x1000#64, mem := memBlocked, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
     oldAddr 0x1000#64 0x2000#64 0#64
   let sTopOverflow := callMremap
-    { pc := 0x1000#64, mem := memTopPage, physMemAvail := 0x3000, oracle := oraElsewhere }
+    { pc := 0x1000#64, mem := memTopPage, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
     topPageAddr 0x1000#64 0x2000#64 0#64
   let sFailOra := callMremap
-    { pc := 0x1000#64, mem := mem4k, physMemAvail := 0x3000,
-      oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .enomem } }
+    { pc := 0x1000#64
+      mem := mem4k
+      os :=
+        { physMemAvail := 0x3000
+          oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .enomem } } }
     oldAddr 0x1000#64 0x2000#64 0#64
   let sOom := callMremap
-    { pc := 0x1000#64, mem := mem4k, physMemAvail := 0, oracle := oraElsewhere }
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0, oracle := oraElsewhere } }
     oldAddr 0x1000#64 0x2000#64 0#64
   sShrink.status == .Running && sShrink.pc == 0x1004#64 && sShrink.oracleIdx == 1 &&
   sShrink.readReg64 .x0 == oldAddr && sShrink.physMemAvail == 0x4000 &&
@@ -520,7 +542,7 @@ def checkRtSigactionAndTkill : Bool :=
      { start := oldBuf2, perm := .rw, bytes := List.replicate 32 0#8 },
      { start := oldBuf3, perm := .rw, bytes := List.replicate 32 0xff#8 },
      { start := oldRo,   perm := .ro, bytes := List.replicate 32 0#8 }]
-  let s0 : State := { pc := 0x1000#64, mem := mem0 }
+  let s0 : State := { pc := 0x1000#64, mem := mem0, os := {} }
   let sPipeIgn   := callRtSigaction s0 13#64 actIgn oldBuf1 8#64
   let sPipeQuery := callRtSigaction sPipeIgn 13#64 0#64 oldBuf2 8#64
   let sIntQuery  := callRtSigaction sPipeIgn 2#64 0#64 oldBuf3 8#64
@@ -595,6 +617,113 @@ def checkRtSigactionAndTkill : Bool :=
 theorem rt_sigaction_and_tkill_ok : checkRtSigactionAndTkill = true := by
   decide +kernel
 
+/-- Invoke `rt_sigprocmask(how, set, oldset, sigsetsize)` via `execSyscall`. -/
+def callRtSigprocmask (s : State) (how set oldset sigsetsize : BitVec 64) : State :=
+  callSyscall6 s SYS_RT_SIGPROCMASK how set oldset sigsetsize 0#64 0#64
+
+/-- Blocked signal mask tracking (`rt_sigprocmask` `SIG_BLOCK` / query / `SIG_UNBLOCK` /
+    `SIG_SETMASK` + `SIG_UNBLOCKABLE_MASK` stripping), musl `raise(SIGABRT)` (`SIG_BLOCK app_mask` ->
+    `tkill(1, 6)` -> `SIG_SETMASK` -> `.Signaled 6#7`), `tgkill(1, 1, 6)` while blocked, and
+    `rt_sigaction(SIGABRT, SIG_IGN)` flushing pending `SIGABRT`. -/
+def checkRtSigprocmaskAndBlockedAbrt : Bool :=
+  let setAll     := 0x42000#64
+  let setApp     := 0x42008#64
+  let setAbrt    := 0x42010#64
+  let setUsr1    := 0x42018#64
+  let oldBufA    := 0x42020#64
+  let oldBufB    := 0x42028#64
+  let oldRo      := 0x43000#64
+  let actIgn     := 0x42040#64
+  let actDfl     := 0x42060#64
+  let appMaskRaw := 0xfffffffc7fffffff#64
+  let appMaskEff := appMaskRaw &&& ~~~SIG_UNBLOCKABLE_MASK
+  let usr1Bit    := 1#64 <<< 9 -- SIGUSR1 = 10 -> bit 9 = 0x200
+  let mem0 := memOfRegions
+    [{ start := setAll,  perm := .rw, bytes := leBytes64 0xffffffffffffffff#64 },
+     { start := setApp,  perm := .rw, bytes := leBytes64 appMaskRaw },
+     { start := setAbrt, perm := .rw, bytes := leBytes64 SIGABRT_MASK },
+     { start := setUsr1, perm := .rw, bytes := leBytes64 usr1Bit },
+     { start := oldBufA, perm := .rw, bytes := List.replicate 8 0xa5#8 },
+     { start := oldBufB, perm := .rw, bytes := List.replicate 8 0x5a#8 },
+     { start := actIgn,  perm := .rw, bytes := SigAction.toBytes { handler := SIG_IGN } },
+     { start := actDfl,  perm := .rw, bytes := SigAction.toBytes {} },
+     { start := oldRo,   perm := .ro, bytes := List.replicate 8 0#8 }]
+  let s0 : State := { pc := 0x1000#64, mem := mem0, os := {} }
+  -- 1. `SIG_BLOCK` / query (`set = 0`) / `SIG_UNBLOCK` / `SIG_SETMASK` + `SIG_UNBLOCKABLE_MASK`
+  let sBlkUsr1  := callRtSigprocmask s0       0#64 setUsr1 oldBufA 8#64
+  let sQryUsr1  := callRtSigprocmask sBlkUsr1 99#64 0#64   oldBufB 8#64
+  let sBlkAll   := callRtSigprocmask sQryUsr1 0#64 setAll  oldBufA 8#64
+  let sUnblkAbr := callRtSigprocmask sBlkAll  1#64 setAbrt oldBufB 8#64
+  let sSetZero  := callRtSigprocmask { sUnblkAbr with mem := sUnblkAbr.mem.writeBytes oldBufA (leBytes64 0#64) }
+                     2#64 oldBufA oldBufB 8#64
+  -- Errno checks: `sigsetsize != 8`, unmapped `set`, invalid `how`, read-only `oldset` (after `sigMask` commit).
+  let sBadSz    := callRtSigprocmask s0 0#64 setUsr1 0#64 16#64
+  let sBadSet   := callRtSigprocmask s0 0#64 0x90000#64 0#64 8#64
+  let sBadHow   := callRtSigprocmask s0 3#64 setUsr1 0#64 8#64
+  let sRoOld    := callRtSigprocmask s0 0#64 setUsr1 oldRo 8#64
+  -- 2. Musl `raise(6)` sequence: `SIG_BLOCK app_mask` -> `tkill(1, 6)` -> `SIG_SETMASK old` -> `.Signaled 6#7`
+  let sRaise1   := callRtSigprocmask s0      0#64 setApp oldBufA 8#64
+  let sRaise2   := callSyscall6      sRaise1 SYS_TKILL 1#64 6#64 0#64 0#64 0#64 0#64
+  let sRaise3   := callRtSigprocmask sRaise2 2#64 oldBufA 0#64 8#64
+  -- 3. `tgkill(1, 1, 6)` while `SIGABRT` blocked -> `SIG_UNBLOCK` -> `.Signaled 6#7`
+  let sTgBlk1   := callRtSigprocmask s0      0#64 setAbrt 0#64 8#64
+  let sTgBlk2   := callSyscall6      sTgBlk1 SYS_TGKILL 1#64 1#64 6#64 0#64 0#64 0#64
+  let sTgBlk3   := callRtSigprocmask sTgBlk2 1#64 setAbrt 0#64 8#64
+  -- 4. `rt_sigaction(SIGABRT, SIG_IGN)` flushes pending `SIGABRT` while blocked
+  let sFl1      := callRtSigaction   sRaise2 6#64 actIgn 0#64 8#64
+  let sFl2      := callRtSigaction   sFl1    6#64 actDfl 0#64 8#64
+  let sFl3      := callRtSigprocmask sFl2    2#64 oldBufA 0#64 8#64
+  -- 5. Unblocking pending `SIGABRT` while disposition is `SIG_IGN` clears `sigPending` and continues
+  let sIgnUnblk := callRtSigprocmask
+    { sRaise2 with os := { sRaise2.os with sigActions := fun k => if k == 6#32 then { handler := SIG_IGN } else {} } }
+                     2#64 oldBufA 0#64 8#64
+  -- 6. Blocked signals are never ignored (`sig_ignored` in `kernel/signal.c:108-114`):
+  --    `rt_sigaction(6, SIG_IGN)` -> `rt_sigprocmask(SIG_BLOCK, 0x20)` -> `tkill(1, 6)` ->
+  --    `rt_sigaction(6, SIG_DFL)` -> `rt_sigprocmask(SIG_UNBLOCK, 0x20)` == `.Signaled 6#7`
+  --    (and likewise for `tgkill(1, 1, 6)`).
+  let sIgnBlk1  := callRtSigaction   s0       6#64 actIgn  0#64 8#64
+  let sIgnBlk2  := callRtSigprocmask sIgnBlk1 0#64 setAbrt 0#64 8#64
+  let sIgnBlk3  := callSyscall6      sIgnBlk2 SYS_TKILL  1#64 6#64 0#64 0#64 0#64 0#64
+  let sIgnBlk4  := callRtSigaction   sIgnBlk3 6#64 actDfl  0#64 8#64
+  let sIgnBlk5  := callRtSigprocmask sIgnBlk4 1#64 setAbrt 0#64 8#64
+  let sIgnTg3   := callSyscall6      sIgnBlk2 SYS_TGKILL 1#64 1#64 6#64 0#64 0#64 0#64
+  let sIgnTg4   := callRtSigaction   sIgnTg3  6#64 actDfl  0#64 8#64
+  let sIgnTg5   := callRtSigprocmask sIgnTg4  1#64 setAbrt 0#64 8#64
+  SIGABRT_MASK == 0x20#64 &&
+  sBlkUsr1.status == .Running && sBlkUsr1.readReg64 .x0 == 0#64 &&
+  sBlkUsr1.sigMask == usr1Bit && sBlkUsr1.mem.read64 oldBufA == 0#64 &&
+  sQryUsr1.status == .Running && sQryUsr1.readReg64 .x0 == 0#64 &&
+  sQryUsr1.sigMask == usr1Bit && sQryUsr1.mem.read64 oldBufB == usr1Bit &&
+  sBlkAll.status == .Running && sBlkAll.sigMask == 0xfffffffffffbfeff#64 &&
+  sBlkAll.mem.read64 oldBufA == usr1Bit &&
+  sUnblkAbr.status == .Running && sUnblkAbr.sigMask == (0xfffffffffffbfeff#64 &&& ~~~SIGABRT_MASK) &&
+  sSetZero.status == .Running && sSetZero.sigMask == 0#64 &&
+  sSetZero.mem.read64 oldBufB == (0xfffffffffffbfeff#64 &&& ~~~SIGABRT_MASK) &&
+  sBadSz.readReg64 .x0 == -EINVAL && sBadSet.readReg64 .x0 == EFAULT_RET &&
+  sBadHow.readReg64 .x0 == -EINVAL &&
+  sRoOld.readReg64 .x0 == EFAULT_RET && sRoOld.sigMask == usr1Bit &&
+  sRaise1.status == .Running && sRaise1.sigMask == appMaskEff &&
+  sRaise1.mem.read64 oldBufA == 0#64 &&
+  sRaise2.status == .Running && sRaise2.readReg64 .x0 == 0#64 &&
+  sRaise2.sigPending == SIGABRT_MASK &&
+  sRaise3.status == .Signaled 6#7 &&
+  sTgBlk2.status == .Running && sTgBlk2.readReg64 .x0 == 0#64 &&
+  sTgBlk2.sigPending == SIGABRT_MASK &&
+  sTgBlk3.status == .Signaled 6#7 &&
+  sFl1.status == .Running && sFl1.sigPending == 0#64 &&
+  sFl2.status == .Running && sFl2.sigPending == 0#64 &&
+  sFl3.status == .Running && sFl3.sigMask == 0#64 && sFl3.sigPending == 0#64 &&
+  sIgnUnblk.status == .Running && sIgnUnblk.sigMask == 0#64 && sIgnUnblk.sigPending == 0#64 &&
+  sIgnBlk3.status == .Running && sIgnBlk3.readReg64 .x0 == 0#64 &&
+  sIgnBlk3.sigPending == SIGABRT_MASK &&
+  sIgnBlk4.status == .Running && sIgnBlk4.sigPending == SIGABRT_MASK &&
+  sIgnBlk5.status == .Signaled 6#7 &&
+  sIgnTg3.status == .Running && sIgnTg3.sigPending == SIGABRT_MASK &&
+  sIgnTg5.status == .Signaled 6#7
+
+theorem rt_sigprocmask_and_blocked_abrt_ok : checkRtSigprocmaskAndBlockedAbrt = true := by
+  decide +kernel
+
 /-! ## VFS Directory Descriptors (`FdKind.localDir`), `openatPure`, and `MAX_LFS_FILESIZE` -/
 
 /-- Directory descriptor (`FdKind.localDir`) lifecycle (`openat` `O_RDONLY` / `O_DIRECTORY`, `fstat`,
@@ -618,7 +747,7 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
     |>.setFd 0#64 (some (stdioDesc .rdonly))
     |>.setFd 1#64 (some (stdioDesc .wronly))
     |>.setFd 2#64 (some (stdioDesc .wronly))
-  let s0 : State := { pc := 0x1000#64, mem := mem0, fs := fs0 }
+  let s0 : State := { pc := 0x1000#64, mem := mem0, os := { fs := fs0 } }
   let atFdcwd64 : BitVec 64 := 0xffffffffffffff9c#64
   let flagsDirCloexec : BitVec 64 := (O_DIRECTORY_W32 ||| O_CLOEXEC_W32).zeroExtend 64
   let sOpenSub := callSyscall6 s0 SYS_OPENAT atFdcwd64 pathSubAddr flagsDirCloexec 0#64 0#64 0#64
@@ -664,10 +793,10 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
     (some { path := "big.bin", accMode := .wronly, offset := MAX_LFS_FILESIZE - 2, kind := .localFile })
   let fsSmall := fs0.setFd 5#64
     (some { path := "big.bin", accMode := .wronly, offset := 2, kind := .localFile })
-  let sBigAtMax    : State := { s0 with fs := fsBigAtMax }
-  let sAppendAtMax : State := { s0 with fs := fsAppendAtMax }
-  let sBigNearMax  : State := { s0 with fs := fsBigNearMax }
-  let sSmall       : State := { s0 with fs := fsSmall }
+  let sBigAtMax    : State := s0.setFs fsBigAtMax
+  let sAppendAtMax : State := s0.setFs fsAppendAtMax
+  let sBigNearMax  : State := s0.setFs fsBigNearMax
+  let sSmall       : State := s0.setFs fsSmall
   let sWriteMaxZero      := callSyscall6 sBigAtMax    SYS_WRITE 5#64 rwBufAddr   0#64 0#64 0#64 0#64
   let sWriteMaxOne       := callSyscall6 sBigAtMax    SYS_WRITE 5#64 rwBufAddr   1#64 0#64 0#64 0#64
   let sWriteMaxOneUnm    := callSyscall6 sBigAtMax    SYS_WRITE 5#64 unmappedPtr 1#64 0#64 0#64 0#64
@@ -675,20 +804,20 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
   let sWriteAppendMaxOne := callSyscall6 sAppendAtMax SYS_WRITE 5#64 rwBufAddr   1#64 0#64 0#64 0#64
   let sWriteNear3        := callSyscall6 sBigNearMax  SYS_WRITE 5#64 rwBufAddr   3#64 0#64 0#64 0#64
   let sWriteSmall2       := callSyscall6 sSmall       SYS_WRITE 5#64 rwBufAddr   2#64 0#64 0#64 0#64
-  let sRd4 : State := { sWriteSmall2 with
-    fs := sWriteSmall2.fs.setFd 6#64 (some { path := "big.bin", accMode := .rdonly, offset := 0, kind := .localFile }) }
-  let sRdEof : State := { sRd4 with
-    fs := sRd4.fs.setFd 6#64 (some { path := "big.bin", accMode := .rdonly, offset := 4, kind := .localFile }) }
-  let sWrExt4Edge : State := { sWriteSmall2 with
-    fs := sWriteSmall2.fs.setFd 5#64 (some { path := "big.bin", accMode := .wronly, offset := FS_SAFE_MAX_FILESIZE - 1, kind := .localFile }) }
+  let sRd4 : State := sWriteSmall2.setFs
+    (sWriteSmall2.fs.setFd 6#64 (some { path := "big.bin", accMode := .rdonly, offset := 0, kind := .localFile }))
+  let sRdEof : State := sRd4.setFs
+    (sRd4.fs.setFd 6#64 (some { path := "big.bin", accMode := .rdonly, offset := 4, kind := .localFile }))
+  let sWrExt4Edge : State := sWriteSmall2.setFs
+    (sWriteSmall2.fs.setFd 5#64 (some { path := "big.bin", accMode := .wronly, offset := FS_SAFE_MAX_FILESIZE - 1, kind := .localFile }))
   let maxLfsBv   : BitVec 64 := 0x7fffffffffffffff#64
   let kaddrBv    : BitVec 64 := 0x8000000000000000#64
   let vaLimitBv  : BitVec 64 := 0x0001000000000000#64
   let overMaxRw  : BitVec 64 := 0x80000000#64
   let ext4MaxBv  : BitVec 64 := BitVec.ofNat 64 FS_SAFE_MAX_FILESIZE
   let ext4NearBv : BitVec 64 := BitVec.ofNat 64 (FS_SAFE_MAX_FILESIZE - 1)
-  let sRdAtMax : State := { sRd4 with
-    fs := sRd4.fs.setFd 6#64 (some { path := "big.bin", accMode := .rdonly, offset := MAX_LFS_FILESIZE, kind := .localFile }) }
+  let sRdAtMax : State := sRd4.setFs
+    (sRd4.fs.setFd 6#64 (some { path := "big.bin", accMode := .rdonly, offset := MAX_LFS_FILESIZE, kind := .localFile }))
   let sReadMaxZero     := callSyscall6 sRdAtMax    SYS_READ    6#64 rwBufAddr           0#64      0#64     0#64 0#64
   let sReadMaxOne      := callSyscall6 sRdAtMax    SYS_READ    6#64 rwBufAddr           1#64      0#64     0#64 0#64
   let sReadMaxOneUnm   := callSyscall6 sRdAtMax    SYS_READ    6#64 unmappedPtr         1#64      0#64     0#64 0#64
@@ -848,7 +977,7 @@ def checkSigaltstackAndMapStack : Bool :=
      { start := uossBuf1,     perm := .rw, bytes := List.replicate 24 0xff#8 },
      { start := uossBuf2,     perm := .rw, bytes := List.replicate 24 0xff#8 },
      { start := uossRo,       perm := .ro, bytes := List.replicate 24 0#8 }]
-  let s0 : State := { pc := 0x1000#64, sp := 0x70000#64, mem := mem0, physMemAvail := 0x10000 }
+  let s0 : State := { pc := 0x1000#64, sp := 0x70000#64, mem := mem0, os := { physMemAvail := 0x10000 } }
   let sMmapStackRw   := callSyscall6 s0 SYS_MMAP 0#64 0x1000#64 3#64 MMAP_FLAGS_PRIVATE_ANON_STACK (-1#64) 0#64
   let sMmapStackNone := callSyscall6 s0 SYS_MMAP 0#64 0x1000#64 0#64 MMAP_FLAGS_PRIVATE_ANON_STACK (-1#64) 0#64
   let sMmapFixedStk  := callSyscall6 s0 SYS_MMAP 0x10000#64 0x1000#64 3#64 0x20032#64 (-1#64) 0#64
@@ -940,7 +1069,7 @@ def checkFutexWake : Bool :=
     [{ start := rwAddr,   perm := .rw,       bytes := leBytes32 3#32 ++ leBytes32 0xdeadbeef#32 },
      { start := roAddr,   perm := .ro,       bytes := leBytes32 3#32 },
      { start := noneAddr, perm := .protNone, bytes := leBytes32 0#32 }]
-  let s0 : State := { pc := 0x1000#64, mem := mem0 }
+  let s0 : State := { pc := 0x1000#64, mem := mem0, os := {} }
   let opWakePriv : BitVec 64 := 129#64 -- FUTEX_WAKE_PRIVATE (1 | 128)
   let opWakeShrd : BitVec 64 := 1#64   -- FUTEX_WAKE
   let sPrivRw     := callFutex s0 rwAddr opWakePriv 0x7fffffff#64

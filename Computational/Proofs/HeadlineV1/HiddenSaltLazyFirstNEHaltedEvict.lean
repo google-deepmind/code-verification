@@ -14,7 +14,6 @@ import Computational.Proofs.HeadlineV1.HiddenSaltV1
 import Computational.Proofs.HeadlineV1.DeliverForgeShifted
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyWire
 import Computational.Proofs.SignalWireRoundTrip
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.HeadlineV1.SendShortC
 

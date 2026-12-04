@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import Arm64.Trusted.Linux.Program
 public import Arm64.Trusted.Syscalls.Common
 public import Arm64.Trusted.Syscalls.Stdio
 public import Arm64.Trusted.Syscalls.FileIo
@@ -53,5 +54,14 @@ end Syscall
 
 /-- Compatibility alias for `Syscall.standard` (`SVC #0` dispatch over all 32 modeled syscalls). -/
 abbrev execSyscall : State → State := Syscall.standard
+
+/-- Execute a single AArch64 `Instr` on Linux user-space `State` with `Syscall.standard`. -/
+abbrev execInstLinux : Instr → State → State := execInstWithSvc Syscall.standard
+
+/-- Compatibility alias for `execInstLinux`. -/
+abbrev execInst : Instr → State → State := execInstLinux
+
+/-- Default Linux hook-free `Program` configured with `Syscall.standard`. -/
+def Program.linux : Program := CpuProgram.ofSvc Syscall.standard
 
 end Arm64

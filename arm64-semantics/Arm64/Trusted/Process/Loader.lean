@@ -31,48 +31,6 @@ public meta import Arm64.Trusted.Process.Types
 
 namespace Arm64.Process
 
-/-! ## Little-Endian Byte Readers for ELF64 Parsing -/
-
-/-- Read byte `off` of `bs : List (BitVec 8)` as a `Nat` (`0` if out of bounds). -/
-def listGetByte (bs : List (BitVec 8)) (off : Nat) : Nat :=
-  match (bs.drop off).head? with
-  | some b => b.toNat
-  | none   => 0
-
-/-- Read a 16-bit little-endian unsigned integer from `bs : List (BitVec 8)` at byte offset `off`. -/
-def listReadU16LE (bs : List (BitVec 8)) (off : Nat) : Nat :=
-  match bs.drop off with
-  | b0 :: b1 :: _ => b0.toNat ||| (b1.toNat <<< 8)
-  | [b0]          => b0.toNat
-  | []            => 0
-
-/-- Read a 32-bit little-endian unsigned integer from `bs : List (BitVec 8)` at byte offset `off`. -/
-def listReadU32LE (bs : List (BitVec 8)) (off : Nat) : Nat :=
-  match bs.drop off with
-  | b0 :: b1 :: b2 :: b3 :: _ =>
-    b0.toNat ||| (b1.toNat <<< 8) ||| (b2.toNat <<< 16) ||| (b3.toNat <<< 24)
-  | _ => listReadU16LE bs off ||| (listReadU16LE bs (off + 2) <<< 16)
-
-/-- Read a 64-bit little-endian unsigned integer from `bs : List (BitVec 8)` at byte offset `off`. -/
-def listReadU64LE (bs : List (BitVec 8)) (off : Nat) : Nat :=
-  match bs.drop off with
-  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: _ =>
-    b0.toNat ||| (b1.toNat <<< 8) ||| (b2.toNat <<< 16) ||| (b3.toNat <<< 24) |||
-    (b4.toNat <<< 32) ||| (b5.toNat <<< 40) ||| (b6.toNat <<< 48) ||| (b7.toNat <<< 56)
-  | _ => listReadU32LE bs off ||| (listReadU32LE bs (off + 4) <<< 32)
-
-/-- Round `n` down to a multiple of `Obj.pageSize` (`4096`). -/
-def pageAlignDown (n : Nat) : Nat :=
-  (n / Obj.pageSize) * Obj.pageSize
-
-/-- Round `n` up to a multiple of `Obj.pageSize` (`4096`). -/
-def pageAlignUp (n : Nat) : Nat :=
-  ((n + (Obj.pageSize - 1)) / Obj.pageSize) * Obj.pageSize
-
-/-- Round `n` up to a multiple of `16`. -/
-def alignUp16 (n : Nat) : Nat :=
-  ((n + 15) / 16) * 16
-
 /-! ## Pure-Lean ELF64 `ET_EXEC` Parser (`ElfImage.parse`) -/
 
 /-- Insert a `Snapshot.Region` into a list ordered by ascending `start.toNat`. -/
@@ -498,8 +456,8 @@ def initFsState (inputs : ProcessInputs) : FsState :=
       zero-filled `Perm.rw` via `Memory.mapZero`.
     - `pc = img.entry`, `sp` is the 16-byte-aligned initial stack pointer, `regs` and `vregs`
       are zeroed (`ELF_PLAT_INIT`), `brkStart = brk = img.brkStart`,
-      `physMemAvail = inputs.init.physMemAvail`, `fs = initFsState inputs`, and
-      `oracle = inputs.init.oracle`. -/
+      `physMemAvail = inputs.init.physMemAvail`, `fs = initFsState inputs`,
+      `sigMask = 0#64`, `sigPending = 0#64`, and `oracle = inputs.init.oracle`. -/
 def ElfImage.loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except String State := do
   if !img.WellFormed then
     .error "ElfImage.loadState: image is not WellFormed"
@@ -521,16 +479,20 @@ def ElfImage.loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except 
     pstate       := PState.zero
     mem          := mem
     tpidrEl0     := 0#64
-    brkStart     := img.brkStart
-    brk          := img.brkStart
-    physMemAvail := inputs.init.physMemAvail
-    fs           := initFsState inputs
-    oracle       := inputs.init.oracle
-    oracleIdx    := 0
     exclFails    := inputs.init.oracle.exclFails
-    trace        := []
     status       := .Running
-    symtab       := symtab }
+    symtab       := symtab
+    os           := {
+      brkStart     := img.brkStart
+      brk          := img.brkStart
+      physMemAvail := inputs.init.physMemAvail
+      fs           := initFsState inputs
+      oracle       := inputs.init.oracle
+      oracleIdx    := 0
+      trace        := []
+      sigMask      := 0#64
+      sigPending   := 0#64
+    } }
 
 /-- Parse raw ELF64 `ET_EXEC` bytes (`List (BitVec 8)`) and load the initial process `State`. -/
 def loadElf (elfBytes : List (BitVec 8)) (inputs : ProcessInputs := {}) : Except String State := do

@@ -24,6 +24,7 @@ import Computational.Proofs.ReductionDsl.Fig8ExcessCosts
 import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
 import Computational.Proofs.ReductionDsl.Fig8WeightedParts
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
+import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.GameHop.ReductionDsl.CostUB
 import Computational.Proofs.ReductionDsl.Notation
 import Mathlib.Data.Nat.Log
@@ -35,6 +36,7 @@ import Computational.Proofs.E2E.SpkHop1A
 import Computational.Proofs.HeadlineV1.CouplingV1
 import Computational.Proofs.HeadlineV1.SignedRefineC
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.FSAEAD.SaltWire
 import Computational.Proofs.ReductionDsl.FsAtomicBoundsBase
 import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
@@ -7071,18 +7073,17 @@ private theorem gRedBounded_mono_budget {S : Sig} {O : Ops S} {ι κ : Type}
     {C : GameCodec S G} {rIn aIn aOut out : Ty S}
     {R : CostedReduction O I G C rIn aIn aOut out}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ}
-    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂)
+    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) (hIo : ReductionDsl.IoHonest O I C)
     (h : GRedBounded R wTag wSamp q qOut B₁) :
     GRedBounded R wTag wSamp q qOut B₂ := by
-  rcases h with ⟨hCost, hSize, hQ, hOps, hSmp, hFits⟩
-  refine ⟨hCost.trans hB, ?_, hQ, hOps, hSmp, ?_⟩
+  rcases h with ⟨hCost, hSize, hQ, hOps, hSmp, hSig, hNoTbl, -, hFits⟩
+  refine ⟨hCost.trans hB, ?_, hQ, hOps, hSmp, hSig, hNoTbl,
+    fun W => R.time_le_timeBudget_of_ioHonest hIo (hCost.trans hB) _, ?_⟩
   · exact hSize.trans (Nat.add_le_add_left (Nat.mul_le_mul_left _ (bits_mono hB)) _)
   · intro B hv A hAq hAf x hx
     have hW : 2 * (B₁ + q + 1) * (B + 1) ≤ 2 * (B₂ + q + 1) * (B + 1) :=
       Nat.mul_le_mul_right _ (Nat.mul_le_mul_left 2 (by omega))
-    obtain ⟨hy, hr⟩ := hFits B hv A hAq hAf x hx
-    exact ⟨fun y hy' => ReductionDsl.Ty.fits_mono hW out y (hy y hy'),
-      fun r0 hr0 r1 hr1 => ReductionDsl.Ty.fits_mono hW R.σ r1.2 (hr r0 hr0 r1 hr1)⟩
+    exact (hFits B hv A hAq hAf x hx).mono hW
 
 private theorem ratchetCostBudget_mono_qep {q qep₁ qep₂ : ℕ} (h : qep₁ ≤ qep₂) :
     ratchetCostBudget q qep₁ ≤ ratchetCostBudget q qep₂ :=
@@ -7385,7 +7386,8 @@ theorem redFSAuthDFPaperMultiBucketAtomicProg_gRedBounded
   unfold redFSAuthDFPaperMultiBucketAtomicProg
   dsimp only
   split_ifs with h
-  · refine gRedBounded_mono_budget (ratchetCostBudget_mono_qep (Nat.min_le_left qep (q + 11))) ?_
+  · refine gRedBounded_mono_budget (ratchetCostBudget_mono_qep (Nat.min_le_left qep (q + 11)))
+      (ReductionDsl.fsaeadHeaderIface_ioHonest ℓ Pt C Dh encPt encT lam) ?_
     let qepC := min qep (q + 11)
     let L := q + 1
     let B0 := (q + 1) * (maxForwardJumps + 1)

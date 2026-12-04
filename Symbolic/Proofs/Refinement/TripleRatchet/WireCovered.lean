@@ -13,7 +13,7 @@ public import Symbolic.Specifications.Refinement.Concretization
 import DY.Bytes.Basic
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 public import Symbolic.Proofs.Refinement.EncodeWithSound -- proof-setup: allow-public-import
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Refinement.EncodeWithCovered
@@ -130,7 +130,7 @@ variable (interpretation : CryptoProofLib.Refinement.ExternInterpretation) (S : 
 unseal DY.Bytes in
 instance instSubFunctionGLit0 : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_litOf (bs : HwBytes) : gamma interpretation S g (litOf bs) = bs := by
   unfold gamma gamma' litOf
@@ -141,7 +141,7 @@ theorem gamma_litOf (bs : HwBytes) : gamma interpretation S g (litOf bs) = bs :=
 unseal DY.Bytes in
 instance instSubFunctionGTrWire0 : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 /-- Unfolds `gamma` on `trWireMsg` using the ghost `addresses` bytes `g.addr`. -/
 theorem gamma_trWireMsg (v : UInt8) (rk : DY.Bytes) (c pc : UInt32) (ct pq : DY.Bytes)

@@ -30,19 +30,19 @@ import DY.EquationalTheory.Concat
 import DY.EquationalTheory.DiffieHellman
 import DY.EquationalTheory.KdfExtract
 import DY.EquationalTheory.Sign
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.Comparse.Basic
-import Symbolic.DYBridge.DY.Comparse
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.Comparse.Basic
+import DyLeanLemmas.DY.Comparse
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
 
 /-!
@@ -146,10 +146,10 @@ theorem honestSalts_msPrefix2_false :
     rw [t5_length]
     iterate 4 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
     have hlen : ((t5.append (RndE 32)).append (RndE 32)).length = 33 := by
-      simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
         t5_length]
     exact hlen ▸ DY.Trace.at?_append _ _
-  simp only [Nat.reduceAdd, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, hat33]
+  simp only [Nat.reduceAdd, DY.Trace.getMessageSentAt_eq_1, hat33]
   rfl
 
 theorem honestSalts_msPrefix2_true :
@@ -168,10 +168,10 @@ theorem honestSalts_msPrefix2_true :
     rw [t5Opk_length]
     iterate 4 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
     have hlen : ((t5Opk.append (RndE 32)).append (RndE 32)).length = 37 := by
-      simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
         t5Opk_length]
     exact hlen ▸ DY.Trace.at?_append _ _
-  simp only [Nat.reduceAdd, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, hat37]
+  simp only [Nat.reduceAdd, DY.Trace.getMessageSentAt_eq_1, hat37]
   rfl
 
 /-! ## Symbolic Decryption Helpers -/
@@ -191,12 +191,12 @@ theorem zeroKey_ne_spqrSendKey (st coins : DY.Bytes) :
   dsimp only [DY.Spqr.spqrSend] at h1
   rcases hst : st.view? DY.Spqr.InitState.SubF with _ | ⟨⟨authKey, params⟩⟩
   · simp only [hst] at h1
-    have hn := Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
+    have hn := DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
       ({ st := st, coins := coins } : DY.Spqr.SendKey.SubF DY.Bytes)
     rw [hn] at h1
     exact Bool.noConfusion h1
   · simp only [hst, DY.Spqr.spqrChainKey] at h1
-    have hn := Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
+    have hn := DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
       ({ authKey := authKey, params := params, idx := DY.Spqr.encodeSpqrIndexTerm 1 } :
         DY.Spqr.ChainKey.SubF DY.Bytes)
     rw [hn] at h1

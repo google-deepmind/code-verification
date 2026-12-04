@@ -21,17 +21,18 @@ import DY.Trace.Manipulation
 import DY.Trace.BaseAttackerKnowledge
 import DY.Actions.PersistentGlobalState
 import DY.Actions.Random
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Session-Initiation Block Inversion
@@ -220,7 +221,7 @@ theorem at?_le_eq {E : Type} [ExecTraceTypes.Has E] {t t' : ExecTrace} (hle : t 
 theorem trace_append_at_length {Entry E1 : Type} [DY.TraceEntryHas E1 Entry]
     (tr : DY.Trace Entry) (e : E1) (h : tr.length < (tr.append e).length) :
     (tr.append e).at tr.length h = DY.TraceEntryHas.inj e := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+  simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
 def XFix {α : Type} (x : Traceful α) : Prop := ∀ tr, (x.run tr).2.val = tr
 
@@ -236,11 +237,11 @@ theorem xfix_failure {α : Type} : XFix (failure : Traceful α) :=
   fun _ => by simp only [DY.Traceful.run_failure]
 theorem xfix_getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
     XFix (getEntry i : Traceful E) :=
-  fun _ => by simp only [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
+  fun _ => by simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
 theorem xfix_guard (p : Prop) [Decidable p] : XFix (_root_.guard p : Traceful Unit) := by
-  intro tr; unfold _root_.guard; split <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  intro tr; unfold _root_.guard; split <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 theorem xfix_receiveMessage (i : Nat) : XFix (Network.receiveMessage i : Traceful DY.Bytes) := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact xfix_bind (xfix_getEntry _) fun _ => xfix_pure _
 theorem xfix_traceLength : XFix TripleRatchet.traceLength :=
   fun _ => by simp only [TripleRatchet.traceLength, DY.Traceful.run_mk]
@@ -253,7 +254,7 @@ theorem xfix_getLocalState {StateT : Type}
     [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT StateT)]
     (me : Participant) (i : Nat) :
     XFix (PersistentLocalState.getLocalState me i : Traceful StateT) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact xfix_bind (xfix_bind (xfix_getEntry _) fun _ => xfix_pure _) fun s =>
     xfix_bind (xfix_guard _) fun _ => xfix_pure _
 
@@ -315,7 +316,7 @@ theorem xquietFrom_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e 
     XQuietFrom tr.length (tr.append e) := by
   intro i hi
   have hlen : (tr.append e).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : tr.length < (tr.append e).length := by omega
   rcases Nat.lt_or_ge tr.length i with hgt | hle
   · exact xnone_of_ge (by omega)
@@ -325,14 +326,14 @@ theorem xquietFrom_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e 
 
 theorem xquiet_genRand (n : Nat) : XQuiet (DY.Random.genRand n : Traceful DY.Bytes) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact xquietFrom_append tr (⟨n⟩ : DY.Random.ExecEntryT) rfl rfl rfl rfl
 
 theorem xquiet_sendMessage (b : DY.Bytes) : XQuiet (Network.sendMessage b) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact xquietFrom_append tr (⟨b⟩ : Network.ExecEntryT) rfl rfl rfl rfl
 
 local macro "xquiet_step" : tactic =>
@@ -357,11 +358,11 @@ theorem xquiet_receiveSignalMsg (i : Nat) : XQuiet (TripleRatchet.receiveSignalM
 
 theorem xquiet_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     XQuiet (TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; repeat' xquiet_step
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; repeat' xquiet_step
 
 theorem xquiet_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     XQuiet (TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   repeat' (first | with_reducible exact xquiet_dhRatchetStep _ _ | xquiet_step)
 
 theorem xquiet_verifyMacAndDecrypt (st : TRState) (msg : TripleRatchet.TRSignalMsg)
@@ -429,13 +430,13 @@ theorem xtotal_bind {α β : Type} {x : Traceful α} {f : α → Traceful β} (h
 
 theorem xtotal_logEvent_tr (ev : TREvent) :
     XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
-  fun _ => ⟨(), by simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    DY.Traceful.run_bind, Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk,
+  fun _ => ⟨(), by simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Traceful.run_pure]⟩
 theorem xtotal_logEvent_pq (ev : PQXDHEvent) :
     XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
-  fun _ => ⟨(), by simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    DY.Traceful.run_bind, Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk,
+  fun _ => ⟨(), by simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Traceful.run_pure]⟩
 theorem xtotal_traceLength : XTotal TripleRatchet.traceLength :=
   fun tr => ⟨tr.length, by simp only [TripleRatchet.traceLength, DY.Traceful.run_mk]⟩
@@ -455,14 +456,14 @@ def XEvPQ (p : PQXDHEvent → Bool) (n : Nat) (t : ExecTrace) : Prop :=
 theorem getEventAt_le {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     {t t' : ExecTrace} (hle : t ≤ t') {i : Nat} {ev : E} (h : t.getEventAt E i = some ev) :
     t'.getEventAt E i = some ev := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h ⊢
+  simp only [DY.Trace.getEventAt_eq_1] at h ⊢
   rcases he : (t.at? i : Option (ProtocolEvent.ExecEntryT E)) with _ | e
   · rw [he] at h; cases h
   · rw [he] at h; rw [at?_le_some hle he]; exact h
 
 theorem lt_of_getEventAt {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     {t : ExecTrace} {i : Nat} {ev : E} (h : t.getEventAt E i = some ev) : i < t.length := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
+  simp only [DY.Trace.getEventAt_eq_1] at h
   rcases he : (t.at? i : Option (ProtocolEvent.ExecEntryT E)) with _ | e
   · rw [he] at h; cases h
   · exact lt_of_at?_some he
@@ -481,22 +482,22 @@ theorem xest_logEvent_tr {p : TREvent → Bool} (ev : TREvent) (hp : p ev = true
   intro tr
   have h : ((((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val).at? tr.length :
       Option (ProtocolEvent.ExecEntryT TREvent)) = some ⟨ev⟩ := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact Trace.at?_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent)
   refine ⟨tr.length, ev, Nat.le_refl _, ?_, hp⟩
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [h]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [h]
 
 theorem xest_logEvent_pq {p : PQXDHEvent → Bool} (ev : PQXDHEvent) (hp : p ev = true) :
     XEst (XEvPQ p) (ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
   have h : ((((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val).at? tr.length :
       Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = some ⟨ev⟩ := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact Trace.at?_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDHEvent)
   refine ⟨tr.length, ev, Nat.le_refl _, ?_, hp⟩
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [h]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [h]
 
 def isReceivedEv : TREvent → Bool
   | .Received .. => true
@@ -506,7 +507,7 @@ theorem xmix_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat) (sp
     XMix (XEvTR isReceivedEv) (TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx sp) := by
   have hA := xevTR_anti isReceivedEv
   have hM := xevTR_mono isReceivedEv
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine xmix_bind_quiet hA (xquiet_of_fix (xfix_getLocalState _ _)) fun st => ?_
   refine xmix_bind_quiet hA (xquiet_receiveSignalMsg _) fun msg => ?_
   refine xmix_bind_quiet hA (xquiet_ensureReceiverChain _ _) fun x => ?_
@@ -555,7 +556,7 @@ theorem xmix_bobStart (b a : Participant) (kh : PQXDH.BobKeyHandles) (r : Nat)
     XMix (XEvPQ isBobDone) (Composed.bobStart b a kh r mh pq sp) := by
   have hA := xevPQ_anti isBobDone
   have hM := xevPQ_mono isBobDone
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine xmix_bind_quiet hA (xquiet_bobHandshake _ _ _ _ _ _) fun o => ?_
   refine xmix_bind_quiet hA (xquiet_receiveSignalMsg _) fun msg => ?_
   refine xmix_bind_quiet hA (xquiet_ensureReceiverChain _ _) fun x => ?_

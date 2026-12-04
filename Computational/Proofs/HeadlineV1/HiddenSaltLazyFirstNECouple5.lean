@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple4 -- proof-setup: allow-public-import
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 
 /-!

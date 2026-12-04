@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Proofs.E2E.SpkHop2Red -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.SpkLeakRedModel -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.SpkCostedEval
@@ -20,6 +20,8 @@ import Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInProg
 import Computational.Proofs.SpqrV1Sync.SendTotalExtras
 import Computational.Proofs.E2E.ComposedPrefixHelpers
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.FsSpkIoFacts
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.E2E.SpkHop2
 import Computational.Proofs.E2E.SpkHop2A
 import Computational.Proofs.GameHop.Advantage
@@ -106,7 +108,8 @@ private theorem gRedBounded_mono {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
     {R : ReductionDsl.CostedReduction O I G C rIn aIn aOut out}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ}
     {q qOut qOut' b1 b2 : ℕ}
-    (hb : GRedBounded R wTag wSamp q qOut b1) (hqOut : qOut ≤ qOut') (hcost : b1 ≤ b2) :
+    (hb : GRedBounded R wTag wSamp q qOut b1) (hqOut : qOut ≤ qOut') (hcost : b1 ≤ b2)
+    (hIo : ReductionDsl.IoHonest O I C) :
     GRedBounded R wTag wSamp q qOut' b2 :=
   CryptoVerification.E2E.Costed.gRedBounded_of_bounds R wTag wSamp q qOut' b2
     (hb.1.trans hcost)
@@ -114,6 +117,9 @@ private theorem gRedBounded_mono {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
     (hb.2.2.1.trans hqOut)
     hb.2.2.2.1
     hb.2.2.2.2.1
+    hb.2.2.2.2.2.1
+    hb.2.2.2.2.2.2.1
+    hIo
 
 theorem spkCostedBounds_imp_old {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ℓ : ℕ} {C : Crypto} {K : MlKem}
@@ -131,11 +137,15 @@ theorem spkCostedBounds_imp_old {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleab
     (∀ k : ℕ, k < spkSwapHybridCount →
       GRedBounded (R.hop2PrfRedK k) (fun _ => 1) (fun _ => 0)
         q (2 * q) (ratchetCostBudget q qep)) :=
-  ⟨gRedBounded_mono h.1 (Nat.le_refl _) (spkHopBudget_le_ratchet q qep ℓ),
-   gRedBounded_mono h.2.1 (Nat.le_refl _) (spkLeakRedUBudget_le_ratchet q qep),
-   fun k hk => gRedBounded_mono (h.2.2.1 k hk) (Nat.le_refl _) (spkHopBudget_le_ratchet q qep ℓ),
+  ⟨gRedBounded_mono h.1 (Nat.le_refl _) (spkHopBudget_le_ratchet q qep ℓ)
+     (ReductionDsl.spkExtract_ioHonest ℓ Pt C K Dh encPt encT decT lam),
+   gRedBounded_mono h.2.1 (Nat.le_refl _) (spkLeakRedUBudget_le_ratchet q qep)
+     (ReductionDsl.extractPtPrfBaseIface_ioHonest ℓ Pt),
+   fun k hk => gRedBounded_mono (h.2.2.1 k hk) (Nat.le_refl _) (spkHopBudget_le_ratchet q qep ℓ)
+     (ReductionDsl.spkCoin_ioHonest ℓ Pt C K Dh encPt encT decT lam),
    fun k hk => gRedBounded_mono (h.2.2.2 k hk) (hop2PrfRedK_queryBudget_le_old q)
-     (spkHopBudget_le_ratchet q qep ℓ)⟩
+     (spkHopBudget_le_ratchet q qep ℓ)
+     (ReductionDsl.spkExtract_ioHonest ℓ Pt C K Dh encPt encT decT lam)⟩
 
 theorem spkCostedRedsInst_bounds {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)

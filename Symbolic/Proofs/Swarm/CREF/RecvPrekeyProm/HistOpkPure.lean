@@ -32,16 +32,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.Xpl.NoRatchet
 import Symbolic.Proofs.Swarm.CREF.Xpl.RatchetHit
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # `CHist` and `SkippedInstallByteFresh` Preservation on Session Promotion
@@ -185,7 +185,7 @@ theorem prom_skippedInstallByteFresh_decrypt_noRatchet
       tr_k.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' →
       tr₀.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
     intro s' pk' n' seed' rIdx' src' i' hlog
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
+    rw [DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
     dsimp only [tr_k] at hlog
     rw [TR.RecvDec.at?_append_non_entry _ _ rfl] at hlog
     exact hlog
@@ -224,14 +224,14 @@ private theorem eventLoggedAt_decTailTr_skippedKeyStored_src_prom₂
   let tr_sk := TR.RecvDec.logSkippedKeysTr (st1.sessionInfo q) pk c.rIdx stateIdx c.chainKey c.index
     (n.toNat - c.index.toNat) tr_pre
   have hlog_sk : tr_sk.EventLoggedAt (TREvent.SkippedKeyStored s pk' n' seed' r' srcIdx') i := by
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
-    have hlog' := (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog
+    rw [DY.Trace.EventLoggedAt_eq_1]
+    have hlog' := (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog
     unfold TR.RecvDec.decTailTr at hlog'; dsimp only at hlog'
     rw [TR.RecvDec.at?_append_non_entry _ _ rfl] at hlog'
     rcases Nat.lt_or_ge i (tr_sk.length + 1) with hlt1 | hge1
     · rw [TR.RecvDec.at?_append_of_lt _ _ (by
         dsimp only [tr_sk] at hlt1
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         omega)] at hlog'
       rcases Nat.lt_or_ge i tr_sk.length with hlt0 | hge0
       · rw [TR.RecvDec.at?_append_of_lt _ _ hlt0] at hlog'; exact hlog'
@@ -240,17 +240,17 @@ private theorem eventLoggedAt_decTailTr_skippedKeyStored_src_prom₂
     · rcases Nat.eq_or_lt_of_le hge1 with heq1 | hgt1
       · have hlen_rcv : tr_sk.length + 1 =
             (tr_sk.append (⟨TREvent.Received q st1.peer pk n ptTerm⟩ : ho_PromTREntry)).length := by
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         rw [← heq1, hlen_rcv, Trace.at?_append] at hlog'; nomatch hlog'
       · rw [TR.RecvDec.at?_eq_none_of_le _ (by
           dsimp only [tr_sk] at hgt1
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
           omega)] at hlog'
         nomatch hlog'
-  have hlog_sk' := (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog_sk
+  have hlog_sk' := (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog_sk
   by_cases hi : i < tr_pre.length
   · have hlog0 : tr_pre.EventLoggedAt (TREvent.SkippedKeyStored s pk' n' seed' r' srcIdx') i := by
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+      rw [DY.Trace.EventLoggedAt_eq_1]
       rw [← TR.RecvDec.at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ hi]; exact hlog_sk'
     exact Or.inl hlog0
   · have hi_lt : i < tr_sk.length := by
@@ -272,13 +272,13 @@ private theorem eventLoggedAt_decRatchetPreTr_skippedKeyStored_prom₂ {tr : Exe
     (hlog : (TR.RecvDec.decRatchetPreTr tr q st1 pk key).EventLoggedAt
       (TREvent.SkippedKeyStored s pk' n' seed' r' srcIdx') i) :
     tr.EventLoggedAt (TREvent.SkippedKeyStored s pk' n' seed' r' srcIdx') i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
-  have hlog' := (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog
+  rw [DY.Trace.EventLoggedAt_eq_1]
+  have hlog' := (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog
   unfold TR.RecvDec.decRatchetPreTr at hlog'
   let tr2 := (tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : DY.Network.ExecEntryT)
   rcases Nat.lt_or_ge i (tr2.length + 1) with hlt1 | hge1
   · rw [TR.RecvDec.at?_append_of_lt _ _ (by
-      simp only [tr2, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hlt1 ⊢
+      simp only [tr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hlt1 ⊢
       omega)] at hlog'
     rcases Nat.lt_or_ge i tr2.length with hlt0 | hge0
     · rw [TR.RecvDec.at?_append_of_lt _ _ hlt0] at hlog'; dsimp only [tr2] at hlog'
@@ -289,10 +289,10 @@ private theorem eventLoggedAt_decRatchetPreTr_skippedKeyStored_prom₂ {tr : Exe
   · rcases Nat.eq_or_lt_of_le hge1 with heq1 | hgt1
     · have hlen_dh : tr2.length + 1 =
           (tr2.append (⟨TREvent.DHRatchet q st1.peer pk (DY.DiffieHellman.dhPk st1.dhs)⟩ : ho_PromTREntry)).length := by
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       rw [← heq1, hlen_dh, Trace.at?_append] at hlog'; nomatch hlog'
     · rw [TR.RecvDec.at?_eq_none_of_le _ (by
-        simp only [tr2, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hgt1 ⊢
+        simp only [tr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hgt1 ⊢
         omega)] at hlog'
       nomatch hlog'
 

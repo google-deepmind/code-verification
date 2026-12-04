@@ -76,20 +76,20 @@ abbrev shcrStTy : Ty pqSig :=
     Expr pqxdhOps Γ (B 1568) := .fst (.snd (.snd (.snd (.snd e))))
 
 abbrev uInfoTy : Ty pqSig :=
-  .prod principalEntryTy (.prod (.opt (.prod .nat principalEntryTy)) (B 32))
+  .prod principalEntryTy (.prod (.opt (.prod .nat principalEntryTy)) (B authMaxMsgLen))
 
 /-- Pause payload `(sid, bundle, (m0, m1), uInfo)`. -/
 abbrev pauseTy : Ty pqSig :=
-  .prod sessionIdTy (.prod preKeyBundleTy (.prod (.prod (B 32) (B 32)) uInfoTy))
+  .prod sessionIdTy (.prod preKeyBundleTy (.prod (.prod (B authMaxMsgLen) (B authMaxMsgLen)) uInfoTy))
 
 @[expose, reducible] def pdSid {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ pauseTy) :
     Expr pqxdhOps Γ sessionIdTy := .fst e
 @[expose, reducible] def pdBu {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ pauseTy) :
     Expr pqxdhOps Γ preKeyBundleTy := .fst (.snd e)
 @[expose, reducible] def pdM0 {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ pauseTy) :
-    Expr pqxdhOps Γ (B 32) := .fst (.fst (.snd (.snd e)))
+    Expr pqxdhOps Γ (B authMaxMsgLen) := .fst (.fst (.snd (.snd e)))
 @[expose, reducible] def pdM1 {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ pauseTy) :
-    Expr pqxdhOps Γ (B 32) := .snd (.fst (.snd (.snd e)))
+    Expr pqxdhOps Γ (B authMaxMsgLen) := .snd (.fst (.snd (.snd e)))
 @[expose, reducible] def pdUI {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ pauseTy) :
     Expr pqxdhOps Γ uInfoTy := .snd (.snd (.snd e))
 
@@ -157,12 +157,12 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
   bindV (rootRoC K st (.fst (.fst (v dr))) (v dhR)) fun rkOut =>
   bindV (.queryPrim .chainKdfSeed (.snd (.fst (v rkOut)))) fun mkSeed =>
   bindV (.queryPrim .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
-  bindV (.queryPrim (.spqrInitSend 32 32) (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins)))
+  bindV (.queryPrim (.spqrInitSend 32 authMaxWireLen) (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins)))
     fun sp? =>
   caseOptV (v sp?) (.ret (.pair aNone .noneE)) fun sp =>
   bindV (.queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (v uE)) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp)))) fun ad =>
-  bindV (.queryPrim (.aeadEnc 158 32 32) (.pair (v mk) (.pair (v ad) (v pt)))) fun ct =>
+  bindV (.queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen) (.pair (v mk) (.pair (v ad) (v pt)))) fun ct =>
   letV (.pair (hdMk (peIkAPk (v uE)) (v ekPk) (buSpkId (v bu)) (optFst (buOpkB (v bu)))
       (buPqspkId (v bu)) (.snd (v sc))) (.pair (v ephPk) (.pair (.snd (.snd (v sp))) (v ct))))
     fun wm =>
@@ -382,5 +382,31 @@ end ShCrBranches
   finish := shcrExtractC (Γ₁ := [.prod (B 32) (B 1568)])
     (Γ₃ := [shcrStTy, .bool, .prod (B 32) (B 1568)])
     (Δ := [shcrStTy, .bool, .prod (B 32) (B 1568)]) Q .vz .vz
+
+/-- Clamped `init` for the one-key `KemShCr` reduction: identical to
+`(shcrReductionAuthProg S Q K).init` except that the target send slot is drawn from
+`min M S.N_send_tot` (with `M = q_total`), so slot indices never exceed the query budget. The SPK
+target is drawn as two separate draws `(uIdx, jIdx)`; no product `N_spk_tot * M` is formed inside
+the program. -/
+@[expose] def shcrInit1KeyC (S : Setup) (M : Nat) :
+    Comp pqxdhOps pqPrimIface [.prod (B 1568) (B 3168)] (.prod .unit shcrStTy) :=
+  if S.N_spk_tot * min M S.N_send_tot = 0 then
+    bindV .sampleBool fun secb =>
+    .ret (.pair .litUnit (scMk (emptyAuthStE (v secb))
+      (.someE (.pair (.litNat 0) (.litNat 0)))
+      (.fst (.var (.vs .vz))) (.snd (.var (.vs .vz))) (.litNat 0) .listNil .listNil
+      (.litNat 0) (.fst (.var (.vs .vz)))))
+  else
+    bindV (.sampleIndex S.N_id) fun uIdx =>
+    bindV (.sampleIndex S.N_recv) fun jIdx =>
+    bindV (.sampleIndex (min M S.N_send_tot)) fun sIdx =>
+    bindV .sampleBool fun secb =>
+    .ret (.pair .litUnit (scMk (emptyAuthStE (v secb))
+      (.someE (.pair (v uIdx) (v jIdx)))
+      (.fst (.var (.vs (.vs (.vs (.vs .vz))))))
+      (.snd (.var (.vs (.vs (.vs (.vs .vz))))))
+      (.litNat 0) .listNil .listNil
+      (v sIdx)
+      (.fst (.var (.vs (.vs (.vs (.vs .vz))))))))
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

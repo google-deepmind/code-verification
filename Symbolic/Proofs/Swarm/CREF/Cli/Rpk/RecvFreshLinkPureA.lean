@@ -15,8 +15,8 @@ import DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.R3StepExistingPure
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Receiver-Counter Freshness Elimination Lemmas
@@ -53,7 +53,7 @@ theorem exists_eventLoggedAt_of_someEventOnTraceB_tr {tr : ExecTrace} {q : TREve
   obtain ⟨i, _, hi⟩ := h; revert hi
   cases he : (tr.at? i : Option (ProtocolEvent.ExecEntryT TREvent)) with
   | none => intro hi; cases hi
-  | some e => intro hi; refine ⟨e.ev, i, ?_, hi⟩; simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; rw [he]
+  | some e => intro hi; refine ⟨e.ev, i, ?_, hi⟩; simp only [DY.Trace.EventLoggedAt_eq_1]; rw [he]
 
 /-- On a trace satisfying `TRRecvCountersFresh`, no receiver key at chain `c`'s `rIdx`
 with counter `c.index ≤ n` has been used. -/

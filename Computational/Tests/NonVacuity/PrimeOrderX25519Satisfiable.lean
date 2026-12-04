@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Tests.NonVacuity.PqHeadlineSatisfiable
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519
 public import Computational.Tests.XeddsaRomNonVac
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
@@ -597,7 +597,8 @@ private theorem isValidDhTripleRef_congr_fields {P₁ P₂ : SignalPqxdh.Primiti
     (hb : P₁.x25519Base = P₂.x25519Base) (hx : P₁.x25519 = P₂.x25519)
     (A B Z : List UInt8) :
     SignalPqxdh.isValidDhTripleRef P₁ A B Z ↔ SignalPqxdh.isValidDhTripleRef P₂ A B Z := by
-  unfold SignalPqxdh.isValidDhTripleRef SignalPqxdh.onCurveKey
+  unfold SignalPqxdh.isValidDhTripleRef SignalPqxdh.onPrimeSubgroupKey
+    SignalPqxdh.onCurveKey SignalPqxdh.dhTripleBranch
   rw [hc, hp, hb, hx]
 
 private theorem sampleKemKeyGen_congr_fields {P₁ P₂ : SignalPqxdh.Primitives}
@@ -665,6 +666,15 @@ theorem modelPrims_X25519_cryptoAssumptions : ModelPrimsCryptoAssumptions X25519
     rw [mp25519_x25519Base] at hb
     rw [mp25519_x25519]
     exact modelPrims_X255_cryptoAssumptions.x25519_congr_of_base_eq a1 a2 pk h1 h2 hcan hb
+  x25519_dh_assoc := fun a b a0 pk ha hb ha0 hcan h1 => by
+    rw [mp25519_isCanonical] at hcan
+    rw [mp25519_x25519Base] at h1
+    rw [mp25519_x25519] at h1 ⊢
+    exact modelPrims_X255_cryptoAssumptions.x25519_dh_assoc a b a0 pk ha hb ha0 hcan h1
+  x25519_action_comm := fun a b pk ha hb hcan => by
+    rw [mp25519_isCanonical] at hcan
+    rw [mp25519_x25519]
+    exact modelPrims_X255_cryptoAssumptions.x25519_action_comm a b pk ha hb hcan
   canon_pow8_inj := fun pk1 pk2 h1 h2 hp => by
     rw [mp25519_isCanonical] at h1 h2
     exact modelPrims_X255_cryptoAssumptions.canon_pow8_inj pk1 pk2 h1 h2 hp
@@ -1048,7 +1058,7 @@ info: 'CryptoVerification.E2E.pqOom_hypotheses_satisfiable_prime_order' depends 
 #guard_msgs in
 #print axioms pqOom_hypotheses_satisfiable_prime_order
 
-/-- Sanity check: `decT25519` computes constructively on the identity encoding `encT25519 0`. -/
+/-- Consistency check: `decT25519` computes constructively on the identity encoding `encT25519 0`. -/
 example : decT25519 (encT25519 0) = some 0 := by with_unfolding_all rfl
 
 end CryptoVerification.E2E

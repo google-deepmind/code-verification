@@ -172,7 +172,7 @@ at `(L, Bsk) = (q, 25000 * q)`. -/
                   (.var .zero))))))
 
 /-- Standalone `Comp` on `[simFullT ℓ Pt, smQT]` handling `.corrupt P` (`Sum.inr P`). -/
-def simFig8StepCorrC (idA idB : IdentityKey) (q : ℕ) :
+@[expose] def simFig8StepCorrC (idA idB : IdentityKey) (q : ℕ) :
     Comp AOps (fig8SmIface ℓ Pt) [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
       (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)) :=
   let noop {Γ} (sVar : Var Γ (simFullT ℓ Pt)) :

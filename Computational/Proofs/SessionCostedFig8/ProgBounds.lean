@@ -25,6 +25,7 @@ import Computational.Proofs.ReductionDsl.SM.RedPRNGPrivQepPotOK
 import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 import VCVio.ProgramLogic.Unary.HoareTriple
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 
 /-!
 # Cost Bounds for Atomic Figure 8 Reductions
@@ -358,6 +359,8 @@ theorem compileSmAtomic_gRedBounded
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R smOpC smSampC smQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · intro o
@@ -476,6 +479,8 @@ theorem compileCkaAtomic_gRedBounded (B0 : ℕ)
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC ckaQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
@@ -547,6 +552,8 @@ theorem compilePrngAtomic_gRedBounded (B0 : ℕ)
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC prngQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
@@ -619,6 +626,8 @@ theorem compileFsAtomic_gRedBounded (B0 : ℕ)
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC fsQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
@@ -1511,7 +1520,7 @@ private theorem hooksCKAUC_sizeBounded (B0 B : ℕ) (mo : CryptoGames.SM.Constru
       exprSizeW_caseOpt, exprSizeW_letE, compSizeW_ret, compSizeW_bind, compSizeW_caseOpt,
       compSizeW_query, bits_zero, Nat.reduceAdd]; omega
 
-private theorem redCKAPrivUProg_parts_le (q qep i : ℕ) (tL : Option ℕ)
+theorem redCKAPrivUProg_parts_le (q qep i : ℕ) (tL : Option ℕ)
     (hi : i < qep + 2) (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses (2 + 1) i) :
     let L := q + 1
     let B := (q + 1) * (maxForwardJumps + 1)
@@ -2867,7 +2876,7 @@ private theorem redCKAAuthBucketProg_handle_excessUB_le (B0 B L qep maxSkip Ho H
       (sampI := sampI) (sampK := sampK) B 1 tL)
     L qep maxSkip Ho Hs Hr tL hhkE
 
-private theorem redCKAAuthBucketProg_parts_le (q qep : ℕ) (tL : Option ℕ)
+theorem redCKAAuthBucketProg_parts_le (q qep : ℕ) (tL : Option ℕ)
     (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses (2 + 1) (qep + 1)) :
     let B := (q + 1) * (maxForwardJumps + 1)
     let P := CryptoGames.SM.Construction.redCKAAuthBucketProg (ckaInitA := ckaInitA)
@@ -3503,7 +3512,7 @@ private theorem implUniEC_sizeW_le (q qep i : ℕ) (hi : i < qep + 2)
       hi htL_pol hqep hhkS
   exact h800.trans (by omega)
 
-private theorem redFSPrivUniCoinProg_parts_le (q qep i : ℕ) (hi : i < qep + 2) :
+theorem redFSPrivUniCoinProg_parts_le (q qep i : ℕ) (hi : i < qep + 2) :
     let L := q + 1
     let B := (q + 1) * (maxForwardJumps + 1)
     let P := CryptoGames.SM.Construction.redFSPrivUniCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
@@ -3528,7 +3537,7 @@ private theorem redFSPrivUniCoinProg_parts_le (q qep i : ℕ) (hi : i < qep + 2)
 
 set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 200000 in
-private theorem redFSPrivUniProg_parts_le (q qep i : ℕ) (hi : i < qep + 2) :
+theorem redFSPrivUniProg_parts_le (q qep i : ℕ) (hi : i < qep + 2) :
     let L := q + 1
     let B := (q + 1) * (maxForwardJumps + 1)
     let P := CryptoGames.SM.Construction.redFSPrivUniProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)

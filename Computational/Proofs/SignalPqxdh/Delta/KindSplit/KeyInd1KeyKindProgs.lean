@@ -15,7 +15,7 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.K
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs
 public import Computational.Specifications.Pqxdh.Bound
-public import Computational.Specifications.Pqxdh.Security.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
 
 /-!
 # Per-Query-Kind Active Reductions for One-Key PQXDH `KeyInd`

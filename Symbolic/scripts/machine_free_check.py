@@ -13,8 +13,7 @@ Usage (from any directory):
     Symbolic/scripts/machine_free_check.py --root <WORKTREE> --all-module-consts --summary-only \\
       Symbolic.Specifications.Refinement.Statement \\
       --import Symbolic.Specifications.Refinement.CliSetup \\
-      --import Symbolic.Specifications.Security.AsmSecure \\
-      --import Symbolic.Specifications.Refinement.RefinementPreservation
+      --import Symbolic.Specifications.Security.AsmSecure
 
     # 2. Compute per-module machine-level criterion over the default Lake target closure:
     Symbolic/scripts/machine_free_check.py --root <WORKTREE> --criterion \\

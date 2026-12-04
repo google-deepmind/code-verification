@@ -604,6 +604,7 @@ private theorem sigSessLegs_size_lit_le (S : Setup) (f : KeyIndKFuels) :
     Nat.add_zero, Nat.zero_add, ↓reduceIte, Bool.false_eq_true]
   have : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
   have : f.kOn.min S.N_sess_tot = min f.kOn S.N_sess_tot := rfl
+  have : bits 1568 = 11 := by decide
   omega
 
 set_option linter.unusedSimpArgs false in
@@ -846,13 +847,19 @@ private theorem extract1KeyActiveC_atomic_cost_le (S : Setup) (K : Nat) {Γ₁ �
   apply Nat.le_trans
   · dsimp only [extract1KeyActiveC]
     apply letV_sigDdh_cost_le
-    apply bindV_sigDdh_ub; apply bindV_sigDdh_ub; apply bindV_sigDdh_ub
-    exact ret_sigDdh_cost_le _
-  · simp only [saTP, optNatMatchesE, eLet2, s1Forgery, s1Base, s1Fg, smBase, s1Pk,
+    apply ite_sigDdh_cost_le
+    · apply bindV_sigDdh_ub; apply bindV_sigDdh_ub; apply bindV_sigDdh_ub
+      exact ret_sigDdh_cost_le _
+    · exact ret_sigDdh_cost_le _
+  · have hb32 : bits 32 = 6 := by decide
+    have hb64 : bits 64 = 7 := by decide
+    have hb1568 : bits 1568 = 11 := by decide
+    simp only [saTP, optNatMatchesE, eLet2, s1Forgery, s1Base, s1Fg, smBase, s1Pk,
       stSpks, sbSpkPk, sbPqspkPk, buIkB, buSpkB, buSpkSig, buPqspkB, buPqspkSig, natEq,
       s1Prim_costUB, letV_costUB, honestPeerC_costUB, qSigVerify_costUB,
-      eLet_costUB, eCaseOpt_costUB, eAny_costUB, eqB_costUB, encEC_costUB, encKEM_costUB, widenEC_costUB,
-      v_costUB, Expr.costUB, PNat.val_ofNat]
+      eLet_costUB, eCaseOpt_costUB, eAny_costUB, eqB_costUB, lenB_costUB,
+      encEC_costUB, encKEM_costUB, widenEC_costUB,
+      v_costUB, Expr.costUB, PNat.val_ofNat, hb32, hb64, hb1568]
     omega
 
 set_option linter.unusedSimpArgs false in

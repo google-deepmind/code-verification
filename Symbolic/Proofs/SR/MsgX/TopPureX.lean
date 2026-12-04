@@ -14,6 +14,7 @@ public import Symbolic.Proofs.SpecLemmas.CliPureBytes -- proof-setup: allow-publ
 import Symbolic.Proofs.RngG.R3ModelInv
 import Symbolic.Proofs.Refinement.RngFree.SendSpecPure -- shake: keep
 import Symbolic.Proofs.RngG.R3Canon -- shake: keep
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 
 public section
 

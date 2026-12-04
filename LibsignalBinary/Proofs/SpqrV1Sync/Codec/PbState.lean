@@ -12,7 +12,6 @@ module
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbChunked
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 public import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Loop -- proof-setup: allow-public-import
-public import ProofLib
 
 /-!
 # Prost Round-Trip for `V1State` and `PqRatchetState`

@@ -1,0 +1,24 @@
+diff --git a/rust/protocol/src/session.rs b/rust/protocol/src/session.rs
+index 695d672..c668748 100644
+--- a/rust/protocol/src/session.rs
++++ b/rust/protocol/src/session.rs
+@@ -278,15 +278,15 @@ pub async fn process_prekey_bundle<R: Rng + CryptoRng>(
+     session.set_local_registration_id(identity_store.get_local_registration_id().await?);
+     session.set_remote_registration_id(bundle.registration_id()?);
+ 
+-    identity_store
+-        .save_identity(remote_address, their_identity_key)
+-        .await?;
+-
+     session_record.promote_state(session);
+ 
+     session_store
+         .store_session(remote_address, &session_record)
+         .await?;
+ 
++    identity_store
++        .save_identity(remote_address, their_identity_key)
++        .await?;
++
+     Ok(())
+ }

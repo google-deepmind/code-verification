@@ -45,7 +45,7 @@ enum SubCmd {
         #[arg(long)]
         check: bool,
     },
-    /// Build the full live multi-compiler corpus (Asm, C zig/musl -O0/-O2, optional gcc/glibc,
+    /// Build the full live multi-compiler corpus (Asm, C clang/musl -O0/-O2, optional gcc/glibc,
     /// Rust no_std + std with TLS & 64 KiB .bss, Go arm64, unusual layouts, and rejected
     /// PIE/dynamic/invalid ELFs), capture `qemu-aarch64` entry snapshots, and run the Lean
     /// `elf_eval --loader-diff` comparison harness.

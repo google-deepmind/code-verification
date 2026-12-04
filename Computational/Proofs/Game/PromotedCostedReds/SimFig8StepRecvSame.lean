@@ -760,7 +760,7 @@ theorem simFig8FwdHookSpec_cost_aux {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samp
   dsimp only [ReductionDsl.Expr.v0]
   omega
 
-def simFig8FwdHookSpec {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+@[expose] def simFig8FwdHookSpec {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (lam : Pt) (qep q : ℕ) :
@@ -823,7 +823,7 @@ theorem simFig8RecvSameSpec_cost_aux {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sam
   dsimp only [ReductionDsl.Expr.v0]
   omega
 
-def simFig8RecvSameSpec {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+@[expose] def simFig8RecvSameSpec {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (lam : Pt) (qep q : ℕ) :

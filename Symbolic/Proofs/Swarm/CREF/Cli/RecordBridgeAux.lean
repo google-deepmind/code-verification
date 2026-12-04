@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
+public import LibsignalBinary.Proofs.Cli.AddressParamDefs -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.PureCanon -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds
 
@@ -34,6 +35,10 @@ open CryptoVerification.E2E CryptoVerification.E2E.RecordX
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalTripleRatchet (SeedsLen32)
 open CryptoVerification.SignalSession
+open LibsignalBinary.Proofs.Cli.AddressParamDefs (
+  PqxdhPartyInSpecDomainFor ReachablePqxdhSessionFor pqxdhPartyInSpecDomainFor_partyAddress_iff
+  pqxdhSessionParamsFor reachablePqxdhSessionFor_partyAddress_iff recvPrekeyStateFor
+)
 open Symbolic.Swarm.CREF.TR.Pure (PureBinCanonSession slots_NonEmptyV1Q slots_DeserializeScopeP_Q
   slots_RecordScopeP)
 
@@ -218,8 +223,9 @@ private theorem sessionVersion_tryDecryptFromRecord_eq {PQC : Type}
     x.aliceBaseKey.length = 33 ∧
     ∀ k, x.kyber = some k → k.ciphertext.length = 1569
 
-theorem reachPq_inv {W : PEParams} {me : LocalIdentity} {x : RecordExtras} {g : GhostState HwBytes}
-    (hr : ReachablePqxdhSession W me x g) : ReachPqInvPure W me x g := by
+theorem reachPq_invFor {W : PEParams} {aA aB : Address} {me : LocalIdentity}
+    {x : RecordExtras} {g : GhostState HwBytes}
+    (hr : ReachablePqxdhSessionFor W aA aB me x g) : ReachPqInvPure W me x g := by
   induction hr with
   | initiate X P me b t x g h =>
     unfold initiateState at h
@@ -253,7 +259,7 @@ theorem reachPq_inv {W : PEParams} {me : LocalIdentity} {x : RecordExtras} {g : 
         · simp only [initiatorRecordExtras, Option.some.injEq] at hk; subst hk
           simp [CryptoVerification.E2E.kyberKey]
   | recvPrekey X P me k m rc x g pt h =>
-    unfold recvPrekeyState at h
+    unfold recvPrekeyStateFor at h
     rcases htf : SignalMessage.tryFrom protoSignalCodec m.inner with _ | inner
     · simp [htf] at h
     · rw [htf] at h; dsimp only at h
@@ -277,70 +283,73 @@ theorem reachPq_inv {W : PEParams} {me : LocalIdentity} {x : RecordExtras} {g : 
               (CryptoVerification.E2E.Reach.clampScalar_idem k.spkPriv)
               (CryptoVerification.E2E.Reach.new_sessRepr _ _ _ _ _)
           rcases hdec : SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-              ((pqxdhSessionParams W).expectedAddrs P) inner .preKey rc st0 with ⟨e | pt', st⟩
+              ((pqxdhSessionParamsFor W aA aB).expectedAddrs P) inner .preKey rc st0 with ⟨e | pt', st⟩
           · rw [hdec] at h; cases e <;> simp at h
           · rw [hdec] at h
             simp only [Option.some.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl, rfl⟩
             have hver := (sessionVersion_tryDecryptFromRecord_eq W.C (pqxdhSpqrSession W)
-              ((pqxdhSessionParams W).expectedAddrs P) inner .preKey rc st0 st pt' hdec).trans hver0
+              ((pqxdhSessionParamsFor W aA aB).expectedAddrs P) inner .preKey rc st0 st pt' hdec).trans hver0
             obtain ⟨hseeds, hlen, hloc, hrem, -⟩ :=
               CryptoVerification.E2E.V1.tryDecryptFromRecord_ok_props_gen W.C (pqxdhSpqrSession W)
-                ((pqxdhSessionParams W).expectedAddrs P) inner .preKey rc st0 st pt' hseeds0 hlen0 hdec
+                ((pqxdhSessionParamsFor W aA aB).expectedAddrs P) inner .preKey rc st0 st pt' hseeds0 hlen0 hdec
             have hrep :=
               CryptoVerification.E2E.V1.sessRepr_tryDecryptFromRecord_gen W.C (pqxdhSpqrSession W)
-                ((pqxdhSessionParams W).expectedAddrs P) inner .preKey rc st0 st pt' hrep0 hdec
+                ((pqxdhSessionParamsFor W aA aB).expectedAddrs P) inner .preKey rc st0 st pt' hrep0 hdec
             refine ⟨hver, hseeds, hlen, hloc, ⟨⟨⟨m.idPub⟩⟩, hrem⟩, hrep, rfl, rfl, rfl, ?_,
               fun ky hky => by cases hky⟩
             simp [responderRecordExtras, CryptoVerification.E2E.djbKey]
   | @send me_s x_s g_s m r _ _ ih =>
-    change ReachPqInvPure W me_s x_s ((pqxdhSessionParams W).send g_s m r).1
     rw [CryptoVerification.E2E.Record.send_eq_afterSend]
-    rcases hm : SessionState.messageEncrypt (pqxdhSessionParams W).C
-        (pqxdhSessionParams W).codec (pqxdhSessionParams W).spqr
-        ((pqxdhSessionParams W).sendAddrs g_s.party) m r g_s.session with ⟨_ | msg, s⟩
+    rcases hm : SessionState.messageEncrypt (pqxdhSessionParamsFor W aA aB).C
+        (pqxdhSessionParamsFor W aA aB).codec (pqxdhSessionParamsFor W aA aB).spqr
+        ((pqxdhSessionParamsFor W aA aB).sendAddrs g_s.party) m r g_s.session with ⟨_ | msg, s⟩
     · exact ih
     · obtain ⟨hver, hseeds, hlen, hloc, ⟨rem, hrem⟩, hrep, hreg, hts, hbk, habk, hky⟩ := ih
-      have hver' := (sessionVersion_messageEncrypt_eq (pqxdhSessionParams W).C
-        (pqxdhSessionParams W).codec (pqxdhSessionParams W).spqr
-        ((pqxdhSessionParams W).sendAddrs g_s.party) m r g_s.session s msg hm).trans hver
+      have hver' := (sessionVersion_messageEncrypt_eq (pqxdhSessionParamsFor W aA aB).C
+        (pqxdhSessionParamsFor W aA aB).codec (pqxdhSessionParamsFor W aA aB).spqr
+        ((pqxdhSessionParamsFor W aA aB).sendAddrs g_s.party) m r g_s.session s msg hm).trans hver
       obtain ⟨hseeds', hlen', hloc', hrem', _⟩ :=
-        CryptoVerification.E2E.V1.messageEncrypt_ok_props_gen (pqxdhSessionParams W).C
-          (pqxdhSessionParams W).codec (pqxdhSessionParams W).spqr
-          ((pqxdhSessionParams W).sendAddrs g_s.party) m r g_s.session s msg hseeds hlen hm
+        CryptoVerification.E2E.V1.messageEncrypt_ok_props_gen (pqxdhSessionParamsFor W aA aB).C
+          (pqxdhSessionParamsFor W aA aB).codec (pqxdhSessionParamsFor W aA aB).spqr
+          ((pqxdhSessionParamsFor W aA aB).sendAddrs g_s.party) m r g_s.session s msg hseeds hlen hm
       have hrep' :=
-        CryptoVerification.E2E.V1.sessRepr_messageEncrypt_gen (pqxdhSessionParams W).C
-          (pqxdhSessionParams W).codec (pqxdhSessionParams W).spqr
-          ((pqxdhSessionParams W).sendAddrs g_s.party) m r g_s.session s msg hrep hm
+        CryptoVerification.E2E.V1.sessRepr_messageEncrypt_gen (pqxdhSessionParamsFor W aA aB).C
+          (pqxdhSessionParamsFor W aA aB).codec (pqxdhSessionParamsFor W aA aB).spqr
+          ((pqxdhSessionParamsFor W aA aB).sendAddrs g_s.party) m r g_s.session s msg hrep hm
       exact ⟨hver', hseeds', hlen', hloc'.trans hloc, ⟨rem, hrem'.trans hrem⟩, hrep',
         hreg, hts, hbk, habk, hky⟩
   | @recv _ x_r g_r g_r' c rc res _ _ hrec ih =>
     rcases res with ⟨t, i, pt⟩
     rw [CryptoVerification.E2E.Record.receive_eq_afterRecv] at hrec
-    rcases htf : SignalMessage.tryFrom (pqxdhSessionParams W).codec c with _ | msg
+    rcases htf : SignalMessage.tryFrom (pqxdhSessionParamsFor W aA aB).codec c with _ | msg
     · simp [htf] at hrec
     · rw [htf] at hrec; dsimp only at hrec
-      rcases hd : SessionState.tryDecryptFromRecord (pqxdhSessionParams W).C
-          (pqxdhSessionParams W).spqr
-          ((pqxdhSessionParams W).expectedAddrs g_r.party) msg .whisper rc g_r.session with ⟨_ | pt', s⟩
+      rcases hd : SessionState.tryDecryptFromRecord (pqxdhSessionParamsFor W aA aB).C
+          (pqxdhSessionParamsFor W aA aB).spqr
+          ((pqxdhSessionParamsFor W aA aB).expectedAddrs g_r.party) msg .whisper rc g_r.session with ⟨_ | pt', s⟩
       · simp [hd] at hrec
       · rw [hd] at hrec
         simp only [Option.some.injEq] at hrec
         rcases hrec with ⟨rfl, rfl, rfl, rfl⟩
         obtain ⟨hver, hseeds, hlen, hloc, ⟨rem, hrem⟩, hrep, hreg, hts, hbk, habk, hky⟩ := ih
-        have hver' := (sessionVersion_tryDecryptFromRecord_eq (pqxdhSessionParams W).C
-          (pqxdhSessionParams W).spqr
-          ((pqxdhSessionParams W).expectedAddrs g_r.party) msg .whisper rc g_r.session s pt hd).trans hver
+        have hver' := (sessionVersion_tryDecryptFromRecord_eq (pqxdhSessionParamsFor W aA aB).C
+          (pqxdhSessionParamsFor W aA aB).spqr
+          ((pqxdhSessionParamsFor W aA aB).expectedAddrs g_r.party) msg .whisper rc g_r.session s pt hd).trans hver
         obtain ⟨hseeds', hlen', hloc', hrem', _⟩ :=
-          CryptoVerification.E2E.V1.tryDecryptFromRecord_ok_props_gen (pqxdhSessionParams W).C
-            (pqxdhSessionParams W).spqr
-            ((pqxdhSessionParams W).expectedAddrs g_r.party) msg .whisper rc g_r.session s pt hseeds hlen hd
+          CryptoVerification.E2E.V1.tryDecryptFromRecord_ok_props_gen (pqxdhSessionParamsFor W aA aB).C
+            (pqxdhSessionParamsFor W aA aB).spqr
+            ((pqxdhSessionParamsFor W aA aB).expectedAddrs g_r.party) msg .whisper rc g_r.session s pt hseeds hlen hd
         have hrep' :=
-          CryptoVerification.E2E.V1.sessRepr_tryDecryptFromRecord_gen (pqxdhSessionParams W).C
-            (pqxdhSessionParams W).spqr
-            ((pqxdhSessionParams W).expectedAddrs g_r.party) msg .whisper rc g_r.session s pt hrep hd
+          CryptoVerification.E2E.V1.sessRepr_tryDecryptFromRecord_gen (pqxdhSessionParamsFor W aA aB).C
+            (pqxdhSessionParamsFor W aA aB).spqr
+            ((pqxdhSessionParamsFor W aA aB).expectedAddrs g_r.party) msg .whisper rc g_r.session s pt hrep hd
         exact ⟨hver', hseeds', hlen', hloc'.trans hloc, ⟨rem, hrem'.trans hrem⟩, hrep',
           hreg, hts, hbk, habk, hky⟩
+
+theorem reachPq_inv {W : PEParams} {me : LocalIdentity} {x : RecordExtras} {g : GhostState HwBytes}
+    (hr : ReachablePqxdhSession W me x g) : ReachPqInvPure W me x g :=
+  reachPq_invFor (reachablePqxdhSessionFor_partyAddress_iff.mpr hr)
 
 private theorem pq_length_le_encodeRecord (s : Session (List (BitVec 8))) :
     s.state.pqRatchetState.length ≤ (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
@@ -373,29 +382,50 @@ theorem pureBinCanonSession_of_deserializeScopeP_Q_any {s : Session (List (BitVe
     PureBinCanonSession s :=
   Symbolic.Swarm.CREF.CliPure.TR.Pure.pureBinCanonSession_of_deserializeScopeP hDeser
 
+theorem reachPqInvPure_of_wfPqFor {W : PEParams} {aA aB : Address} {st : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes}
+    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g)) :
+    ReachPqInvPure W st.me x g ∧
+    g.party = st.party ∧
+    (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 := by
+  obtain ⟨⟨g₀, hrpq, _hp_eq, hs_eq⟩, hg_party, hlen31⟩ := hwf.1 x g hsess
+  obtain ⟨hver, hseeds, hlen, hloc, hrem, hrep, hreg, hts, hbk, habk, hkyb⟩ := reachPq_invFor hrpq
+  exact ⟨⟨hs_eq ▸ hver, hs_eq ▸ hseeds, hs_eq ▸ hlen, hs_eq ▸ hloc, hs_eq ▸ hrem,
+    hs_eq ▸ hrep, hreg, hts, hbk, habk, hkyb⟩, hg_party, hlen31⟩
+
 theorem reachPqInvPure_of_wfPq {W : PEParams} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g)) :
     ReachPqInvPure W st.me x g ∧
     g.party = st.party ∧
-    (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 := by
-  obtain ⟨⟨g₀, hrpq, _hp_eq, hs_eq⟩, hg_party, hlen31⟩ := hwf.1 x g hsess
-  obtain ⟨hver, hseeds, hlen, hloc, hrem, hrep, hreg, hts, hbk, habk, hkyb⟩ := reachPq_inv hrpq
-  exact ⟨⟨hs_eq ▸ hver, hs_eq ▸ hseeds, hs_eq ▸ hlen, hs_eq ▸ hloc, hs_eq ▸ hrem,
-    hs_eq ▸ hrep, hreg, hts, hbk, habk, hkyb⟩, hg_party, hlen31⟩
+    (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 :=
+  reachPqInvPure_of_wfPqFor (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess
+
+theorem pqSession_version_and_remote_of_wfPqFor {W : PEParams} {aA aB : Address} {st : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes}
+    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g)) :
+    (pqSession x g).state.sessionVersion = 4#32 ∧
+      (pqSession x g).state.remoteIdentity.isSome = true := by
+  obtain ⟨⟨hver, _, _, _, ⟨rem, hrem⟩, _⟩, _, _⟩ := reachPqInvPure_of_wfPqFor hwf hsess
+  exact ⟨hver, by simp [hrem]⟩
 
 theorem pqSession_version_and_remote_of_wfPq {W : PEParams} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g)) :
     (pqSession x g).state.sessionVersion = 4#32 ∧
-      (pqSession x g).state.remoteIdentity.isSome = true := by
-  obtain ⟨⟨hver, _, _, _, ⟨rem, hrem⟩, _⟩, _, _⟩ := reachPqInvPure_of_wfPq hwf hsess
-  exact ⟨hver, by simp [hrem]⟩
+      (pqSession x g).state.remoteIdentity.isSome = true :=
+  pqSession_version_and_remote_of_wfPqFor (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess
+
+theorem pqSession_sessionVersion_of_wfPqFor {W : PEParams} {aA aB : Address} {st : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes}
+    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g)) :
+    (pqSession x g).state.sessionVersion = 4#32 :=
+  (pqSession_version_and_remote_of_wfPqFor hwf hsess).1
 
 theorem pqSession_sessionVersion_of_wfPq {W : PEParams} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g)) :
     (pqSession x g).state.sessionVersion = 4#32 :=
-  (pqSession_version_and_remote_of_wfPq hwf hsess).1
+  pqSession_sessionVersion_of_wfPqFor (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess
 
 end Symbolic.Swarm.CREF.Cli

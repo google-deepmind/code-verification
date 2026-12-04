@@ -13,7 +13,7 @@ public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase
 import Computational.Proofs.SessionCostedFig8.BundlesAdapters
 import Computational.Proofs.SessionCostedFig8.BundlesCompilers
 import Computational.Proofs.SessionCostedFig8.BundlesAuxSize
-import Computational.Specifications.Session.StatementComposed
+import Computational.Proofs.LegacySpec.Session.StatementComposed
 public import Computational.Proofs.HeadlineV1.Stage2RouterHelpers -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Soundness
 import Computational.Proofs.ReductionDsl.MacroLift
@@ -31,9 +31,9 @@ import Computational.Proofs.ReductionDsl.SM.Engine
 import Computational.Proofs.E2E.SessionAuthQueries
 import VCVio.OracleComp.EvalDist.Measure
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-import Computational.Specifications.Reductions.ReductionDsl.Core
-import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 
 public section
 

@@ -1,0 +1,125 @@
+{
+  "bug_id": "synthetic-dh-ratchet-no-send-step",
+  "impl_subdir": "DhRatchetNoSendStep",
+  "spec_ident": "dhSpec",
+  "valid_thm": "dhSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "dhRunK0",
+      "real_inp_expr": "dhFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf dhKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dhFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "dhKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dhFastKgInpA",
+        "dhKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "dhRunK1",
+      "real_inp_expr": "dhFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf dhKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dhFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "dhKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dhFastKgInpB",
+        "dhKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "dhRun0",
+      "real_inp_expr": "dhFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf dhFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dhFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "dhFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dhFastInp0",
+        "dhFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "dhRun1",
+      "real_inp_expr": "dhFastInp1",
+      "real_out_expr": ".exited 0 dhFastOut1 (filesOf dhFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dhFastInp1",
+      "default_fast_stdout": "dhFastOut1",
+      "default_out_files": "dhFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dhFastInp1",
+        "dhFastOut1",
+        "dhFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "dhRun2",
+      "real_inp_expr": "dhFastInp2",
+      "real_out_expr": ".exited 0 dhFastOut2 (filesOf dhFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dhFastInp2",
+      "default_fast_stdout": "dhFastOut2",
+      "default_out_files": "dhFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dhFastInp2",
+        "dhFastOut2",
+        "dhFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "dhRun3",
+      "real_inp_expr": "dhFastInp3",
+      "real_out_expr": ".exited 0 dhFastOut3 (filesOf dhFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dhFastInp3",
+      "default_fast_stdout": "dhFastOut3",
+      "default_out_files": "dhFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dhFastInp3",
+        "dhFastOut3",
+        "dhFiles3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "dhRun4",
+      "real_inp_expr": "dhFastInp4",
+      "real_out_expr": ".exited 0 dhFastOut4 (filesOf dhFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dhFastInp4",
+      "default_fast_stdout": "dhFastOut4",
+      "default_out_files": "dhFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dhFastInp4",
+        "dhFastOut4",
+        "dhFiles4"
+      ],
+      "exit_code": 0
+    }
+  }
+}

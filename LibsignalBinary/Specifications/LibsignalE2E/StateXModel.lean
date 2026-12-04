@@ -11,12 +11,12 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionApi
 public import LibsignalBinary.Specifications.LibsignalE2E.State
-public import ProofLib.Lemmas
 
 /-!
 # Session-Record Encoding with PQXDH Extras (`encodeRecordUnderExtras`)
 
-**Trusted: definitions used by the statement.** Generalizes `encodeRecord` (`State.lean`, DEV-M9)
+**Trusted in part.** All 8 definitions except `binStateOfUnderExtras` (8 of 9) are unfolded by the
+headline statements (`Computational/docs/TRUSTED_BASE.md`). Generalizes `encodeRecord` (`State.lean`, DEV-M9)
 from constant placeholder fields to the per-session public transcript fields `RecordExtras`
 produced by a PQXDH handshake (`pending_pre_key`, `pending_kyber_pre_key` with Kyber1024 round-3
 ciphertext per DEV-PQ2, registration IDs, and `alice_base_key`). Both pending sub-messages are

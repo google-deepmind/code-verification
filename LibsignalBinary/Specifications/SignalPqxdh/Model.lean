@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import VerifiedLibraries.Common.Spec.Curve25519
+public import LibsignalBinary.Specifications.Curve25519
 
 /-!
 # Pure Byte-Level Specification of the Signal PQXDH Handshake and First Message
@@ -718,18 +718,42 @@ def aes256CbcHmacDecRef (P : Primitives) (mk : MessageKeys) (ad ctAndTag : Bytes
 def onCurveKey (P : Primitives) (pk : Bytes) : Prop :=
   P.isCanonical pk = true ∨ ∃ e, e.length = 32 ∧ P.pow8 pk = P.pow8 (P.x25519Base e)
 
-/-- Reference DDH predicate, gated on `onCurveKey`: `(X, Y, Z)` is a DH triple iff both `X` and
-    `Y` satisfy `onCurveKey P` and some scalar `a` with `X = x25519Base a` has
-    `pow8 Z = pow8 (x25519 a Y)`, or the same holds with `X` and `Y` swapped. Requiring
-    `onCurveKey P X` and `onCurveKey P Y` rejects quadratic-twist and small-order points in either
-    key slot, so the DDH oracle in `GapDH`, `GapDhWithSign` and `GapSigEufCma` never answers
-    cross-curve queries on `8k₀ mod ℓ'` (on `onCurveKey` inputs, `x25519_congr_of_base_eq` makes
-    `x25519 a Y` independent of the choice of scalar `a` with `x25519Base a = X`). Law
-    `isValidDhTriple_eq_ref` pins `P.isValidDhTriple` to this predicate. -/
+/-- `pk` is a 32-byte key projecting via `pow8` into the prime-order-`ℓ` subgroup: either
+    `onCurveKey P pk` or a 32-byte key whose `pow8` projection is canonical. Unlike `onCurveKey`
+    alone (whose second disjunct only matches clamped `x25519Base` outputs), this accepts all
+    non-canonical / bit-255-set / cofactor-8-shifted encodings of every non-identity order-`ℓ`
+    point, closing the clamped-image complement `[-δ, +δ] mod ℓ` on non-canonical inputs as well
+    as canonical ones while still rejecting quadratic-twist, small-order, and non-32-byte keys. -/
+def onPrimeSubgroupKey (P : Primitives) (pk : Bytes) : Prop :=
+  onCurveKey P pk ∨ (pk.length = 32 ∧ P.isCanonical (P.pow8 pk) = true)
+
+/-- Left-keyed unclamped prime-order-`ℓ` DDH triple branch on `(X, Y, Z)`: either `X` is a
+    clamped basepoint output `X = x25519Base a` with `pow8 Z = pow8 (x25519 a Y)`, or there exist
+    32-byte scalars `a, b` with `x25519 a X = x25519Base b` and `x25519 a (pow8 Z) = x25519 b Y`.
+    On Curve25519 (`realPow8` is idempotent with exponent `3ℓ + 1 ≡ 1 mod ℓ, ≡ 0 mod 8`), the
+    clamped scalar set `S = 8 · [2^251, 2^252 - 1]` satisfies `|x · S| + |±S| > ℓ - 1` for every
+    `x ∈ (ℤ/ℓℤ)ˣ`, so every non-identity order-`ℓ` point `X = [x]B` admits 32-byte clamped scalars
+    `a, b` with `s_a · x ≡ ±s_b (mod ℓ)`. Both equations then carry the same single clamping
+    factor `8`, reducing to `z ≡ ±(x · y) (mod ℓ)` across the entire prime-order-`ℓ` subgroup
+    with no clamped-image complement hole. -/
+def dhTripleBranch (P : Primitives) (X Y Z : Bytes) : Prop :=
+  (∃ a, X = P.x25519Base a ∧ P.pow8 Z = P.pow8 (P.x25519 a Y)) ∨
+  (∃ a b, a.length = 32 ∧ b.length = 32 ∧
+    P.x25519 a X = P.x25519Base b ∧
+    P.x25519 a (P.pow8 Z) = P.x25519 b Y)
+
+/-- Reference unclamped prime-order-`ℓ` DDH predicate, gated on `onPrimeSubgroupKey`:
+    `(X, Y, Z)` is a DH triple iff both `X` and `Y` satisfy `onPrimeSubgroupKey P` and
+    `dhTripleBranch P X Y Z ∨ dhTripleBranch P Y X Z`. Requiring `onPrimeSubgroupKey P X` and
+    `onPrimeSubgroupKey P Y` rejects quadratic-twist, small-order, and non-32-byte keys in either
+    key slot while admitting every non-identity order-`ℓ` point (including the clamped-image
+    complement `[-δ, +δ] \ {0} mod ℓ`, both canonical and bit-255-set / torsion-shifted), so the
+    DDH oracle in `GapDH`, `GapDhWithSign`, and `GapSigEufCma` leaks neither cross-curve bits on
+    `8k₀ mod ℓ'` nor clamped-image membership. Law `isValidDhTriple_eq_ref` pins
+    `P.isValidDhTriple` to this predicate. -/
 def isValidDhTripleRef (P : Primitives) (X Y Z : Bytes) : Prop :=
-  onCurveKey P X ∧ onCurveKey P Y ∧
-    ((∃ a, X = P.x25519Base a ∧ P.pow8 Z = P.pow8 (P.x25519 a Y)) ∨
-      (∃ b, Y = P.x25519Base b ∧ P.pow8 Z = P.pow8 (P.x25519 b X)))
+  onPrimeSubgroupKey P X ∧ onPrimeSubgroupKey P Y ∧
+    (dhTripleBranch P X Y Z ∨ dhTripleBranch P Y X Z)
 
 /-- Kyber-1024 structural well-formedness laws on `P : Primitives` without perfect decapsulation
     correctness (`kem_corr`, DEV-PQ21): encapsulation/decapsulation totality on well-sized inputs
@@ -916,7 +940,7 @@ structure WellFormedPrimitivesδ (P : Primitives) : Prop
     trusted peers, no replay, KEM and SPQR succeed), `Model.initiateKeys`/`Model.acceptKeys` and
     `Model.initiate`/`Model.accept` all succeed with identical `(drKey, rk1, ck1_1)` and Bob
     recovers Alice's plaintext. The correctness conjunct of the PQXDH headline statement
-    (`Computational/Specifications/Pqxdh/Security/Headline.lean`). -/
+    (`Computational/Proofs/LegacySpec/Pqxdh/Security/Headline.lean`). -/
 def PqxdhCorrect (P : Primitives) : Prop :=
   ∀ (initInp : InitiateInput) (accKeysInp : AcceptKeysInput) (ss kemCt : Bytes),
     initInp.trustedPeer = true →

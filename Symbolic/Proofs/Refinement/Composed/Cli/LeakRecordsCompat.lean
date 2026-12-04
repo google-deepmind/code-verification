@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 public import Symbolic.Proofs.SpecLemmas.LeakableSecretProofDefs
 
 /-!

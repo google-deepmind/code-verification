@@ -25,8 +25,10 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGa
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeySigKem
 public import Computational.Specifications.Pqxdh.Bound
-public import Computational.Specifications.Pqxdh.Security.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeySigBounds
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindFix
 
 /-!
 # Cost, Query, Size, and Block Bounds for `sigKeyInd1KeyKindAtomicProg`
@@ -39,6 +41,8 @@ bounds, program size bounds, and block-size bounds (`GRedBlockBounded`) for
 namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindSigBounds
 
 public section
+
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ioHonest_keyInd_sigAndDdh)
 
 set_option autoImplicit false
 
@@ -808,7 +812,8 @@ theorem sigKeyInd1KeyKindAtomicProg_size_le (S : Setup) (b : QueryBudget) :
       exact Nat.succ_le_succ (Nat.log_le_self 2 f.kAvl)
     have hCap : avlHeightCap f.kAvl ≤ 6 * b.q_total + 4 := by
       unfold avlHeightCap; omega
-    unfold stepCostBudget; dsimp only
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
     have hMul : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
       Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
     omega
@@ -900,7 +905,25 @@ theorem sigKeyInd1KeyKindAtomicProg_totalCost_le (S : Setup) (b : QueryBudget) :
       B + 91 := max_uCost_codecCost_le S hHandle
   unfold CostedReduction.totalCost sigKeyInd1KeyKindAtomicProg; dsimp only
   exact (Nat.add_le_add (Nat.add_le_add hInit (Nat.mul_le_mul_left q hMax)) hFin).trans
-    (total_budget_arith q M_dh M_sess (Nat.log 2 S.N_dh) (Nat.log 2 S.N_sess_tot))
+    ((total_budget_arith q M_dh M_sess (Nat.log 2 S.N_dh) (Nat.log 2 S.N_sess_tot)).trans
+      (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+        _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead S b))
+
+/-- Fixed-width I/O certificate for the Specs-side `pqSigAndDdhIface` used by the 1-key kind
+programs (the shared `pqIoF_keyInd_sigAndDdh` is stated for `pqChalIface sigAndDdhOracle`). -/
+private theorem pqIoF_keyInd_sigAndDdhIface (S : Setup) :
+    Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF _root_.ReductionDsl.pqSigAndDdhIface (pqKeyIndCodec S) where
+  iface := _root_.ReductionDsl.pqSigAndDdhIface_ioPoly
+  ifaceDeg := by
+    rintro (g | m | ⟨⟩)
+    · exact Computational.Proofs.SignalPqxdh.PqFixFacts.pTag_degF g
+    all_goals simp [_root_.ReductionDsl.Ty.ioDeg, Computational.Proofs.SignalPqxdh.PqFixFacts.atomicIoDegFix,
+      _root_.ReductionDsl.AtomicSort.fixed]
+  smpDeg := Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_deg
+  codecQ := ⟨(Computational.Proofs.SignalPqxdh.PqFixFacts.pqKeyIndCodec_degF S).1,
+    (_root_.ReductionDsl.Ty.ioCoefMax_le_ioCoef _ _).trans (_root_.ReductionDsl.pqKeyIndCodec_ioPoly S).2.1⟩
+  codecR := ⟨(Computational.Proofs.SignalPqxdh.PqFixFacts.pqKeyIndCodec_degF S).2,
+    (_root_.ReductionDsl.Ty.ioCoefMax_le_ioCoef _ _).trans (_root_.ReductionDsl.pqKeyIndCodec_ioPoly S).2.2.2⟩
 
 private theorem gredBlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {G : OracleSpec κ}
@@ -910,17 +933,21 @@ private theorem gredBlockBounded_of_cost {ι κ : Type} {T : OracleSpec ι}
     (R : CostedReduction pqAtomicOps I G C rIn .unit .bool out)
     (hsmp : I.smp = pqAtomicSamplers)
     (hCost : R.totalCost b.q_total ≤ stepCostBudget S b)
-    (hSize : R.size ≤ reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b)) :
+    (hSize : R.size ≤ reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b))
+    (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C)
+    (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
     GRedBlockBounded S b ℓ R :=
   gredBlockBounded_atomic_of_totalCost_le (hsmp ▸ pqAtomicSamplers_sizeHonest) hqCost
-    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize
+    (hsmp ▸ one_le_pqAtomicSamplers_sCost) S b ℓ R hCost hSize hIoF
+    (hsmp ▸ Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b) hFix
 
 theorem sigKeyInd1KeyKindAtomicProg_blocks (S : Setup) (b : QueryBudget) (ℓ : Nat) :
     GRedBlockBounded S b ℓ (sigKeyInd1KeyKindAtomicProg S b) :=
   gredBlockBounded_of_cost one_le_pqSigAndDdhIface_qCost S b ℓ
     (sigKeyInd1KeyKindAtomicProg S b) rfl
     (sigKeyInd1KeyKindAtomicProg_totalCost_le S b)
-    (sigKeyInd1KeyKindAtomicProg_size_le S b)
+    (sigKeyInd1KeyKindAtomicProg_size_le S b) (pqIoF_keyInd_sigAndDdhIface S)
+    (_root_.Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindFix.sigKeyInd1KeyKindAtomicProg_allOpsE_pqFixOkE S b)
 
 private theorem split_budget_arith (M_on M_off M_dh M_sess logDh logSess bAvl : Nat) :
     (22 * logDh + 11 * M_on + 2922) +
@@ -989,7 +1016,9 @@ theorem sigKeyInd1KeyKindAtomicProg_costByKind (S : Setup) (b : QueryBudget) :
     exact (Nat.add_le_add
         (Nat.add_le_add (Nat.add_le_add hInit (Nat.mul_le_mul_left M_on hM0))
           (Nat.mul_le_mul_left M_off hM1)) hFin).trans
-      (split_budget_arith M_on M_off M_dh M_sess (Nat.log 2 S.N_dh) (Nat.log 2 S.N_sess_tot) bAvl)
+      ((split_budget_arith M_on M_off M_dh M_sess (Nat.log 2 S.N_dh) (Nat.log 2 S.N_sess_tot)
+        bAvl).trans (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+          _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead S b b.q_ro))
 
 end CostByKindAndTotal
 

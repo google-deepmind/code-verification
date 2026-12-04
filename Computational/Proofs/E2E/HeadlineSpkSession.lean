@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.E2E.SpkHop2
 public import Computational.Proofs.E2E.SpkHop1D -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SpkHop2Red
@@ -25,7 +26,7 @@ import Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInProg
 import Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInProg
 public import Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedTier2Prog -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SpkHop2Tier2Prog -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel
 
 /-!
 # Leaked-signed-pre-key Double Ratchet session reductions and terminal hybrid bound
@@ -180,6 +181,8 @@ theorem spkLeakRedUAtomicProg_gRedBounded_tight (ℓ q : ℕ) :
     (fun _ => 1) (fun _ => 0) (q + 1) (q + 1) (spkLeakRedUBudget q) ?_ ?_ ?_
     (ReductionDsl.atomicPureOps_sizeHonest ℓ Pt)
     (ReductionDsl.atomicBaseSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt) (ReductionDsl.atomicPureOps_noTbl ℓ Pt)
+    (ReductionDsl.extractPtPrfBaseIface_ioHonest ℓ Pt)
   · have hmax11 : max 1 11 = 11 := rfl
     simp only [ReductionDsl.CostedReduction.totalCost, spkLeakRedUAtomicProg,
       spkLeakRedUBudget,

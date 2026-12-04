@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.Composition.StatementModel
 import Computational.Proofs.E2E.Dsl.M4AtomicWitness
 
 /-!

@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.ReductionDsl.FsAtomicBoundsBase -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
+import Computational.Proofs.ReductionDsl.FsSpkIoFacts
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Mathlib.Tactic.Linarith
@@ -21,7 +22,7 @@ import Computational.Proofs.ReductionDsl.FsAtomicMacrosCost
 import Computational.Proofs.SpecLemmas.Reductions.ReductionDsl.Core
 import Computational.Proofs.SessionCostedBase
 import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.CostedTables
-import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 import Init.Data.List.Control
 import Init.Data.Range.Basic
 import Init.Data.String.Defs
@@ -56,6 +57,8 @@ open ReductionDsl (Sig Ty Var Env Expr Comp Samplers Ops Iface GameCodec CostedR
   wireSignalHdrT lpubT wireSaltCtT lctT fig8HdrT fig8PubAdT slotAdT fsSendStT fsRecvStT
   fsRrT derivedMsgKeysT OTCCATag FSAEADTag coinOnlyBaseIface saltPrfTargetIface
   wireOtccaTargetIface slotOtccaTargetIface fsaeadPubTargetIface fsaeadPubCodec fsaeadRatchetCodec)
+open ReductionDsl (atomicSig_ioCapSound atomicFsOps_noTbl fsPub_ioHonest fsPrg_ioHonest
+  fsMulti_ioHonest)
 
 namespace Computational.Proofs.ReductionDsl.FsAtomicBounds
 
@@ -1175,6 +1178,7 @@ theorem fsPubRedAtomic_bounds (hℓ : ℓ < 10 ^ 6) (qR qep : ℕ) :
   have hdiv : ℓ / 32 ≤ 31250 := by omega
   refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds_const _ _ _ _ _ _ ?_ ?_ ?_
     (atomicFsOps_sizeHonest ℓ Pt C encT) (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (atomicSig_ioCapSound ℓ Pt) (atomicFsOps_noTbl ℓ Pt C encT) (fsPub_ioHonest ℓ Pt C encT)
   · dsimp only [fsPubRedAtomic]
     refine (compilePureRed_totalCost_le_UB (fsaeadPubCodec ℓ Pt)
       (pubMacroBundle (Pt := Pt) C ℓ encT) _ rfl rfl pubOpC (fun s => nomatch s) (fun _ => 94000)
@@ -1244,6 +1248,7 @@ private lemma fsPrgRedAtomic_bounds_of_finish (hℓ : ℓ < 10 ^ 6) (qR qep j : 
       (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
   refine gTwoStageBounded_of_bounds _ _ _ _ _ _ ?_ ?_ ?_ (atomicFsOps_sizeHonest ℓ Pt C encT)
     (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (atomicSig_ioCapSound ℓ Pt) (atomicFsOps_noTbl ℓ Pt C encT) (fsPrg_ioHonest ℓ Pt C encT)
   · have hh := hybHandlePreC_cost_le (Pt := Pt) C ℓ encT idOf
       (I₀ := I₀') (sC := prgSC) (qC := Empty.elim)
       (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (mSlot := 0) hj2 (Nat.zero_le _)
@@ -1411,6 +1416,7 @@ private lemma fsMultiRedAtomic_bounds_of_finish (hℓ : ℓ < 10 ^ 6) (qR qep : 
     (lIdeal C clampedProtoSignalCodec ℓ encT) 1
   refine gTwoStageBounded_of_bounds _ _ _ _ _ _ ?_ ?_ ?_ (atomicFsOps_sizeHonest ℓ Pt C encT)
     (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (atomicSig_ioCapSound ℓ Pt) (atomicFsOps_noTbl ℓ Pt C encT) (fsMulti_ioHonest ℓ Pt C encT)
   · have hh := hybHandlePreC_cost_le (Pt := Pt) C ℓ encT idOf
       (I₀ := I₀') (sC := multiSC) (qC := multiQC)
       (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega) hN hN la

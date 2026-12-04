@@ -236,7 +236,8 @@ theorem cliDrvStart_eq (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primit
         | none => pure (some none)
         | some opkId =>
           match st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) with
-          | some (_, oe) => pure (some (some (opkId.toNat, oe.opkSk)))
+          | some (_, oe) =>
+            if !oe.consumed then pure (some (some (opkId.toNat, oe.opkSk))) else pure none
           | none => pure none
       let some opkOpt := opkSk? | return none
       let some meA := mkMeEStrict u_init.val initPrinEntry.secIKA0 | return none
@@ -261,7 +262,13 @@ theorem cliDrvStart_eq (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primit
       let bi : ModelDriverInstance S l := { bi0 with gs := gs }
       let im0 : ModelDriverInstanceMeta S :=
         { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-      StateT.lift (set st)
+      let st' : SignalPqxdh.KeyIndState S := match hdr.opkId? with
+        | none => st
+        | some opkId =>
+          { st with opkEntries := st.opkEntries.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+              if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+              else (idx, e)) }
+      StateT.lift (set st')
       set { ds with bhInsts := ds.bhInsts ++ [bi], instMeta := ds.instMeta ++ [im0],
                     instGs := ds.instGs ++ [gsDir] }
       return some ds.bhInsts.length) := by
@@ -396,7 +403,8 @@ end Dir
     | none => pure (some none)
     | some opkId =>
       match st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) with
-      | some (_, oe) => pure (some (some (opkId.toNat, oe.opkSk)))
+      | some (_, oe) =>
+        if !oe.consumed then pure (some (some (opkId.toNat, oe.opkSk))) else pure none
       | none => pure none
   let some opkOpt := opkSk? | return none
   let some meA := mkMeEStrict u_init.val initPrinEntry.secIKA0 | return none
@@ -418,7 +426,13 @@ end Dir
   let bi : ModelDriverInstance S l := { bi0 with gs := gs }
   let im0 : ModelDriverInstanceMeta S :=
     { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-  StateT.lift (set st)
+  let st' : SignalPqxdh.KeyIndState S := match hdr.opkId? with
+    | none => st
+    | some opkId =>
+      { st with opkEntries := st.opkEntries.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+          if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+          else (idx, e)) }
+  StateT.lift (set st')
   set { ds with bhInsts := ds.bhInsts ++ [bi], instMeta := ds.instMeta ++ [im0] }
   return some ds.bhInsts.length
 

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Pqxdh.Security.Auth.Game
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline
 public import Computational.Specifications.Assumptions.KemCorrect
 
 /-!

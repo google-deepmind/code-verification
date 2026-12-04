@@ -15,7 +15,6 @@ public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proof-setup: allow-public-import
 import Computational.Proofs.HeadlineV1.SendShortC
 import Computational.Proofs.SignalWireRoundTrip
-import ProofLib.Lemmas
 
 /-!
 # Tracker-halted epoch-0 bound and `KemFailSessionTrack` specializations

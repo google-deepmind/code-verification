@@ -14,7 +14,7 @@ import Computational.Proofs.SessionCostedFig8.BundlesMultiFsEval
 import Computational.Proofs.SessionCostedFig8.BundlesMultiFsSlot
 import Computational.Proofs.HeadlineV1.Stage2RouterHelpers
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Specifications.Reductions.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false

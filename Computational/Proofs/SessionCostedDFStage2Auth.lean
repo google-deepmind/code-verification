@@ -9,11 +9,12 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
 public import Computational.Proofs.SessionCostedFs -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8Prog -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.BucketAuthBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.SessionAuthBridge -- proof-setup: allow-public-import
+public import Computational.Proofs.E2E.MultiWireSessionBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Defs -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridge -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.CKA.DHProof
@@ -726,6 +727,303 @@ theorem localAuthBucketMix_par_le_sum_fsAeadAuthMixtureCompBound {α : Type}
   · rw [funext hRfs]
     exact redFSAuthMultiBucketAtomic_inactive_fsAeadAuthMixtureCompBound_eq_zero oa ℓ Pt Z Dh encPt encT
       idOf (fun _ => lam) hℓ hinj idx q qepSm qR B0 gMain tL par B hq (Or.inr hne)
+
+omit [Zero Pt] [SampleableType Pt] in
+/-- Multi-wire counterpart of `multiSessMix_two_modes_le_sum_fsAeadAuthMixtureCompBound_min`
+(NO wasted `2 *`: directly bounds `Pr[false] + Pr[true] ≤ ∑ fsAeadAuthMixtureCompBoundMW +
+2 * macForgeryTerm`). -/
+theorem multiSessMix_two_modes_le_sum_fsAeadAuthMixtureCompBoundMW_min
+    {α : Type}
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey)
+    (oa : ProbComp α) (idOf : α → CryptoGames.Party → IdentityKey)
+    (M q : ℕ) (hq32 : 2 * q + 25002 < 2 ^ 32)
+    (Rfs : ∀ o, FsCostedReds C protoSignalCodec ℓ encT (idOf o))
+    (hRfs : ∀ o, Rfs o = fsCostedRedsInst C protoSignalCodec ℓ encT (idOf o) (min (2 * q) (q + 2)))
+    (Adv : Bool → α → MultiSessFsAdv Pt ℓ)
+    (A : Bool → Bool → ℕ → α → FsAdv Pt ℓ)
+    (hℓ : ℓ < 10 ^ 6) (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (hbds : TwoModeMultiSessBounds 25000 (min (2 * q) (q + 2)) M q Adv)
+    (hcompat : RouterAdvCompat C protoSignalCodec ℓ encT
+      oa idOf 25000 (min (2 * q) (q + 2)) M Adv A)
+    (hA : ∀ j < M, ∀ stage la o, CryptoGames.FSAEAD.MakesAtMostQueries (A stage la j o) (min (2 * q) (q + 2)))
+    (hshort : ∀ j < M, ∀ stage la o,
+      CryptoGames.FSAEAD.EncMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortB m.1)
+        (A stage la j o))
+    (hendFalse : multiSessMixEndWinProb C ℓ encT oa idOf (min (2 * q) (q + 2)) Adv false = 0)
+    (hendTrue : multiSessMixEndWinProb C ℓ encT oa idOf (min (2 * q) (q + 2)) Adv true = 0) :
+    multiSessMixRealWinProb C ℓ encT oa idOf Adv false +
+        multiSessMixRealWinProb C ℓ encT oa idOf Adv true ≤
+      (∑ j ∈ Finset.range M,
+        Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+          C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+          (fun stage la o => A stage la j o)) +
+      2 * macForgeryTerm C q := by
+  have hcut : min (2 * q) (q + 2) + (25000 + 1) ≤ 2 ^ 32 := by omega
+  rw [show Rfs = (fun o => fsCostedRedsInst C protoSignalCodec ℓ encT (idOf o) (min (2 * q) (q + 2)))
+    from funext hRfs]
+  exact Computational.Proofs.E2E.MultiWireSessionBridge.sessionHybrid_two_modes_le_sum_fsAeadAuthMixtureCompBoundMW
+    C ℓ encT oa idOf (min (2 * q) (q + 2)) M q Adv A hℓ hinj hdum hcut hbds hcompat hA hshort
+    hendFalse hendTrue
+
+omit [Zero Pt] [SampleableType Pt] in
+/-- Multi-wire counterpart of `bucketMix_four_branch_fs_le` (sums 4 branches directly without
+the wasted `2 *`, landing in `fsAeadAuthMixtureCompBoundMW + 8 * macForgeryTerm`). -/
+theorem bucketMix_four_branch_fs_le_mw
+    {α : Type}
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey)
+    (oa : ProbComp α) (idOf : α → CryptoGames.Party → IdentityKey)
+    (qepSm q : ℕ) (tL : Option ℕ) (hq32 : 2 * q + 25002 < 2 ^ 32)
+    (Rfs : ∀ o, FsCostedReds C protoSignalCodec ℓ encT (idOf o))
+    (hRfs : ∀ o, Rfs o = fsCostedRedsInst C protoSignalCodec ℓ encT (idOf o) (min (2 * q) (q + 2)))
+    (AdvBr : Bool → Bool → Bool → α → MultiSessFsAdv Pt ℓ)
+    (ABr : Bool → Bool → Bool → Bool → ℕ → α → FsAdv Pt ℓ)
+    (A : Bool → Bool → ℕ → ℕ → α → FsAdv Pt ℓ)
+    (hℓ : ℓ < 10 ^ 6) (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (hbds : ∀ gMain par, TwoModeMultiSessBounds 25000 (min (2 * q) (q + 2))
+      (((qepSm + 2) - healEpoch tL) * (q + 1)) q (AdvBr gMain par))
+    (hcompat : ∀ gMain par, RouterAdvCompat C protoSignalCodec ℓ encT
+      oa idOf 25000 (min (2 * q) (q + 2)) (((qepSm + 2) - healEpoch tL) * (q + 1))
+      (AdvBr gMain par) (ABr gMain par))
+    (hendF : ∀ gMain par,
+      multiSessMixEndWinProb C ℓ encT oa idOf (min (2 * q) (q + 2)) (AdvBr gMain par) false = 0)
+    (hendT : ∀ gMain par,
+      multiSessMixEndWinProb C ℓ encT oa idOf (min (2 * q) (q + 2)) (AdvBr gMain par) true = 0)
+    (hABr : ∀ gMain par idx, idx < ((qepSm + 2) - healEpoch tL) * (q + 1) →
+      ∀ stage la o, CryptoGames.FSAEAD.MakesAtMostQueries (ABr gMain par stage la idx o) (min (2 * q) (q + 2)))
+    (hshort : ∀ gMain par idx, idx < ((qepSm + 2) - healEpoch tL) * (q + 1) →
+      ∀ stage la o,
+        CryptoGames.FSAEAD.EncMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortB m.1)
+          (ABr gMain par stage la idx o))
+    (hActive : ∀ idx, idx < ((qepSm + 2) - healEpoch tL) * (q + 1) →
+      ∀ stage la o,
+        ABr (decide (idx % (q + 1) = 0))
+          (decide (CryptoGames.Party.senderOf (healEpoch tL + idx / (q + 1)) == .A)) stage la idx o =
+          A stage la (idx % (q + 1)) (healEpoch tL + idx / (q + 1)) o)
+    (hZero : ∀ gMain par idx, idx < ((qepSm + 2) - healEpoch tL) * (q + 1) →
+      ¬(decide (idx % (q + 1) = 0) = gMain ∧
+        decide (CryptoGames.Party.senderOf (healEpoch tL + idx / (q + 1)) == .A) = par) →
+      Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+        C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+        (fun stage la o => ABr gMain par stage la idx o) = 0) :
+    (multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr true false) false +
+      multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr true false) true) +
+    (multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr true true) false +
+      multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr true true) true) +
+    (multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr false false) false +
+      multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr false false) true) +
+    (multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr false true) false +
+      multiSessMixRealWinProb C ℓ encT oa idOf (AdvBr false true) true) ≤
+      (∑ t ∈ Finset.Ico (healEpoch tL) (qepSm + 2),
+        ∑ j ∈ Finset.range (q + 1),
+          Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+            C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+            (fun stage la o => A stage la j t o)) +
+      8 * macForgeryTerm C q := by
+  set M := ((qepSm + 2) - healEpoch tL) * (q + 1)
+  have hTF := multiSessMix_two_modes_le_sum_fsAeadAuthMixtureCompBoundMW_min C ℓ encT oa idOf M q hq32
+    Rfs hRfs (AdvBr true false) (ABr true false) hℓ hinj hdum (hbds true false) (hcompat true false)
+    (hABr true false) (hshort true false) (hendF true false) (hendT true false)
+  have hTT := multiSessMix_two_modes_le_sum_fsAeadAuthMixtureCompBoundMW_min C ℓ encT oa idOf M q hq32
+    Rfs hRfs (AdvBr true true) (ABr true true) hℓ hinj hdum (hbds true true) (hcompat true true)
+    (hABr true true) (hshort true true) (hendF true true) (hendT true true)
+  have hFF := multiSessMix_two_modes_le_sum_fsAeadAuthMixtureCompBoundMW_min C ℓ encT oa idOf M q hq32
+    Rfs hRfs (AdvBr false false) (ABr false false) hℓ hinj hdum (hbds false false) (hcompat false false)
+    (hABr false false) (hshort false false) (hendF false false) (hendT false false)
+  have hFT := multiSessMix_two_modes_le_sum_fsAeadAuthMixtureCompBoundMW_min C ℓ encT oa idOf M q hq32
+    Rfs hRfs (AdvBr false true) (ABr false true) hℓ hinj hdum (hbds false true) (hcompat false true)
+    (hABr false true) (hshort false true) (hendF false true) (hendT false true)
+  have hSumIdx :
+      ((∑ idx ∈ Finset.range M,
+          Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+            C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+            (fun stage la o => ABr true false stage la idx o)) +
+        (∑ idx ∈ Finset.range M,
+          Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+            C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+            (fun stage la o => ABr true true stage la idx o))) +
+      ((∑ idx ∈ Finset.range M,
+          Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+            C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+            (fun stage la o => ABr false false stage la idx o)) +
+        (∑ idx ∈ Finset.range M,
+          Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+            C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+            (fun stage la o => ABr false true stage la idx o))) =
+      ∑ idx ∈ Finset.range M,
+        Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+          C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+          (fun stage la o => A stage la (idx % (q + 1)) (healEpoch tL + idx / (q + 1)) o) := by
+    rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun idx hidx => ?_
+    have hidx' : idx < M := Finset.mem_range.mp hidx
+    cases hg : decide (idx % (q + 1) = 0) <;>
+      cases hp : decide (CryptoGames.Party.senderOf (healEpoch tL + idx / (q + 1)) == .A)
+    · rw [hZero true false idx hidx' (by rw [hg, hp]; decide),
+          hZero true true idx hidx' (by rw [hg, hp]; decide),
+          hZero false true idx hidx' (by rw [hg, hp]; decide),
+          add_zero, zero_add, add_zero]
+      have hAct : (fun stage la o => ABr false false stage la idx o) =
+          (fun stage la o => A stage la (idx % (q + 1)) (healEpoch tL + idx / (q + 1)) o) := by
+        funext stage la o; have h1 := hActive idx hidx' stage la o; rwa [hg, hp] at h1
+      rw [hAct]
+    · rw [hZero true false idx hidx' (by rw [hg, hp]; decide),
+          hZero true true idx hidx' (by rw [hg, hp]; decide),
+          hZero false false idx hidx' (by rw [hg, hp]; decide),
+          add_zero, zero_add, zero_add]
+      have hAct : (fun stage la o => ABr false true stage la idx o) =
+          (fun stage la o => A stage la (idx % (q + 1)) (healEpoch tL + idx / (q + 1)) o) := by
+        funext stage la o; have h1 := hActive idx hidx' stage la o; rwa [hg, hp] at h1
+      rw [hAct]
+    · rw [hZero true true idx hidx' (by rw [hg, hp]; decide),
+          hZero false false idx hidx' (by rw [hg, hp]; decide),
+          hZero false true idx hidx' (by rw [hg, hp]; decide),
+          add_zero, add_zero, add_zero]
+      have hAct : (fun stage la o => ABr true false stage la idx o) =
+          (fun stage la o => A stage la (idx % (q + 1)) (healEpoch tL + idx / (q + 1)) o) := by
+        funext stage la o; have h1 := hActive idx hidx' stage la o; rwa [hg, hp] at h1
+      rw [hAct]
+    · rw [hZero true false idx hidx' (by rw [hg, hp]; decide),
+          hZero false false idx hidx' (by rw [hg, hp]; decide),
+          hZero false true idx hidx' (by rw [hg, hp]; decide),
+          zero_add, add_zero, add_zero]
+      have hAct : (fun stage la o => ABr true true stage la idx o) =
+          (fun stage la o => A stage la (idx % (q + 1)) (healEpoch tL + idx / (q + 1)) o) := by
+        funext stage la o; have h1 := hActive idx hidx' stage la o; rwa [hg, hp] at h1
+      rw [hAct]
+  refine (add_le_add (add_le_add (add_le_add hTF hTT) hFF) hFT).trans (le_of_eq ?_)
+  calc
+    _ = (((∑ idx ∈ Finset.range M,
+            Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+              C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+              (fun stage la o => ABr true false stage la idx o)) +
+          (∑ idx ∈ Finset.range M,
+            Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+              C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+              (fun stage la o => ABr true true stage la idx o))) +
+        ((∑ idx ∈ Finset.range M,
+            Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+              C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+              (fun stage la o => ABr false false stage la idx o)) +
+          (∑ idx ∈ Finset.range M,
+            Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+              C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+              (fun stage la o => ABr false true stage la idx o)))) +
+        8 * macForgeryTerm C q := by ring
+    _ = _ := by
+        rw [hSumIdx, sum_single_mode_mod_div_eq_ico_range (healEpoch tL) (qepSm + 2) q
+          (fun j t => Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+            C protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+            (fun stage la o => A stage la j t o))]
+
+/-- Multi-wire counterpart of `localAuthBucketMix_par_le_sum_fsAeadAuthMixtureCompBound`. -/
+theorem localAuthBucketMix_par_le_sum_fsAeadAuthMixtureCompBoundMW
+    {α : Type}
+    (Z : Crypto) (hD : ∀ k x, Z.D k (Z.E k x) = x) {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6)
+    (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (oa : ProbComp α) (idOf : α → CryptoGames.Party → IdentityKey) (lam : Pt)
+    (qepSm q : ℕ) (hq32 : 2 * q + 25002 < 2 ^ 32)
+    (Rfs : ∀ o, FsCostedReds Z protoSignalCodec ℓ encT (idOf o))
+    (hRfs : ∀ o, Rfs o = fsCostedRedsInst Z protoSignalCodec ℓ encT (idOf o) (min (2 * q) (q + 2)))
+    (tL : Option ℕ) (B : α → Fig8Adv Pt ℓ)
+    (hq : ∀ o, CryptoGames.SM.MakesAtMostQueries (B o) q)
+    (heq : ∀ o, CryptoGames.SM.EqualPubChalls (fun m : LibsignalMsgPublicPart × Plain ℓ => m.1) (B o))
+    (hsh : ∀ o, CryptoGames.LibsignalSM.Proofs.SessionShort.FSAEADRed.SendMsgsOk
+      (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (B o))
+    (hg : ∀ o, CryptoGames.LibsignalSM.Proofs.SessionShort.GuardedSMShort (B o))
+    (F : Bool → Bool → ℕ → ℕ → α → FsAdv Pt ℓ)
+    (hActive : ∀ j t, j < q + 1 → healEpoch tL ≤ t → t < qepSm + 2 →
+      ∀ stage la o,
+        (redFSAuthMultiBucketAtomic ℓ Pt Z Dh encPt encT (idOf o) lam stage la
+          ((q + 1) * (t - healEpoch tL) + j) qepSm (min (2 * q) (q + 2))
+          ((q + 1) * (maxForwardJumps + 1)) (q + 1) (decide (j = 0)) tL
+          (decide (CryptoGames.Party.senderOf t == .A))).eval (fun _ => B o) () =
+        F stage la j t o) :
+    𝒟[oa >>= fun o => localAuthBucketMainPar (dhScheme Dh) (rootPRNG Z.F encPt)
+        (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 qepSm tL false (B o)] {true} +
+      𝒟[oa >>= fun o => localAuthBucketMainPar (dhScheme Dh) (rootPRNG Z.F encPt)
+        (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 qepSm tL true (B o)] {true} +
+      𝒟[oa >>= fun o => localAuthBucketForgedHdrPar (dhScheme Dh) (rootPRNG Z.F encPt)
+        (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 qepSm tL false (B o)] {true} +
+      𝒟[oa >>= fun o => localAuthBucketForgedHdrPar (dhScheme Dh) (rootPRNG Z.F encPt)
+        (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 qepSm tL true (B o)] {true} ≤
+      (∑ t ∈ Finset.Ico (healEpoch tL) (qepSm + 2), ∑ j ∈ Finset.range (q + 1),
+        Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+          Z protoSignalCodec ℓ oa (min (2 * q) (q + 2)) Rfs
+          (fun stage la o => F stage la j t o)) + 8 * macForgeryTerm Z q := by
+  have hmfj : (25000 : ℕ) = maxForwardJumps := rfl
+  conv_lhs => simp only [hmfj]
+  let B0 := (q + 1) * (maxForwardJumps + 1)
+  let qR := min (2 * q) (q + 2)
+  let AdvBr : Bool → Bool → Bool → α → MultiSessFsAdv Pt ℓ := fun gMain par la o =>
+    multiSessPubToAD protoSignalCodec
+      ((redFSAuthMultiBucketShallow ℓ Pt Z Dh encPt encT (idOf o) lam (q + 1) B0 qepSm gMain la tL par).eval
+        (fun _ => B o) ())
+  let ABr : Bool → Bool → Bool → Bool → ℕ → α → FsAdv Pt ℓ := fun gMain par stage la idx o =>
+    (redFSAuthMultiBucketAtomic ℓ Pt Z Dh encPt encT (idOf o) lam stage la idx qepSm qR B0 (q + 1) gMain tL par).eval
+      (fun _ => B o) ()
+  have hMF := evalDist_bind_le_multiSessMixRealWinProb Z ℓ encT oa idOf
+    (fun o => localAuthBucketMainPar (dhScheme Dh) (rootPRNG Z.F encPt)
+      (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qepSm tL false (B o))
+    (AdvBr true false) fun o =>
+      localAuthBucketMainPar_le_multiSessRealWinProb ℓ Pt Z Dh hDh hD encPt encT hinj hdum
+        (idOf o) lam hℓ q B0 qepSm rfl tL false (B o) (hq o) (hsh o)
+  have hMT := evalDist_bind_le_multiSessMixRealWinProb Z ℓ encT oa idOf
+    (fun o => localAuthBucketMainPar (dhScheme Dh) (rootPRNG Z.F encPt)
+      (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qepSm tL true (B o))
+    (AdvBr true true) fun o =>
+      localAuthBucketMainPar_le_multiSessRealWinProb ℓ Pt Z Dh hDh hD encPt encT hinj hdum
+        (idOf o) lam hℓ q B0 qepSm rfl tL true (B o) (hq o) (hsh o)
+  have hFF := evalDist_bind_le_multiSessMixRealWinProb Z ℓ encT oa idOf
+    (fun o => localAuthBucketForgedHdrPar (dhScheme Dh) (rootPRNG Z.F encPt)
+      (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qepSm tL false (B o))
+    (AdvBr false false) fun o =>
+      localAuthBucketForgedHdrPar_le_multiSessRealWinProb ℓ Pt Z Dh hDh hD encPt encT hinj hdum
+        (idOf o) lam hℓ q B0 qepSm rfl tL false (B o) (hq o) (hsh o)
+  have hFT := evalDist_bind_le_multiSessMixRealWinProb Z ℓ encT oa idOf
+    (fun o => localAuthBucketForgedHdrPar (dhScheme Dh) (rootPRNG Z.F encPt)
+      (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qepSm tL true (B o))
+    (AdvBr false true) fun o =>
+      localAuthBucketForgedHdrPar_le_multiSessRealWinProb ℓ Pt Z Dh hDh hD encPt encT hinj hdum
+        (idOf o) lam hℓ q B0 qepSm rfl tL true (B o) (hq o) (hsh o)
+  refine (add_le_add (add_le_add (add_le_add hMF hMT) hFF) hFT).trans ?_
+  refine bucketMix_four_branch_fs_le_mw Z ℓ encT oa idOf qepSm q tL hq32 Rfs hRfs AdvBr ABr F hℓ hinj hdum
+    (fun gMain par => twoModeMultiSessBounds_of_mfj qR (((qepSm + 2) - healEpoch tL) * (q + 1)) q
+      (AdvBr gMain par) (redFSAuthMultiBucketProg_twoModeMultiSessBounds oa ℓ Pt Z Dh encPt encT idOf
+        (fun _ => lam) hℓ q B0 qepSm gMain tL par B hq heq hsh hg))
+    (fun gMain par => routerAdvCompat_of_mfj Z ℓ encT oa idOf qR (((qepSm + 2) - healEpoch tL) * (q + 1))
+      (AdvBr gMain par) (ABr gMain par) (redFSAuthMultiBucketAtomic_routerAdvCompat oa ℓ Pt Z Dh encPt encT
+        idOf (fun _ => lam) hℓ hinj q B0 qepSm rfl gMain tL par B (fun o _ => hq o) (fun o _ => hsh o)))
+    (fun gMain par => multiSessMixEndWinProb_eq_zero_of_mfj Z ℓ encT oa idOf qR (AdvBr gMain par) false
+      (multiSessEndWinProbMix_redFSAuthMultiBucket_eq_zero oa ℓ Pt Z Dh encPt encT idOf
+        (fun _ => lam) q qR B0 qepSm gMain tL par false B (fun o _ => hq o) le_rfl))
+    (fun gMain par => multiSessMixEndWinProb_eq_zero_of_mfj Z ℓ encT oa idOf qR (AdvBr gMain par) true
+      (multiSessEndWinProbMix_redFSAuthMultiBucket_eq_zero oa ℓ Pt Z Dh encPt encT idOf
+        (fun _ => lam) q qR B0 qepSm gMain tL par true B (fun o _ => hq o) le_rfl))
+    (fun gMain par idx _ stage la o => redFSAuthMultiBucketAtomic_makesAtMostQueries ℓ Pt Z Dh encPt encT
+      (idOf o) lam stage la idx q qepSm qR B0 gMain tL par (B o) (hq o))
+    (fun gMain par idx _ stage la o => encMsgsOk_atomicShortB_of_pubB (ABr gMain par stage la idx o)
+      (redFSAuthMultiBucketAtomic_fsOk_and_encAtomicShort ℓ Pt Z Dh encPt encT
+        (idOf o) lam hℓ stage la idx q qepSm qR B0 gMain tL par (B o) (hq o) (heq o) (hsh o) (hg o)).2)
+    (fun idx hidx stage la o => ?_) (fun gMain par idx _ hne => ?_)
+  · have hdiv : idx / (q + 1) < (qepSm + 2) - healEpoch tL :=
+      Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm])
+    have hmod : idx % (q + 1) < q + 1 := Nat.mod_lt idx (Nat.succ_pos q)
+    have hle : healEpoch tL ≤ healEpoch tL + idx / (q + 1) := Nat.le_add_right _ _
+    have hlt : healEpoch tL + idx / (q + 1) < qepSm + 2 := by
+      generalize idx / (q + 1) = d at hdiv ⊢; omega
+    have hidxEq : (q + 1) * (healEpoch tL + idx / (q + 1) - healEpoch tL) + idx % (q + 1) = idx := by
+      rw [Nat.add_sub_cancel_left, Nat.div_add_mod]
+    have hAct := hActive (idx % (q + 1)) (healEpoch tL + idx / (q + 1)) hmod hle hlt stage la o
+    rw [hidxEq] at hAct
+    exact hAct
+  · rw [funext hRfs]
+    exact Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW_inst_eq_zero_of_zero_queries
+      Z ℓ encT oa idOf qR hℓ hinj _ fun stage la o =>
+        Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase.redFSAuthMultiBucketAtomic_inactive_makesAtMostQueries_zero
+          ℓ Pt Z Dh encPt encT (idOf o) lam stage la idx q qepSm qR B0 gMain tL par (B o) (hq o)
+          (Or.inr hne)
 
 /-- Complete Stage-2 drop-in proof of `SessionCostedDF.fig8MixAuth_simFig8_le_fig8MixShortAuthV1`,
 automatically discharging Hop 1 (`Stage2Bucket.lemma9_bucket_at`), `simFig8RedProg` + `challSim`

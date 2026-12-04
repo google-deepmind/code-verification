@@ -34,11 +34,12 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkK
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepSkippedProvTR
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTRStrong -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Skipped-Key `ProvB` Provenance Lemmas for `RecvWire`
@@ -89,7 +90,7 @@ section ProvRIdx2Proof
 private theorem provRIdx2Inv_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
     (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves spb_ProvRIdx2Inv (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine InertOnNonTR.bind_bobHandshake b a kh regIdxA mh.ek mh.ct tr₀ hInv₀ fun o => ?_
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, spb_receiveSignalMsg_trace_rIdx2]
   rcases hrcv : ((DY.Libsignal.TripleRatchet.receiveSignalMsg mh.msg).run tr₀).1 with _ | msg; · exact hInv₀
@@ -125,7 +126,7 @@ private theorem provRIdx2Inv_bobStart (b a : Participant) (kh : DY.Libsignal.PQX
       (ev : E) (k : Traceful α) (t : ExecTrace),
       ((ProtocolEvent.logEvent ev >>= fun _ => k).run t).2.val =
         (k.run (t.append (⟨ev⟩ : ProtocolEvent.ExecEntryT E))).2.val := fun ev k t => by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1]
     rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd,
       Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, DY.Traceful.run_mk]
     dsimp only
@@ -181,7 +182,7 @@ private theorem provRIdx2Inv_bobStart (b a : Participant) (kh : DY.Libsignal.PQX
 
 private theorem provRIdx2Inv_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves spb_ProvRIdx2Inv (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine prov_bind_getLocalState_tr me stH fun st₀ tr₀ hInv₀ hst₀ => ?_
   have huniq₀ : spb_RecvKeysUnique st₀.recv := hInv₀.1 me st₀ stH hst₀
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, spb_receiveSignalMsg_trace_rIdx2]
@@ -236,7 +237,7 @@ private theorem provRIdx2Inv_messageDecrypt (me : Participant) (stH msgH pqIdx :
       spb_recvKeysUnique_drop _ (spb_recvKeysUnique_append_singleton huniq₀ hfind)
     have hlog_run : ∀ {α : Type} (ev : TREvent) (k : Traceful α) (t : ExecTrace),
         ((ProtocolEvent.logEvent ev >>= fun _ => k).run t).2.val = (k.run (t.append (TREvE ev))).2.val := fun ev k t => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1]
       rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd,
         Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, DY.Traceful.run_mk]
       dsimp only
@@ -257,12 +258,12 @@ private theorem provRIdx2Inv_messageEncrypt (me : Participant) (stH coinsLen pqI
     Preserves spb_ProvRIdx2Inv (DY.Libsignal.TripleRatchet.messageEncrypt me stH coinsLen pqIdx) := by
   unfold DY.Libsignal.TripleRatchet.messageEncrypt
   have hrnd : ∀ k : Nat, Preserves spb_ProvRIdx2Inv (DY.Random.genRand k) := fun _ _ h => by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_other rfl rfl h
   have hsend : ∀ m : DY.Bytes, Preserves spb_ProvRIdx2Inv (DY.Network.sendMessage m) := fun _ _ h => by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact spb_provRIdx2Inv_append_other rfl rfl h
   refine prov_bind_getLocalState_tr me stH fun st tr₀ hInv₀ hst₀ => ?_
   have huniq := hInv₀.1 me st stH hst₀
@@ -273,7 +274,7 @@ private theorem provRIdx2Inv_messageEncrypt (me : Participant) (stH coinsLen pqI
     Preserves.bind (hsend _) fun _ =>
     Preserves.bind (Preserves.receiveMessage pqIdx) fun _ =>
     Preserves.bind (fun _ h => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
         DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
       exact spb_provRIdx2Inv_append_tr (by intro _ _ _ _ _ _; nofun) h) fun _ =>
     Preserves.bind (spb_provRIdx2Inv_logMessageKeyAndStore me _ .sender _ _ _ _ _ _ rfl huniq) fun _ =>
@@ -281,13 +282,13 @@ private theorem provRIdx2Inv_messageEncrypt (me : Participant) (stH coinsLen pqI
 
 private theorem provRIdx2Inv_reachable {tr : ExecTrace} (hreach : tr.Reachable reachability) : spb_ProvRIdx2Inv tr := by
   have hsend : ∀ m : DY.Bytes, Preserves spb_ProvRIdx2Inv (DY.Network.sendMessage m) := fun _ _ h => by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact spb_provRIdx2Inv_append_other rfl rfl h
   have hlog_tr : ∀ (ev : TREvent),
       (∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src) →
       Preserves spb_ProvRIdx2Inv (ProtocolEvent.logEvent ev) := fun ev hev _ h => by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_tr hev h
   exact spb_provRIdx2Inv_inertOnNonTR.reachable_induction spb_provRIdx2Inv_nil

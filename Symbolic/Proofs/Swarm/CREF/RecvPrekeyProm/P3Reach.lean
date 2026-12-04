@@ -25,13 +25,14 @@ import DY.Actions.Random
 public import Mathlib.Tactic.Basic
 public import Symbolic.Specifications.Concrete.SessionRecord
 import Mathlib.Tactic.SplitIfs
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Reachability of Non-Empty Receiver Chains
@@ -104,55 +105,55 @@ private theorem tracefulPRecv_bind {α β : Type} {Q₁ : α → Prop} {Q₂ : �
 private theorem preserves_genRand (n : Nat) :
     Preserves AllStoredRecvNonEmpty (Random.genRand n) := by
   intro tr htr p st idx hps
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure] at hps
   exact htr p st idx (trStateStoredAt_append_other rfl hps)
 
 private theorem preserves_sendMessage (m : DY.Bytes) :
     Preserves AllStoredRecvNonEmpty (Network.sendMessage m) := by
   intro tr htr p st idx hps
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_mk] at hps
   exact htr p st idx (trStateStoredAt_append_other rfl hps)
 
 private theorem preserves_logTR (ev : DY.Libsignal.TripleRatchet.TREvent) :
     Preserves AllStoredRecvNonEmpty (ProtocolEvent.logEvent ev) := by
   intro tr htr p st idx hps
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
     Traceful.run_pure] at hps
   exact htr p st idx (trStateStoredAt_append_other rfl hps)
 
 private theorem preserves_logPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) :
     Preserves AllStoredRecvNonEmpty (ProtocolEvent.logEvent ev) := by
   intro tr htr p st idx hps
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
     Traceful.run_pure] at hps
   exact htr p st idx (trStateStoredAt_append_other rfl hps)
 
 private theorem preserves_logC (ev : DY.Libsignal.Composed.ComposedEvent) :
     Preserves AllStoredRecvNonEmpty (ProtocolEvent.logEvent ev) := by
   intro tr htr p st idx hps
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
     Traceful.run_pure] at hps
   exact htr p st idx (trStateStoredAt_append_other rfl hps)
 
 private theorem preserves_storePQ (p₀ : Participant) (st₀ : DY.Libsignal.PQXDH.PQXDHState) :
     Preserves AllStoredRecvNonEmpty (PersistentLocalState.storeLocalState p₀ st₀) := by
   intro tr htr p st idx hps
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk] at hps
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk] at hps
   exact htr p st idx (trStateStoredAt_append_other rfl hps)
 
 private theorem preserves_storeTR (p₀ : Participant) {st₀ : TRState} (hst₀ : PRecv st₀) :
     Preserves AllStoredRecvNonEmpty (PersistentLocalState.storeLocalState p₀ st₀) := by
   intro tr htr p st idx hps
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk] at hps
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk] at hps
   rcases trStateStoredAt_append_same hps with ⟨_, hpre⟩ | ⟨_, _, rfl⟩
   · exact htr p st idx hpre
   · exact hst₀
@@ -185,7 +186,7 @@ private theorem drop_append_singleton_ne_nil (l : List RecvChain) (c : RecvChain
 
 private theorem tracefulPRecv_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     TracefulPRecv (fun p : TRState × RecvChain => PRecv p.1) (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact tracefulPRecv_bind (tracefulPRecv_of_preserves (Preserves.guardP _)) fun _ _ =>
     tracefulPRecv_bind (tracefulPRecv_of_preserves (preserves_genRand 32)) fun _ _ =>
     tracefulPRecv_pure (drop_append_singleton_ne_nil st.recv _)
@@ -193,7 +194,7 @@ private theorem tracefulPRecv_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
 private theorem tracefulPRecv_ensureReceiverChain {st : TRState} (pk : DY.Bytes)
     (hst : PRecv st) :
     TracefulPRecv (fun p : TRState × RecvChain × Bool => PRecv p.1) (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact tracefulPRecv_pure hst
   · exact tracefulPRecv_bind (tracefulPRecv_dhRatchetStep st pk) fun x hx =>
@@ -203,7 +204,7 @@ private theorem tracefulPRecv_ensureReceiverChain {st : TRState} (pk : DY.Bytes)
 theorem tracefulPRecv_ensureReceiverChain_nil (st : TRState) (pk : DY.Bytes)
     (hnil : st.recv = []) :
     TracefulPRecv (fun p : TRState × RecvChain × Bool => PRecv p.1) (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · next c h =>
     unfold recvChainFor TRState.toDRState at h
@@ -301,10 +302,10 @@ private theorem preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : N
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves AllStoredRecvNonEmpty (aliceStart a b idStateIdx regIdxB h) := by
   intro tr htr
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   have htr1 : AllStoredRecvNonEmpty (tr.append (RndE 32)) := by
     have h1 := preserves_genRand 32 tr htr
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure] at h1
     exact h1
   refine bind_aliceHandshake_at (Inv := AllStoredRecvNonEmpty) a b idStateIdx regIdxB h tr htr
@@ -312,7 +313,7 @@ private theorem preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : N
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   have htr2 : AllStoredRecvNonEmpty ((tr.append (RndE 32)).append (RndE 32)) := by
     have h2 := preserves_genRand 32 (tr.append (RndE 32)) htr1
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure] at h2
     exact h2
   refine (Preserves.bind (preserves_genRand 32) (fun dhsA => ?_)) _ htr2
@@ -330,7 +331,7 @@ private theorem preserves_bobStart (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves AllStoredRecvNonEmpty (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr htr
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_at (Inv := AllStoredRecvNonEmpty) b a kh regIdxA mh.ek mh.ct tr htr ?_
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   refine ((tracefulPRecv_bind (Q₂ := fun _ => True)
@@ -415,7 +416,7 @@ private theorem preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqI
     (spqrMsgIdx : UInt32) :
     Preserves AllStoredRecvNonEmpty (messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
   intro tr htr
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine ((tracefulPRecv_bind (Q₂ := fun _ => True)
     (tracefulPRecv_getLocalState me stateIdx) fun st₀ hst₀ =>
     tracefulPRecv_bind (Q₂ := fun _ => True)
@@ -530,7 +531,7 @@ private theorem allStoredRecvNonEmpty_nil : AllStoredRecvNonEmpty Trace.nil := b
   unfold TRStateStoredAt at h
   rw [Trace.at?_eq_some] at h
   obtain ⟨hlt, _⟩ := h
-  rw [Symbolic.DYBridge.DY.Trace.length_eq_1] at hlt
+  rw [DY.Trace.length_eq_1] at hlt
   omega
 
 private theorem allStoredRecvNonEmpty_setupTrace (r₀ : ProtocolSetup) :

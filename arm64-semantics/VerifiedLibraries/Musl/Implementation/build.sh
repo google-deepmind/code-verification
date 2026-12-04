@@ -6,72 +6,112 @@
 # Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Extract unmodified musl 1.2.5 string/memory object code from the pinned Rust 1.98.1
-# aarch64-unknown-linux-musl sysroot's bundled self-contained/libc.a via partial
-# relocatable linking (rust-lld -r) without modifying or recompiling any musl source.
+# Deterministically stage the stock Zig 0.16.0 musl 1.2.5 + compiler_rt AArch64 runtime objects
+# (`crt1.o`, startup/TLS/syscall/exit `libc.a` members, and `memset`/`memcpy` from `libcompiler_rt.a`)
+# into `build/libmusl_runtime.a` using the exact `snapshot-link --stock` staging recipe.
+
 set -eu
+export LC_ALL=C
 
-PINNED_RUSTC_PREFIX="rustc 1.98.1"
-PINNED_LIBCA_SHA256="b03473b6f1efb72f700f561b4407a88885b37e0edb5cdb2a64de0df5499e813f"
-
+ZIG_BIN="${ZIG:-zig}"
 RUSTC_BIN="${RUSTC:-rustc}"
-RUSTC_VER="$("$RUSTC_BIN" --version 2>/dev/null || true)"
-case "$RUSTC_VER" in
-  "$PINNED_RUSTC_PREFIX"*)
+OBJCOPY_BIN="${OBJCOPY:-llvm-objcopy}"
+LLVM_AR_BIN="${LLVM_AR:-llvm-ar}"
+
+if ! command -v "$OBJCOPY_BIN" >/dev/null 2>&1 || ! command -v "$LLVM_AR_BIN" >/dev/null 2>&1; then
+  if "$RUSTC_BIN" +1.98.1 --version >/dev/null 2>&1; then
+    SYSROOT="$("$RUSTC_BIN" +1.98.1 --print sysroot)"
+    HOST_TRIPLE="$("$RUSTC_BIN" +1.98.1 -vV | sed -n 's/^host: //p')"
+  elif command -v "$RUSTC_BIN" >/dev/null 2>&1; then
     SYSROOT="$("$RUSTC_BIN" --print sysroot)"
     HOST_TRIPLE="$("$RUSTC_BIN" -vV | sed -n 's/^host: //p')"
-    ;;
-  *)
-    if command -v rustup >/dev/null 2>&1; then
-      RUSTC_BIN="$(rustup which --toolchain 1.98.1 rustc)"
-      RUSTC_VER="$("$RUSTC_BIN" --version)"
-      case "$RUSTC_VER" in
-        "$PINNED_RUSTC_PREFIX"*) ;;
-        *)
-          echo "error: expected $PINNED_RUSTC_PREFIX, got $RUSTC_VER" >&2
-          exit 1
-          ;;
-      esac
-      SYSROOT="$("$RUSTC_BIN" --print sysroot)"
-      HOST_TRIPLE="$("$RUSTC_BIN" -vV | sed -n 's/^host: //p')"
-    else
-      echo "error: expected $PINNED_RUSTC_PREFIX on PATH (got '$RUSTC_VER') and rustup is unavailable" >&2
-      exit 1
+  else
+    SYSROOT=""
+    HOST_TRIPLE=""
+  fi
+  if [ -n "$SYSROOT" ] && [ -n "$HOST_TRIPLE" ]; then
+    RUST_LLVM_BIN="$SYSROOT/lib/rustlib/$HOST_TRIPLE/bin"
+    if ! command -v "$OBJCOPY_BIN" >/dev/null 2>&1 && [ -x "$RUST_LLVM_BIN/llvm-objcopy" ]; then
+      OBJCOPY_BIN="$RUST_LLVM_BIN/llvm-objcopy"
     fi
-    ;;
-esac
+    if ! command -v "$LLVM_AR_BIN" >/dev/null 2>&1 && [ -x "$RUST_LLVM_BIN/llvm-ar" ]; then
+      LLVM_AR_BIN="$RUST_LLVM_BIN/llvm-ar"
+    fi
+  fi
+fi
 
-LIBC_A="$SYSROOT/lib/rustlib/aarch64-unknown-linux-musl/lib/self-contained/libc.a"
-if [ ! -f "$LIBC_A" ]; then
-  echo "error: missing $LIBC_A (install target aarch64-unknown-linux-musl for rustc 1.98.1)" >&2
+stage_dir="$(mktemp -d)"
+trap 'rm -rf "$stage_dir"' EXIT
+
+cat > "$stage_dir/probe.c" <<'EOF'
+int main(void) { return 0; }
+EOF
+
+"$ZIG_BIN" cc -target aarch64-linux-musl -O2 -fno-sanitize=all -fno-pie -no-pie -static \
+  -g0 -c "$stage_dir/probe.c" -o "$stage_dir/probe.o"
+
+link_log="$("$ZIG_BIN" cc -target aarch64-linux-musl -O2 -fno-sanitize=all -fno-pie -no-pie -static \
+  -v "$stage_dir/probe.o" -o "$stage_dir/probe" 2>&1)"
+
+lld_line="$(printf '%s\n' "$link_log" | grep 'ld\.lld' | grep "$stage_dir/probe.o" | head -n 1)"
+if [ -z "$lld_line" ]; then
+  echo "error: failed to locate ld.lld invocation in zig cc -v output" >&2
   exit 1
 fi
 
-ACTUAL_SHA256="$(sha256sum "$LIBC_A" | awk '{print $1}')"
-if [ "$ACTUAL_SHA256" != "$PINNED_LIBCA_SHA256" ]; then
-  echo "error: SHA-256 mismatch on $LIBC_A: expected $PINNED_LIBCA_SHA256, got $ACTUAL_SHA256" >&2
+crt1_src=""
+libc_src=""
+crt_rt_src=""
+for tok in $lld_line; do
+  case "$tok" in
+    */crt1.o) crt1_src="$tok" ;;
+    */libc.a) libc_src="$tok" ;;
+    */libcompiler_rt.a) crt_rt_src="$tok" ;;
+  esac
+done
+
+if [ -z "$crt1_src" ] || [ -z "$libc_src" ] || [ -z "$crt_rt_src" ]; then
+  echo "error: missing crt1.o, libc.a, or libcompiler_rt.a in zig cc -v link line" >&2
   exit 1
 fi
 
-LLD_BIN="$SYSROOT/lib/rustlib/$HOST_TRIPLE/bin/gcc-ld/ld.lld"
-if [ ! -x "$LLD_BIN" ]; then
-  echo "error: missing bundled rust-lld wrapper at $LLD_BIN" >&2
-  exit 1
-fi
+"$OBJCOPY_BIN" --strip-debug "$crt1_src" "$stage_dir/crt1.o"
+"$OBJCOPY_BIN" --enable-deterministic-archives --strip-debug "$libc_src" "$stage_dir/libc.a"
+"$OBJCOPY_BIN" --enable-deterministic-archives --strip-debug "$crt_rt_src" "$stage_dir/libcompiler_rt.a"
+
+mkdir -p "$stage_dir/members"
+musl_members="__libc_start_main.o __init_tls.o exit.o _Exit.o __set_thread_area.o read.o write.o __syscall_cp.o syscall_ret.o __errno_location.o default_attr.o __environ.o defsysinfo.o libc.o"
+
+(
+  cd "$stage_dir/members"
+  # shellcheck disable=SC2086
+  "$LLVM_AR_BIN" x "$stage_dir/libc.a" $musl_members
+)
+
+mkdir -p "$stage_dir/rt"
+(
+  cd "$stage_dir/rt"
+  "$LLVM_AR_BIN" x "$stage_dir/libcompiler_rt.a" libcompiler_rt_zcu.o
+)
+"$OBJCOPY_BIN" \
+  --only-section=.text.compiler_rt.memset \
+  --only-section=.rela.text.compiler_rt.memset \
+  --only-section=.text.compiler_rt.memcpy.memcpyFast \
+  --only-section=.rela.text.compiler_rt.memcpy.memcpyFast \
+  --only-section=.symtab \
+  --only-section=.strtab \
+  --only-section=.shstrtab \
+  --strip-unneeded \
+  "$stage_dir/rt/libcompiler_rt_zcu.o" \
+  "$stage_dir/compiler_rt_memops.o"
 
 mkdir -p build
+set -- "$stage_dir/crt1.o"
+for m in $musl_members; do
+  set -- "$@" "$stage_dir/members/$m"
+done
+set -- "$@" "$stage_dir/compiler_rt_memops.o"
 
-"$LLD_BIN" -r \
-  --undefined=memcpy \
-  --undefined=memset \
-  --undefined=memmove \
-  --undefined=memcmp \
-  --undefined=bcmp \
-  --undefined=memchr \
-  --undefined=__memrchr \
-  --undefined=memrchr \
-  --undefined=memccpy \
-  --undefined=mempcpy \
-  --undefined=memmem \
-  "$LIBC_A" \
-  -o build/musl_string_libca.o
+rm -f "build/.libmusl_runtime.a.$$"
+"$LLVM_AR_BIN" rcsD "build/.libmusl_runtime.a.$$" "$@"
+mv -f "build/.libmusl_runtime.a.$$" build/libmusl_runtime.a

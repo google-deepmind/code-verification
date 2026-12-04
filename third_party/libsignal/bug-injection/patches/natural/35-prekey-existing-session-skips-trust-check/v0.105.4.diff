@@ -1,0 +1,36 @@
+diff --git a/rust/protocol/src/session.rs b/rust/protocol/src/session.rs
+index 695d672..bf00047 100644
+--- a/rust/protocol/src/session.rs
++++ b/rust/protocol/src/session.rs
+@@ -55,15 +55,6 @@ pub async fn process_prekey<'a>(
+ ) -> Result<(Option<PreKeysUsed>, IdentityToSave<'a>)> {
+     let their_identity_key = message.identity_key();
+ 
+-    if !identity_store
+-        .is_trusted_identity(remote_address, their_identity_key, Direction::Receiving)
+-        .await?
+-    {
+-        return Err(SignalProtocolError::UntrustedIdentity(
+-            remote_address.clone(),
+-        ));
+-    }
+-
+     let pre_keys_used = process_prekey_impl(
+         message,
+         remote_address,
+@@ -119,6 +110,15 @@ async fn process_prekey_impl(
+         return Ok(None);
+     }
+ 
++    if !identity_store
++        .is_trusted_identity(remote_address, message.identity_key(), Direction::Receiving)
++        .await?
++    {
++        return Err(SignalProtocolError::UntrustedIdentity(
++            remote_address.clone(),
++        ));
++    }
++
+     // Check this *after* looking for an existing session; since we have already performed XDH for
+     // such a session, enforcing PQXDH *now* would be silly.
+     if message.message_version() == CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION {

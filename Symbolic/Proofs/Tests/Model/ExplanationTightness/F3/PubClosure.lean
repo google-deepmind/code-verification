@@ -26,18 +26,18 @@ import DY.EquationalTheory.Concat
 import DY.EquationalTheory.DiffieHellman
 import DY.EquationalTheory.KdfExtract
 import DY.EquationalTheory.Sign
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.Literal
-import Symbolic.DYBridge.DY.EquationalTheory.Concat
-import Symbolic.DYBridge.DY.EquationalTheory.DiffieHellman
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.Literal
+import DyLeanLemmas.DY.EquationalTheory.Concat
+import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.EquationalTheory.Sign
 import Symbolic.Specifications.Model.EquationalTheory.SymEnc
 import Symbolic.Specifications.Model.EquationalTheory.Trunc
 import Symbolic.Specifications.Model.EquationalTheory.X25519
@@ -141,7 +141,7 @@ theorem Pub.inv_rand {t n : Nat} (h : Pub L (rndTerm t n)) : L t := by
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_cat {l r : Bytes} (h : Pub L (Concat.concat l r)) : Pub L l ∧ Pub L r := by
   generalize hq : Concat.concat l r = q at h
@@ -154,7 +154,7 @@ theorem Pub.inv_cat {l r : Bytes} (h : Pub L (Concat.concat l r)) : Pub L l ∧ 
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_kdf {s m : Bytes} (h : Pub L (KdfExtract.kdfExtract s m)) : Pub L s ∧ Pub L m := by
   generalize hq : KdfExtract.kdfExtract s m = q at h
@@ -167,7 +167,7 @@ theorem Pub.inv_kdf {s m : Bytes} (h : Pub L (KdfExtract.kdfExtract s m)) : Pub 
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_dhPack {sk pk : Bytes}
     (h : Pub L ((({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes)).pack)) :
@@ -189,7 +189,7 @@ theorem Pub.inv_dhPack {sk pk : Bytes}
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_ss {pk e : Bytes} (h : Pub L (PQKem.kemEncap pk e).2) :
     (Pub L pk ∧ Pub L e) ∨ (∃ sk, pk = PQKem.kemPk sk ∧ Pub L sk) := by
@@ -206,7 +206,7 @@ theorem Pub.inv_ss {pk e : Bytes} (h : Pub L (PQKem.kemEncap pk e).2) :
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_trWire {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes}
     {ev : TrWire.EncodingVariation} (h : Pub L (TrWire.trWireMsg v rk c pc ct pq ev)) :
@@ -224,7 +224,7 @@ theorem Pub.inv_trWire {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes}
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_enc {k iv m : Bytes} (h : Pub L (SymEnc.symEnc k iv m)) : Pub L m := by
   generalize hq : SymEnc.symEnc k iv m = q at h
@@ -240,7 +240,7 @@ theorem Pub.inv_enc {k iv m : Bytes} (h : Pub L (SymEnc.symEnc k iv m)) : Pub L 
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_variant {x : X25519.Variant.SubF Bytes} (h : Pub L x.pack) : Pub L x.key := by
   generalize hq : x.pack = q at h
@@ -256,7 +256,7 @@ theorem Pub.inv_variant {x : X25519.Variant.SubF Bytes} (h : Pub L x.pack) : Pub
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_spqrInitPack {x : Spqr.InitState.SubF Bytes} (h : Pub L x.pack) :
     Pub L x.authKey ∧ Pub L x.params := by
@@ -273,7 +273,7 @@ theorem Pub.inv_spqrInitPack {x : Spqr.InitState.SubF Bytes} (h : Pub L x.pack) 
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_spqrSendStatePack {x : Spqr.SendState.SubF Bytes} (h : Pub L x.pack) :
     Pub L x.st ∧ Pub L x.coins := by
@@ -290,7 +290,7 @@ theorem Pub.inv_spqrSendStatePack {x : Spqr.SendState.SubF Bytes} (h : Pub L x.p
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem Pub.inv_spqrRecvStatePack {x : Spqr.RecvState.SubF Bytes} (h : Pub L x.pack) :
     Pub L x.st ∧ Pub L x.msg := by
@@ -307,7 +307,7 @@ theorem Pub.inv_spqrRecvStatePack {x : Spqr.RecvState.SubF Bytes} (h : Pub L x.p
       Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
       DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 end PubInversions
 
@@ -420,14 +420,14 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
   rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, hlt⟩
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Random.attackerKnowledge]
     intro b hb
-    rw [Symbolic.DYBridge.DY.Random.attKnowsRand_pred] at hb
+    rw [DY.Random.attKnowsRand_pred] at hb
     exact hb.elim
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Literal.attackerKnowledge]
     apply SubAttackerKnowledge.combine'.implies
     rintro ⟨_ | n, hlt'⟩
     · intro b hb
       dsimp [Literal.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Literal.literalToBytes.attackerKnowledge_pred] at hb
+      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hb
       rcases hb with ⟨bs, rfl⟩
       exact .literal bs
     · omega
@@ -436,17 +436,17 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
     rintro ⟨_ | _ | _ | n, hlt'⟩
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.concat.attackerKnowledge_pred] at hb
+      rw [DY.Concat.concat.attackerKnowledge_pred] at hb
       rcases hb with ⟨lhs, rhs, rfl, hlhs, hrhs⟩
       exact .cat hlhs hrhs
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred] at hb
+      rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hb
       rcases hb with ⟨inp, rhs, i, hsplit, hinp⟩
       exact (Pub.inv_cat (Concat.concat_split inp i b rhs hsplit.symm ▸ hinp)).1
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred] at hb
+      rw [DY.Concat.splitRight.attackerKnowledge_pred] at hb
       rcases hb with ⟨inp, lhs, i, hsplit, hinp⟩
       exact (Pub.inv_cat (Concat.concat_split inp i lhs b hsplit.symm ▸ hinp)).2
     · omega
@@ -455,12 +455,12 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
     rintro ⟨_ | _ | n, hlt'⟩
     · intro b hb
       dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hb
+      rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, rfl, _⟩
       exact .dhPub sk
     · intro b hb
       dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dh.attackerKnowledge_pred] at hb
+      rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hb
       rcases hb with ⟨pk, sk, rfl, _, hsk⟩
       exact Pub.dh hsk
     · omega
@@ -469,7 +469,7 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
     rintro ⟨_ | n, hlt'⟩
     · intro b hb
       dsimp [KdfExtract.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hb
+      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hb
       rcases hb with ⟨salt, ikm, rfl, hsalt, hikm⟩
       exact .kdf hsalt hikm
     · omega
@@ -534,12 +534,12 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
     rintro ⟨_ | _ | n, hlt'⟩
     · intro b hb
       dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Signature.vk.attackerKnowledge_pred] at hb
+      rw [DY.Signature.vk.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, rfl, _⟩
       exact .vkPub sk
     · intro b hb
       dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Signature.sign.attackerKnowledge_pred] at hb
+      rw [DY.Signature.sign.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, nonce, msg, rfl, _, _, _⟩
       exact .sig sk nonce msg
     · omega
@@ -586,7 +586,7 @@ theorem Pub.of_attackerKnows {L : Nat → Prop} {tr : ExecTrace}
     Pub L x := by
   refine Bytes.AttackerKnows.is_least_fixpoint (Pub L) x tr
     (Pub.attackerKnowledge_implies L) (fun y hy => ?_) hk
-  simp only [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1,
+  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1,
     SubAttackerKnowledge.fromPred] at hy
   exact hnet y hy
 
@@ -668,22 +668,22 @@ end KeyChain
       b = msg ∨ Trace.BaseAttackerKnows tr b := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (Network.ExecEntryT.mk msg)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = (b = msg) :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (Symbolic.DYBridge.DY.Network.baseAttackerKnowledge_attackerKnows tr
+      (DY.Network.baseAttackerKnowledge_attackerKnows tr
         (Network.ExecEntryT.mk msg) b)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
 
 @[simp] theorem baseAttackerKnows_append_rnd (tr : ExecTrace) (n : Nat) (b : Bytes) :
     Trace.BaseAttackerKnows (tr.append (Random.ExecEntryT.mk n)) b ↔
       Trace.BaseAttackerKnows tr b := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (Random.ExecEntryT.mk n)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (Symbolic.DYBridge.DY.Random.baseAttackerKnowledge_attackerKnows tr
+      (DY.Random.baseAttackerKnowledge_attackerKnows tr
         (Random.ExecEntryT.mk n) b)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 
 @[simp] theorem baseAttackerKnows_append_trEv (tr : ExecTrace) (ev : TREvent) (b : Bytes) :
@@ -691,11 +691,11 @@ end KeyChain
       Trace.BaseAttackerKnows tr b := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (ProtocolEvent.ExecEntryT.mk ev)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr
         (ProtocolEvent.ExecEntryT.mk ev) b)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 
 @[simp] theorem baseAttackerKnows_append_ev (tr : ExecTrace) (ev : PQXDHEvent) (b : Bytes) :
@@ -703,11 +703,11 @@ end KeyChain
       Trace.BaseAttackerKnows tr b := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (ProtocolEvent.ExecEntryT.mk ev)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr
         (ProtocolEvent.ExecEntryT.mk ev) b)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 
 @[simp] theorem baseAttackerKnows_append_cEv (tr : ExecTrace) (ev : ComposedEvent) (b : Bytes) :
@@ -715,11 +715,11 @@ end KeyChain
       Trace.BaseAttackerKnows tr b := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (ProtocolEvent.ExecEntryT.mk ev)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr
         (ProtocolEvent.ExecEntryT.mk ev) b)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 
 end Symbolic.Proofs.Tests.Model.ExplanationTightness.F3.PubClosure

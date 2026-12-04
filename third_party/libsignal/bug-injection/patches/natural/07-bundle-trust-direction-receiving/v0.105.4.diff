@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/session.rs b/rust/protocol/src/session.rs
+index 695d672..5b8d637 100644
+--- a/rust/protocol/src/session.rs
++++ b/rust/protocol/src/session.rs
+@@ -207,7 +207,7 @@ pub async fn process_prekey_bundle<R: Rng + CryptoRng>(
+     let their_identity_key = bundle.identity_key()?;
+ 
+     if !identity_store
+-        .is_trusted_identity(remote_address, their_identity_key, Direction::Sending)
++        .is_trusted_identity(remote_address, their_identity_key, Direction::Receiving)
+         .await?
+     {
+         return Err(SignalProtocolError::UntrustedIdentity(

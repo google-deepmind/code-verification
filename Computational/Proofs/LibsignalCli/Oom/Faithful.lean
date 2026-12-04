@@ -451,7 +451,8 @@ private theorem forgetS2_cliDrvStartM (S : SignalPqxdh.Setup) (l : Nat) (P : Sig
           | some spk =>
             rcases spk with ⟨_, respSpkEntry⟩
             dsimp only
-            have htail : ∀ opkSk? : Option (Option (Nat × SignalPqxdh.Bytes)),
+            have htail : ∀ (opkSk? : Option (Option (Nat × SignalPqxdh.Bytes)))
+                (st' : SignalPqxdh.KeyIndState S),
                 forgetS2 ((do
                   let some opkOpt := opkSk? | return none
                   let some meA := mkMeEStrict u_init.val initPrinEntry.secIKA0 | return none
@@ -479,7 +480,7 @@ private theorem forgetS2_cliDrvStartM (S : SignalPqxdh.Setup) (l : Nat) (P : Sig
                   let bi : ModelDriverInstance S l := { bi0 with gs := gs }
                   let im0 : ModelDriverInstanceMeta S :=
                     { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-                  StateT.lift (set st)
+                  StateT.lift (set st')
                   set { ds with bhInsts := ds.bhInsts ++ [bi], instMeta := ds.instMeta ++ [im0],
                                 instGs := ds.instGs ++ [gsDir] }
                   return some ds.bhInsts.length) : CliDrvMT S l LogM (Option Nat)) = ((do
@@ -509,11 +510,11 @@ private theorem forgetS2_cliDrvStartM (S : SignalPqxdh.Setup) (l : Nat) (P : Sig
                   let bi : ModelDriverInstance S l := { bi0 with gs := gs }
                   let im0 : ModelDriverInstanceMeta S :=
                     { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-                  StateT.lift (set st)
+                  StateT.lift (set st')
                   set { ds with bhInsts := ds.bhInsts ++ [bi], instMeta := ds.instMeta ++ [im0],
                                 instGs := ds.instGs ++ [gsDir] }
                   return some ds.bhInsts.length) : CliDrvM S l (Option Nat)) := by
-              intro opkSk?
+              intro opkSk? st'
               cases opkSk? with
               | none => exact forgetS2_pure _
               | some opkOpt =>
@@ -546,18 +547,21 @@ private theorem forgetS2_cliDrvStartM (S : SignalPqxdh.Setup) (l : Nat) (P : Sig
             | none =>
               dsimp only
               simp only [pure_bind]
-              exact htail (some none)
+              exact htail (some none) st
             | some opkId =>
               dsimp only
               cases st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) with
               | none =>
                 dsimp only
                 simp only [pure_bind]
-                exact htail none
+                exact htail none st
               | some oe =>
                 dsimp only
-                simp only [pure_bind]
-                exact htail (some (some (opkId.toNat, oe.2.opkSk)))
+                cases oe.2.consumed
+                · simp only [Bool.not_false, ↓reduceIte, pure_bind]
+                  exact htail (some (some (opkId.toNat, oe.2.opkSk))) _
+                · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind]
+                  exact htail none st
 
 theorem cliDrvImplM_forgetS2 (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
     (P : SignalPqxdh.Primitives) (run : CliRun) (W : PEParams) (qep : Nat)

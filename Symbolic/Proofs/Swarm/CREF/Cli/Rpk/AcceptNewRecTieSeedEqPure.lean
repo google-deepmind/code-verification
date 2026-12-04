@@ -18,7 +18,7 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieBExclPure -- shake: kee
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SendRetCoinsCliPure -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Cross-Seed MAC Collision Predicate and Exclusion Hypothesis
@@ -99,6 +99,6 @@ theorem a2b_mem_skippedSeedsFor {tr : ExecTrace} {skIdx : Nat} {s : SessionInfo}
     cases hsk
   unfold skippedSeedsFor
   refine List.mem_filterMap.mpr ⟨skIdx, List.mem_range.mpr hlt, ?_⟩
-  simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hsk]
+  simp [DY.Trace.getEventAt_eq_1, hsk]
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep

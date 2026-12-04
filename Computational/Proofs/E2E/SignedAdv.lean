@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EtMDefs
 public import VCVio.CryptoFoundations.PRG
-import ProofLib.Lemmas
 
 /-!
 # Prefix-Averaged PRG and PRF Distinguishers

@@ -1,0 +1,91 @@
+{
+  "bug_id": "natural-05-kem-ciphertext-prefix-slice",
+  "impl_subdir": "N05KemCiphertextPrefixSlice",
+  "spec_ident": "n05Spec",
+  "valid_thm": "n05Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural05KemCiphertextPrefixSlice.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "n05RunK0",
+      "real_inp_expr": "n05FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n05KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n05FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n05KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n05FastKgInpA",
+        "n05KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n05RunK1",
+      "real_inp_expr": "n05FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n05KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n05FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n05KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n05FastKgInpB",
+        "n05KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n05Run0",
+      "real_inp_expr": "n05FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n05Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n05FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n05Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n05FastInp0",
+        "n05Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n05Run1",
+      "real_inp_expr": "n05FastInp1",
+      "real_out_expr": ".exited 0 n05FastOut1 (filesOf n05Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n05FastInp1",
+      "default_fast_stdout": "n05FastOut1",
+      "default_out_files": "n05Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n05FastInp1",
+        "n05FastOut1",
+        "n05Files1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "n05Run2",
+      "real_inp_expr": "n05FastInp2",
+      "real_out_expr": ".exited 0 n05FastOut2 (filesOf n05Files2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n05FastInp2",
+      "default_fast_stdout": "n05FastOut2",
+      "default_out_files": "n05Files2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n05FastInp2",
+        "n05FastOut2",
+        "n05Files2"
+      ],
+      "exit_code": 0
+    }
+  }
+}

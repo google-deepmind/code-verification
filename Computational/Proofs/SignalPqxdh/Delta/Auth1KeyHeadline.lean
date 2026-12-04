@@ -89,6 +89,16 @@ def Auth1KeyGapDhAnyStmt (S : Setup) : Prop :=
         (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) *
         GapDhWithSignReal P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhAdv4 S b A)
 
+/-- The advantage-bound component of `pqxdhAuth1KeySecureδ_of`, stated for the family `F.R`. It
+keeps the witness family visible, which the form-2 linking corollaries need. -/
+theorem pqxdhAuth1KeyReductionBoundδ_of (S : Setup) (F : Auth1KeyDslFamily S)
+    (hSig : Auth1KeySigHopStmt S) (hAny : Auth1KeyGapDhAnyStmt S) :
+    PqxdhAuth1KeyReductionBoundδ S F.R.eval :=
+  pqxdh_auth1Key_bound_of_sig_h3_costed S F.R
+    (fun P hP b A => (hSig P hP b A).trans
+      (mul_le_mul_of_nonneg_left (ENNReal.toReal_mono (GapSigEufCma_ne_top _ _ _) (F.sig_le P b A))
+        (Nat.cast_nonneg _))) hAny F.gdh_le F.shcr_le F.ck_le F.mk_le F.cpa_le F.int_le
+
 /-- Derives `PqxdhAuth1KeySecureδ S` from an `Auth1KeyDslFamily`, `Auth1KeySigHopStmt`, and
 `Auth1KeyGapDhAnyStmt`. -/
 theorem pqxdhAuth1KeySecureδ_of (S : Setup) (F : Auth1KeyDslFamily S)

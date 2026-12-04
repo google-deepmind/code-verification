@@ -1,0 +1,9 @@
+{
+  "comment": "Natural mutant nsb-syn-02 (pqxdh_initiate and pqxdh_accept omit the 32-byte 0xFF discontinuity prefix from the HKDF secret input): Alice initiates from Bob's honest bundle and sends her initial PreKeySignalMessage; omitting the 0xFF domain-separation prefix changes Alice's derived root, chain, and SPQR keys so Call 1 send stdout differs from clean v0.105.4.",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "calls": [
+    {"entry": "init", "who": 0, "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "hello bob"}}
+  ]
+}

@@ -63,7 +63,7 @@ reproducibly linked `aarch64-unknown-linux-musl` `ET_EXEC` Rust binaries and **9
       median, and `BTreeMap` histogram.
 - `bin/*.elf` — Committed reproducibly built static AArch64 `ET_EXEC` binaries.
 - `expected_vectors.json` — Checked-in QEMU outcomes, post-run file snapshots, and `-strace`
-  syscall censuses consumed by [ProcessE2E.lean](../Regression/ProcessE2E.lean).
+  syscall censuses consumed by `ProcessE2E.lean`.
 
 ## Commands
 

@@ -22,16 +22,16 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Preservation of Triple Ratchet Invariants Across Non-Ratchet Transitions
@@ -82,22 +82,22 @@ variable {Inv : ExecTrace → Prop} (hI : InertOnNonTR Inv)
 include hI
 theorem preserves_sendMessage (m : Bytes) : Preserves Inv (Network.sendMessage m) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   exact hI.append_net tr m h
 theorem preserves_genRand (n : Nat) : Preserves Inv (Random.genRand n) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
+  rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact hI.append_rnd tr n h
 theorem preserves_logPQX (ev : PQXDHEvent) : Preserves Inv (ProtocolEvent.logEvent ev) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact hI.append_pqxEv tr ev h
 theorem preserves_storePQX (p : Participant) (st : PQXDHState) :
     Preserves Inv (PersistentLocalState.storeLocalState p st) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   exact hI.append_pqxSt tr p st h
 
 omit hI in

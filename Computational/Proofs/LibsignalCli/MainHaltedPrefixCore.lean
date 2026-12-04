@@ -9,9 +9,9 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Specifications.Game.ModelIface
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedPrefixHelpers
 import Computational.Proofs.GameHop.GlobalHybrid
@@ -47,7 +47,7 @@ open CryptoVerification.E2E (BHDRCtlQuery BHE2EDrvState BHE2ESmResp BHModelInst
   bhDecodePreKeyMsgE bhDrvKiQueryOk bhE2EDrvInstClean
   bhE2EDrvWon bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhE2EMirror bhExpectedPreKeyMsg
   bhHdrOfPreKeyMsg bhIdKeyOf bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery
-  bhKeySOf bhLiftP bhNoOpkRespPromoted bhPackSmResp
+  bhKeySOf bhLiftP bhNoOpkRespPromoted bhKiRefusedByInstMeta bhPackSmResp
   bhShallowCheckExtSm bhShallowCommitExtSm bhShallowFinishPrefix bhTargetGameSpec bhTargetQenc
   bhTargetRdec bhUnpackSmResp compositionLocalStart configRefuseEarlyBobCorr deliverRM epMgmt_b
   injectRM liftStateT paramsIdsWithSpqr prob_bind_congr_of_support sessionSchemeFixedSpk
@@ -228,14 +228,16 @@ def coinLogSessionTracker {St Msg Coins C Key : Type} (badLog : List Coins → B
   match bhE2EGuard σ sid with
   | none => return (none, σH)
   | some (_, _, (u, j)) =>
-    let (kr1, st1) ← (ki (.testSession sid)).run σ.st
-    let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
-    let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-    let (idx?, σ') := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac
-    let tracks' := match idx?, kr1 with
-      | some _, .drKeyResp dk => σH.2 ++ [initTrack (bhKeySOf dk ac)]
-      | _, _ => σH.2
-    return (idx?, (σ', tracks'))
+    match ← (ki (.testSession sid)).run σ.st with
+    | (.drKeyResp dk, st1) =>
+      let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
+      let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+      let (idx?, σ') := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac
+      let tracks' := match idx? with
+        | some _ => σH.2 ++ [initTrack (bhKeySOf dk ac)]
+        | none => σH.2
+      return (idx?, (σ', tracks'))
+    | (_, st1) => return (none, ({ σ with st := st1 }, σH.2))
 
 @[expose] def bhE2EStepLocalSmSessionTracked {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey τ)
@@ -324,7 +326,7 @@ def coinLogSessionTracker {St Msg Coins C Key : Type} (badLog : List Coins → B
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)
@@ -425,10 +427,12 @@ abbrev BHDrvPrefixKeyBitGen :=
   match bhE2EGuard σ sid with
   | none => return (none, σ)
   | some (_, _, (u, j)) =>
-    let (kr1, st1) ← (ki (.testSession sid)).run σ.st
-    let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
-    let kb ← mkKeyBit kr1 kr2
-    return bhFinishStartSpkGen C K { σ with st := st2 } sid kr1 kr2 kb
+    match ← (ki (.testSession sid)).run σ.st with
+    | (.drKeyResp dk, st1) =>
+      let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
+      let kb ← mkKeyBit (.drKeyResp dk) kr2
+      return bhFinishStartSpkGen C K { σ with st := st2 } sid (.drKeyResp dk) kr2 kb
+    | (_, st1) => return (none, { σ with st := st1 })
 
 @[expose] def bhMkKeyBitConst (b : Bool) : ModelDriverKeyBitGen := fun kr1 _ => do
   let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
@@ -482,12 +486,14 @@ theorem bhFinishStartSpkGen_bhMkKeyBitConst_eq {S : SignalPqxdh.Setup} {ℓ : �
   match bhE2EGuard σH.1 sid with
   | none => return (none, σH)
   | some (_, _, (u, j)) =>
-    let (kr1, st1) ← (ki (.testSession sid)).run σH.1.st
-    let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
-    let kb ← mkKeyBit kr1 kr2
-    let (idx?, σ') := bhFinishStartSpkGen C K { σH.1 with st := st2 } sid kr1 kr2 kb
-    let tracks' := if idx?.isSome then σH.2 ++ [initTrack kb.1] else σH.2
-    return (idx?, (σ', tracks'))
+    match ← (ki (.testSession sid)).run σH.1.st with
+    | (.drKeyResp dk, st1) =>
+      let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
+      let kb ← mkKeyBit (.drKeyResp dk) kr2
+      let (idx?, σ') := bhFinishStartSpkGen C K { σH.1 with st := st2 } sid (.drKeyResp dk) kr2 kb
+      let tracks' := if idx?.isSome then σH.2 ++ [initTrack kb.1] else σH.2
+      return (idx?, (σ', tracks'))
+    | (_, st1) => return (none, ({ σH.1 with st := st1 }, σH.2))
 
 @[expose] def bhE2EDrvImplGenWithSessionTracked {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey τ)
@@ -503,7 +509,7 @@ theorem bhFinishStartSpkGen_bhMkKeyBitConst_eq {S : SignalPqxdh.Setup} {ℓ : �
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)
@@ -606,7 +612,7 @@ theorem bhE2EDrvImplPrefixWithSessionTracked_run_eq_gen {τ : Type} {S : SignalP
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return (.inl (.inl .noneResp), σH)
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return (.inl (.inl .noneResp), σH)
     else
       let (kr, st') ← (ki kq).run σ.st
@@ -647,7 +653,7 @@ theorem bhE2EDrvImplPrefixWithSessionTracked_run_eq_gen {τ : Type} {S : SignalP
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return (.inl (.inl .noneResp), σH)
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return (.inl (.inl .noneResp), σH)
     else
       let (kr, st') ← (ki kq).run σ.st

@@ -1,0 +1,15 @@
+diff --git a/rust/protocol/src/session_management.rs b/rust/protocol/src/session_management.rs
+index ce20c2a80..d40ba1f6a 100644
+--- a/rust/protocol/src/session_management.rs
++++ b/rust/protocol/src/session_management.rs
+@@ -750,9 +750,9 @@ pub(crate) fn try_decrypt_with_all_sessions<R: Rng + CryptoRng>(
+ 
+     if let Some((ptext, idx, mut updated, their_identity_key)) = decrypted_on_archived {
+         tahini::on_receive_session_state(&mut updated);
++        tahini::on_receive_inactive(record)?;
+         // Tahini: update the archived session in place — no promotion.
+         record.update_archived_session(idx, updated)?;
+-        tahini::on_receive_inactive(record)?;
+ 
+         Ok(DecryptionResult {
+             ptext,

@@ -24,16 +24,17 @@ public import Symbolic.Proofs.Swarm.COMPOSED.CompPresBob -- proof-setup: allow-p
 import Symbolic.Proofs.Swarm.COMPOSED.CompInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompLineage
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresPQXDH
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-public import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+public import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Reachable-Trace Attacker-Knowledge Closure (`CompClosedInv`)
@@ -81,9 +82,9 @@ structure CompClosedInv (tr : ExecTrace) : Prop where
 
 theorem compClosedInv_nil : CompClosedInv Trace.nil :=
   { baseClosed := fun _ h => by
-      rw [Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_1] at h
+      rw [DY.Trace.BaseAttackerKnows_eq_1] at h
       exact False.elim h
-    spqrClosed := fun _ _ idx h => by simp [TRStoredAt, Trace.at?, Symbolic.DYBridge.DY.Trace.length_eq_1] at h }
+    spqrClosed := fun _ _ idx h => by simp [TRStoredAt, Trace.at?, DY.Trace.length_eq_1] at h }
 
 theorem CompClosedInv.of_attackerKnows {tr : ExecTrace} (hc : CompClosedInv tr)
     {b : Bytes} (hk : b.AttackerKnows tr) : CompTightClosed tr b :=
@@ -162,7 +163,7 @@ theorem CompClosedInv.logSkippedKeys_preserves (s : SessionInfo) (pk : Bytes) (r
     ∀ (k : Nat) (ck : Bytes) (n : UInt32) (tr : ExecTrace),
       CompClosedInv tr →
       CompClosedInv ((logSkippedKeys s pk rIdx src ck n k).run tr).2.val
-  | 0, _, _, _, hc => by rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+  | 0, _, _, _, hc => by rw [DY.Traceful.run_eq_1]; exact hc
   | k + 1, ck, n, tr, hc => by
     unfold DY.Libsignal.TripleRatchet.logSkippedKeys
     rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_logEvent_bind_snd (Ev := TREvent)]
@@ -189,13 +190,13 @@ theorem closed_preserves_registerIdentity (p : Participant) (tr : ExecTrace)
     (hc : CompClosedInv tr) : CompClosedInv ((registerIdentity p).run tr).2.val := by
   unfold registerIdentity
   refine bind_guardOnTrace_at _ tr hc fun _ => ?_
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.Random.genRand_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1]
   exact ((((hc.append_rnd 32).append_ev _).append_net_of_closed
     (.dhPkRand ⟨tr.length, 32, rfl⟩)).append_net_of_closed (.vk _)).append_st p _
 
@@ -204,22 +205,22 @@ theorem closed_preserves_registerCorruptIdentity (p : Participant) (skIdx : Nat)
   unfold registerCorruptIdentity
   refine bind_guardOnTrace_at _ tr hc fun _ => ?_
   refine bind_receiveMessage_at skIdx tr hc fun _ _ _ => ?_
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1]
   exact (hc.append_ev _).append_ev _
 
 theorem closed_preserves_genSignedPrekey (b : Participant) (idStateIdx : Nat) (tr : ExecTrace)
     (hc : CompClosedInv tr) : CompClosedInv ((genSignedPrekey b idStateIdx).run tr).2.val := by
   unfold genSignedPrekey
   refine bind_getKey_at b idStateIdx .identity tr hc fun _ _ => ?_
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.Random.genRand_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   exact (((((hc.append_rnd 32).append_rnd 64).append_ev _).append_st b _).append_net_of_closed
     (.dhPkRand ⟨tr.length, 32, rfl⟩)).append_net_of_closed (.sign _ _ _)
 
@@ -227,43 +228,43 @@ theorem closed_preserves_genPQPrekey (b : Participant) (idStateIdx : Nat) (tr : 
     (hc : CompClosedInv tr) : CompClosedInv ((genPQPrekey b idStateIdx).run tr).2.val := by
   unfold genPQPrekey
   refine bind_getKey_at b idStateIdx .identity tr hc fun _ _ => ?_
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.Random.genRand_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   exact (((((hc.append_rnd 64).append_rnd 64).append_ev _).append_st b _).append_net_of_closed
     (.kemPkRand ⟨tr.length, 64, rfl⟩)).append_net_of_closed (.sign _ _ _)
 
 theorem closed_preserves_genOneTimePrekey (b : Participant) (tr : ExecTrace)
     (hc : CompClosedInv tr) : CompClosedInv ((genOneTimePrekey b).run tr).2.val := by
   unfold genOneTimePrekey
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.Random.genRand_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   exact (((hc.append_rnd 32).append_ev _).append_st b _).append_net_of_closed
     (.dhPkRand ⟨tr.length, 32, rfl⟩)
 
 theorem closed_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) (tr : ExecTrace) (hc : CompClosedInv tr) :
     CompClosedInv ((aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hc (hc.append_rnd 32)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ => ?_
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
     DY.Libsignal.TripleRatchet.traceLength,
-    Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+    DY.Random.genRand_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1]
   let hs := aliceOut tr ikA ikBPk spkPk pqPk opk
   let tr1 := tr.append (RndE 32)
   let tr2 := tr1.append (RndE 32)
@@ -299,7 +300,7 @@ theorem closed_receiveSignalMsg_at {tr : ExecTrace} (hc : CompClosedInv tr) {α 
   rw [CompTrace.run_bind_assoc_snd]
   refine CompTrace.bind_receiveMessage_at msgIdx tr hc fun raw _ hraw => ?_
   rcases hparse : parseTrSignalMsg raw with _ | msg
-  · rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+  · rw [DY.Traceful.run_eq_1]; exact hc
   · dsimp only [MonadLiftT.monadLift, MonadLift.monadLift]
     rw [CompTrace.run_bind_assoc_snd]
     refine CompTrace.bind_guardP_at _ tr hc fun _ => ?_
@@ -374,7 +375,7 @@ theorem closed_preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regI
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace)
     (hc : CompClosedInv tr) :
     CompClosedInv ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hc
     fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ _ _ _ hbob => ?_
   refine closed_receiveSignalMsg_at hc mh.msg fun msg hpq => ?_
@@ -388,10 +389,10 @@ theorem closed_preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regI
   let tr₁ := tr.append (RndE 32)
   have hc₁ : CompClosedInv tr₁ := hc.append_rnd 32
   rcases hConsume : consumeMessageKey c msg.counter with _ | ⟨seed, c'⟩
-  · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc₁
+  · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc₁
   · dsimp only
     rcases hSpqr : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
-    · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc₁
+    · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc₁
     · dsimp only
       rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_sendMessage_bind_snd]
       obtain ⟨e, _, hkeys_eq⟩ := Symbolic.Swarm.COMPOSED.CompInv.CompPresBob.kemDecap_of_bobAgreement hbob
@@ -466,18 +467,18 @@ theorem closed_preserves_messageEncrypt (me : Participant) (stateIdx coinsLen pq
   have hle14 : tr1 ≤ tr4 := Trace.le_trans tr1 tr3 tr4 hle13 hle34
   have hle04 : tr ≤ tr4 := Trace.le_trans tr tr3 tr4 hle03 hle34
   have hlen1 : tr1.length = tr.length + 1 := by
-    simp [tr1, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [tr1, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlen2 : tr2.length = tr.length + 2 := by
-    simp [tr2, hlen1, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [tr2, hlen1, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlen3 : tr3.length = tr.length + 3 := by
-    simp [tr3, hlen2, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [tr3, hlen2, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hr_m : RandAt tr4 tr.length 32 := RandAt.mono hle14 (CompTrace.randAt_here tr 32)
   have hr_c : RandAt tr4 (tr.length + 1) coinsLen :=
     hlen1 ▸ RandAt.mono hle24 (CompTrace.randAt_here tr1 coinsLen)
   have hn_k : NetAt tr4 key (tr.length + 2) :=
     hlen2 ▸ NetAt.mono hle34 (CompTrace.at?_append_here tr2 (NetE key))
   have hev_sent : tr4.EventLoggedAt (TREvent.Sent me st.peer (DiffieHellman.dhPk st.dhs) st.ns m) (tr.length + 3) :=
-    (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr
+    (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr
       (hlen3 ▸ CompTrace.at?_append_here tr3 (TREvE (TREvent.Sent me st.peer (DiffieHellman.dhPk st.dhs) st.ns m)))
   have hcoins_eq : coins = mkRand (tr.length + 1) coinsLen := by
     dsimp [coins, rnd, mkRand]; rw [hlen1]
@@ -536,7 +537,7 @@ theorem closed_preserves_messageDecryptSkipped (me : Participant)
     apply Symbolic.Swarm.COMPOSED.CompPresTRExp.bind_guardTrace_at _ tr hc
     intro _
     rcases hspqr_recv : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
-    · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+    · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc
     · dsimp only
       rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_sendMessage_bind_snd]
       let tr1 := tr.append (NetE key)
@@ -560,18 +561,18 @@ theorem closed_preserves_messageDecryptSkipped (me : Participant)
         (CompTightClosed.spqrRecvState_of hspqr_recv hspqr0 hpq_closed).mono hle03
       exact hc3.append_logMessageKeyAndStore me s .receiver seed pqSalt n rIdx stateIdx { st with spqr := spqr' } hspqr'_closed3
   | _ =>
-    dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+    dsimp only; rw [DY.Traceful.run_eq_1]; exact hc
 
 theorem closed_preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : CompClosedInv tr) :
     CompClosedInv ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   apply CompTrace.bind_getLocalState_tr_at me stateIdx tr hc
   intro st hst
   have hspqr0 : CompTightClosed tr st.spqr := hc.spqrClosed me st stateIdx hst
   apply closed_receiveSignalMsg_at hc msgIdx
   intro msg hpq_closed
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
   rcases hfind : findRecvChain st.recv msg.ratchetKey with _ | c
   · dsimp only
     rcases hlow : x25519LowOrder msg.ratchetKey with _ | _
@@ -598,10 +599,10 @@ theorem closed_preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqId
         { st with rk := rk2, dhs := dhs', cks := cks2, ns := 0, pn := pn1,
                   rIdx := st.rIdx + 2, recv := recv1 }
       rcases hcons : consumeMessageKey c_new msg.counter with _ | ⟨seed, c'⟩
-      · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc1
+      · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc1
       · dsimp only
         rcases hspqr_recv : Spqr.spqrRecv st1.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
-        · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc1
+        · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc1
         · dsimp only
           rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_sendMessage_bind_snd]
           let tr2 := tr1.append (NetE key)
@@ -650,14 +651,14 @@ theorem closed_preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqId
               (CompTightClosed.spqrRecvState_of hspqr_recv hspqr0 hpq_closed).mono hle06
             exact hc6.append_logMessageKeyAndStore me (st1.sessionInfo me) .receiver
               seed pqSalt msg.counter c_new.rIdx stateIdx st2 hspqr'_closed6
-    · simp only [↓reduceIte]; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+    · simp only [↓reduceIte]; rw [DY.Traceful.run_eq_1]; exact hc
   · dsimp only
     rw [CompTrace.run_pure_bind_snd]
     rcases hcons : consumeMessageKey c msg.counter with _ | ⟨seed, c'⟩
-    · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+    · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc
     · dsimp only
       rcases hspqr_recv : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
-      · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+      · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc
       · dsimp only
         rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_sendMessage_bind_snd]
         let tr1 := tr.append (NetE key)
@@ -747,7 +748,7 @@ theorem closed_preserves_exposeKey (me : Participant) (stateIdx : Nat) (k : KeyC
   | ckr pk =>
     dsimp only
     rcases hfind : findRecvChain st.recv pk with _ | c
-    · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+    · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc
     · dsimp only
       have hc_mem : c ∈ st.recv := Symbolic.Swarm.COMPOSED.CompPresTRExp.findRecvChain_mem hfind
       rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_logEvent_bind_snd (Ev := TREvent),
@@ -768,7 +769,7 @@ theorem closed_preserves_exposeSkipped (skippedKeyEventIdx : Nat)
   | SkippedKeyStored s pk n seed rIdx src =>
     dsimp only
     obtain ⟨_, _, _, _, hseed⟩ := hinv.skipOK s pk n seed rIdx src skippedKeyEventIdx
-      ((Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he)
+      ((DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he)
     apply Symbolic.Swarm.COMPOSED.CompPresTRExp.bind_guardTrace_at _ tr hc
     intro _
     rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_logEvent_bind_snd (Ev := TREvent),
@@ -779,7 +780,7 @@ theorem closed_preserves_exposeSkipped (skippedKeyEventIdx : Nat)
     exact hc1.append_net_of_closed
       (.exposed (.exposedMK hseed_shape (CompTrace.eventLogged_here tr _)))
   | _ =>
-    dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+    dsimp only; rw [DY.Traceful.run_eq_1]; exact hc
 
 theorem closed_preserves_compromiseIK (p : Participant) (stateIdx : Nat)
     (tr : ExecTrace) (hinv : SpqrInv tr) (hc : CompClosedInv tr) :
@@ -787,10 +788,10 @@ theorem closed_preserves_compromiseIK (p : Participant) (stateIdx : Nat)
   unfold compromiseIK
   refine bind_getKey_at p stateIdx .identity tr hc fun sk hst => ?_
   obtain ⟨t, rfl, _, _⟩ := hinv.stOK p { kind := .identity, sk := sk } stateIdx hst
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   exact (hc.append_ev _).append_net_rnd t 32
 
 theorem closed_preserves_compromiseSPK (b : Participant) (stateIdx : Nat)
@@ -799,10 +800,10 @@ theorem closed_preserves_compromiseSPK (b : Participant) (stateIdx : Nat)
   unfold compromiseSPK
   refine bind_getKey_at b stateIdx .signedPrekey tr hc fun sk hst => ?_
   obtain ⟨t, rfl, _, _, _⟩ := hinv.stOK b { kind := .signedPrekey, sk := sk } stateIdx hst
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   exact (hc.append_ev _).append_net_rnd t 32
 
 theorem closed_preserves_compromisePQSPK (b : Participant) (stateIdx : Nat)
@@ -811,10 +812,10 @@ theorem closed_preserves_compromisePQSPK (b : Participant) (stateIdx : Nat)
   unfold compromisePQSPK
   refine bind_getKey_at b stateIdx .pqPrekey tr hc fun sk hst => ?_
   obtain ⟨t, rfl, _, _, _⟩ := hinv.stOK b { kind := .pqPrekey, sk := sk } stateIdx hst
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   exact (hc.append_ev _).append_net_rnd t 64
 
 theorem closed_preserves_compromiseOPK (b : Participant) (stateIdx : Nat)
@@ -824,26 +825,26 @@ theorem closed_preserves_compromiseOPK (b : Participant) (stateIdx : Nat)
   refine bind_getKey_at b stateIdx .oneTimePrekey tr hc fun sk hst => ?_
   refine bind_guardOnTrace_at (fun tr => !opkUsedB tr b (DiffieHellman.dhPk sk)) tr hc fun _ => ?_
   obtain ⟨t, rfl, _, _⟩ := hinv.stOK b { kind := .oneTimePrekey, sk := sk } stateIdx hst
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   exact (hc.append_ev _).append_net_rnd t 32
 
 theorem closed_preserves_breakDH (tr : ExecTrace) (hc : CompClosedInv tr) :
     CompClosedInv (breakDH.run tr).2.val := by
   unfold breakDH
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1]
   exact hc.append_ev _
 
 theorem closed_preserves_breakKEM (tr : ExecTrace) (hc : CompClosedInv tr) :
     CompClosedInv (breakKEM.run tr).2.val := by
   unfold breakKEM
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1]
   exact hc.append_ev _
 
 theorem closed_preserves_invertDH (pkIdx : Nat) (tr : ExecTrace) (hc : CompClosedInv tr) :
@@ -855,7 +856,7 @@ theorem closed_preserves_invertDH (pkIdx : Nat) (tr : ExecTrace) (hc : CompClose
   have hpk_closed : CompTightClosed tr (X25519.normalizeX25519Key pk) :=
     CompTightClosed.normalizeX25519Key (hc.of_attackerKnows hpk)
   rcases hdh : DY.Libsignal.PQXDH.extractDhSecretKey (X25519.normalizeX25519Key pk) with _ | sk
-  · dsimp only; rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; exact hc
+  · dsimp only; rw [DY.Traceful.run_eq_1]; exact hc
   · dsimp only
     rw [Symbolic.Swarm.COMPOSED.CompPresTRExp.run_sendMessage_snd]
     rw [dhSkOf_eq_some hdh] at hpk_closed

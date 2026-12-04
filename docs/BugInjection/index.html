@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bug-Injection Catalogs | libsignal Formal Verification</title>
+  <meta name="description" content="Standalone HTML catalogs for the historical libsignal vulnerabilities (2 proved Cheval '26 + 2 open CV2F* CCS '26), synthetic spec-audit mutants (17 Symbolic + 5 Computational boundary), and spec-blind natural mutants (46 evaluated) used to audit our libsignal ARM64 verification theorems.">
+  <style>
+    :root {
+      --bg-canvas: #f7f8fa;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --ink-strong: #0f172a;
+      --ink-body: #273449;
+      --ink-muted: #5b6b82;
+      --border-light: #e2e8f0;
+      --border-medium: #cbd5e1;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --success-ink: #065f46;
+      --success-bg: #ecfdf5;
+      --success-border: #a7f3d0;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "SFMono-Regular", ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      line-height: 1.65;
+      color: var(--ink-body);
+      background: var(--bg-canvas);
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem 4rem;
+    }
+    .kicker {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin: 0 0 0.5rem;
+    }
+    h1 {
+      font-size: 2rem;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: var(--ink-strong);
+      margin: 0 0 0.9rem;
+    }
+    .lead {
+      font-size: 1.05rem;
+      color: var(--ink-body);
+      margin: 0 0 1.75rem;
+      max-width: 74ch;
+    }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      background: var(--bg-subtle);
+      padding: 0.12em 0.35em;
+      border-radius: 4px;
+    }
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 0.85rem;
+      margin-bottom: 2.25rem;
+    }
+    .stat {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+    }
+    .stat-num {
+      display: block;
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--ink-strong);
+      line-height: 1.25;
+    }
+    .stat-label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      margin-top: 0.25rem;
+    }
+    .catalog-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 2.25rem;
+    }
+    .catalog-card {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-light);
+      border-radius: 12px;
+      padding: 1.5rem 1.6rem;
+      text-decoration: none;
+      color: inherit;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+    }
+    .catalog-card:hover {
+      border-color: var(--accent);
+      box-shadow: 0 6px 18px rgba(29, 78, 216, 0.08);
+      transform: translateY(-1px);
+    }
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.65rem;
+    }
+    .pill {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+    .pill-verified {
+      color: var(--success-ink);
+      background: var(--success-bg);
+      border-color: var(--success-border);
+    }
+    .pill-accent {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+    .catalog-card h2 {
+      font-size: 1.25rem;
+      color: var(--ink-strong);
+      margin: 0 0 0.6rem;
+      line-height: 1.3;
+    }
+    .catalog-card p {
+      margin: 0 0 1rem;
+      font-size: 0.94rem;
+      color: var(--ink-body);
+    }
+    .card-meta {
+      margin-top: auto;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border-light);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      color: var(--ink-muted);
+    }
+    .card-cta {
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .note-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 1.15rem 1.35rem;
+      font-size: 0.91rem;
+      color: var(--ink-body);
+    }
+    .note-box h3 {
+      margin: 0 0 0.45rem;
+      font-size: 0.98rem;
+      color: var(--ink-strong);
+    }
+    .note-box p {
+      margin: 0;
+    }
+    footer {
+      margin-top: 2.25rem;
+      padding-top: 1.1rem;
+      border-top: 1px solid var(--border-light);
+      font-size: 0.83rem;
+      color: var(--ink-muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <p class="kicker">libsignal v0.105.4 ARM64 Verification &middot; Specification Mutation Testing</p>
+    <h1>Bug-Injection Documentation Catalogs</h1>
+    <p class="lead">
+      Interactive, standalone HTML walkthroughs of the bug-injection suites that test our formal
+      security theorems <code>SignalSessionSecure</code> (<code>Symbolic/</code>) and
+      <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_elf_binary</code>
+      (<code>Computational/</code>) directly on compiled <code>libsignal-cli</code> ARM64 ELF
+      binaries. Every proved mutant carries a zero-<code>sorry</code> Lean disproof
+      <code>&not; SignalSessionSecure mutantCliElfBytes</code> in <code>BugInjection/</code>.
+    </p>
+
+    <div class="summary-strip" aria-label="Suite summary metrics">
+      <div class="stat">
+        <span class="stat-num">31 Proved</span>
+        <span class="stat-label">Total <code>0 sorry</code> ELF disproofs (2 historical + 17 synthetic + 12 natural)</span>
+      </div>
+      <div class="stat">
+        <span class="stat-num">17 + 5</span>
+        <span class="stat-label">Synthetic spec-audit &amp; Computational boundary mutants</span>
+      </div>
+      <div class="stat">
+        <span class="stat-num">46 Triaged</span>
+        <span class="stat-label">Spec-blind natural mutants (<code>21 / 23</code> live non-timing caught)</span>
+      </div>
+      <div class="stat">
+        <span class="stat-num">15 Anchors</span>
+        <span class="stat-label">Real 2024&ndash;2026 <code>signalapp/libsignal</code> security fixes</span>
+      </div>
+    </div>
+
+    <div class="catalog-grid">
+      <a class="catalog-card" href="historical/index.html">
+        <div class="card-top">
+          <span class="pill pill-accent">Real Upstream CVEs</span>
+          <span class="pill pill-verified">2 Proved + 2 Open</span>
+        </div>
+        <h2>Historical Upstream Bugs (2 + 2)</h2>
+        <p>
+          Standalone walkthroughs with ported <code>v0.105.4</code> Rust diffs, concrete CLI witness
+          traces, and specification diagrams for the two proved Cheval, Jacomme, and Richards (2026)
+          disproofs&mdash;<code>SmallSubgroup</code> (<code>5293caa6</code>) and
+          <code>WeakState</code> (<code>cd361186</code>)&mdash;plus the two open CV2F&starf; CCS &rsquo;26
+          UKS entries&mdash;<code>WrongReceiverUks</code> (<code>98794de7</code>) and
+          <code>WrongSenderUks</code> (<code>81afdfe2</code>).
+        </p>
+        <div class="card-meta">
+          <span><code>BugInjection/Historical/</code></span>
+          <span class="card-cta">Open Catalog &rarr;</span>
+        </div>
+      </a>
+
+      <a class="catalog-card" href="synthetic/index.html">
+        <div class="card-top">
+          <span class="pill pill-accent">White-Box Spec Coverage</span>
+          <span class="pill pill-verified">17 / 17 Symbolic Proved</span>
+        </div>
+        <h2>Synthetic Spec-Audit Mutants (17 + 5)</h2>
+        <p>
+          Per-mutant walkthroughs with Rust/CLI diffs, concrete attack traces, and specification
+          diagrams for all 17 white-box <code>Symbolic</code> probes (<code>Bug01</code>&ndash;<code>Bug17</code>)
+          plus 5 <code>Computational</code>-only / boundary mutants (<code>C01</code>&ndash;<code>C05</code>)
+          covering SPQR V1, retained store layout, Curve25519 range checks, and HMAC identity binding.
+        </p>
+        <div class="card-meta">
+          <span><code>BugInjection/Mutants/Synthetic/</code></span>
+          <span class="card-cta">Open Catalog &rarr;</span>
+        </div>
+      </a>
+
+      <a class="catalog-card" href="natural/index.html">
+        <div class="card-top">
+          <span class="pill pill-accent">Spec-Blind External Validity</span>
+          <span class="pill pill-verified">12 / 12 In-Scope Proved</span>
+        </div>
+        <h2>Spec-Blind Natural Mutants (46)</h2>
+        <p>
+          Searchable, filterable triage ledger across all 46 safe-Rust natural mutants authored
+          spec-blind from 15 real 2024&ndash;2026 <code>signalapp/libsignal</code> fixes: 12 proved
+          in-scope <code>Symbolic</code> disproofs, 1 specification revision exposed (<code>#26</code>),
+          and 33 justified out-of-scope mutants (including 9 caught by <code>Computational</code>).
+        </p>
+        <div class="card-meta">
+          <span><code>BugInjection/Mutants/Natural/</code></span>
+          <span class="card-cta">Open Catalog &rarr;</span>
+        </div>
+      </a>
+    </div>
+
+    <section class="note-box" aria-label="Lean proofs and build pipeline">
+      <h3>Complete Lean Proof Index &amp; Replay Pipeline</h3>
+      <p>
+        All 31 kernel-proved ELF-direct disproofs (<code>&not; SignalSessionSecure mutantCliElfBytes</code>,
+        <code>0 sorry</code>, standard Lean axioms only) and their machine-free specification halves,
+        non-vacuity checks, and stock-link replay workflow are indexed in
+        <code>BugInjection/README.md</code> and <code>BugInjection/PIPELINE.md</code>.
+      </p>
+    </section>
+
+    <footer>
+      Target binary: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF) &middot;
+      Standalone static HTML (works over <code>file://</code> or <code>python3 -m http.server -d docs/BugInjection 8000</code>).
+    </footer>
+  </main>
+</body>
+</html>

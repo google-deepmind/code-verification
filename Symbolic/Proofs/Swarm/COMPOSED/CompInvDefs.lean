@@ -22,17 +22,18 @@ import DY.Actions.Network
 import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.Random
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
 
 /-!
 # Composed Secrecy and Authentication Invariant Definitions
@@ -131,7 +132,7 @@ theorem evAt_mono {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
     {tr tr' : ExecTrace} (hle : tr ≤ tr') {ev : Ev} {i : Nat}
     (h : tr.EventLoggedAt ev i) : tr'.EventLoggedAt ev i := by
   have hat := Trace.at?_le (EntryT := ProtocolEvent.ExecEntryT Ev) tr tr' i hle
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   rw [h] at hat
   exact hat
 
@@ -679,49 +680,32 @@ theorem eventLoggedAt_nil {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEnt
     {ev : Ev} {i : Nat} :
     ¬ (Trace.nil : ExecTrace).EventLoggedAt ev i := by
   intro h
-  (simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h; unfold Trace.at? at h)
-  simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at h
+  (simp only [DY.Trace.EventLoggedAt_eq_1] at h; unfold Trace.at? at h)
+  simp [DY.Trace.length_eq_1] at h
 
 theorem storedAt_nil {me : Participant} {st : PQXDHState} {idx : Nat} :
     ¬ StoredAt (Trace.nil : ExecTrace) me st idx := by
   intro h
   unfold StoredAt Trace.at? at h
-  simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at h
+  simp [DY.Trace.length_eq_1] at h
 
 theorem trStoredAt_nil {me : Participant} {st : TRState} {idx : Nat} :
     ¬ TRStoredAt (Trace.nil : ExecTrace) me st idx := by
   intro h
   unfold TRStoredAt Trace.at? at h
-  simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at h
+  simp [DY.Trace.length_eq_1] at h
 
 theorem BobDoneOpkInv.nil : BobDoneOpkInv (Trace.nil : ExecTrace) :=
   ⟨fun _ _ _ _ _ _ _ _ _ _ _ h => (eventLoggedAt_nil h).elim,
    fun _ _ _ h => (eventLoggedAt_nil h).elim⟩
-
-private theorem at?_append_of_lt_opk {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-    (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
-    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  have hi' : i < (tr.append e).length := by
-    simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-  simp only [Trace.at?, hi, hi', ↓reduceDIte, ← Trace.at_le tr (tr.append e) i hi (Trace.append_le tr e)]
 
 private theorem at?_append_cases_opk {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     {tr : ExecTrace} {e : E1} {x : E2} {i : Nat}
     (h : ((tr.append e).at? i : Option E2) = some x) :
     (i < tr.length ∧ (tr.at? i : Option E2) = some x) ∨
     (i = tr.length ∧
-      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x) := by
-  have hlt : i < (tr.append e).length := by
-    have := Trace.at?_eq_some_implies_length_le (EntryT := E2) (tr.append e) i
-    rw [h] at this; exact this
-  have hlen : (tr.append e).length = tr.length + 1 := by
-    simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
-  rcases (show i < tr.length ∨ i = tr.length by omega) with hi | rfl
-  · rw [at?_append_of_lt_opk tr e hi] at h
-    exact .inl ⟨hi, h⟩
-  · simp only [Trace.at?, hlt, ↓reduceDIte] at h
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte] at h
-    exact .inr ⟨rfl, h⟩
+      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x) :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.at?_append_cases h
 
 theorem BobDoneOpkInv.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option EvEntry) = none)
@@ -729,16 +713,16 @@ theorem BobDoneOpkInv.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecT
   have hle : tr ≤ tr.append e := Trace.append_le tr e
   refine ⟨?_, ?_⟩
   · intro b a ikB ikA spk pqpk o ek ct keys i hi
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
     rcases at?_append_cases_opk hi with ⟨_, hi'⟩ | ⟨_, hp⟩
-    · rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi'
+    · rw [← DY.Trace.EventLoggedAt_eq_1] at hi'
       exact loggedBefore_mono hle (h.1 b a ikB ikA spk pqpk o ek ct keys i hi')
     · rw [hnone] at hp; cases hp
   · intro b o k hk ⟨j, hj, hjk⟩
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hk hj
+    rw [DY.Trace.EventLoggedAt_eq_1] at hk hj
     rcases at?_append_cases_opk hk with ⟨_, hk'⟩ | ⟨_, hp⟩
     · rcases at?_append_cases_opk hj with ⟨_, hj'⟩ | ⟨rfl, _⟩
-      · rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hk' hj'
+      · rw [← DY.Trace.EventLoggedAt_eq_1] at hk' hj'
         exact h.2 b o k hk' ⟨j, hj', hjk⟩
       · omega
     · rw [hnone] at hp; cases hp
@@ -754,31 +738,31 @@ theorem BobDoneOpkInv.append_ev {tr : ExecTrace} {ev : PQXDHEvent} (h : BobDoneO
   have hle : tr ≤ tr.append (EvE ev) := Trace.append_le tr (EvE ev)
   refine ⟨?_, ?_⟩
   · intro b a ikB ikA spk pqpk o ek ct keys i hi
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
     rcases at?_append_cases_opk hi with ⟨_, hi'⟩ | ⟨rfl, hp⟩
-    · rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi'
+    · rw [← DY.Trace.EventLoggedAt_eq_1] at hi'
       exact loggedBefore_mono hle (h.1 b a ikB ikA spk pqpk o ek ct keys i hi')
     · rw [TraceEntryHas.inj_proj_eq] at hp
       cases hp
       exact loggedBefore_mono hle (hbd b a ikB ikA spk pqpk o ek ct keys rfl)
   · intro b o k hk ⟨j, hj, hjk⟩
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hk hj
+    rw [DY.Trace.EventLoggedAt_eq_1] at hk hj
     rcases at?_append_cases_opk hk with ⟨_, hk'⟩ | ⟨rfl, hp⟩
     · rcases at?_append_cases_opk hj with ⟨_, hj'⟩ | ⟨rfl, _⟩
-      · rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hk' hj'
+      · rw [← DY.Trace.EventLoggedAt_eq_1] at hk' hj'
         exact h.2 b o k hk' ⟨j, hj', hjk⟩
       · omega
     · rw [TraceEntryHas.inj_proj_eq] at hp
       cases hp
       rcases at?_append_cases_opk hj with ⟨_, hj'⟩ | ⟨rfl, _⟩
-      · rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hj'
+      · rw [← DY.Trace.EventLoggedAt_eq_1] at hj'
         exact hco b o rfl ⟨j, hj', hjk⟩
       · omega
 
 theorem opkUsedB_eq_true_of_eventLoggedAt {tr : ExecTrace} {b : Participant} {o : Bytes} {j : Nat}
     (hAt : tr.EventLoggedAt (PQXDHEvent.OPKUsed b o) j) : opkUsedB tr b o = true := by
   have hAt' : (tr.at? j : Option EvEntry) = some ⟨PQXDHEvent.OPKUsed b o⟩ := by
-    rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hAt
+    rwa [DY.Trace.EventLoggedAt_eq_1] at hAt
   have hj : j < tr.length := by
     have := Trace.at?_eq_some_implies_length_le (EntryT := EvEntry) tr j
     rw [hAt'] at this; exact this
@@ -807,7 +791,7 @@ theorem SpqrInv.compOpk_loggedBefore {tr : ExecTrace} (hinv : SpqrInv tr)
 
 /-- `SpqrInv` holds on the empty execution trace. -/
 theorem spqrInv_nil : SpqrInv (Trace.nil : ExecTrace) where
-  netPub b h := (Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_1 b ▸ h).elim
+  netPub b h := (DY.Trace.BaseAttackerKnows_eq_1 b ▸ h).elim
   stOK _ _ _ h := (storedAt_nil h).elim
   trStOK _ _ _ h := (trStoredAt_nil h).elim
   skipOK _ _ _ _ _ _ _ h := (eventLoggedAt_nil h).elim
@@ -827,7 +811,7 @@ theorem ikAt_owner_unique {tr : ExecTrace} {p₁ p₂ : Participant} {r : Bytes}
   obtain ⟨t₂, hr₂, _, hev₂⟩ := h₂
   have ht : t₁ = t₂ := (rnd_inj (hr₁.symm.trans hr₂)).1
   subst ht
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev₁ hev₂
+  rw [DY.Trace.EventLoggedAt_eq_1] at hev₁ hev₂
   have hEq :
       (some (EvE (PQXDHEvent.IdentityRegistered p₁ (DiffieHellman.dhPk r) (Signature.vk r) true)) : Option EvEntry) =
       some (EvE (PQXDHEvent.IdentityRegistered p₂ (DiffieHellman.dhPk r) (Signature.vk r) true)) :=

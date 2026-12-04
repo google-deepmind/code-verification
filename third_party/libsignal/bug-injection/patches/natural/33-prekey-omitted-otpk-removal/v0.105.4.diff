@@ -1,0 +1,42 @@
+diff --git a/rust/protocol/src/session.rs b/rust/protocol/src/session.rs
+index 695d672..223a670 100644
+--- a/rust/protocol/src/session.rs
++++ b/rust/protocol/src/session.rs
+@@ -12,13 +12,11 @@ use crate::ratchet::{AliceSignalProtocolParameters, BobSignalProtocolParameters}
+ use crate::state::GenericSignedPreKey;
+ use crate::{
+     CiphertextMessageType, Direction, IdentityKey, IdentityKeyStore, KeyPair, KyberPreKeyId,
+-    KyberPreKeyStore, PreKeyBundle, PreKeyId, PreKeySignalMessage, PreKeyStore, ProtocolAddress,
+-    Result, SessionRecord, SessionStore, SignalProtocolError, SignedPreKeyId, SignedPreKeyStore,
+-    ratchet,
++    KyberPreKeyStore, PreKeyBundle, PreKeySignalMessage, PreKeyStore, ProtocolAddress, Result,
++    SessionRecord, SessionStore, SignalProtocolError, SignedPreKeyId, SignedPreKeyStore, ratchet,
+ };
+ 
+ pub struct PreKeysUsed {
+-    pub one_time_ec_pre_key_id: Option<PreKeyId>,
+     pub signed_ec_pre_key_id: SignedPreKeyId,
+     pub kyber_pre_key_id: Option<KyberPreKeyId>,
+ }
+@@ -188,7 +186,6 @@ async fn process_prekey_impl(
+     session_record.promote_state(new_session);
+ 
+     let pre_keys_used = PreKeysUsed {
+-        one_time_ec_pre_key_id: message.pre_key_id(),
+         signed_ec_pre_key_id: message.signed_pre_key_id(),
+         kyber_pre_key_id: message.kyber_pre_key_id(),
+     };
+diff --git a/rust/protocol/src/session_management.rs b/rust/protocol/src/session_management.rs
+index d1b18fb..94808fd 100644
+--- a/rust/protocol/src/session_management.rs
++++ b/rust/protocol/src/session_management.rs
+@@ -278,9 +278,6 @@ pub async fn message_decrypt_prekey<R: Rng + CryptoRng>(
+                 .await?;
+         }
+ 
+-        if let Some(pre_key_id) = pre_key_used.one_time_ec_pre_key_id {
+-            pre_key_store.remove_pre_key(pre_key_id).await?;
+-        }
+     }
+ 
+     session_store

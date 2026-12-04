@@ -32,17 +32,17 @@ import Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsRecv8Mac
 import Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsRecv8Memo
 import Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsStart3
 import Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsStart4
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Tests.CliNonvacuity.SessionTraces -- proof-setup: allow-public-import
 
 /-!
@@ -77,7 +77,8 @@ open Symbolic.Tests.Nonvacuity (honestSessionTrace exposedSessionTrace)
 open Symbolic.Proofs.Tests.CliNonvacuity.Defs
   (CliTraceReachableProof not_readCollisionCli_of_append)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
-  (myInterp myHooks myInterp_total myInterp_contracts myHooks_agree mkRecords_wf)
+  (myInterp myHooks myInterp_total myInterp_contracts myHooks_agree mkRecords_wf
+   not_kyberMismatchOn_myInterp)
 open Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollision (not_nextEventCollides_pt)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision
   (NoCollisionFrom
@@ -281,8 +282,8 @@ private theorem noRecvCollision_call8 :
 
 private theorem not_readCollisionCli_exposed :
     ¬ ReadCollisionCli myInterp r0 S0 myGhost msExposed evsExposed := by
-  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t,
-    hevs, hss, _, _, _, hme, hdec, hget, hcol⟩
+  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out,
+    hevs, hss, _, _, hme, hcol⟩
   have hnoInv₁ : ∀ x ∈ ss₁, x.cls ≠ .invisible := fun x hx =>
     msExposed_no_invisible (by rw [hss]; exact List.mem_append_left _ hx)
   have hexit₁ : ∀ rEv : RunEvent, .run rEv ∈ evs₁ → ∃ o, rEv.exit = some (0, o) := fun rEv hrEv =>
@@ -308,17 +309,19 @@ private theorem not_readCollisionCli_exposed :
     rw [hss₁] at hme hnoInv₁
     rw [hevs₁] at hme hexit₁
     exact matchesEvents_vis_unique hme (matchesEvents_take k (Nat.le_of_lt hk_lt)) hnoInv₁ hexit₁
-  rw [hss₁] at hget hcol
+  rw [hss₁] at hcol
   rw [hvis₁] at hcol
   rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨
       k = 6 ∨ k = 7 ∨ k = 8 ∨ k = 9 ∨ k = 10) with
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · injection hm_at with hm; subst hm; cases hdec
-  · injection hm_at with hm; subst hm; cases hdec
-  · injection hm_at with hm; subst hm; cases hdec
-  · injection hm_at with hm; subst hm; cases hdec
+  · injection hm_at with hm; subst hm; exact hcol
+  · injection hm_at with hm; subst hm; exact hcol
+  · injection hm_at with hm; subst hm; exact hcol
   · injection hm_at with hm; subst hm
-    injection hdec with hidx; subst hidx
+    obtain ⟨p, ek, ct, msg, _, _, _, _, hkm⟩ := hcol
+    exact not_kyberMismatchOn_myInterp false S0 myGhost p ⟨ek, ct, msg⟩ hkm
+  · injection hm_at with hm; subst hm
+    obtain ⟨_, t, _, hget, hcol⟩ := hcol
     have h44 : (runTrace r0 (msExposed.take 4)).getMessageSentAt 44 = some msg1Term := by
       rw [runTrace_take_eq 4]
       change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8.getMessageSentAt 44 =
@@ -329,38 +332,38 @@ private theorem not_readCollisionCli_exposed :
             (T.at? 44 : Option DY.Network.ExecEntryT) := by
         intro E _ T e hlt
         have hlt' : 44 < (T.snoc (DY.TraceEntryHas.inj e)).length := by
-          rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+          rw [DY.Trace.length_eq_2]; omega
         have hne : ¬ (44 = T.length) := by omega
-        simp only [DY.Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, hlt, hlt', ↓reduceDIte,
-          Symbolic.DYBridge.DY.Trace.at_eq_2, hne]
+        simp only [DY.Trace.at?, DY.Trace.append_eq_1, hlt, hlt', ↓reduceDIte,
+          DY.Trace.at_eq_2, hne]
       have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
           (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
             some b := by
         intro T b n hn; subst hn
-        rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
       have ⟨b7, ht7⟩ : ∃ b7,
           Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7.getMessageSentAt 44 = some b7 :=
         ⟨_, by
           dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7,
             Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
           apply hsent
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2,
+          simp only [DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2,
             Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t6_length]⟩
       have hm1 : msg1Term = b7 := by unfold msg1Term; rw [ht7]; rfl
       rw [hm1]
       unfold Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8
-      rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
-      repeat (rw [hpeel _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2,
+      rw [DY.Trace.getMessageSentAt_eq_1]
+      repeat (rw [hpeel _ _ (by simp only [DY.Trace.append_eq_1,
+        DY.Trace.length_eq_2,
         Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7_length]; omega)])
-      rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at ht7
+      rw [DY.Trace.getMessageSentAt_eq_1] at ht7
       exact ht7
     rw [h44] at hget; injection hget with ht; subst ht
     exact not_recvCollisionOn_check noRecvCollision_call4 hcol
-  · injection hm_at with hm; subst hm; cases hdec
+  · injection hm_at with hm; subst hm; exact hcol
   · injection hm_at with hm; subst hm
-    injection hdec with hidx; subst hidx
+    obtain ⟨_, t, _, hget, hcol⟩ := hcol
     have h64 : (runTrace r0 (msExposed.take 6)).getMessageSentAt 64 = some msgReply0Term := by
       rw [runTrace_take_eq 6]
       change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 =
@@ -369,25 +372,25 @@ private theorem not_readCollisionCli_exposed :
           (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
             some b := by
         intro T b n hn; subst hn
-        rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
       have ⟨b10, ht10⟩ : ∃ b10,
           Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 = some b10 :=
         ⟨_, by
           dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10,
             Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
           apply hsent
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2,
+          simp only [DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2,
             Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t9_length]⟩
       unfold msgReply0Term
       rw [ht10]; rfl
     rw [h64] at hget; injection hget with ht; subst ht
     exact not_recvCollisionOn_check noRecvCollision_call6 hcol
-  · injection hm_at with hm; subst hm; cases hdec
-  · injection hm_at with hm; subst hm; cases hdec
-  · injection hm_at with hm; subst hm; cases hdec
+  · injection hm_at with hm; subst hm; exact hcol
+  · injection hm_at with hm; subst hm; exact hcol
+  · injection hm_at with hm; subst hm; exact hcol
   · injection hm_at with hm; subst hm
-    injection hdec with hidx; subst hidx
+    obtain ⟨_, t, _, hget, hcol⟩ := hcol
     have h82 : (runTrace r0 (msExposed.take 10)).getMessageSentAt 82 = some msg2Term := by
       rw [runTrace_take_eq 10]
       change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 =
@@ -396,15 +399,15 @@ private theorem not_readCollisionCli_exposed :
           (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
             some b := by
         intro T b n hn; subst hn
-        rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
       have ⟨b14, ht14⟩ : ∃ b14,
           Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 = some b14 :=
         ⟨_, by
           dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14,
             Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
           apply hsent
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2,
+          simp only [DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2,
             Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t13_length]⟩
       unfold msg2Term
       rw [ht14]; rfl
@@ -444,32 +447,32 @@ private theorem modelAccepts_call4 :
             (T.at? 44 : Option DY.Network.ExecEntryT) := by
         intro E _ T e hlt
         have hlt' : 44 < (T.snoc (DY.TraceEntryHas.inj e)).length := by
-          rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+          rw [DY.Trace.length_eq_2]; omega
         have hne : ¬ (44 = T.length) := by omega
-        simp only [DY.Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, hlt, hlt', ↓reduceDIte,
-          Symbolic.DYBridge.DY.Trace.at_eq_2, hne]
+        simp only [DY.Trace.at?, DY.Trace.append_eq_1, hlt, hlt', ↓reduceDIte,
+          DY.Trace.at_eq_2, hne]
       have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
           (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
             some b := by
         intro T b n hn; subst hn
-        rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
       have ⟨b7, ht7⟩ : ∃ b7,
           Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7.getMessageSentAt 44 = some b7 :=
         ⟨_, by
           dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7,
             Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
           apply hsent
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2,
+          simp only [DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2,
             Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t6_length]⟩
       have hm1 : msg1Term = b7 := by unfold msg1Term; rw [ht7]; rfl
       rw [hm1]
       unfold Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8
-      rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
-      repeat (rw [hpeel _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2,
+      rw [DY.Trace.getMessageSentAt_eq_1]
+      repeat (rw [hpeel _ _ (by simp only [DY.Trace.append_eq_1,
+        DY.Trace.length_eq_2,
         Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7_length]; omega)])
-      rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at ht7
+      rw [DY.Trace.getMessageSentAt_eq_1] at ht7
       exact ht7)
     rfl rfl explains_pre5
 
@@ -485,15 +488,15 @@ private theorem modelAccepts_call6 :
           (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
             some b := by
         intro T b n hn; subst hn
-        rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
       have ⟨b10, ht10⟩ : ∃ b10,
           Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 = some b10 :=
         ⟨_, by
           dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10,
             Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
           apply hsent
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2,
+          simp only [DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2,
             Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t9_length]⟩
       unfold msgReply0Term
       rw [ht10]; rfl)
@@ -510,15 +513,15 @@ private theorem modelAccepts_call8 :
           (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
             some b := by
         intro T b n hn; subst hn
-        rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
       have ⟨b14, ht14⟩ : ∃ b14,
           Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 = some b14 :=
         ⟨_, by
           dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14,
             Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
           apply hsent
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2,
+          simp only [DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2,
             Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t13_length]⟩
       unfold msg2Term
       rw [ht14]; rfl)

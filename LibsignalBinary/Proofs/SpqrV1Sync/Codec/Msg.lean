@@ -14,7 +14,6 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 public import Batteries.Tactic.OpenPrivate
 public meta import LibsignalBinary.Proofs.SpqrV1Sync.Codec.VarintPure -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
-public import ProofLib
 import LibsignalBinary.Proofs.SpqrV1.Prost.MessageMerge.Append
 
 set_option autoImplicit false

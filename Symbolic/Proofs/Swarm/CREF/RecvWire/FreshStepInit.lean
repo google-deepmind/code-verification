@@ -27,13 +27,15 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvFreshDecA
 import Symbolic.Proofs.Swarm.CREF.TR.RecvFreshDecB1
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `TRRecvFreshAll` Initialization and Single-Move Preservation
@@ -126,7 +128,7 @@ theorem isCurrentSnapshot_of_decSkippedTr_reachable
       (Trace.le_trans _ _ _ (Trace.append_le tr2 _) (Trace.append_le _ _))
   have hlen_tr2 : tr.length ≤ tr2.length := Trace.length_le _ _ hle_tr2
   have hlog : T.EventLoggedAt ev_mk tr2.length := by
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; unfold T decSkippedTr; dsimp only
+    rw [DY.Trace.EventLoggedAt_eq_1]; unfold T decSkippedTr; dsimp only
     rw [at?_append_non_entry _ _ rfl]; exact Trace.at?_append tr2 (⟨ev_mk⟩ : TREntry)
   have hInv : MessageKeyCurrentInv T := messageKeyCurrentInv_reachable hreach
   have hne : stateIdx ≠ tr2.length + 1 := by omega
@@ -160,7 +162,7 @@ theorem isCurrentSnapshot_of_decTailTr_reachable
         (Trace.append_le _ _))
   have hlen_rcv : tr.length ≤ tr_rcv.length := Trace.length_le _ _ hle_rcv
   have hlog : T.EventLoggedAt ev_mk tr_rcv.length := by
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; unfold T decTailTr; dsimp only
+    rw [DY.Trace.EventLoggedAt_eq_1]; unfold T decTailTr; dsimp only
     rw [at?_append_non_entry _ _ rfl]; exact Trace.at?_append tr_rcv (⟨ev_mk⟩ : TREntry)
   have hInv : MessageKeyCurrentInv T := messageKeyCurrentInv_reachable hreach
   have hne : stateIdx ≠ tr_rcv.length + 1 := by omega
@@ -309,7 +311,7 @@ private theorem at?_stEntry_decSkippedTr_lt_fsi (tr : ExecTrace) (me : Participa
     ((decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n).at? i :
       Option StEntry) = (tr.at? i : Option StEntry) := by
   unfold decSkippedTr; dsimp only
-  rw [at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+  rw [at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
       at?_append_non_entry _ _ rfl,
       at?_append_non_entry _ _ rfl,
       at?_append_non_entry _ _ rfl,
@@ -328,7 +330,7 @@ private theorem at?_stEntry_decSkippedTr_last_fsi (tr : ExecTrace) (me : Partici
   let tr_mid := tr2.append
     (⟨TREvent.MessageKey (st.sessionInfo me) .receiver seed pqSalt n rIdx stateIdx⟩ : TREntry)
   have hmid : tr.length + 4 = tr_mid.length := by
-    dsimp only [tr_mid, tr2]; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    dsimp only [tr_mid, tr2]; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rw [hmid]
   exact Trace.at?_append tr_mid (⟨⟨me, { st with spqr := spqr' }⟩⟩ : StEntry)
 
@@ -423,24 +425,15 @@ private theorem guardTrace_snd_fsi (p : ExecTrace → Bool) (tr : ExecTrace) :
 
 private theorem receiveMessage_snd_fsi (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, RecvHistStep2.run_bind_snd]
+  rw [DY.Network.receiveMessage_eq_1, RecvHistStep2.run_bind_snd]
   have hge : ((DY.getEntry idx : Traceful DY.Network.ExecEntryT).run tr).2.val = tr := by
-    rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+    rw [DY.getEntry_eq_1, Traceful.run_mk]
   rcases ((DY.getEntry idx : Traceful DY.Network.ExecEntryT).run tr).1 <;>
     simp only [Traceful.run_pure, hge]
 
 private theorem receiveSignalMsg_snd_fsi (msgIdx : Nat) (tr : ExecTrace) :
-    ((receiveSignalMsg msgIdx).run tr).2.val = tr := by
-  unfold receiveSignalMsg
-  rw [RecvHistStep2.run_bind_snd, receiveMessage_snd_fsi]
-  rcases ((DY.Network.receiveMessage msgIdx).run tr).1 with _ | raw
-  · rfl
-  · dsimp only
-    rcases parseTrSignalMsg raw with _ | msg
-    · simp only [Traceful.run_failure]
-    · dsimp only; rw [RecvHistStep2.run_bind_snd, guard_snd_fsi]
-      rcases ((_root_.guard (msg.version = messageVersion) : Traceful Unit).run tr).1 <;>
-        simp only [Traceful.run_pure]
+    ((receiveSignalMsg msgIdx).run tr).2.val = tr :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.receiveSignalMsg_snd msgIdx tr
 
 private theorem verifyMacAndDecrypt_snd_fsi (st : TRState) (msg : TRSignalMsg)
     (pqSalt seed : DY.Bytes) (tr : ExecTrace) :
@@ -472,9 +465,9 @@ theorem trRecvFreshAllAt_decryptSkipped_next
     · exact fun _ => hFreshAll
     · dsimp only
       have hge_fst : ((DY.getEntry skIdx : Traceful TREntry).run tr).1 = (tr.at? skIdx : Option TREntry) := by
-        rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+        rw [DY.getEntry_eq_1, Traceful.run_mk]
       have hge_snd : ((DY.getEntry skIdx : Traceful TREntry).run tr).2.val = tr := by
-        rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+        rw [DY.getEntry_eq_1, Traceful.run_mk]
       rw [RecvHistStep2.run_bind_snd, hge_fst, hge_snd]
       rcases hsk : (tr.at? skIdx : Option TREntry) with _ | e
       · exact fun _ => hFreshAll
@@ -497,9 +490,9 @@ theorem trRecvFreshAllAt_decryptSkipped_next
               · dsimp only
                 let tr_k := tr.append (⟨key⟩ : Network.ExecEntryT)
                 have hsm1 : ((DY.Network.sendMessage key).run tr).1 = some tr.length := by
-                  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+                  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
                 have hsm2 : ((DY.Network.sendMessage key).run tr).2.val = tr_k := by
-                  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+                  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
                 have hFresh_k : TRRecvFreshAllAt r₀ tr_k :=
                   trRecvFreshAllAt_append_non (⟨key⟩ : Network.ExecEntryT) rfl rfl hFreshAll
                 rw [RecvHistStep2.run_bind_snd, hsm1, hsm2]; dsimp only
@@ -511,11 +504,11 @@ theorem trRecvFreshAllAt_decryptSkipped_next
                   rcases ((verifyMacAndDecrypt st msg pqSalt seed).run tr_k).1 with _ | ptTerm
                   · exact fun _ => hFresh_k
                   · dsimp only; unfold logMessageKeyAndStore
-                    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                      Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
-                    exact fun hreach => trRecvFreshAllAt_decSkippedTr hFreshAll hst (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]) hreach
+                    simp only [DY.ProtocolEvent.logEvent_eq_1,
+                      DY.PersistentLocalState.storeLocalState_eq_1,
+                      DY.PersistentGlobalState.storeGlobalState_eq_1,
+                      DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+                    exact fun hreach => trRecvFreshAllAt_decSkippedTr hFreshAll hst (by rwa [DY.Trace.EventLoggedAt_eq_1]) hreach
           · have hg0 : ((_root_.guard (s = st.sessionInfo me ∧ pk = msg.ratchetKey ∧ n = msg.counter ∧ (TripleRatchet.findRecvChain st.toDRState.recv pk).isSome = true) : Traceful Unit).run tr).1 = none := by
               simp only [_root_.guard, hg, ↓reduceIte, Traceful.run_failure]
             rw [hg0]; exact fun _ => hFreshAll
@@ -739,7 +732,7 @@ theorem trRecvFreshAllAt_decrypt_next
   revert hreach
   unfold Move.next Move.act
   rw [run_bind_pure_val]
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   rw [RecvHistStep2.run_bind_snd, getLocalState_snd]
   rcases hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 with _ | st
   · exact fun _ => hFreshAll
@@ -767,9 +760,9 @@ theorem trRecvFreshAllAt_decrypt_next
             · dsimp only
               let tr_rk := tr_r.append (⟨key⟩ : Network.ExecEntryT)
               have hsm1 : ((DY.Network.sendMessage key).run tr_r).1 = some tr_r.length := by
-                rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+                rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
               have hsm2 : ((DY.Network.sendMessage key).run tr_r).2.val = tr_rk := by
-                rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+                rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
               have hFresh_rk : TRRecvFreshAllAt r₀ tr_rk :=
                 trRecvFreshAllAt_append_non (⟨key⟩ : Network.ExecEntryT) rfl rfl hFresh_r
               rw [RecvHistStep2.run_bind_snd, hsm1, hsm2]; dsimp only
@@ -799,8 +792,8 @@ theorem trRecvFreshAllAt_decrypt_next
                     have hle_run : ∀ (ev : TREvent) (t : ExecTrace),
                         ((ProtocolEvent.logEvent ev).run t).1 = some () ∧
                         ((ProtocolEvent.logEvent ev).run t).2.val = t.append (⟨ev⟩ : TREntry) := fun ev t => by
-                      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, and_self]
+                      simp only [DY.ProtocolEvent.logEvent_eq_1,
+                        DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, and_self]
                     rw [RecvHistStep2.run_bind_snd, (hle_run _ _).1, (hle_run _ _).2]; dsimp only
                     rw [RecvHistStep2.run_bind_snd, (hle_run _ _).1, (hle_run _ _).2]; dsimp only
                     change (((logSkippedKeys (st1.sessionInfo me) msg.ratchetKey c.rIdx stateIdx c.chainKey
@@ -808,10 +801,10 @@ theorem trRecvFreshAllAt_decrypt_next
                         (decRatchetPreTr tr me st1 msg.ratchetKey key)).2.val) = _
                     rw [RecvHistStep2.run_bind_snd, hsk1, hsk2]; dsimp only
                     unfold logMessageKeyAndStore
-                    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                      Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
+                    simp only [DY.ProtocolEvent.logEvent_eq_1,
+                      DY.PersistentLocalState.storeLocalState_eq_1,
+                      DY.PersistentGlobalState.storeGlobalState_eq_1,
+                      DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
                   rw [htail]; intro hreach
                   exact trRecvFreshAllAt_decTailTr_ratchet hFreshAll hst hNodupRk hfind hcons hreach
         · have hlow_true : x25519LowOrder msg.ratchetKey = true := by
@@ -820,7 +813,7 @@ theorem trRecvFreshAllAt_decrypt_next
             · rfl
           have hens_fail : ((ensureReceiverChain st msg.ratchetKey).run tr).1 = none ∧
               ((ensureReceiverChain st msg.ratchetKey).run tr).2.val = tr := by
-            simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold DY.Libsignal.TripleRatchet.recvChainFor TRState.toDRState
+            sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold DY.Libsignal.TripleRatchet.recvChainFor TRState.toDRState
             dsimp only; rw [hfind]; simp only [hlow_true, ↓reduceIte, Traceful.run_failure, and_self]
           rw [RecvHistStep2.run_bind_snd, hens_fail.1, hens_fail.2]
           exact fun _ => hFreshAll
@@ -834,9 +827,9 @@ theorem trRecvFreshAllAt_decrypt_next
           · dsimp only
             let tr_k := tr.append (⟨key⟩ : Network.ExecEntryT)
             have hsm1 : ((DY.Network.sendMessage key).run tr).1 = some tr.length := by
-              rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+              rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
             have hsm2 : ((DY.Network.sendMessage key).run tr).2.val = tr_k := by
-              rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+              rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
             have hFresh_k : TRRecvFreshAllAt r₀ tr_k :=
               trRecvFreshAllAt_append_non (⟨key⟩ : Network.ExecEntryT) rfl rfl hFreshAll
             rw [RecvHistStep2.run_bind_snd, hsm1, hsm2]; dsimp only
@@ -852,10 +845,10 @@ theorem trRecvFreshAllAt_decrypt_next
                   c.rIdx stateIdx c.chainKey c.index (msg.counter.toNat - c.index.toNat) tr_k
                 rw [RecvHistStep2.run_bind_snd, hsk1, hsk2]; dsimp only
                 unfold logMessageKeyAndStore
-                simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                  Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                  Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                  Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+                simp only [DY.ProtocolEvent.logEvent_eq_1,
+                  DY.PersistentLocalState.storeLocalState_eq_1,
+                  DY.PersistentGlobalState.storeGlobalState_eq_1,
+                  DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
                 exact fun hreach => trRecvFreshAllAt_decTailTr_noRatchet hFreshAll hst hNodupRk hfind hcons hreach
 
 theorem trRecvFreshAll_snoc_decrypt
@@ -960,7 +953,7 @@ private theorem isCurrentSnapshot_of_enc7_reachable
         (Trace.append_le _ _))
   have hlen_tr4 : tr.length ≤ tr4.length := Trace.length_le _ _ hle_tr4
   have hlog : T.EventLoggedAt ev tr4.length := by
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; dsimp only [T, tr6, tr5]
+    rw [DY.Trace.EventLoggedAt_eq_1]; dsimp only [T, tr6, tr5]
     rw [at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl]
     exact Trace.at?_append tr4 (⟨ev⟩ : TREntry)
   have hInv : MessageKeyCurrentInv T := messageKeyCurrentInv_reachable hreach
@@ -996,18 +989,18 @@ theorem trRecvFreshAll_snoc_encrypt_reach
       let key := (Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1
       let tr3 := tr2.append (⟨key⟩ : DY.Network.ExecEntryT)
       have hr1_1 : ((DY.Random.genRand 32).run tr).1 = some (randTerm tr.length 32) := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
       have hr1_2 : ((DY.Random.genRand 32).run tr).2.val = tr1 := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
       have hr2_1 : ((DY.Random.genRand coinsLen).run tr1).1 = some (randTerm (tr.length + 1) coinsLen) := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
-        dsimp only [tr1]; rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
+        dsimp only [tr1]; rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       have hr2_2 : ((DY.Random.genRand coinsLen).run tr1).2.val = tr2 := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
       have hsm_1 : ((DY.Network.sendMessage key).run tr2).1 = some tr2.length := by
-        rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+        rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
       have hsm_2 : ((DY.Network.sendMessage key).run tr2).2.val = tr3 := by
-        rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+        rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
       have hFresh₃ : TRRecvFreshAllAt r₀ tr3 :=
         trRecvFreshAllAt_append_non (⟨key⟩ : DY.Network.ExecEntryT) rfl rfl
           (trRecvFreshAllAt_append_non (⟨coinsLen⟩ : DY.Random.ExecEntryT) rfl rfl
@@ -1019,9 +1012,9 @@ theorem trRecvFreshAll_snoc_encrypt_reach
       rcases ((DY.Network.receiveMessage pqIdx).run tr3).1 with _ | pqSalt
       · exact fun _ => hFresh₃
       · dsimp only; unfold logMessageKeyAndStore
-        simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-          Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-          Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+        simp only [DY.ProtocolEvent.logEvent_eq_1, DY.PersistentLocalState.storeLocalState_eq_1,
+          DY.PersistentGlobalState.storeGlobalState_eq_1, DY.Network.sendMessage_eq_1,
+          DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
         intro hreach
         let m := randTerm tr.length 32
         let coins := randTerm (tr.length + 1) coinsLen
@@ -1080,7 +1073,7 @@ theorem trRecvFreshAll_snoc_encryptAbort
   rcases ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 with _ | st
   · exact h
   · dsimp only
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, Traceful.run_failure]
     exact trRecvFreshAllAt_append_non (⟨32⟩ : DY.Random.ExecEntryT) rfl rfl h
 
@@ -1109,22 +1102,22 @@ theorem trRecvFreshAll_snoc_encryptFail
       let key := (Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1
       let tr3 := tr2.append (⟨key⟩ : DY.Network.ExecEntryT)
       have hr1_1 : ((DY.Random.genRand 32).run tr).1 = some (randTerm tr.length 32) := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
       have hr1_2 : ((DY.Random.genRand 32).run tr).2.val = tr1 := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
       have hr2_1 : ((DY.Random.genRand coinsLen).run tr1).1 = some (randTerm (tr.length + 1) coinsLen) := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
-        dsimp only [tr1]; rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, randTerm]
+        dsimp only [tr1]; rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       have hr2_2 : ((DY.Random.genRand coinsLen).run tr1).2.val = tr2 := by
-        simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
       have hsm_1 : ((DY.Network.sendMessage key).run tr2).1 = some tr2.length := by
-        rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+        rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
       have hsm_2 : ((DY.Network.sendMessage key).run tr2).2.val = tr3 := by
-        rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+        rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
       have hnone : (tr3.at? (tr.length + 3) : Option DY.Network.ExecEntryT) = none :=
-        at?_eq_none_of_le tr3 (by dsimp only [tr3, tr2, tr1]; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)
+        at?_eq_none_of_le tr3 (by dsimp only [tr3, tr2, tr1]; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)
       have hrm_1 : ((DY.Network.receiveMessage (tr.length + 3)).run tr3).1 = none := by
-        simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_bind, Traceful.run_mk, hnone]
+        simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1, Traceful.run_bind, Traceful.run_mk, hnone]
       rw [RecvHistStep2.run_bind_snd, hr1_1, hr1_2]; dsimp only
       rw [RecvHistStep2.run_bind_snd, hr2_1, hr2_2]; dsimp only
       rw [RecvHistStep2.run_bind_snd, hsm_1, hsm_2]; dsimp only
@@ -1146,21 +1139,21 @@ theorem trRecvFreshAll_snoc_exposeKey
   · dsimp only
     cases kc with
     | rk =>
-      dsimp only; simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      dsimp only; simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact trRecvFreshAllAt_append_non (⟨st.rk⟩ : DY.Network.ExecEntryT) rfl rfl
         (trRecvFreshAllAt_append_tr_other _ (fun _ _ _ _ _ _ h => by nomatch h) (fun _ _ _ _ _ _ h => by nomatch h) h)
     | dhs =>
-      dsimp only; simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      dsimp only; simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact trRecvFreshAllAt_append_non (⟨st.dhs⟩ : DY.Network.ExecEntryT) rfl rfl
         (trRecvFreshAllAt_append_tr_other _ (fun _ _ _ _ _ _ h => by nomatch h) (fun _ _ _ _ _ _ h => by nomatch h) h)
     | cks =>
-      dsimp only; simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      dsimp only; simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact trRecvFreshAllAt_append_non (⟨st.cks⟩ : DY.Network.ExecEntryT) rfl rfl
         (trRecvFreshAllAt_append_tr_other _ (fun _ _ _ _ _ _ h => by nomatch h) (fun _ _ _ _ _ _ h => by nomatch h) h)
     | ckr pk =>
       dsimp only; rcases findRecvChain st.recv pk with _ | c
       · dsimp only; rw [Traceful.run_failure]; exact h
-      · dsimp only; simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      · dsimp only; simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
         exact trRecvFreshAllAt_append_non (⟨c.chainKey⟩ : DY.Network.ExecEntryT) rfl rfl
           (trRecvFreshAllAt_append_tr_other _ (fun _ _ _ _ _ _ h => by nomatch h) (fun _ _ _ _ _ _ h => by nomatch h) h)
 
@@ -1174,7 +1167,7 @@ theorem trRecvFreshAll_snoc_exposeSpqr
   rw [RecvHistStep2.run_bind_snd, getLocalState_snd]
   rcases ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 with _ | st
   · exact h
-  · dsimp only; simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  · dsimp only; simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
     exact trRecvFreshAllAt_append_non (⟨st.spqr⟩ : DY.Network.ExecEntryT) rfl rfl
       (trRecvFreshAllAt_append_tr_other _ (fun _ _ _ _ _ _ h => by nomatch h) (fun _ _ _ _ _ _ h => by nomatch h) h)
 
@@ -1185,11 +1178,11 @@ theorem trRecvFreshAll_snoc_exposeSkipped
   change TRRecvFreshAllAt r₀ (runTraceMoves r₀ (ms₁ ++ [Move.exposeSkipped skIdx]))
   rw [runTrace_snoc]; set tr := runTraceMoves r₀ ms₁
   unfold Move.next Move.act; rw [run_bind_pure_val]; unfold exposeSkipped
-  simp only [Traceful.run_bind, Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+  simp only [Traceful.run_bind, DY.getEntry_eq_1, Traceful.run_mk]
   split
   · simp only; split
     · simp only [Traceful.run_bind, guardTrace, Traceful.run_mk]; split
-      · simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      · simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
         exact trRecvFreshAllAt_append_non (⟨_⟩ : DY.Network.ExecEntryT) rfl rfl
           (trRecvFreshAllAt_append_tr_other _ (fun _ _ _ _ _ _ h => by nomatch h) (fun _ _ _ _ _ _ h => by nomatch h) h)
       · exact h

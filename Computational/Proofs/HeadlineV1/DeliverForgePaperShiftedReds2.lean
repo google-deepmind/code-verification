@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperFS -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedReds -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperPRNG -- proof-setup: allow-public-import
-import ProofLib.BV.WidthNorm
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.ReductionDsl.Notation
 

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
+public import LibsignalBinary.Proofs.Cli.AddressParamDefs
 public import Symbolic.Proofs.SpecLemmas.CliPureBytes -- proof-setup: allow-public-import
 public import Symbolic.Specifications.Concrete.MachineEvents
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
@@ -41,11 +42,50 @@ open CryptoVerification.E2E CryptoVerification.E2E.RecordX
 open CryptoVerification.SignalSession
 open DY.Libsignal (HwBytes)
 open Symbolic.Swarm.CREF.Cli
+open LibsignalBinary.Proofs.Cli.AddressParamDefs
+  (pqxdhSessionParamsFor pqSendModelFor ReachablePqxdhSessionFor PqxdhPartyInSpecDomainFor
+   serializedAddressesFor reachablePqxdhSessionFor_partyAddress_iff
+   pqxdhPartyInSpecDomainFor_partyAddress_iff)
 
 attribute [local simp] mut_exec_pure mut_exec_throw mut_exec_get mut_exec_set
   mut_exec_modify mut_exec_modifyGet mut_exec_liftE mut_exec_bind mut_exec_onRatchet
 
 /-! ## `pqSendModel` Unfolding and Session Reachability -/
+
+theorem pqSendModelFor_eq_some_some {W : PEParams} {aA aB : Address} {st st' : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes} {pt r_coins wire : HwBytes}
+    (hsess : st.session = some (x, g))
+    (hmodel : pqSendModelFor W aA aB st pt r_coins = some (some (st', wire))) :
+    ∃ (msg : SignalMessage) (s : SessionState HwBytes) (k : IdentityKey),
+      SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
+        ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) pt r_coins g.session = (.ok msg, s) ∧
+      g.session.remoteIdentity = some k ∧
+      st.trusts k = true ∧
+      ((pqxdhSessionParamsFor W aA aB).send g pt r_coins).1 = ghostAfterSend g s ∧
+      st' = { st with peerId := some k, session := some (x, { g with session := s }) } ∧
+      wire = (if g.session.pendingPreKey
+        then wirePrekey :: firstMessageBody x g.session msg
+        else wireWhisper :: msg.serialized) := by
+  unfold pqSendModelFor at hmodel
+  rw [hsess] at hmodel
+  dsimp only at hmodel
+  rcases henc : SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
+      ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) pt r_coins g.session with ⟨err | msg, s⟩
+  · cases err <;> simp [henc] at hmodel
+  · simp only [henc] at hmodel
+    rcases hrem : g.session.remoteIdentity with _ | k
+    · simp [hrem] at hmodel
+    · simp only [hrem] at hmodel
+      cases htr : st.trusts k
+      · simp [htr] at hmodel
+      · simp only [htr, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+          Option.some.injEq, Prod.mk.injEq] at hmodel
+        rcases hmodel with ⟨hst', hwire⟩
+        refine ⟨msg, s, k, rfl, rfl, htr, ?_, hst'.symm, hwire.symm⟩
+        have hC : (pqxdhSessionParamsFor W aA aB).C = W.C := rfl
+        have hcod : (pqxdhSessionParamsFor W aA aB).codec = protoSignalCodec := rfl
+        have hspqr : (pqxdhSessionParamsFor W aA aB).spqr = pqxdhSpqrSession W := rfl
+        rw [CryptoVerification.E2E.Record.send_eq_afterSend, hC, hcod, hspqr, henc]
 
 theorem pqSendModel_eq_some_some {W : PEParams} {st st' : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes} {pt r_coins wire : HwBytes}
@@ -60,27 +100,34 @@ theorem pqSendModel_eq_some_some {W : PEParams} {st st' : PqParty}
       st' = { st with peerId := some k, session := some (x, { g with session := s }) } ∧
       wire = (if g.session.pendingPreKey
         then wirePrekey :: firstMessageBody x g.session msg
-        else wireWhisper :: msg.serialized) := by
-  unfold pqSendModel at hmodel
-  rw [hsess] at hmodel
-  dsimp only at hmodel
-  rcases henc : SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
-      ((pqxdhSessionParams W).sendAddrs g.party) pt r_coins g.session with ⟨err | msg, s⟩
-  · cases err <;> simp [henc] at hmodel
-  · simp only [henc] at hmodel
-    rcases hrem : g.session.remoteIdentity with _ | k
-    · simp [hrem] at hmodel
-    · simp only [hrem] at hmodel
-      cases htr : st.trusts k
-      · simp [htr] at hmodel
-      · simp only [htr, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          Option.some.injEq, Prod.mk.injEq] at hmodel
-        rcases hmodel with ⟨hst', hwire⟩
-        refine ⟨msg, s, k, rfl, rfl, htr, ?_, hst'.symm, hwire.symm⟩
-        have hC : (pqxdhSessionParams W).C = W.C := rfl
-        have hcod : (pqxdhSessionParams W).codec = protoSignalCodec := rfl
-        have hspqr : (pqxdhSessionParams W).spqr = pqxdhSpqrSession W := rfl
-        rw [CryptoVerification.E2E.Record.send_eq_afterSend, hC, hcod, hspqr, henc]
+        else wireWhisper :: msg.serialized) :=
+  pqSendModelFor_eq_some_some (aA := partyAddress .A) (aB := partyAddress .B) hsess hmodel
+
+theorem reachPqFor_afterSend_of_wfPqFor {W : PEParams} {aA aB : Address} {st : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes}
+    {pt r_coins : HwBytes} {msg : SignalMessage} {s : SessionState HwBytes}
+    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
+    (henc : SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
+      ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) pt r_coins g.session = (.ok msg, s)) :
+    ∃ g₀', ReachablePqxdhSessionFor W aA aB st.me x g₀' ∧
+      g₀'.party = g.party ∧
+      g₀'.session = s := by
+  obtain ⟨⟨g₀, hrpq, hp_eq, hs_eq⟩, _, hlen31⟩ := hwf.1 x g hsess
+  have hpq_eq : pqSession x g₀ = pqSession x g := by
+    unfold pqSession; rw [hs_eq]
+  have henc_eq : encodeRecordUnderExtras (fun _ => x) g₀ = encodeRecordUnderExtras (fun _ => x) g := by
+    rw [encodeRecordX_eq_encodeRecord_pqSession, encodeRecordX_eq_encodeRecord_pqSession, hpq_eq]
+  have hlen31_0 : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
+    rw [henc_eq]; exact hlen31
+  have hstep := ReachablePqxdhSessionFor.send pt r_coins hrpq hlen31_0
+  change ReachablePqxdhSessionFor W aA aB st.me x ((pqxdhSessionParamsFor W aA aB).send g₀ pt r_coins).1 at hstep
+  have hsend0 : ((pqxdhSessionParamsFor W aA aB).send g₀ pt r_coins).1 = ghostAfterSend g₀ s := by
+    have hC : (pqxdhSessionParamsFor W aA aB).C = W.C := rfl
+    have hcod : (pqxdhSessionParamsFor W aA aB).codec = protoSignalCodec := rfl
+    have hspqr : (pqxdhSessionParamsFor W aA aB).spqr = pqxdhSpqrSession W := rfl
+    rw [CryptoVerification.E2E.Record.send_eq_afterSend, hp_eq, hs_eq, hC, hcod, hspqr, henc]
+  rw [hsend0] at hstep
+  exact ⟨ghostAfterSend g₀ s, hstep, hp_eq, rfl⟩
 
 theorem reachPq_afterSend_of_wfPq {W : PEParams} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
@@ -91,22 +138,9 @@ theorem reachPq_afterSend_of_wfPq {W : PEParams} {st : PqParty}
     ∃ g₀', ReachablePqxdhSession W st.me x g₀' ∧
       g₀'.party = g.party ∧
       g₀'.session = s := by
-  obtain ⟨⟨g₀, hrpq, hp_eq, hs_eq⟩, _, hlen31⟩ := hwf.1 x g hsess
-  have hpq_eq : pqSession x g₀ = pqSession x g := by
-    unfold pqSession; rw [hs_eq]
-  have henc_eq : encodeRecordUnderExtras (fun _ => x) g₀ = encodeRecordUnderExtras (fun _ => x) g := by
-    rw [encodeRecordX_eq_encodeRecord_pqSession, encodeRecordX_eq_encodeRecord_pqSession, hpq_eq]
-  have hlen31_0 : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
-    rw [henc_eq]; exact hlen31
-  have hstep := ReachablePqxdhSession.send pt r_coins hrpq hlen31_0
-  change ReachablePqxdhSession W st.me x ((pqxdhSessionParams W).send g₀ pt r_coins).1 at hstep
-  have hsend0 : ((pqxdhSessionParams W).send g₀ pt r_coins).1 = ghostAfterSend g₀ s := by
-    have hC : (pqxdhSessionParams W).C = W.C := rfl
-    have hcod : (pqxdhSessionParams W).codec = protoSignalCodec := rfl
-    have hspqr : (pqxdhSessionParams W).spqr = pqxdhSpqrSession W := rfl
-    rw [CryptoVerification.E2E.Record.send_eq_afterSend, hp_eq, hs_eq, hC, hcod, hspqr, henc]
-  rw [hsend0] at hstep
-  exact ⟨ghostAfterSend g₀ s, hstep, hp_eq, rfl⟩
+  obtain ⟨g₀', hr, hp, hs⟩ := reachPqFor_afterSend_of_wfPqFor
+    (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess henc
+  exact ⟨g₀', reachablePqxdhSessionFor_partyAddress_iff.mp hr, hp, hs⟩
 
 /-! ## Wire Message Byte-Length Bounds -/
 
@@ -185,12 +219,17 @@ private theorem prost_bytesField_len_le (tag : Nat) (htag : tag ≤ 8) (obs : Op
     have h2 := prost_varint_len_le bs.length hlen
     omega
 
-private theorem addrsE_uuidTryParse_len (s r : Party) (a : HwBytes)
-    (h : serializedPartyAddresses uuidTryParse s r = some a) : a.length = 36 := by
-  unfold serializedPartyAddresses at h
-  cases hs : serviceIdParse uuidTryParse (CryptoVerification.LibsignalTripleRatchetRepr.utf8 (partyAddressName s)) <;>
-    cases hr : serviceIdParse uuidTryParse (CryptoVerification.LibsignalTripleRatchetRepr.utf8 (partyAddressName r)) <;> simp_all [addrBytes]
+private theorem addrsE_uuidTryParse_len_for (s r : Address) (a : HwBytes)
+    (h : serializedAddressesFor uuidTryParse s r = some a) : a.length = 36 := by
+  unfold serializedAddressesFor at h
+  cases hs : serviceIdParse uuidTryParse (CryptoVerification.LibsignalTripleRatchetRepr.utf8 s.name) <;>
+    cases hr : serviceIdParse uuidTryParse (CryptoVerification.LibsignalTripleRatchetRepr.utf8 r.name) <;>
+    simp_all [addrBytes]
   subst h; simp
+
+private theorem addrsE_uuidTryParse_len (s r : Party) (a : HwBytes)
+    (h : serializedPartyAddresses uuidTryParse s r = some a) : a.length = 36 :=
+  addrsE_uuidTryParse_len_for (partyAddress s) (partyAddress r) a h
 
 private theorem spqr_encodeVarintLoop_len_le :
     ∀ (fuel : Nat) (x : BitVec 64),
@@ -315,11 +354,11 @@ private theorem spqrPq_send_msg_len_le (W : PEParams) (st r pq' : HwBytes)
               rw [hmsg]
               exact spqr_message_serialize_len_le _ idx
 
-theorem messageEncrypt_pq_serialized_lt {W : PEParams} {g : GhostState HwBytes}
+theorem messageEncrypt_pq_serialized_lt_for {W : PEParams} {aA aB : Address} {g : GhostState HwBytes}
     {pt r_coins : HwBytes} {msg : SignalMessage} {s : SessionState HwBytes}
     (hpt : pt.length < 2 ^ 32)
     (henc : SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
-      ((pqxdhSessionParams W).sendAddrs g.party) pt r_coins g.session = (.ok msg, s)) :
+      ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) pt r_coins g.session = (.ok msg, s)) :
     msg.serialized.length < 2 ^ 34 := by
   unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState
     SessionState.takePqRatchetState at henc
@@ -355,16 +394,16 @@ theorem messageEncrypt_pq_serialized_lt {W : PEParams} {g : GhostState HwBytes}
               have hct : ∀ k iv, (aesCbcEncrypt W.C.E k iv pt).length = 16 * (pt.length / 16 + 1) := by
                 intro k iv; unfold aesCbcEncrypt; rw [hblk, List.Vector.toList_length]; rfl
               have had6 : (encodeBytesField 6
-                  (g.session.encryptAddresses ((pqxdhSessionParams W).sendAddrs g.party))).length ≤ 56 := by
-                unfold SessionState.encryptAddresses pqxdhSessionParams Params.sendAddrs
+                  (g.session.encryptAddresses ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party))).length ≤ 56 := by
+                unfold SessionState.encryptAddresses pqxdhSessionParamsFor Params.sendAddrs
                 split_ifs
                 · cases g.party <;>
                   · dsimp only
-                    cases hs : serializedPartyAddresses uuidTryParse _ _ with
+                    cases hs : serializedAddressesFor uuidTryParse _ _ with
                     | none => simp [encodeBytesField]
                     | some ad =>
                       have h1 := encodeBytesField_len_le 6 (some ad)
-                      have h2 := addrsE_uuidTryParse_len _ _ ad hs
+                      have h2 := addrsE_uuidTryParse_len_for _ _ ad hs
                       simp only [Option.getD_some] at h1; omega
                 · simp [encodeBytesField]
               dsimp only [SignalMessage.new]
@@ -388,20 +427,29 @@ theorem messageEncrypt_pq_serialized_lt {W : PEParams} {g : GhostState HwBytes}
               simp only [Option.getD_some, List.length_append, List.length_cons] at h1 h4 ⊢
               omega
 
-/-- Both whisper and pending-prekey wire outputs of `pqSendModel` have length `< 2 ^ 64` when
-`pt.length < 2 ^ 32` and `PqxdhPartyInSpecDomain W st` holds. -/
-theorem pqSendModel_wire_lt_2_64 {W : PEParams} {st st' : PqParty}
-    {x : RecordExtras} {g : GhostState HwBytes} {pt r_coins wire : HwBytes}
-    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
+theorem messageEncrypt_pq_serialized_lt {W : PEParams} {g : GhostState HwBytes}
+    {pt r_coins : HwBytes} {msg : SignalMessage} {s : SessionState HwBytes}
     (hpt : pt.length < 2 ^ 32)
-    (hmodel : pqSendModel W st pt r_coins = some (some (st', wire))) :
+    (henc : SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
+      ((pqxdhSessionParams W).sendAddrs g.party) pt r_coins g.session = (.ok msg, s)) :
+    msg.serialized.length < 2 ^ 34 :=
+  messageEncrypt_pq_serialized_lt_for (aA := partyAddress .A) (aB := partyAddress .B) hpt henc
+
+/-- Address-parametric wire length bound: both whisper and pending-prekey wire outputs of
+`pqSendModelFor` have length `< 2 ^ 64` when `pt.length < 2 ^ 32` and
+`PqxdhPartyInSpecDomainFor W aA aB st` holds. -/
+theorem pqSendModelFor_wire_lt_2_64 {W : PEParams} {aA aB : Address} {st st' : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes} {pt r_coins wire : HwBytes}
+    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
+    (hpt : pt.length < 2 ^ 32)
+    (hmodel : pqSendModelFor W aA aB st pt r_coins = some (some (st', wire))) :
     wire.length < 2 ^ 64 := by
-  obtain ⟨msg, _, _, henc, _, _, _, _, hwire⟩ := pqSendModel_eq_some_some hsess hmodel
-  have hmsg := messageEncrypt_pq_serialized_lt hpt henc
+  obtain ⟨msg, _, _, henc, _, _, _, _, hwire⟩ := pqSendModelFor_eq_some_some hsess hmodel
+  have hmsg := messageEncrypt_pq_serialized_lt_for hpt henc
   subst hwire
   by_cases hpend : g.session.pendingPreKey = true
   · simp only [hpend, ↓reduceIte, List.length_cons]
-    obtain ⟨⟨_, _, _, _, _, _, _, _, _, _, hkyb⟩, _, _⟩ := reachPqInvPure_of_wfPq hwf hsess
+    obtain ⟨⟨_, _, _, _, _, _, _, _, _, _, hkyb⟩, _, _⟩ := reachPqInvPure_of_wfPqFor hwf hsess
     unfold firstMessageBody PreKeySignalMessage.new ProtoPreKeySignalMessage.encode
     dsimp only
     have hu5 := prost_uint32Field_len_le 5 (by decide) (some x.localRegistrationId)
@@ -437,5 +485,15 @@ theorem pqSendModel_wire_lt_2_64 {W : PEParams} {st st' : PqParty}
       omega
   · simp only [hpend, Bool.false_eq_true, ↓reduceIte, List.length_cons]
     omega
+
+/-- Both whisper and pending-prekey wire outputs of `pqSendModel` have length `< 2 ^ 64` when
+`pt.length < 2 ^ 32` and `PqxdhPartyInSpecDomain W st` holds. -/
+theorem pqSendModel_wire_lt_2_64 {W : PEParams} {st st' : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes} {pt r_coins wire : HwBytes}
+    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
+    (hpt : pt.length < 2 ^ 32)
+    (hmodel : pqSendModel W st pt r_coins = some (some (st', wire))) :
+    wire.length < 2 ^ 64 :=
+  pqSendModelFor_wire_lt_2_64 (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess hpt hmodel
 
 end Symbolic.Swarm.CREF.Cli.Slots

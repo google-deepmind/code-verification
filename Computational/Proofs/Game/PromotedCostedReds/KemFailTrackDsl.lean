@@ -11,8 +11,8 @@ module
 
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslEvalAux -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 public import LibsignalBinary.Specifications.LibsignalE2E.State
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
 import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync

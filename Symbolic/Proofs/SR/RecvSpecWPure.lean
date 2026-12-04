@@ -13,8 +13,7 @@ public import Symbolic.Proofs.SR.ModelW -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.RngFree.SpecsPure -- shake: keep
 import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
 import LibsignalBinary.Specifications.LibsignalE2E.State
-import LibsignalBinary.Specifications.LibsignalSessionRepr
-import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
+import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 import Symbolic.Proofs.Refinement.RngFree.SendSpecPure
 import Symbolic.Proofs.SpecLemmas.CliPureBytes
 
@@ -34,7 +33,7 @@ namespace Proofs.libsignal.SR
 open CryptoVerification
 open CryptoVerification.E2E CryptoVerification.E2E.Bin
 open CryptoVerification.LibsignalTripleRatchetRepr CryptoVerification.LibsignalTripleRatchet
-open CryptoVerification.LibsignalSessionRepr CryptoVerification.LibsignalProtoCodec
+open CryptoVerification.LibsignalProtoCodec
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open Proofs.libsignal.Refinement.RngFree
 

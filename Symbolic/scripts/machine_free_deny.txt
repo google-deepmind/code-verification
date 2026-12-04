@@ -30,10 +30,9 @@ VerifiedLibraries.Mallocng.Generated.*
 # (Five other modules also contain such constants but are used by the statement for their pure
 # definitions, so they are NOT denied by module; the transitive walk catches their machine-level
 # constants through group 1: SignalSession.Run, Hardware.MachineEvents,
-# Refinement.Composed.{Statement,AsmLevelSecurity}, Refinement.PQXDH.Externs. Likewise
-# `Security.Binary` is not denied: `CompRefinementPreservationCli` reads its pure
-# `SignalSessionSecureFor`, and its ELF-level `SignalSessionSecure*` reach group 2 through
-# `Refinement.ElfBinding` (`elfRel`, `HooksMatchInterpretation`).)
+# Refinement.Composed.{Statement,AsmSecure}, Refinement.PQXDH.Externs. Likewise
+# `Security.Binary` and `Refinement.RefinementPreservation` are not denied by module because their
+# definitions reach group 2 through `Refinement.ElfBinding` (`elfRel`, `HooksMatchInterpretation`).)
 [group 2]
 LibsignalBinary.Specifications.LibsignalAesCbc
 LibsignalBinary.Specifications.LibsignalE2E.HooksCommon
@@ -61,9 +60,8 @@ Symbolic.Specifications.Refinement.ElfBinding
 # The session binary's ELF file, as a byte list (`cliElfBytes`).
 LibsignalBinary.Specifications.SignalSession.CliElf
 # Rust type layouts, hashbrown internals and vtable slots taken from the compiled binary.
-LibsignalBinary.Specifications.AsmConstants
-# SPQR V1 CPU-feature detection symbol names (`TOKEN` and `STORAGE.0`).
-LibsignalBinary.Specifications.LibsignalSpqrV1.TokenNames
+LibsignalBinary.Proofs.AsmConstants
+LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 
 # 5. Not specifications: proofs, theorems, tests and the computational development. A trusted
 # statement must not rest on any of their definitions. Denied as whole trees for the statement
@@ -78,5 +76,5 @@ VerifiedLibraries.Mallocng.*
 Symbolic.Proofs.*
 Symbolic.Theorems.*
 Symbolic.Tests.*
-Symbolic.BugInjection.*
+BugInjection.*
 Computational.*

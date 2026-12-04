@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import Mathlib.Algebra.Order.Ring.Star
 
 /-!
@@ -513,366 +513,562 @@ private theorem fits_e2eEncodeSessionRecord (ℓ : ℕ) (Pt : Type) (M : ℕ)
 
 /-! ## Pure and curve operation table size honesty -/
 
+/-- Per-operator size honesty of `atomicPureOps ℓ Pt` (one lemma per heavy constructor, so
+that `atomicPureOps_sizeHonest` stays within the default heartbeat budget). -/
+private abbrev SH (ℓ : ℕ) (Pt : Type) (o : AtomicPureOp) : Prop :=
+  ∀ x M, ((atomicPureOps ℓ Pt).dom o).Fits M x →
+    ((atomicPureOps ℓ Pt).cod o).Fits (M + (atomicPureOps ℓ Pt).cost o)
+      ((atomicPureOps ℓ Pt).eval o x)
+
+private theorem aps_pbytesLit (ℓ : ℕ) (Pt : Type) :
+    ∀ w v, SH ℓ Pt (.pbytesLit w v) := by
+  intro w v x M hx
+  change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + v.length)) v
+  rw [fits_pbytes_iff]
+  have hw : 1 ≤ (w : ℕ) := w.pos
+  have h1 : v.length ≤ (M + ((w : ℕ) + v.length)) * 1 := by omega
+  exact le_trans h1 (Nat.mul_le_mul_left _ hw)
+
+private theorem aps_pbytesCat (ℓ : ℕ) (Pt : Type) :
+    ∀ m n, SH ℓ Pt (.pbytesCat m n) := by
+  intro m n x M hx
+  rcases x with ⟨x₁, x₂⟩
+  have hx₁ : x₁.length ≤ M * m := (fits_pbytes_iff ℓ Pt m M x₁).1 hx.1
+  have hx₂ : x₂.length ≤ M * n := (fits_pbytes_iff ℓ Pt n M x₂).1 hx.2
+  change (PB (ℓ := ℓ) (Pt := Pt) (m + n)).Fits (M + (m + n)) (x₁ ++ x₂)
+  rw [fits_pbytes_iff, List.length_append]
+  simp only [PNat.add_coe]
+  calc x₁.length + x₂.length
+      ≤ M * (m : ℕ) + M * (n : ℕ) := by omega
+    _ = M * ((m : ℕ) + n) := by ring
+    _ ≤ (M + ((m : ℕ) + n)) * ((m : ℕ) + n) := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+
+private theorem aps_pbytesCons (ℓ : ℕ) (Pt : Type) :
+    ∀ b w, SH ℓ Pt (.pbytesCons b w) := by
+  intro b w x M hx
+  have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
+  change (PB (ℓ := ℓ) (Pt := Pt) (w + 1)).Fits (M + (w + 1)) (b :: x)
+  rw [fits_pbytes_iff]
+  simp only [List.length_cons, PNat.add_coe, PNat.val_ofNat]
+  have : M * (w : ℕ) + 1 ≤ (M + ((w : ℕ) + 1)) * ((w : ℕ) + 1) := by nlinarith
+  omega
+
+private theorem aps_pbytesWiden (ℓ : ℕ) (Pt : Type) :
+    ∀ w d, SH ℓ Pt (.pbytesWiden w d) := by
+  intro w d x M hx
+  have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
+  change (PB (ℓ := ℓ) (Pt := Pt) (w + d)).Fits (M + (w + d)) x
+  rw [fits_pbytes_iff]
+  simp only [PNat.add_coe]
+  have : M * (w : ℕ) ≤ (M + ((w : ℕ) + d)) * ((w : ℕ) + d) := by nlinarith
+  omega
+
+private theorem aps_pbytesTakeK (ℓ : ℕ) (Pt : Type) :
+    ∀ w k, SH ℓ Pt (.pbytesTakeK w k) := by
+  intro w k x M hx
+  change (PB (ℓ := ℓ) (Pt := Pt) k).Fits (M + (w + k)) (x.take k)
+  rw [fits_pbytes_iff]
+  have hlen : (x.take k).length ≤ (k : ℕ) := List.length_take_le k x
+  have hk : 1 ≤ M + ((w : ℕ) + k) := by have := w.pos; omega
+  calc (x.take k).length ≤ 1 * (k : ℕ) := by omega
+    _ ≤ (M + ((w : ℕ) + k)) * k := Nat.mul_le_mul_right _ hk
+
+private theorem aps_pbytesTake (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.pbytesTake w) := by
+  intro w x M hx
+  rcases x with ⟨n, s⟩
+  have hs : s.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M s).1 hx.2
+  change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.take n)
+  rw [fits_pbytes_iff]
+  have hlen : (s.take n).length ≤ s.length := List.length_take_le' n s
+  have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+  omega
+
+private theorem aps_pbytesDrop (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.pbytesDrop w) := by
+  intro w x M hx
+  rcases x with ⟨n, s⟩
+  have hs : s.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M s).1 hx.2
+  change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.drop n)
+  rw [fits_pbytes_iff, List.length_drop]
+  have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+  omega
+
+private theorem aps_pbytesLen (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.pbytesLen w) := by
+  intro w x M hx
+  have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
+  rcases Nat.eq_zero_or_pos M with rfl | hM
+  · have hx0 : x.length = 0 := by omega
+    have h1 : bits 0 = 1 := rfl
+    have hbw := one_le_bits w
+    rw [hx0, h1]; omega
+  · have h1 : bits x.length ≤ bits ((w : ℕ) * M) :=
+      bits_mono (by rw [Nat.mul_comm]; exact hxw)
+    have h2 := bits_mul w M
+    have h3 := bits_le_self hM
+    omega
+
+private theorem aps_pbVarint (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.pbVarint) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.dom, Ty.Fits] at hx
+  change (PB (ℓ := ℓ) (Pt := Pt) 10).Fits (M + 10) (SignalPqxdh.pbVarint x)
+  rw [fits_pbytes_iff]
+  have hlen := pbVarint_length_le_bits x
+  simp only [PNat.val_ofNat]
+  omega
+
+private theorem aps_bytesLit (ℓ : ℕ) (Pt : Type) :
+    ∀ w v, SH ℓ Pt (.bytesLit w v) := by
+  intro w v x M hx
+  change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + v.length)) v
+  rw [fits_bytes_iff]
+  have hw : 1 ≤ (w : ℕ) := w.pos
+  have h1 : v.length ≤ (M + ((w : ℕ) + v.length)) * 1 := by omega
+  exact le_trans h1 (Nat.mul_le_mul_left _ hw)
+
+private theorem aps_bytesCat (ℓ : ℕ) (Pt : Type) :
+    ∀ m n, SH ℓ Pt (.bytesCat m n) := by
+  intro m n x M hx
+  rcases x with ⟨x₁, x₂⟩
+  have hx₁ : x₁.length ≤ M * m := (fits_bytes_iff ℓ Pt m M x₁).1 hx.1
+  have hx₂ : x₂.length ≤ M * n := (fits_bytes_iff ℓ Pt n M x₂).1 hx.2
+  change (B (ℓ := ℓ) (Pt := Pt) (m + n)).Fits (M + (m + n)) (x₁ ++ x₂)
+  rw [fits_bytes_iff, List.length_append]
+  simp only [PNat.add_coe]
+  calc x₁.length + x₂.length
+      ≤ M * (m : ℕ) + M * (n : ℕ) := by omega
+    _ = M * ((m : ℕ) + n) := by ring
+    _ ≤ (M + ((m : ℕ) + n)) * ((m : ℕ) + n) := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+
+private theorem aps_bytesAppend8 (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bytesAppend8) := by
+  intro x M hx
+  rcases x with ⟨x₁, x₂⟩
+  have hx₁ : x₁.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x₁).1 hx.1
+  have hx₂ : (x₂.take 8).length ≤ 8 := List.length_take_le 8 x₂
+  change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 2) (x₁ ++ x₂.take 8)
+  rw [fits_bytes_iff, List.length_append]
+  simp only [PNat.val_ofNat] at hx₁ ⊢
+  omega
+
+private theorem aps_bytesAppend16 (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bytesAppend16) := by
+  intro x M hx
+  rcases x with ⟨x₁, x₂⟩
+  have hx₁ : x₁.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x₁).1 hx.1
+  have hx₂ : (x₂.take 16).length ≤ 16 := List.length_take_le 16 x₂
+  change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 2) (x₁ ++ x₂.take 16)
+  rw [fits_bytes_iff, List.length_append]
+  simp only [PNat.val_ofNat] at hx₁ ⊢
+  omega
+
+private theorem aps_bytesCons (ℓ : ℕ) (Pt : Type) :
+    ∀ b w, SH ℓ Pt (.bytesCons b w) := by
+  intro b w x M hx
+  have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
+  change (B (ℓ := ℓ) (Pt := Pt) (w + 1)).Fits (M + (w + 1)) (b :: x)
+  rw [fits_bytes_iff]
+  simp only [List.length_cons, PNat.add_coe, PNat.val_ofNat]
+  have : M * (w : ℕ) + 1 ≤ (M + ((w : ℕ) + 1)) * ((w : ℕ) + 1) := by nlinarith
+  omega
+
+private theorem aps_bytesWiden (ℓ : ℕ) (Pt : Type) :
+    ∀ w d, SH ℓ Pt (.bytesWiden w d) := by
+  intro w d x M hx
+  have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
+  change (B (ℓ := ℓ) (Pt := Pt) (w + d)).Fits (M + (w + d)) x
+  rw [fits_bytes_iff]
+  simp only [PNat.add_coe]
+  have : M * (w : ℕ) ≤ (M + ((w : ℕ) + d)) * ((w : ℕ) + d) := by nlinarith
+  omega
+
+private theorem aps_bytesTakeK (ℓ : ℕ) (Pt : Type) :
+    ∀ w k, SH ℓ Pt (.bytesTakeK w k) := by
+  intro w k x M hx
+  change (B (ℓ := ℓ) (Pt := Pt) k).Fits (M + (w + k)) (x.take k)
+  rw [fits_bytes_iff]
+  have hlen : (x.take k).length ≤ (k : ℕ) := List.length_take_le k x
+  have hk : 1 ≤ M + ((w : ℕ) + k) := by have := w.pos; omega
+  calc (x.take k).length ≤ 1 * (k : ℕ) := by omega
+    _ ≤ (M + ((w : ℕ) + k)) * k := Nat.mul_le_mul_right _ hk
+
+private theorem aps_bytesTake (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.bytesTake w) := by
+  intro w x M hx
+  rcases x with ⟨n, s⟩
+  have hs : s.length ≤ M * w := (fits_bytes_iff ℓ Pt w M s).1 hx.2
+  change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.take n)
+  rw [fits_bytes_iff]
+  have hlen : (s.take n).length ≤ s.length := List.length_take_le' n s
+  have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+  omega
+
+private theorem aps_bytesDrop (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.bytesDrop w) := by
+  intro w x M hx
+  rcases x with ⟨n, s⟩
+  have hs : s.length ≤ M * w := (fits_bytes_iff ℓ Pt w M s).1 hx.2
+  change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.drop n)
+  rw [fits_bytes_iff, List.length_drop]
+  have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+  omega
+
+private theorem aps_bytesLen (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.bytesLen w) := by
+  intro w x M hx
+  have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
+  rcases Nat.eq_zero_or_pos M with rfl | hM
+  · have hx0 : x.length = 0 := by omega
+    have h1 : bits 0 = 1 := rfl
+    have hbw := one_le_bits w
+    rw [hx0, h1]; omega
+  · have h1 : bits x.length ≤ bits ((w : ℕ) * M) :=
+      bits_mono (by rw [Nat.mul_comm]; exact hxw)
+    have h2 := bits_mul w M
+    have h3 := bits_le_self hM
+    omega
+
+private theorem aps_pbytesToBytes (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.pbytesToBytes w) := by
+  intro w x M hx
+  have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
+  change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + w) (ofU8 x)
+  rw [fits_bytes_iff]
+  have hlen : (ofU8 x).length = x.length := by simp [ofU8]
+  have : M * (w : ℕ) ≤ (M + (w : ℕ)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+  omega
+
+private theorem aps_bytesToPbytes (ℓ : ℕ) (Pt : Type) :
+    ∀ w, SH ℓ Pt (.bytesToPbytes w) := by
+  intro w x M hx
+  have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
+  change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + w) (toU8 x)
+  rw [fits_pbytes_iff]
+  have hlen : (toU8 x).length = x.length := by simp [toU8]
+  have : M * (w : ℕ) ≤ (M + (w : ℕ)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+  omega
+
+private theorem aps_pu32ToNat (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.pu32ToNat) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
+  have hb : bits x.toNat ≤ 32 := bits_le_of_lt x.toBitVec.isLt (by omega)
+  omega
+
+private theorem aps_u8ToNat (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.u8ToNat) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
+  have hb : bits x.toNat ≤ 8 := bits_le_of_lt x.isLt (by omega)
+  omega
+
+private theorem aps_u32ToNat (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.u32ToNat) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
+  have hb : bits x.toNat ≤ 32 := bits_le_of_lt x.isLt (by omega)
+  omega
+
+private theorem aps_u64ToNat (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.u64ToNat) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
+  have hb : bits x.toNat ≤ 64 := bits_le_of_lt x.isLt (by omega)
+  omega
+
+private theorem aps_finVal (ℓ : ℕ) (Pt : Type) :
+    ∀ n, SH ℓ Pt (.finVal n) := by
+  intro n x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval,
+    AtomicPureOp.cost, Ty.Fits, AtomicSort.blocks] at hx ⊢
+  omega
+
+private theorem aps_u32BeBytes (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.u32BeBytes) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_bytes_of_len ℓ Pt 4 (by omega)
+  simp [HMAC.toBEBytes]
+
+private theorem aps_u64LeBytes (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.u64LeBytes) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_bytes_of_len ℓ Pt 8 (by omega)
+  simp [toLEBytes]
+
+private theorem aps_bv128ToBytes16 (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bv128ToBytes16) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_bytes_of_len ℓ Pt 16 (by omega)
+  simp [toLEBytes]
+
+private theorem aps_bv256ToPbytes32 (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bv256ToPbytes32) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_pbytes_of_len ℓ Pt 32 (by omega)
+  simp [SignalPqxdh.word256ToBytes]
+
+private theorem aps_bv256ToBytes32 (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bv256ToBytes32) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_bytes_of_len ℓ Pt 32 (by omega)
+  simp [HMAC.keyToBytes32]
+
+private theorem aps_bv512ToBytes64 (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bv512ToBytes64) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_bytes_of_len ℓ Pt 64 (by omega)
+  simp [LibsignalSpqrV1.coinBytes_length]
+
+private theorem aps_bv512ToPbytes64 (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bv512ToPbytes64) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_pbytes_of_len ℓ Pt 64 (by omega)
+  simp [toU8, LibsignalSpqrV1.coinBytes_length]
+
+private theorem aps_idKeySerialize (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.idKeySerialize) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_bytes_of_len ℓ Pt 33 (by omega)
+  simp [IdentityKey.serialize, PublicKey.serialize]
+
+private theorem aps_pkSerialize (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.pkSerialize) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  apply fits_bytes_of_len ℓ Pt 33 (by omega)
+  simp [PublicKey.serialize]
+
+private theorem aps_pkDeserialize (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.pkDeserialize) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  rcases (PublicKey.deserialize x).toOption with _ | _
+  · trivial
+  · dsimp only [Ty.Fits, AtomicSort.blocks]; omega
+
+private theorem aps_plainToBytes (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.plainToBytes) := by
+  intro x M hx
+  change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + (ℓ / 32 + 2)) x.toList
+  rw [fits_bytes_iff]
+  simp only [List.Vector.toList_length, PNat.val_ofNat]
+  omega
+
+private theorem aps_bytesToPlain (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.bytesToPlain) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  split
+  · dsimp only [Ty.Fits, AtomicSort.blocks]; omega
+  · trivial
+
+private theorem aps_parsePreKeyWire (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.parsePreKeyWire) := by
+  intro x M hx
+  have hxc : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  rcases e2eDecodePreKeyMsg x with _ | m
+  · trivial
+  · dsimp only [Option.map]
+    have h1 : 1 ≤ M + 96 := by omega
+    refine ⟨h1, fits_hdrV ℓ Pt h1 m, ?_⟩
+    rw [fits_bytes_iff]
+    have ht := List.length_take_le x.length m.inner
+    simp only [PNat.val_ofNat] at hxc ⊢
+    omega
+
+private theorem aps_partneredInnerBytes (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.partneredInnerBytes) := by
+  intro x M hx
+  rcases x with ⟨bobAcc, regIdA, hdr, c⟩
+  have hcc : c.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M c).1 hx.2.2.2
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  rcases h : e2ePartneredInnerBytes bobAcc regIdA (hdrOfV hdr) c with _ | inner
+  · trivial
+  · change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 128) inner
+    rw [fits_bytes_iff]
+    have hlen := e2ePartneredInnerBytes_length_le bobAcc regIdA (hdrOfV hdr) c h
+    simp only [PNat.val_ofNat] at hcc ⊢
+    omega
+
+private theorem aps_wireInnerBytes (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.wireInnerBytes) := by
+  intro x M hx
+  have hxc : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  rcases h : e2eWireInnerBytes x with _ | inner
+  · trivial
+  · change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 96) inner
+    rw [fits_bytes_iff]
+    have hlen := e2eWireInnerBytes_length_le x h
+    simp only [PNat.val_ofNat] at hxc ⊢
+    omega
+
+private theorem aps_splitWhisperWire (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.splitWhisperWire) := by
+  intro x M hx
+  have hxc : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  rcases x with _ | ⟨t, body⟩
+  · trivial
+  · dsimp only
+    split
+    · change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 2) body
+      rw [fits_bytes_iff]
+      simp only [List.length_cons, PNat.val_ofNat] at hxc ⊢
+      omega
+    · trivial
+
+private theorem aps_signalMsgParse (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.signalMsgParse) := by
+  intro x M hx
+  have hxb : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  rcases SignalMessage.tryFrom protoSignalCodec x with _ | m
+  · trivial
+  · have h1 : 1 ≤ M + (ℓ / 32 + 18) := by omega
+    have h2 : 2 ≤ M + (ℓ / 32 + 18) := by omega
+    have hslice : ∀ s : Bytes,
+        (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + (ℓ / 32 + 18)) (s.take x.length) := by
+      intro s
+      rw [fits_bytes_iff]
+      have ht := List.length_take_le x.length s
+      simp only [PNat.val_ofNat] at hxb ⊢
+      omega
+    refine ⟨⟨h1, h2, h1, h1⟩, hslice m.ciphertext, hslice m.pqRatchet, ?_⟩
+    rcases m.addresses with _ | addr
+    · trivial
+    · exact hslice addr
+
+private theorem aps_wrapWhisperWire (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.wrapWhisperWire) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  split
+  · rw [fits_bytes_iff]; simp
+  · exact fits_bytes_take ℓ Pt 32 (K := 2 * (ℓ / 32) + 26) (by omega) _
+
+private theorem aps_wrapPreKeyWire (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.wrapPreKeyWire) := by
+  intro x M hx
+  rcases x with ⟨regIdA, hdr, inner⟩
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  split
+  · rw [fits_bytes_iff]; simp
+  · exact fits_bytes_take ℓ Pt 32 (K := 2 * (ℓ / 32) + 84) (by omega) _
+
+private theorem aps_spqrParsePreamble (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.spqrParsePreamble) := by
+  intro x M hx
+  have hxm : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  rcases LibsignalSpqrV1.msgPreamble x with _ | p
+  · trivial
+  · have h1 : 1 ≤ M + 4 := by omega
+    dsimp only [Option.map]
+    refine ⟨h1, h1, h1, ?_⟩
+    rw [fits_bytes_iff]
+    have ht := List.length_take_le x.length p.remaining
+    simp only [PNat.val_ofNat] at hxm ⊢
+    omega
+
+private theorem aps_spqrAssembleMsg (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.spqrAssembleMsg) := by
+  intro x M hx
+  rcases x with ⟨ep, idx, sfx⟩
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
+  exact fits_bytes_take ℓ Pt 32 (K := 3) (by omega)
+    (LibsignalSpqrV1.encode_varint (idx.zeroExtend 64)
+      (LibsignalSpqrV1.encode_varint ep [1#8]) ++ sfx.take 64)
+
+private theorem aps_spqrStateSplit (ℓ : ℕ) (Pt : Type) :
+    SH ℓ Pt (.spqrStateSplit) := by
+  intro x M hx
+  dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, spqrSplitEval]
+  rcases LibsignalSpqrV1.Proto.spqrDecodeState x with _ | st
+  · trivial
+  · dsimp only
+    refine ⟨?_, ?_, ?_⟩
+    · rcases st.inner with _ | ⟨⟨v⟩⟩
+      · trivial
+      · dsimp only [Option.map]
+        exact fits_bytes_take64000 ℓ Pt (by omega) (LibsignalSpqrV1.V1State.encodeRaw v)
+    · rcases st.versionNegotiation with _ | vn
+      · trivial
+      · dsimp only [Option.map]
+        exact fits_spqrVnToV ℓ Pt (by omega) vn
+    · rcases st.chain with _ | c
+      · trivial
+      · dsimp only [Option.map]
+        exact fits_spqrChainToV_2201 ℓ Pt (by omega) c
+
 theorem atomicPureOps_sizeHonest (ℓ : ℕ) (Pt : Type) : OpsSizeHonest (atomicPureOps ℓ Pt) := by
   intro o x M hx
   cases o with
-  | pbytesLit w v =>
-    change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + v.length)) v
-    rw [fits_pbytes_iff]
-    have hw : 1 ≤ (w : ℕ) := w.pos
-    have h1 : v.length ≤ (M + ((w : ℕ) + v.length)) * 1 := by omega
-    exact le_trans h1 (Nat.mul_le_mul_left _ hw)
-  | pbytesCat m n =>
-    rcases x with ⟨x₁, x₂⟩
-    have hx₁ : x₁.length ≤ M * m := (fits_pbytes_iff ℓ Pt m M x₁).1 hx.1
-    have hx₂ : x₂.length ≤ M * n := (fits_pbytes_iff ℓ Pt n M x₂).1 hx.2
-    change (PB (ℓ := ℓ) (Pt := Pt) (m + n)).Fits (M + (m + n)) (x₁ ++ x₂)
-    rw [fits_pbytes_iff, List.length_append]
-    simp only [PNat.add_coe]
-    calc x₁.length + x₂.length
-        ≤ M * (m : ℕ) + M * (n : ℕ) := by omega
-      _ = M * ((m : ℕ) + n) := by ring
-      _ ≤ (M + ((m : ℕ) + n)) * ((m : ℕ) + n) := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-  | pbytesCons b w =>
-    have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
-    change (PB (ℓ := ℓ) (Pt := Pt) (w + 1)).Fits (M + (w + 1)) (b :: x)
-    rw [fits_pbytes_iff]
-    simp only [List.length_cons, PNat.add_coe, PNat.val_ofNat]
-    have : M * (w : ℕ) + 1 ≤ (M + ((w : ℕ) + 1)) * ((w : ℕ) + 1) := by nlinarith
-    omega
-  | pbytesWiden w d =>
-    have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
-    change (PB (ℓ := ℓ) (Pt := Pt) (w + d)).Fits (M + (w + d)) x
-    rw [fits_pbytes_iff]
-    simp only [PNat.add_coe]
-    have : M * (w : ℕ) ≤ (M + ((w : ℕ) + d)) * ((w : ℕ) + d) := by nlinarith
-    omega
-  | pbytesTakeK w k =>
-    change (PB (ℓ := ℓ) (Pt := Pt) k).Fits (M + (w + k)) (x.take k)
-    rw [fits_pbytes_iff]
-    have hlen : (x.take k).length ≤ (k : ℕ) := List.length_take_le k x
-    have hk : 1 ≤ M + ((w : ℕ) + k) := by have := w.pos; omega
-    calc (x.take k).length ≤ 1 * (k : ℕ) := by omega
-      _ ≤ (M + ((w : ℕ) + k)) * k := Nat.mul_le_mul_right _ hk
-  | pbytesTake w =>
-    rcases x with ⟨n, s⟩
-    have hs : s.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M s).1 hx.2
-    change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.take n)
-    rw [fits_pbytes_iff]
-    have hlen : (s.take n).length ≤ s.length := List.length_take_le' n s
-    have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    omega
-  | pbytesDrop w =>
-    rcases x with ⟨n, s⟩
-    have hs : s.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M s).1 hx.2
-    change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.drop n)
-    rw [fits_pbytes_iff, List.length_drop]
-    have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    omega
-  | pbytesLen w =>
-    have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
-    rcases Nat.eq_zero_or_pos M with rfl | hM
-    · have hx0 : x.length = 0 := by omega
-      have h1 : bits 0 = 1 := rfl
-      have hbw := one_le_bits w
-      rw [hx0, h1]; omega
-    · have h1 : bits x.length ≤ bits ((w : ℕ) * M) :=
-        bits_mono (by rw [Nat.mul_comm]; exact hxw)
-      have h2 := bits_mul w M
-      have h3 := bits_le_self hM
-      omega
-  | pbVarint =>
-    dsimp only [atomicPureOps, AtomicPureOp.dom, Ty.Fits] at hx
-    change (PB (ℓ := ℓ) (Pt := Pt) 10).Fits (M + 10) (SignalPqxdh.pbVarint x)
-    rw [fits_pbytes_iff]
-    have hlen := pbVarint_length_le_bits x
-    simp only [PNat.val_ofNat]
-    omega
-  | bytesLit w v =>
-    change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + v.length)) v
-    rw [fits_bytes_iff]
-    have hw : 1 ≤ (w : ℕ) := w.pos
-    have h1 : v.length ≤ (M + ((w : ℕ) + v.length)) * 1 := by omega
-    exact le_trans h1 (Nat.mul_le_mul_left _ hw)
-  | bytesCat m n =>
-    rcases x with ⟨x₁, x₂⟩
-    have hx₁ : x₁.length ≤ M * m := (fits_bytes_iff ℓ Pt m M x₁).1 hx.1
-    have hx₂ : x₂.length ≤ M * n := (fits_bytes_iff ℓ Pt n M x₂).1 hx.2
-    change (B (ℓ := ℓ) (Pt := Pt) (m + n)).Fits (M + (m + n)) (x₁ ++ x₂)
-    rw [fits_bytes_iff, List.length_append]
-    simp only [PNat.add_coe]
-    calc x₁.length + x₂.length
-        ≤ M * (m : ℕ) + M * (n : ℕ) := by omega
-      _ = M * ((m : ℕ) + n) := by ring
-      _ ≤ (M + ((m : ℕ) + n)) * ((m : ℕ) + n) := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-  | bytesAppend8 =>
-    rcases x with ⟨x₁, x₂⟩
-    have hx₁ : x₁.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x₁).1 hx.1
-    have hx₂ : (x₂.take 8).length ≤ 8 := List.length_take_le 8 x₂
-    change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 2) (x₁ ++ x₂.take 8)
-    rw [fits_bytes_iff, List.length_append]
-    simp only [PNat.val_ofNat] at hx₁ ⊢
-    omega
-  | bytesAppend16 =>
-    rcases x with ⟨x₁, x₂⟩
-    have hx₁ : x₁.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x₁).1 hx.1
-    have hx₂ : (x₂.take 16).length ≤ 16 := List.length_take_le 16 x₂
-    change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 2) (x₁ ++ x₂.take 16)
-    rw [fits_bytes_iff, List.length_append]
-    simp only [PNat.val_ofNat] at hx₁ ⊢
-    omega
-  | bytesCons b w =>
-    have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
-    change (B (ℓ := ℓ) (Pt := Pt) (w + 1)).Fits (M + (w + 1)) (b :: x)
-    rw [fits_bytes_iff]
-    simp only [List.length_cons, PNat.add_coe, PNat.val_ofNat]
-    have : M * (w : ℕ) + 1 ≤ (M + ((w : ℕ) + 1)) * ((w : ℕ) + 1) := by nlinarith
-    omega
-  | bytesWiden w d =>
-    have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
-    change (B (ℓ := ℓ) (Pt := Pt) (w + d)).Fits (M + (w + d)) x
-    rw [fits_bytes_iff]
-    simp only [PNat.add_coe]
-    have : M * (w : ℕ) ≤ (M + ((w : ℕ) + d)) * ((w : ℕ) + d) := by nlinarith
-    omega
-  | bytesTakeK w k =>
-    change (B (ℓ := ℓ) (Pt := Pt) k).Fits (M + (w + k)) (x.take k)
-    rw [fits_bytes_iff]
-    have hlen : (x.take k).length ≤ (k : ℕ) := List.length_take_le k x
-    have hk : 1 ≤ M + ((w : ℕ) + k) := by have := w.pos; omega
-    calc (x.take k).length ≤ 1 * (k : ℕ) := by omega
-      _ ≤ (M + ((w : ℕ) + k)) * k := Nat.mul_le_mul_right _ hk
-  | bytesTake w =>
-    rcases x with ⟨n, s⟩
-    have hs : s.length ≤ M * w := (fits_bytes_iff ℓ Pt w M s).1 hx.2
-    change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.take n)
-    rw [fits_bytes_iff]
-    have hlen : (s.take n).length ≤ s.length := List.length_take_le' n s
-    have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    omega
-  | bytesDrop w =>
-    rcases x with ⟨n, s⟩
-    have hs : s.length ≤ M * w := (fits_bytes_iff ℓ Pt w M s).1 hx.2
-    change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + (w + 1)) (s.drop n)
-    rw [fits_bytes_iff, List.length_drop]
-    have : M * (w : ℕ) ≤ (M + ((w : ℕ) + 1)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    omega
-  | bytesLen w =>
-    have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
-    rcases Nat.eq_zero_or_pos M with rfl | hM
-    · have hx0 : x.length = 0 := by omega
-      have h1 : bits 0 = 1 := rfl
-      have hbw := one_le_bits w
-      rw [hx0, h1]; omega
-    · have h1 : bits x.length ≤ bits ((w : ℕ) * M) :=
-        bits_mono (by rw [Nat.mul_comm]; exact hxw)
-      have h2 := bits_mul w M
-      have h3 := bits_le_self hM
-      omega
-  | pbytesToBytes w =>
-    have hxw : x.length ≤ M * w := (fits_pbytes_iff ℓ Pt w M x).1 hx
-    change (B (ℓ := ℓ) (Pt := Pt) w).Fits (M + w) (ofU8 x)
-    rw [fits_bytes_iff]
-    have hlen : (ofU8 x).length = x.length := by simp [ofU8]
-    have : M * (w : ℕ) ≤ (M + (w : ℕ)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    omega
-  | bytesToPbytes w =>
-    have hxw : x.length ≤ M * w := (fits_bytes_iff ℓ Pt w M x).1 hx
-    change (PB (ℓ := ℓ) (Pt := Pt) w).Fits (M + w) (toU8 x)
-    rw [fits_pbytes_iff]
-    have hlen : (toU8 x).length = x.length := by simp [toU8]
-    have : M * (w : ℕ) ≤ (M + (w : ℕ)) * w := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    omega
-  | pu32Lit _ | pu32OfNat | pu32ToU32 | u32ToPu32 | u8Lit _ | u8OfNat | u64Trunc8
-  | u32Lit _ | u32OfNat | u32Add | u32Sub | u64Lit _ | u64OfNat | u64Add | u64Sub | bytesToU64Le
-  | bv128Lit _ | bv128Xor | bytesToBv128 | bv256Lit _ | pbytesToBv256 | bytesToBv256
-  | bv512Lit _ | idKeyOfPbytes | pkOfPbytes | plainDefault | fitPlain =>
+  | pbytesLit w v => exact aps_pbytesLit ℓ Pt w v x M hx
+  | pbytesCat m n => exact aps_pbytesCat ℓ Pt m n x M hx
+  | pbytesCons b w => exact aps_pbytesCons ℓ Pt b w x M hx
+  | pbytesWiden w d => exact aps_pbytesWiden ℓ Pt w d x M hx
+  | pbytesTakeK w k => exact aps_pbytesTakeK ℓ Pt w k x M hx
+  | pbytesTake w => exact aps_pbytesTake ℓ Pt w x M hx
+  | pbytesDrop w => exact aps_pbytesDrop ℓ Pt w x M hx
+  | pbytesLen w => exact aps_pbytesLen ℓ Pt w x M hx
+  | pbVarint => exact aps_pbVarint ℓ Pt x M hx
+  | bytesLit w v => exact aps_bytesLit ℓ Pt w v x M hx
+  | bytesCat m n => exact aps_bytesCat ℓ Pt m n x M hx
+  | bytesAppend8 => exact aps_bytesAppend8 ℓ Pt x M hx
+  | bytesAppend16 => exact aps_bytesAppend16 ℓ Pt x M hx
+  | bytesCons b w => exact aps_bytesCons ℓ Pt b w x M hx
+  | bytesWiden w d => exact aps_bytesWiden ℓ Pt w d x M hx
+  | bytesTakeK w k => exact aps_bytesTakeK ℓ Pt w k x M hx
+  | bytesTake w => exact aps_bytesTake ℓ Pt w x M hx
+  | bytesDrop w => exact aps_bytesDrop ℓ Pt w x M hx
+  | bytesLen w => exact aps_bytesLen ℓ Pt w x M hx
+  | pbytesToBytes w => exact aps_pbytesToBytes ℓ Pt w x M hx
+  | bytesToPbytes w => exact aps_bytesToPbytes ℓ Pt w x M hx
+  | pu32Lit _ | pu32OfNat | pu32ToU32 | u32ToPu32 | u8Lit _ | u8OfNat | u64Trunc8 | u32Lit _ | u32OfNat | u32Add | u32Sub | u64Lit _ | u64OfNat | u64Add | u64Sub | bytesToU64Le | bv128Lit _ | bv128Xor | bytesToBv128 | bv256Lit _ | pbytesToBv256 | bytesToBv256 | bv512Lit _ | idKeyOfPbytes | pkOfPbytes | plainDefault | fitPlain =>
     dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost,
       Ty.Fits, AtomicSort.blocks]
     omega
-  | pu32ToNat =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
-    have hb : bits x.toNat ≤ 32 := bits_le_of_lt x.toBitVec.isLt (by omega)
-    omega
-  | u8ToNat =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
-    have hb : bits x.toNat ≤ 8 := bits_le_of_lt x.isLt (by omega)
-    omega
-  | u32ToNat =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
-    have hb : bits x.toNat ≤ 32 := bits_le_of_lt x.isLt (by omega)
-    omega
-  | u64ToNat =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, Ty.Fits]
-    have hb : bits x.toNat ≤ 64 := bits_le_of_lt x.isLt (by omega)
-    omega
-  | finVal n =>
-    dsimp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval,
-      AtomicPureOp.cost, Ty.Fits, AtomicSort.blocks] at hx ⊢
-    omega
-  | u32BeBytes =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_bytes_of_len ℓ Pt 4 (by omega)
-    simp [HMAC.toBEBytes]
-  | u64LeBytes =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_bytes_of_len ℓ Pt 8 (by omega)
-    simp [toLEBytes]
-  | bv128ToBytes16 =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_bytes_of_len ℓ Pt 16 (by omega)
-    simp [toLEBytes]
-  | bv256ToPbytes32 =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_pbytes_of_len ℓ Pt 32 (by omega)
-    simp [SignalPqxdh.word256ToBytes]
-  | bv256ToBytes32 =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_bytes_of_len ℓ Pt 32 (by omega)
-    simp [HMAC.keyToBytes32]
-  | bv512ToBytes64 =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_bytes_of_len ℓ Pt 64 (by omega)
-    simp [LibsignalSpqrV1.coinBytes_length]
-  | bv512ToPbytes64 =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_pbytes_of_len ℓ Pt 64 (by omega)
-    simp [toU8, LibsignalSpqrV1.coinBytes_length]
-  | idKeySerialize =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_bytes_of_len ℓ Pt 33 (by omega)
-    simp [IdentityKey.serialize, PublicKey.serialize]
-  | pkSerialize =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    apply fits_bytes_of_len ℓ Pt 33 (by omega)
-    simp [PublicKey.serialize]
-  | pkDeserialize =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    rcases (PublicKey.deserialize x).toOption with _ | _
-    · trivial
-    · dsimp only [Ty.Fits, AtomicSort.blocks]; omega
-  | plainToBytes =>
-    change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + (ℓ / 32 + 2)) x.toList
-    rw [fits_bytes_iff]
-    simp only [List.Vector.toList_length, PNat.val_ofNat]
-    omega
-  | bytesToPlain =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    split
-    · dsimp only [Ty.Fits, AtomicSort.blocks]; omega
-    · trivial
-  | parsePreKeyWire =>
-    have hxc : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    rcases e2eDecodePreKeyMsg x with _ | m
-    · trivial
-    · dsimp only [Option.map]
-      have h1 : 1 ≤ M + 96 := by omega
-      refine ⟨h1, fits_hdrV ℓ Pt h1 m, ?_⟩
-      rw [fits_bytes_iff]
-      have ht := List.length_take_le x.length m.inner
-      simp only [PNat.val_ofNat] at hxc ⊢
-      omega
-  | partneredInnerBytes =>
-    rcases x with ⟨bobAcc, regIdA, hdr, c⟩
-    have hcc : c.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M c).1 hx.2.2.2
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    rcases h : e2ePartneredInnerBytes bobAcc regIdA (hdrOfV hdr) c with _ | inner
-    · trivial
-    · change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 128) inner
-      rw [fits_bytes_iff]
-      have hlen := e2ePartneredInnerBytes_length_le bobAcc regIdA (hdrOfV hdr) c h
-      simp only [PNat.val_ofNat] at hcc ⊢
-      omega
-  | wireInnerBytes =>
-    have hxc : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    rcases h : e2eWireInnerBytes x with _ | inner
-    · trivial
-    · change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 96) inner
-      rw [fits_bytes_iff]
-      have hlen := e2eWireInnerBytes_length_le x h
-      simp only [PNat.val_ofNat] at hxc ⊢
-      omega
-  | splitWhisperWire =>
-    have hxc : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    rcases x with _ | ⟨t, body⟩
-    · trivial
-    · dsimp only
-      split
-      · change (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + 2) body
-        rw [fits_bytes_iff]
-        simp only [List.length_cons, PNat.val_ofNat] at hxc ⊢
-        omega
-      · trivial
-  | signalMsgParse =>
-    have hxb : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    rcases SignalMessage.tryFrom protoSignalCodec x with _ | m
-    · trivial
-    · have h1 : 1 ≤ M + (ℓ / 32 + 18) := by omega
-      have h2 : 2 ≤ M + (ℓ / 32 + 18) := by omega
-      have hslice : ∀ s : Bytes,
-          (B (ℓ := ℓ) (Pt := Pt) 32).Fits (M + (ℓ / 32 + 18)) (s.take x.length) := by
-        intro s
-        rw [fits_bytes_iff]
-        have ht := List.length_take_le x.length s
-        simp only [PNat.val_ofNat] at hxb ⊢
-        omega
-      refine ⟨⟨h1, h2, h1, h1⟩, hslice m.ciphertext, hslice m.pqRatchet, ?_⟩
-      rcases m.addresses with _ | addr
-      · trivial
-      · exact hslice addr
-  | wrapWhisperWire =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    split
-    · rw [fits_bytes_iff]; simp
-    · exact fits_bytes_take ℓ Pt 32 (K := 2 * (ℓ / 32) + 26) (by omega) _
-  | wrapPreKeyWire =>
-    rcases x with ⟨regIdA, hdr, inner⟩
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    split
-    · rw [fits_bytes_iff]; simp
-    · exact fits_bytes_take ℓ Pt 32 (K := 2 * (ℓ / 32) + 84) (by omega) _
-  | spqrParsePreamble =>
-    have hxm : x.length ≤ M * 32 := (fits_bytes_iff ℓ Pt 32 M x).1 hx
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    rcases LibsignalSpqrV1.msgPreamble x with _ | p
-    · trivial
-    · have h1 : 1 ≤ M + 4 := by omega
-      dsimp only [Option.map]
-      refine ⟨h1, h1, h1, ?_⟩
-      rw [fits_bytes_iff]
-      have ht := List.length_take_le x.length p.remaining
-      simp only [PNat.val_ofNat] at hxm ⊢
-      omega
-  | spqrAssembleMsg =>
-    rcases x with ⟨ep, idx, sfx⟩
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
-    exact fits_bytes_take ℓ Pt 32 (K := 3) (by omega)
-      (LibsignalSpqrV1.encode_varint (idx.zeroExtend 64)
-        (LibsignalSpqrV1.encode_varint ep [1#8]) ++ sfx.take 64)
-  | spqrStateSplit =>
-    dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost, spqrSplitEval]
-    rcases LibsignalSpqrV1.Proto.spqrDecodeState x with _ | st
-    · trivial
-    · dsimp only
-      refine ⟨?_, ?_, ?_⟩
-      · rcases st.inner with _ | ⟨⟨v⟩⟩
-        · trivial
-        · dsimp only [Option.map]
-          exact fits_bytes_take64000 ℓ Pt (by omega) (LibsignalSpqrV1.V1State.encodeRaw v)
-      · rcases st.versionNegotiation with _ | vn
-        · trivial
-        · dsimp only [Option.map]
-          exact fits_spqrVnToV ℓ Pt (by omega) vn
-      · rcases st.chain with _ | c
-        · trivial
-        · dsimp only [Option.map]
-          exact fits_spqrChainToV_2201 ℓ Pt (by omega) c
+  | pu32ToNat => exact aps_pu32ToNat ℓ Pt x M hx
+  | u8ToNat => exact aps_u8ToNat ℓ Pt x M hx
+  | u32ToNat => exact aps_u32ToNat ℓ Pt x M hx
+  | u64ToNat => exact aps_u64ToNat ℓ Pt x M hx
+  | finVal n => exact aps_finVal ℓ Pt n x M hx
+  | u32BeBytes => exact aps_u32BeBytes ℓ Pt x M hx
+  | u64LeBytes => exact aps_u64LeBytes ℓ Pt x M hx
+  | bv128ToBytes16 => exact aps_bv128ToBytes16 ℓ Pt x M hx
+  | bv256ToPbytes32 => exact aps_bv256ToPbytes32 ℓ Pt x M hx
+  | bv256ToBytes32 => exact aps_bv256ToBytes32 ℓ Pt x M hx
+  | bv512ToBytes64 => exact aps_bv512ToBytes64 ℓ Pt x M hx
+  | bv512ToPbytes64 => exact aps_bv512ToPbytes64 ℓ Pt x M hx
+  | idKeySerialize => exact aps_idKeySerialize ℓ Pt x M hx
+  | pkSerialize => exact aps_pkSerialize ℓ Pt x M hx
+  | pkDeserialize => exact aps_pkDeserialize ℓ Pt x M hx
+  | plainToBytes => exact aps_plainToBytes ℓ Pt x M hx
+  | bytesToPlain => exact aps_bytesToPlain ℓ Pt x M hx
+  | parsePreKeyWire => exact aps_parsePreKeyWire ℓ Pt x M hx
+  | partneredInnerBytes => exact aps_partneredInnerBytes ℓ Pt x M hx
+  | wireInnerBytes => exact aps_wireInnerBytes ℓ Pt x M hx
+  | splitWhisperWire => exact aps_splitWhisperWire ℓ Pt x M hx
+  | signalMsgParse => exact aps_signalMsgParse ℓ Pt x M hx
+  | wrapWhisperWire => exact aps_wrapWhisperWire ℓ Pt x M hx
+  | wrapPreKeyWire => exact aps_wrapPreKeyWire ℓ Pt x M hx
+  | spqrParsePreamble => exact aps_spqrParsePreamble ℓ Pt x M hx
+  | spqrAssembleMsg => exact aps_spqrAssembleMsg ℓ Pt x M hx
+  | spqrStateSplit => exact aps_spqrStateSplit ℓ Pt x M hx
   | spqrStateJoin =>
     dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, AtomicPureOp.cost]
     exact fits_bytes_take ℓ Pt 32 (K := 11000) (by omega) _
@@ -882,9 +1078,7 @@ theorem atomicPureOps_sizeHonest (ℓ : ℕ) (Pt : Type) : OpsSizeHonest (atomic
     exact fits_ghostJoinEval ℓ Pt M x hx
   | encodeSessionRecord =>
     exact fits_e2eEncodeSessionRecord ℓ Pt M x hx
-  | pbytesEq _ _ | bytesEq _ _ | bytesLtOp _ _ | pu32Eq | u8Eq | u8Lt | u32Eq | u32Lt
-  | u64Eq | u64Lt | finEq _ | bv128Eq | bv256Eq | idKeyEq | pkEq | plainEq
-  | checkShortCiphertext | isValidSignalWire =>
+  | pbytesEq _ _ | bytesEq _ _ | bytesLtOp _ _ | pu32Eq | u8Eq | u8Lt | u32Eq | u32Lt | u64Eq | u64Lt | finEq _ | bv128Eq | bv256Eq | idKeyEq | pkEq | plainEq | checkShortCiphertext | isValidSignalWire =>
     trivial
 
 theorem atomicCurveCheckOps_sizeHonest (ℓ : ℕ) {Pt : Type}

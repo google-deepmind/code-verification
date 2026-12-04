@@ -27,15 +27,16 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 public import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # One-Time Pre-Key Usage Preservation
@@ -150,28 +151,28 @@ abbrev InvOpk := NoMatchingEvent (isOpkUsedPred b0 opk0)
 private theorem invOpk_sendMessage (m : DY.Bytes) :
     Preserves (InvOpk b0 opk0) (Network.sendMessage m) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_mk]
   exact noMatchingEvent_append_nonEvent rfl h
 
 private theorem invOpk_genRand (n : Nat) :
     Preserves (InvOpk b0 opk0) (Random.genRand n) := by
   intro tr h
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noMatchingEvent_append_nonEvent rfl h
 
 private theorem invOpk_logEvent_tr (ev : TREvent) :
     Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noMatchingEvent_append_nonEvent rfl h
 
 private theorem invOpk_logEvent_c (ev : ComposedEvent) :
     Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noMatchingEvent_append_nonEvent rfl h
 
@@ -179,24 +180,24 @@ private theorem invOpk_logEvent_pq (ev : PQXDHEvent)
     (hev : isOpkUsedPred b0 opk0 ev = false) :
     Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noMatchingEvent_append_event h hev
 
 private theorem invOpk_storeLocalState_tr (me : Participant) (st : TRState) :
     Preserves (InvOpk b0 opk0) (PersistentLocalState.storeLocalState me st) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact noMatchingEvent_append_nonEvent rfl h
 
 private theorem invOpk_storeLocalState_pq (me : Participant) (st : PQXDHState) :
     Preserves (InvOpk b0 opk0) (PersistentLocalState.storeLocalState me st) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact noMatchingEvent_append_nonEvent rfl h
 
 private theorem invOpk_getKey (p : Participant) (stateIdx : Nat) (kind : KeyKind) :
@@ -264,7 +265,7 @@ theorem preserves_noMatchingEvent_aliceStart
     (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
     Preserves (InvOpk b0 opk0) (aliceStart a b idStateIdx regIdxB bh) := by
   intro tr htr
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr htr
     (noMatchingEvent_append_nonEvent rfl htr) ?_
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -283,7 +284,7 @@ theorem preserves_noMatchingEvent_aliceStart
 theorem preserves_noMatchingEvent_dhRatchetStep
     (st : TRState) (peerRatchetKey : DY.Bytes) :
     Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.dhRatchetStep st peerRatchetKey) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   refine Preserves.bind (Preserves.guardP _) fun _ => ?_
   refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
   exact Preserves.pure _
@@ -291,7 +292,7 @@ theorem preserves_noMatchingEvent_dhRatchetStep
 theorem preserves_noMatchingEvent_ensureReceiverChain
     (st : TRState) (peerRatchetKey : DY.Bytes) :
     Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.ensureReceiverChain st peerRatchetKey) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact Preserves.pure _
   · refine Preserves.bind (preserves_noMatchingEvent_dhRatchetStep b0 opk0 st peerRatchetKey)
@@ -352,7 +353,7 @@ theorem preserves_noMatchingEvent_messageDecrypt
     (me : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves (InvOpk b0 opk0)
       (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun st0 => ?_
   refine Preserves.bind (Preserves.receiveSignalMsg msgIdx) fun msg => ?_
   refine Preserves.bind (preserves_noMatchingEvent_ensureReceiverChain b0 opk0 st0 msg.ratchetKey)
@@ -530,7 +531,7 @@ theorem preserves_noMatchingEvent_bobStart_of_opk_isNone
     (hnone : kh.opk = none) :
     Preserves (InvOpk b0 opk0) (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr htr
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr htr ?_
   intro ikB spkSk pqsk opkSk ikA vkA ek ct honest keys _ _ _ hopk _ _ _ _ _
   have hopkNone : opkSk = none := by
@@ -586,7 +587,7 @@ theorem preserves_noMatchingEvent_bobStart_or_terms4
         received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList = [ek, ct, raw, opkPk] := by
   rcases hopk : kh.opk with _ | opkIdx
   · exact Or.inl (preserves_noMatchingEvent_move_bobStart_of_opk_isNone b0 opk0 b a kh regIdxA mh pqIdx spqrMsgIdx shown hopk tr htr)
-  · unfold Move.next Move.act; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  · unfold Move.next Move.act; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
     rw [run_bind_assoc_snd]
     refine bind_bobHandshake_at (Inv := fun t => InvOpk b0 opk0 t ∨
         ∃ ek ct raw opkPk,
@@ -604,11 +605,11 @@ theorem preserves_noMatchingEvent_bobStart_or_terms4
         mh.msg tr (Or.inl htr) fun raw hraw _ => ?_
       refine Or.inr ⟨ek, ct, raw, DY.DiffieHellman.dhPk o, ?_⟩
       have h1 : tr.getMessageSentAt mh.ek = some ek := by
-        simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; rw [hek]
+        simp only [DY.Trace.getMessageSentAt_eq_1]; rw [hek]
       have h2 : tr.getMessageSentAt mh.ct = some ct := by
-        simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; rw [hct]
+        simp only [DY.Trace.getMessageSentAt_eq_1]; rw [hct]
       have h3 : tr.getMessageSentAt mh.msg = some raw := by
-        simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; rw [hraw]
+        simp only [DY.Trace.getMessageSentAt_eq_1]; rw [hraw]
       have h4 : bobOpkPk b kh tr = some (DY.DiffieHellman.dhPk o) := by
         unfold bobOpkPk DY.Libsignal.PQXDH.getKey
         rcases kh with ⟨_, _, _, oi⟩
@@ -638,7 +639,7 @@ theorem opkUsedB_setupTrace (r : ProtocolSetup) (b0 : Participant) (opk0 : DY.By
   rw [opkUsedB_next_of_not_bobStart Trace.nil b0 opk0 r.setupMove
     (fun _ _ _ _ _ _ _ _ h => nomatch h)]
   unfold opkUsedB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
-  simp [Symbolic.DYBridge.DY.Trace.length_eq_1]
+  simp [DY.Trace.length_eq_1]
 
 /-! ## Explanation-block preservation of `opkUsedB` -/
 

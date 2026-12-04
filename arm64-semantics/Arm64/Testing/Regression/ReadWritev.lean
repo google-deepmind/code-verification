@@ -71,7 +71,7 @@ def s0 : State :=
     |>.setFd 3#64 (some { path := "sub", accMode := .rdonly, kind := .localDir })
     |>.setFd 5#64 (some { path := "out.bin", accMode := .wronly })
     |>.setFd 6#64 (some { path := "in.bin", accMode := .rdonly })
-  { pc := 0x1000#64, mem := mem, fs := fs }
+  { pc := 0x1000#64, mem := mem, os := { fs := fs } }
 
 def checkWritevMatchesWrites : Bool :=
   let sv  := call3 s0 SYS_WRITEV 1#64 wvec 2#64

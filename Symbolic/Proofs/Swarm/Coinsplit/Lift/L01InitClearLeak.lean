@@ -19,9 +19,10 @@ import Symbolic.Proofs.Swarm.CREF.Cli.World.RelCliPure
 import Symbolic.Proofs.Swarm.CREF.Cli.World.TurnPure
 import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.CREF.Cli.World.HeldRecPure
 import Symbolic.Proofs.Swarm.CREF.Sanitize
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Initialization, Session Clear, and Leak Stepping for `CliLiveAtCli`
@@ -136,18 +137,8 @@ private def zAnyPure : TR.PureTRSlots :=
 private theorem find?_eq_some_of_mem_nodup {α β : Type} (f : α → β) {l : List α}
     (hnd : (l.map f).Nodup) {x : α} (hx : x ∈ l) (p : α → Bool)
     (hpx : p x = true) (hpf : ∀ y, p y = true → f y = f x) :
-    l.find? p = some x := by
-  induction l with
-  | nil => cases hx
-  | cons a xs ih =>
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    rcases List.mem_cons.mp hx with rfl | hx'
-    · simp [List.find?, hpx]
-    · have hpa : p a = false := by
-        cases hp : p a
-        · rfl
-        · exact False.elim (hnd.1 ⟨x, hx', (hpf a hp).symm⟩)
-      simp [List.find?, hpa, ih hnd.2 hx']
+    l.find? p = some x :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.find?_eq_some_of_mem_nodup f hnd hx p hpx hpf
 
 private theorem single_leak_clean_snoc {interp : ExternInterpretation} {r : ProtocolSetup}
     (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
@@ -244,7 +235,7 @@ private theorem single_leak_clean_snoc {interp : ExternInterpretation} {r : Prot
             (by rw [TR.visOf_exposeKey_ckr hget hfind]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
             (by rw [TR.visOf_exposeKey_ckr hget hfind]; exact .cons ⟨rfl, _, rfl, .inl rfl⟩ .nil)⟩
       · obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, _, hru, hgam, _⟩ := hkeys rc hrc mk hmk
-        rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog
+        rw [DY.Trace.EventLoggedAt_eq_1] at hlog
         exact ⟨.exposeSkipped skIdx, trivial,
           TR.matchedPrefix_snoc_env hc₀.1.1
             (TR.modelRun_snoc_exposeSkipped r ms₀ skIdx hc₀.1.1.2.1)

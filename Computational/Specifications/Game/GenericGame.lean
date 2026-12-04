@@ -9,13 +9,13 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
+public import Computational.Specifications.Game.BinaryHarnessNative
 
 /-!
 # Generic multi-session composed security game `G(Σ)`
 
 **Trusted: the statement.** Read with
-`Computational/Specifications/Game/StatementBinaryHarnessCore.lean`, which defines the shared
+`Computational/Specifications/Game/BinaryHarnessNative.lean`, which defines the shared
 oracle signatures, `KeyInd` state, and end-of-game freshness predicate. See
 `Computational/docs/TRUSTED_BASE.md`.
 

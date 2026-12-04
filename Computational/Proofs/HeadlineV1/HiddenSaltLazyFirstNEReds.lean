@@ -22,12 +22,15 @@ import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperCKA
 import Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapPaper
 import Computational.Proofs.SignalWireRoundTrip
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.CkaIoFacts
 import Computational.Proofs.CryptoGames.CKA.DHProof
 import Computational.Proofs.HeadlineV1.DeliverForgePaperUnshiftedPotOK
 import Computational.Proofs.HeadlineV1.DeliverForgePaperMultiBucketPotOK
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFSMulti
 import Computational.Proofs.HeadlineV1.Stage2RouterHelpers
 import Computational.Proofs.HeadlineV1.Stage2BucketPRNGSwap
+import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedCKA
+import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedPRNG3
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperBucketPRNG
 import Computational.Proofs.SessionCostedFig8.BundlesMultiFs
 import Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2
@@ -58,7 +61,10 @@ import Computational.Proofs.ReductionDsl.SpkLeakRedU
 import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
 import Computational.Proofs.Fig8SchemeBridge
 import Computational.Proofs.SessionCostedFig8.BundlesEval
+import Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted
 import Computational.Proofs.SessionCostedFig8.FsAtomicBSwap
+import Computational.Proofs.SessionCostedFig8.QuerySubsumes
+import Computational.Proofs.WordRAM.Form1.Composition.SessionMixPRNG
 
 /-!
 # Paper-Semantics Session Reductions and Cell-Sum Bridge
@@ -843,6 +849,9 @@ theorem redCKAAuthDFCasePaperProg_gredBounded
     hsize
     (redCKAAuthDFCasePaperProg_totalQueries_le _ _ _ _ _ _ _)
     (CKA.ckaOps_sizeHonest _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) (CKA.ckaSamplers_sizeHonest _ _ _ _ _)
+    (ReductionDsl.ckaSig_ioCapSound _ _ _ _ _ _ _ _ _ _ _ _)
+    (ReductionDsl.ckaOps_noTbl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+    (ReductionDsl.ckaIface_ckaDF_ioHonest _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
 
 theorem redPRNGAuthDFCasePaperProg_gredBounded
     (q qep t : ℕ) (tL : Option ℕ) (ht : t < qep + 2) (htL : tL.getD 0 ≤ t)
@@ -857,6 +866,9 @@ theorem redPRNGAuthDFCasePaperProg_gredBounded
     (by rw [redPRNGAuthDFCasePaperProg_totalQueries]; omega)
     (PRFPRNG.prngOps_sizeHonest _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
     (PRFPRNG.prngSamplers_sizeHonest _ _ _ _ _)
+    (ReductionDsl.ckaSig_ioCapSound _ _ _ _ _ _ _ _ _ _ _ _)
+    (ReductionDsl.ckaOps_noTbl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+    (ReductionDsl.prngIface_ckaDF_ioHonest _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
 
 theorem redFSAuthDFCasePaperProg_gredBounded
     (q qep j t : ℕ) (tL : Option ℕ) (ht : t < qep + 2) (htL : tL.getD 0 ≤ t) (hj : j < q)
@@ -871,6 +883,9 @@ theorem redFSAuthDFCasePaperProg_gredBounded
     (by rw [redFSAuthDFCasePaperProg_totalQueries]; omega)
     (PRFPRNG.prngOps_sizeHonest _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
     (PRFPRNG.prngSamplers_sizeHonest _ _ _ _ _)
+    (ReductionDsl.ckaSig_ioCapSound _ _ _ _ _ _ _ _ _ _ _ _)
+    (ReductionDsl.ckaOps_noTbl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+    (ReductionDsl.fsaeadHeaderAdIface_ckaDF_ioHonest _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
 
 end ShiftedPaperDeliverForgeCost
 end CryptoVerification.LibsignalSession
@@ -3090,6 +3105,192 @@ private theorem compilePrngDFAtomic_paperBucketPacked_le_advantage_nereds {Pt : 
         lam 1 qep tL par t hActF A]
       exact bot_le
 
+private theorem redPRNGAuthDFPaperBucketSplitProg_branch_atomic_nereds {Pt : Type}
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (Δcka qep q : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ)
+    (A : CryptoGames.SM.Construction.DeliverForge.SchemeAdversaryDF
+      (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
+      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32))
+    (hqA : CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF A q) (b_prng : Bool) :
+    let B0 := (q + 1) * (maxForwardJumps + 1)
+    PRFPRNG.branch (rootPRNG C.F encPt) b_prng
+      ((CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg (q + 1) B0 Δcka qep maxForwardJumps tL par gMain t0 :
+        CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+          (prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
+            (BitVec 256) (BitVec 256) (BitVec 256)
+            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
+          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) =
+    PRFPRNG.branch (rootPRNG C.F encPt) b_prng
+      (CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketSplit (dhSchemeFb Dh) (rootPRNG C.F encPt)
+        (fsAtomicB C ℓ encT idOf B0) lam Δcka qep tL par gMain t0 A) := by
+  intro B0
+  exact Computational.Proofs.WordRAM.Form1.Composition.SessionMixPRNG.redPRNGAuthDFPaperBucketSplitProg_branch_eval_vr
+    (dhSchemeFb Dh) (rootPRNG C.F encPt) (fsAtomicB C ℓ encT idOf B0)
+    (q + 1) B0 q Δcka qep tL par gMain t0
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    (hooksPRNGBucketHybrid_df_vrInv_fsAtomicB_nereds Dh encPt C ℓ encT idOf B0 Δcka qep tL par t0)
+    (CryptoGames.SM.Engine.RSReach.init ((aeadAtomic C ℓ encT idOf).movePubPartToAD
+      (lPubOf protoSignalCodec)) (lChainPRG C.F) maxForwardJumps)
+    (fun _ _ _ _ _ _ hVR hrec => (fsAtomicB_receive_rsReach C ℓ encT idOf B0 q hVR hrec).1)
+    (Nat.le_refl _) (Nat.mul_le_mul (Nat.le_succ q) (Nat.le_succ q))
+    A q hqA (Nat.le_refl q) b_prng
+
+private theorem compilePrngDFAtomic_paperBucketSplit_mix_advantage_nereds {Pt α : Type}
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (encT : Pt → PublicKey) (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (qep q : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ)
+    (A : α → CryptoGames.SM.Construction.DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt))
+    (hqA : ∀ o, CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF (A o) q)
+    (hshA : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (A o)) :
+    let B0 := (q + 1) * (maxForwardJumps + 1)
+    PRFPRNG.advantage (rootPRNG C.F encPt)
+      (CryptoVerification.E2E.Signed.advAvg oa fun o =>
+        (compilePrngDFAtomic ℓ Pt C Dh encPt encT (idOf o) lam B0
+          (CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg (q + 1) B0 1 qep maxForwardJumps tL par gMain t0)).eval
+          (fun _ => A o) ()) =
+    PRFPRNG.advantage (rootPRNG C.F encPt)
+      (CryptoVerification.E2E.Signed.advAvg oa fun o =>
+        CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketSplit (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qep tL par gMain t0 (A o)) := by
+  intro B0
+  rw [Computational.Proofs.SessionCostedFig8.QuerySubsumes.prngAdvantage_advAvg_congr (rootPRNG C.F encPt) oa
+      (fun o => compilePrngDFAtomic_coinSimEquiv ℓ Pt C Dh encPt encT (idOf o) lam hℓ B0
+        (CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg (q + 1) B0 1 qep maxForwardJumps tL par gMain t0) (A o)),
+    PRFPRNG.advantage_eq_boolDist, PRFPRNG.advantage_eq_boolDist,
+    CryptoVerification.E2E.Signed.prngBranch_avg, CryptoVerification.E2E.Signed.prngBranch_avg,
+    CryptoVerification.E2E.Signed.prngBranch_avg, CryptoVerification.E2E.Signed.prngBranch_avg]
+  have hBr : ∀ b : Bool,
+      (oa >>= fun o => PRFPRNG.branch (rootPRNG C.F encPt) b
+        ((CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg (q + 1) B0 1 qep maxForwardJumps tL par gMain t0 :
+          CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idOf o) lam B0) _ _ _ .unit .unit .bool .bool).eval
+          (fun _ => A o) ())) =
+      (oa >>= fun o => PRFPRNG.branch (rootPRNG C.F encPt) b
+        (CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketSplit (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qep tL par gMain t0 (A o))) := fun b => by
+    refine bind_congr fun o => ?_
+    rw [redPRNGAuthDFPaperBucketSplitProg_branch_atomic_nereds Dh encPt C ℓ encT (idOf o) lam 1 qep q tL par gMain t0 (A o) (hqA o) b,
+      redPRNGAuthDFPaperBucketSplit_dhSchemeFb_eq_nereds Dh (rootPRNG C.F encPt) (fsAtomicB C ℓ encT (idOf o) B0)
+        lam 1 qep tL par gMain t0 (A o),
+      redPRNGAuthDFPaperBucketSplit_fsAtomicB_eq_lFS_nereds (dhScheme Dh) (rootPRNG C.F encPt) C ℓ encT (idOf o) lam
+        B0 q 1 qep tL par gMain t0 (Nat.le_refl _) (A o) q (hqA o) (Nat.le_refl q) (hshA o)]
+  rw [hBr true, hBr false]
+
+theorem prng_advantage_advAvg_eq_zero_of_forall_zero
+    {KR Sig I K α : Type} [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
+    (prng : PRFPRNG KR Sig I K) (oa : ProbComp α) (D : α → PRFPRNG.Adversary Sig I K)
+    (h : ∀ o, PRFPRNG.advantage prng (D o) = 0) :
+    PRFPRNG.advantage prng (CryptoVerification.E2E.Signed.advAvg oa D) = 0 := by
+  let _ : MeasurableSpace α := ⊤
+  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
+  have hpt : ∀ o, 𝒟[PRFPRNG.branch prng true (D o)] {true} =
+      𝒟[PRFPRNG.branch prng false (D o)] {true} := fun o => by
+    have h0 : 𝒟[PRFPRNG.branch prng true (D o)].boolDist
+        𝒟[PRFPRNG.branch prng false (D o)] = 0 := by
+      rw [← PRFPRNG.advantage_eq_boolDist]; exact h o
+    refine le_antisymm ?_ ?_
+    · simpa [h0] using MeasureTheory.Measure.apply_true_le_add_boolDist
+        𝒟[PRFPRNG.branch prng true (D o)] 𝒟[PRFPRNG.branch prng false (D o)]
+    · rw [MeasureTheory.Measure.boolDist_comm] at h0
+      simpa [h0] using MeasureTheory.Measure.apply_true_le_add_boolDist
+        𝒟[PRFPRNG.branch prng false (D o)] 𝒟[PRFPRNG.branch prng true (D o)]
+  have hEq : 𝒟[PRFPRNG.branch prng true (CryptoVerification.E2E.Signed.advAvg oa D)] {true} =
+      𝒟[PRFPRNG.branch prng false (CryptoVerification.E2E.Signed.advAvg oa D)] {true} := by
+    rw [CryptoVerification.E2E.Signed.prngBranch_avg, CryptoVerification.E2E.Signed.prngBranch_avg,
+      evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+      MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+      MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
+    exact MeasureTheory.lintegral_congr hpt
+  rw [PRFPRNG.advantage_eq_boolDist, MeasureTheory.Measure.boolDist, hEq, ENNReal.absDiff_self]
+
+theorem compilePrngDFAtomic_paperBucketPacked_mix_le_advantage_nereds {Pt α : Type}
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (encT : Pt → PublicKey) (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (qep q : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
+    (A : α → CryptoGames.SM.Construction.DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt))
+    (hqA : ∀ o, CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF (A o) q)
+    (hshA : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (A o)) :
+    PRFPRNG.advantage (rootPRNG C.F encPt)
+      (CryptoVerification.E2E.Signed.advAvg oa fun o =>
+        CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketPacked (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qep tL par t (A o)) ≤
+    PRFPRNG.advantage (rootPRNG C.F encPt)
+      (CryptoVerification.E2E.Signed.advAvg oa fun o =>
+        (Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.redPRNGAuthDFPaperBucketHybridAtomicProg
+          Dh encPt C ℓ encT (idOf o) lam qep q tL par t).eval (fun _ => A o) ()) := by
+  by_cases hAct : CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par t = true
+  · have hProg : ∀ o,
+        Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.redPRNGAuthDFPaperBucketHybridAtomicProg
+          Dh encPt C ℓ encT (idOf o) lam qep q tL par t =
+        compilePrngDFAtomic ℓ Pt C Dh encPt encT (idOf o) lam ((q + 1) * (maxForwardJumps + 1))
+          (CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg
+            (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep maxForwardJumps tL par false t) := fun o => by
+      unfold Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.redPRNGAuthDFPaperBucketHybridAtomicProg
+      rw [hAct]; rfl
+    have hSlotM : CryptoGames.SM.Construction.DeliverForge.bucketSlotIsMain (3 + 1) tL par t = false := by
+      simp [CryptoGames.SM.Construction.DeliverForge.bucketSlotIsMain, hAct]
+    have hSlotE : CryptoGames.SM.Construction.DeliverForge.bucketSlotEpoch (3 + 1) tL par t = t := by
+      simp [CryptoGames.SM.Construction.DeliverForge.bucketSlotEpoch, hSlotM]
+    unfold CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketPacked
+    simp_rw [hProg, hSlotM, hSlotE]
+    exact le_of_eq (compilePrngDFAtomic_paperBucketSplit_mix_advantage_nereds
+      Dh encPt C ℓ hℓ encT oa idOf lam qep q tL par false t A hqA hshA).symm
+  · have hActF : CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par t = false :=
+      Bool.eq_false_iff.mpr hAct
+    by_cases hPrev : (decide (healEpoch tL < t) &&
+        CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par (t - 1)) = true
+    · have hProg : ∀ o,
+          Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.redPRNGAuthDFPaperBucketHybridAtomicProg
+            Dh encPt C ℓ encT (idOf o) lam qep q tL par t =
+          compilePrngDFAtomic ℓ Pt C Dh encPt encT (idOf o) lam ((q + 1) * (maxForwardJumps + 1))
+            (CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg
+              (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep maxForwardJumps tL par true (t - 1)) := fun o => by
+        unfold Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.redPRNGAuthDFPaperBucketHybridAtomicProg
+        change (if CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par t = true then _
+          else if (decide (healEpoch tL < t) &&
+            CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par (t - 1)) = true then _
+          else _) = _
+        rw [hActF, hPrev]; rfl
+      have hSlotM : CryptoGames.SM.Construction.DeliverForge.bucketSlotIsMain (3 + 1) tL par t = true := by
+        unfold CryptoGames.SM.Construction.DeliverForge.bucketSlotIsMain
+        rw [Bool.and_assoc, hActF, Bool.not_false, Bool.true_and]; exact hPrev
+      have hSlotE : CryptoGames.SM.Construction.DeliverForge.bucketSlotEpoch (3 + 1) tL par t = t - 1 := by
+        simp [CryptoGames.SM.Construction.DeliverForge.bucketSlotEpoch, hSlotM]
+      unfold CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketPacked
+      simp_rw [hProg, hSlotM, hSlotE]
+      exact le_of_eq (compilePrngDFAtomic_paperBucketSplit_mix_advantage_nereds
+        Dh encPt C ℓ hℓ encT oa idOf lam qep q tL par true (t - 1) A hqA hshA).symm
+    · have hPrevF : (decide (healEpoch tL < t) &&
+          CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par (t - 1)) = false :=
+        Bool.eq_false_iff.mpr hPrev
+      have hSlotM : CryptoGames.SM.Construction.DeliverForge.bucketSlotIsMain (3 + 1) tL par t = false := by
+        unfold CryptoGames.SM.Construction.DeliverForge.bucketSlotIsMain
+        rw [Bool.and_assoc, hActF, Bool.not_false, Bool.true_and]; exact hPrevF
+      have hSlotE : CryptoGames.SM.Construction.DeliverForge.bucketSlotEpoch (3 + 1) tL par t = t := by
+        simp [CryptoGames.SM.Construction.DeliverForge.bucketSlotEpoch, hSlotM]
+      unfold CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketPacked
+      simp_rw [hSlotM, hSlotE]
+      change PRFPRNG.advantage (rootPRNG C.F encPt)
+        (CryptoVerification.E2E.Signed.advAvg oa fun o =>
+          CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFPaperBucketForgedHdr
+            (dhScheme Dh) (rootPRNG C.F encPt) (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+            lam 1 qep tL par t (A o)) ≤ _
+      rw [prng_advantage_advAvg_eq_zero_of_forall_zero (rootPRNG C.F encPt) oa _
+        (fun o => CryptoGames.SM.Construction.DeliverForge.prng_advantage_redPRNGAuthDFPaperBucketForgedHdr_eq_zero_of_inactive
+          (dhScheme Dh) (rootPRNG C.F encPt) (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+          lam 1 qep tL par t hActF (A o))]
+      exact bot_le
+
 end CryptoVerification.E2E.Stage2BucketPRNGPackedBridge
 
 namespace CryptoVerification.E2E
@@ -3334,6 +3535,709 @@ theorem sum_hiddenSaltCellTermPaperDF_le_hiddenSaltBoundV1_paper
   have hmain := forgeStage2CellBucketSumPaper_le_v1SessionRedsPaper_dfAdv
     Z K hD hℓ Dh hDh encPt encT decT hinj hdum idA idB lam qep q hq32 dfAdv hq_df hsh_df hg_df
   exact add_le_add (add_le_add hmain le_rfl) le_rfl
+
+private theorem compileCkaDFAtomic_shiftedPaperGen_mix_advantage {α : Type}
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (encT : Pt → PublicKey) (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (Δgame tStarGame Δcka qep q l tStarH tStar : ℕ)
+    (A : α → DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt))
+    (hqA : ∀ o, DeliverForge.MakesAtMostQueriesDF (A o) q)
+    (hshA : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (A o)) :
+    let B0 := (q + 1) * (maxForwardJumps + 1)
+    CKA.advantage (dhScheme Dh) Δgame tStarGame
+      (Signed.advAvg oa fun o =>
+        (Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic ℓ Pt C Dh encPt encT (idOf o) lam B0
+          (SM.Construction.redCKAAuthDFShiftedPaperGenProg (q + 1) B0 Δcka qep maxForwardJumps
+            l tStarH tStar)).eval (fun _ => A o) ()) =
+    CKA.advantage (dhScheme Dh) Δgame tStarGame
+      (Signed.advAvg oa fun o =>
+        Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redCKAAuthDFShiftedPaperGen
+          (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+          lam Δcka qep l tStarH tStar (A o)) := by
+  intro B0
+  have hDhEq : ∀ B, CKA.advantage (dhScheme Dh) Δgame tStarGame B =
+      CKA.advantage (Computational.Proofs.ReductionDsl.Fig8Atomic.dhSchemeFb Dh) Δgame tStarGame B := fun B => by
+    rw [CKA.advantage_eq_boolDist, CKA.advantage_eq_boolDist,
+      CryptoVerification.LibsignalSession.Fig8SchemeBridge.ckaBranch_dhSchemeFb_eq,
+      CryptoVerification.LibsignalSession.Fig8SchemeBridge.ckaBranch_dhSchemeFb_eq]
+  rw [Computational.Proofs.SessionCostedFig8.QuerySubsumes.ckaAdvantage_advAvg_congr (dhScheme Dh)
+      Δgame tStarGame oa
+      (fun o => Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.compileCkaDFAtomic_shiftedPaperGen_coinSimEquiv
+        Dh encPt C ℓ hℓ encT (idOf o) lam Δcka qep q l tStarH tStar (A o) (hqA o)),
+    hDhEq, CKA.advantage_eq_boolDist, CKA.advantage_eq_boolDist,
+    Signed.ckaBranch_avg, Signed.ckaBranch_avg, Signed.ckaBranch_avg, Signed.ckaBranch_avg]
+  have hBr : ∀ b : Bool,
+      (oa >>= fun o => CKA.branch (Computational.Proofs.ReductionDsl.Fig8Atomic.dhSchemeFb Dh) Δgame tStarGame b
+        (Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redCKAAuthDFShiftedPaperGen
+          (Computational.Proofs.ReductionDsl.Fig8Atomic.dhSchemeFb Dh) (rootPRNG C.F encPt)
+          (Computational.Proofs.ReductionDsl.Fig8Atomic.fsAtomicB C ℓ encT (idOf o) B0)
+          lam Δcka qep l tStarH tStar (A o))) =
+      (oa >>= fun o => CKA.branch (dhScheme Dh) Δgame tStarGame b
+        (Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redCKAAuthDFShiftedPaperGen
+          (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+          lam Δcka qep l tStarH tStar (A o))) := fun b => by
+    refine bind_congr fun o => ?_
+    exact Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.ckaBranch_authSimDFShiftedPaperGen_atomic_eq
+      Dh encPt C ℓ encT (idOf o) lam B0 q Δgame tStarGame Δcka qep l tStarH tStar b
+      (Nat.le_refl _) (A o) q (hqA o) (Nat.le_refl q) (hshA o)
+  rw [hBr true, hBr false]
+
+private theorem compilePrngDFAtomic_shiftedPaperGen_mix_advantage {α : Type}
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (encT : Pt → PublicKey) (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (Δcka qep q l t : ℕ) (useSafeCh : Bool)
+    (A : α → DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt))
+    (hqA : ∀ o, DeliverForge.MakesAtMostQueriesDF (A o) q)
+    (hshA : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (A o)) :
+    let B0 := (q + 1) * (maxForwardJumps + 1)
+    PRFPRNG.advantage (rootPRNG C.F encPt)
+      (Signed.advAvg oa fun o =>
+        (Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT (idOf o) lam B0
+          (SM.Construction.redPRNGAuthDFShiftedPaperGenProg (q + 1) B0 Δcka qep maxForwardJumps
+            l t useSafeCh)).eval (fun _ => A o) ()) =
+    PRFPRNG.advantage (rootPRNG C.F encPt)
+      (Signed.advAvg oa fun o =>
+        DeliverForge.redPRNGAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam Δcka qep l t useSafeCh (A o)) := by
+  intro B0
+  rw [Computational.Proofs.SessionCostedFig8.QuerySubsumes.prngAdvantage_advAvg_congr (rootPRNG C.F encPt) oa
+      (fun o => Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.compilePrngDFAtomic_shiftedPaperGen_coinSimEquiv
+        Dh encPt C ℓ hℓ encT (idOf o) lam Δcka qep q l t useSafeCh (A o)),
+    PRFPRNG.advantage_eq_boolDist, PRFPRNG.advantage_eq_boolDist,
+    Signed.prngBranch_avg, Signed.prngBranch_avg, Signed.prngBranch_avg, Signed.prngBranch_avg]
+  have hBr : ∀ b : Bool,
+      (oa >>= fun o => PRFPRNG.branch (rootPRNG C.F encPt) b
+        ((SM.Construction.redPRNGAuthDFShiftedPaperGenProg (q + 1) B0 Δcka qep maxForwardJumps
+            l t useSafeCh :
+          CostedReduction (Computational.Proofs.SessionCostedFig8.Bundles.fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idOf o) lam B0)
+            (PRFPRNG.prngIface (BitVec 256) (CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
+              (BitVec 256) (BitVec 256) (BitVec 256)
+              (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+              (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+              ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
+            _ _ .unit .unit .bool .bool).eval (fun _ => A o) ())) =
+      (oa >>= fun o => PRFPRNG.branch (rootPRNG C.F encPt) b
+        (DeliverForge.redPRNGAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam Δcka qep l t useSafeCh (A o))) := fun b => by
+    refine bind_congr fun o => ?_
+    have hms : maxForwardJumps =
+        (Computational.Proofs.ReductionDsl.Fig8Atomic.fsAtomicB C ℓ encT (idOf o) B0).maxSkip := rfl
+    rw [hms, Computational.Proofs.WordRAM.Form1.Composition.SessionMixPRNG.redPRNGAuthDFShiftedPaperProg_branch_eval_vr
+        (Computational.Proofs.ReductionDsl.Fig8Atomic.dhSchemeFb Dh) (rootPRNG C.F encPt)
+        (Computational.Proofs.ReductionDsl.Fig8Atomic.fsAtomicB C ℓ encT (idOf o) B0)
+        (q + 1) B0 q Δcka qep l t useSafeCh
+        rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        (Computational.Proofs.SessionCostedFig8.BundlesEval.hooksPRNG_vrInv_fsAtomicB
+          Dh encPt C ℓ encT (idOf o) B0 ⟨useSafeCh, some (l - 1), t⟩)
+        (SM.Engine.RSReach.init ((Computational.Proofs.ReductionDsl.Fig8Atomic.aeadAtomic C ℓ encT (idOf o)).movePubPartToAD
+          (lPubOf protoSignalCodec)) (lChainPRG C.F) maxForwardJumps)
+        (fun _ _ _ _ _ _ hVR hrec =>
+          (Computational.Proofs.SessionCostedFig8.BundlesEval.fsAtomicB_receive_rsReach
+            C ℓ encT (idOf o) B0 q hVR hrec).1)
+        (Nat.le_refl _) (Nat.mul_le_mul (Nat.le_succ q) (Nat.le_succ q))
+        (A o) q (hqA o) (Nat.le_refl q) b]
+    exact congrArg (PRFPRNG.branch (rootPRNG C.F encPt) b)
+      (Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redPRNGAuthDFShiftedPaperGen_atomic_eq
+        Dh encPt C ℓ encT (idOf o) lam B0 q Δcka qep l t useSafeCh (Nat.le_refl _)
+        (A o) q (hqA o) (Nat.le_refl q) (hshA o))
+  rw [hBr true, hBr false]
+
+private theorem evalDist_bind_true_mono {α : Type}
+    (oa : ProbComp α) (f g : α → ProbComp Bool)
+    (h : ∀ o, 𝒟[f o] {true} ≤ 𝒟[g o] {true}) :
+    𝒟[oa >>= f] {true} ≤ 𝒟[oa >>= g] {true} := by
+  let _ : MeasurableSpace α := ⊤
+  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
+  rw [evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+    Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+    Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
+  exact lintegral_mono h
+
+private theorem hB1_mix_hops12 {α : Type} [MeasurableSpace α] [DiscreteMeasurableSpace α]
+    (Z : Crypto) {ℓ : ℕ} (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
+    (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (qep t : ℕ) (ht2 : 2 ≤ t)
+    (dfAdv : α → DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt)) :
+    let challAdvDF : α → _ := fun o => DeliverForge.challSimDF'Paper (2 + 1) (qep + 1) (dfAdv o)
+    (∫⁻ o, DeliverForge.forgeGuessedAdvantageShiftedDir2Paper
+        (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+        (qep + 1) DeliverForge.sameHdrScheme (t - 1) t (challAdvDF o) ∂𝒟[oa]) ≤
+      CKA.advantage (dhScheme Dh) 1 (healEpoch (some (t - 2)))
+        (Signed.advAvg oa fun o =>
+          DeliverForge.redCKAAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam (qep + 1) (t - 1) t (challAdvDF o)) +
+      PRFPRNG.advantage (rootPRNG Z.F encPt)
+        (Signed.advAvg oa fun o =>
+          DeliverForge.redPRNGAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam (qep + 1) (t - 1) t (challAdvDF o)) +
+      𝒟[oa >>= fun o =>
+          DeliverForge.localAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 0 (qep + 1) (t - 1)
+            (some ((t - 1) - 1)) t (challAdvDF o)] {true} := by
+  intro challAdvDF
+  let cka := dhScheme Dh
+  let prng := rootPRNG Z.F encPt
+  let fs := fun o => lFS Z protoSignalCodec ℓ encT (idOf o) 25000
+  have hc : cka.Correct := dhScheme_correct Dh hDh
+  have hl1 : 1 ≤ t - 1 := by omega
+  have ht_eq : (t - 1) + 1 = t := by omega
+  have hheal : healEpoch (some (t - 2)) = (t - 1) + 1 := by simp only [healEpoch]; omega
+  rw [CKA.advantage_eq_boolDist, PRFPRNG.advantage_eq_boolDist,
+    Signed.ckaBranch_avg, Signed.ckaBranch_avg, Signed.prngBranch_avg, Signed.prngBranch_avg]
+  set cT := 𝒟[oa >>= fun o => CKA.branch cka 1 (healEpoch (some (t - 2))) true
+    (DeliverForge.redCKAAuthDFShiftedDir2Paper cka prng (fs o) lam (qep + 1) (t - 1) t (challAdvDF o))]
+  set cF := 𝒟[oa >>= fun o => CKA.branch cka 1 (healEpoch (some (t - 2))) false
+    (DeliverForge.redCKAAuthDFShiftedDir2Paper cka prng (fs o) lam (qep + 1) (t - 1) t (challAdvDF o))]
+  set pT := 𝒟[oa >>= fun o => PRFPRNG.branch prng true
+    (DeliverForge.redPRNGAuthDFShiftedDir2Paper cka prng (fs o) lam (qep + 1) (t - 1) t (challAdvDF o))]
+  set pF := 𝒟[oa >>= fun o => PRFPRNG.branch prng false
+    (DeliverForge.redPRNGAuthDFShiftedDir2Paper cka prng (fs o) lam (qep + 1) (t - 1) t (challAdvDF o))]
+  have h9 :
+      (∫⁻ o, DeliverForge.forgeGuessedAdvantageShiftedDir2Paper
+          (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+          (qep + 1) DeliverForge.sameHdrScheme (t - 1) t (challAdvDF o) ∂𝒟[oa]) ≤ cF {true} := by
+    dsimp only [cF]
+    rw [evalDist_bind_of_discrete,
+      Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
+    refine lintegral_mono fun o => ?_
+    rw [hheal, ← ht_eq]
+    exact DeliverForge.lemma9_df_shifted_dir2_paper cka prng (fs o) lam (qep + 1) (t - 1) hc hl1
+      (challAdvDF o) (DeliverForge.noBadCoinsDF_challSimDF'Paper (2 + 1) (qep + 1) (dfAdv o))
+  have h10 : cT {true} ≤ pF {true} := by
+    dsimp only [cT, pF]
+    refine evalDist_bind_true_mono oa _ _ fun o => ?_
+    rw [hheal]
+    exact DeliverForge.lemma10_df_shifted_dir2_paper cka prng (fs o) lam (qep + 1) (t - 1) t hl1 (challAdvDF o)
+  have h11 : pT {true} ≤
+      𝒟[oa >>= fun o => DeliverForge.localAuthDFShiftedDir2Paper cka prng (fs o) lam 0 (qep + 1) (t - 1)
+        (some ((t - 1) - 1)) t (challAdvDF o)] {true} :=
+    evalDist_bind_true_mono oa _ _ fun o =>
+      DeliverForge.branch_redPRNGAuthDFShiftedDir2Paper_le_localAuthDFShiftedDir2Paper
+        cka prng (fs o) lam (qep + 1) (t - 1) t (challAdvDF o)
+  have hc' : cF {true} ≤ cT {true} + cT.boolDist cF := by
+    rw [Measure.boolDist_comm]; exact Measure.apply_true_le_add_boolDist _ _
+  have hp' : pF {true} ≤ pT {true} + pT.boolDist pF := by
+    rw [Measure.boolDist_comm]; exact Measure.apply_true_le_add_boolDist _ _
+  calc (∫⁻ o, DeliverForge.forgeGuessedAdvantageShiftedDir2Paper
+          (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+          (qep + 1) DeliverForge.sameHdrScheme (t - 1) t (challAdvDF o) ∂𝒟[oa])
+      ≤ cF {true} := h9
+    _ ≤ cT {true} + cT.boolDist cF := hc'
+    _ ≤ (pT {true} + pT.boolDist pF) + cT.boolDist cF := add_le_add (h10.trans hp') le_rfl
+    _ ≤ (𝒟[oa >>= fun o => DeliverForge.localAuthDFShiftedDir2Paper cka prng (fs o) lam 0 (qep + 1) (t - 1)
+            (some ((t - 1) - 1)) t (challAdvDF o)] {true} + pT.boolDist pF) + cT.boolDist cF :=
+        add_le_add (add_le_add h11 le_rfl) le_rfl
+    _ = _ := by ac_rfl
+
+private theorem hB2_mix_hops12 {α : Type} [MeasurableSpace α] [DiscreteMeasurableSpace α]
+    (Z : Crypto) {ℓ : ℕ} (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
+    (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (qep t : ℕ) (ht3 : 3 ≤ t)
+    (dfAdv : α → DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt)) :
+    let challAdvDF : α → _ := fun o => DeliverForge.challSimDF'Paper (2 + 1) (qep + 1) (dfAdv o)
+    (∫⁻ o, DeliverForge.forgeGuessedAdvantageShiftedPaper
+        (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+        (2 + 1) (qep + 1) DeliverForge.sameHdrScheme (t - 2) t (challAdvDF o) ∂𝒟[oa]) ≤
+      CKA.advantage (dhScheme Dh) 1 (healEpoch (some (t - 3)))
+        (Signed.advAvg oa fun o =>
+          DeliverForge.redCKAAuthDFShiftedPaper (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) (t - 2) t (challAdvDF o)) +
+      PRFPRNG.advantage (rootPRNG Z.F encPt)
+        (Signed.advAvg oa fun o =>
+          DeliverForge.redPRNGAuthDFShiftedPaper (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) (t - 2) t (challAdvDF o)) +
+      𝒟[oa >>= fun o =>
+          DeliverForge.localAuthDFShiftedPaper (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) (t - 2)
+            (some ((t - 2) - 1)) t (challAdvDF o)] {true} := by
+  intro challAdvDF
+  let cka := dhScheme Dh
+  let prng := rootPRNG Z.F encPt
+  let fs := fun o => lFS Z protoSignalCodec ℓ encT (idOf o) 25000
+  have hc : cka.Correct := dhScheme_correct Dh hDh
+  have hl1 : 1 ≤ t - 2 := by omega
+  have hheal : healEpoch (some (t - 3)) = (t - 2) + 1 := by simp only [healEpoch]; omega
+  rw [CKA.advantage_eq_boolDist, PRFPRNG.advantage_eq_boolDist,
+    Signed.ckaBranch_avg, Signed.ckaBranch_avg, Signed.prngBranch_avg, Signed.prngBranch_avg]
+  set cT := 𝒟[oa >>= fun o => CKA.branch cka 1 (healEpoch (some (t - 3))) true
+    (DeliverForge.redCKAAuthDFShiftedPaper cka prng (fs o) lam 1 (qep + 1) (t - 2) t (challAdvDF o))]
+  set cF := 𝒟[oa >>= fun o => CKA.branch cka 1 (healEpoch (some (t - 3))) false
+    (DeliverForge.redCKAAuthDFShiftedPaper cka prng (fs o) lam 1 (qep + 1) (t - 2) t (challAdvDF o))]
+  set pT := 𝒟[oa >>= fun o => PRFPRNG.branch prng true
+    (DeliverForge.redPRNGAuthDFShiftedPaper cka prng (fs o) lam 1 (qep + 1) (t - 2) t (challAdvDF o))]
+  set pF := 𝒟[oa >>= fun o => PRFPRNG.branch prng false
+    (DeliverForge.redPRNGAuthDFShiftedPaper cka prng (fs o) lam 1 (qep + 1) (t - 2) t (challAdvDF o))]
+  have h9 :
+      (∫⁻ o, DeliverForge.forgeGuessedAdvantageShiftedPaper
+          (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+          (2 + 1) (qep + 1) DeliverForge.sameHdrScheme (t - 2) t (challAdvDF o) ∂𝒟[oa]) ≤ cF {true} := by
+    dsimp only [cF]
+    rw [evalDist_bind_of_discrete,
+      Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
+    refine lintegral_mono fun o => ?_
+    rw [hheal]
+    exact DeliverForge.lemma9_df_shifted_paper cka prng (fs o) lam (qep + 1) (t - 2) t hc hl1
+      (challAdvDF o) (DeliverForge.noBadCoinsDF_challSimDF'Paper (2 + 1) (qep + 1) (dfAdv o))
+  have h10 : cT {true} ≤ pF {true} := by
+    dsimp only [cT, pF]
+    refine evalDist_bind_true_mono oa _ _ fun o => ?_
+    rw [hheal]
+    exact DeliverForge.lemma10_df_shifted_paper cka prng (fs o) lam 1 (qep + 1) (t - 2) t hl1 (challAdvDF o)
+  have h11 : pT {true} ≤
+      𝒟[oa >>= fun o => DeliverForge.localAuthDFShiftedPaper cka prng (fs o) lam 1 (qep + 1) (t - 2)
+        (some ((t - 2) - 1)) t (challAdvDF o)] {true} :=
+    evalDist_bind_true_mono oa _ _ fun o =>
+      DeliverForge.branch_redPRNGAuthDFShiftedPaper_le_localAuthDFShiftedPaper
+        cka prng (fs o) lam 1 (qep + 1) (t - 2) t (challAdvDF o)
+  have hc' : cF {true} ≤ cT {true} + cT.boolDist cF := by
+    rw [Measure.boolDist_comm]; exact Measure.apply_true_le_add_boolDist _ _
+  have hp' : pF {true} ≤ pT {true} + pT.boolDist pF := by
+    rw [Measure.boolDist_comm]; exact Measure.apply_true_le_add_boolDist _ _
+  calc (∫⁻ o, DeliverForge.forgeGuessedAdvantageShiftedPaper
+          (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+          (2 + 1) (qep + 1) DeliverForge.sameHdrScheme (t - 2) t (challAdvDF o) ∂𝒟[oa])
+      ≤ cF {true} := h9
+    _ ≤ cT {true} + cT.boolDist cF := hc'
+    _ ≤ (pT {true} + pT.boolDist pF) + cT.boolDist cF := add_le_add (h10.trans hp') le_rfl
+    _ ≤ (𝒟[oa >>= fun o => DeliverForge.localAuthDFShiftedPaper cka prng (fs o) lam 1 (qep + 1) (t - 2)
+            (some ((t - 2) - 1)) t (challAdvDF o)] {true} + pT.boolDist pF) + cT.boolDist cF :=
+        add_le_add (add_le_add h11 le_rfl) le_rfl
+    _ = _ := by ac_rfl
+
+private theorem cka_branch_true_redCKAAuthDFPaperBucket_mix_le_sum_prng_add_local
+    {α : Type} (Z : Crypto) {ℓ : ℕ} (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
+    (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (qep : ℕ) (tL : Option ℕ) (par : Bool) (htH : healEpoch tL ≤ (qep + 1) + 1)
+    (A : α → DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt)) :
+    𝒟[oa >>= fun o =>
+        CKA.branch (dhScheme Dh) 1 (healEpoch tL) true
+          (DeliverForge.redCKAAuthDFPaperBucket (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) tL par (A o))] {true} ≤
+      (∑ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
+        PRFPRNG.advantage (rootPRNG Z.F encPt)
+          (Signed.advAvg oa fun o =>
+            DeliverForge.redPRNGAuthDFPaperBucketPacked (dhScheme Dh) (rootPRNG Z.F encPt)
+              (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) tL par t (A o))) +
+      (𝒟[oa >>= fun o =>
+          DeliverForge.localAuthDFPaperBucketMode (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) true tL par (A o)] {true} +
+        𝒟[oa >>= fun o =>
+          DeliverForge.localAuthDFPaperBucketMode (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) false tL par (A o)] {true}) := by
+  let _ : MeasurableSpace α := ⊤
+  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
+  let cka := dhScheme Dh
+  let prng := rootPRNG Z.F encPt
+  let fs := fun o => lFS Z protoSignalCodec ℓ encT (idOf o) 25000
+  let N := qep + 1
+  have hc : cka.Correct := dhScheme_correct Dh hDh
+  let B_main : ℕ → _ := fun t => Signed.advAvg oa fun o =>
+    DeliverForge.redPRNGAuthDFPaperBucketMain cka prng (fs o) lam 1 N tL par t (A o)
+  let B_forged : ℕ → _ := fun t => Signed.advAvg oa fun o =>
+    DeliverForge.redPRNGAuthDFPaperBucketForgedHdr cka prng (fs o) lam 1 N tL par t (A o)
+  let L_main : ℕ → ℝ≥0∞ := fun t =>
+    𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMainLcEq cka prng (fs o) lam 1 N tL par (some t) (A o)] {true}
+  have hSplit :
+      𝒟[oa >>= fun o => CKA.branch cka 1 (healEpoch tL) true
+          (DeliverForge.redCKAAuthDFPaperBucket cka prng (fs o) lam 1 N tL par (A o))] {true} ≤
+        𝒟[PRFPRNG.branch prng false (B_main (healEpoch tL))] {true} +
+          𝒟[PRFPRNG.branch prng false (B_forged (healEpoch tL))] {true} := by
+    rw [Signed.prngBranch_avg, Signed.prngBranch_avg,
+      evalDist_bind_of_discrete, evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+      Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+      Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+      Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+      ← lintegral_add_left Measurable.of_discrete]
+    exact lintegral_mono fun o =>
+      DeliverForge.cka_branch_true_redCKAAuthDFPaperBucket_le_main_add_forgedHdr
+        cka prng (fs o) lam 1 N hc tL par (A o)
+  set a := healEpoch tL
+  set k := (N + 1) - a
+  have hak : a + k = N + 1 := Nat.add_sub_of_le htH
+  have hak1 : a + k + 1 = N + 2 := by omega
+  have hMain :
+      𝒟[PRFPRNG.branch prng false (B_main a)] {true} ≤
+        (∑ t ∈ Finset.Ico a (N + 1), PRFPRNG.advantage prng (B_main t)) +
+          𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMode cka prng (fs o) lam 1 N true tL par (A o)] {true} := by
+    have hStep : ∀ t, a ≤ t → t < a + k →
+        𝒟[PRFPRNG.branch prng true (B_main t)] {true} ≤
+          L_main t + 𝒟[PRFPRNG.branch prng false (B_main (t + 1))] {true} := by
+      intro t ht1 ht2
+      dsimp only [B_main, L_main]
+      rw [Signed.prngBranch_avg, Signed.prngBranch_avg,
+        evalDist_bind_of_discrete, evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        ← lintegral_add_left Measurable.of_discrete]
+      exact lintegral_mono fun o =>
+        DeliverForge.T1_step cka prng (fs o) lam 1 N tL par t ht1 (by omega) (A o)
+    have hTel := DeliverForge.T1_telescope prng B_main L_main a k hStep
+    rw [hak1, hak] at hTel
+    have hTop :
+        𝒟[PRFPRNG.branch prng true (B_main (N + 1))] {true} ≤
+          L_main (N + 1) +
+            𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMainLcEq cka prng (fs o) lam 1 N tL par none (A o)] {true} := by
+      dsimp only [B_main, L_main]
+      rw [Signed.prngBranch_avg,
+        evalDist_bind_of_discrete, evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        ← lintegral_add_left Measurable.of_discrete]
+      exact lintegral_mono fun o =>
+        DeliverForge.T1_top cka prng (fs o) lam 1 N tL par htH (A o)
+    have hSumLc :
+        (∑ t ∈ Finset.Ico a (N + 1), L_main t) +
+          (L_main (N + 1) +
+            𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMainLcEq cka prng (fs o) lam 1 N tL par none (A o)] {true}) ≤
+          𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMain cka prng (fs o) lam 1 N tL par (A o)] {true} := by
+      rw [← add_assoc, ← Finset.sum_Ico_succ_top htH]
+      have hSumInt :
+          (∑ t ∈ Finset.Ico a (N + 2), L_main t) =
+            ∫⁻ o, (∑ t ∈ Finset.Ico a (N + 2),
+              𝒟[DeliverForge.localAuthDFPaperBucketMainLcEq cka prng (fs o) lam 1 N tL par (some t) (A o)] {true}) ∂𝒟[oa] := by
+        dsimp only [L_main]
+        simp_rw [evalDist_bind_of_discrete,
+          Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
+        exact (lintegral_finsetSum _ fun _ _ => Measurable.of_discrete).symm
+      rw [hSumInt, evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+        ← lintegral_add_left Measurable.of_discrete]
+      exact lintegral_mono fun o =>
+        DeliverForge.T1_sum_lcEq_add_none_le cka prng (fs o) lam 1 N tL par a (N + 2) (A o)
+    have hMainTop :
+        (∑ t ∈ Finset.Ico a (N + 2), PRFPRNG.advantage prng (B_main t)) =
+          ∑ t ∈ Finset.Ico a (N + 1), PRFPRNG.advantage prng (B_main t) := by
+      have heq : N + 2 = (N + 1) + 1 := by omega
+      rw [heq, Finset.sum_Ico_succ_top htH,
+        Stage2BucketPRNGPackedBridge.prng_advantage_advAvg_eq_zero_of_forall_zero prng oa _
+          (fun o => DeliverForge.prng_advantage_redPRNGAuthDFPaperBucketMain_top_eq_zero
+            cka prng (fs o) lam 1 N tL par (A o)),
+        add_zero]
+    rw [hMainTop] at hTel
+    change _ ≤ _ + 𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMain cka prng (fs o) lam 1 N tL par (A o)] {true}
+    calc _ ≤ _ := hTel.trans (add_le_add le_rfl hTop)
+      _ = _ := add_assoc _ _ _
+      _ ≤ _ := add_le_add le_rfl hSumLc
+  have hForged :
+      𝒟[PRFPRNG.branch prng false (B_forged a)] {true} ≤
+        (∑ t ∈ Finset.Ico a (N + 2), PRFPRNG.advantage prng (B_forged t)) +
+          𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMode cka prng (fs o) lam 1 N false tL par (A o)] {true} := by
+    have hTel := DeliverForge.prng_ico_telescope prng B_forged a k
+      (fun t ht1 ht2 => by
+        dsimp only [B_forged]
+        rw [Signed.prngBranch_avg, Signed.prngBranch_avg]
+        exact evalDist_bind_true_mono oa _ _ fun o =>
+          DeliverForge.prng_branch_true_redPRNGAuthDFPaperBucketForgedHdr_le_succ_false
+            cka prng (fs o) lam 1 N tL par t ht1 (by omega) (A o))
+    rw [hak1, hak] at hTel
+    have hTop :
+        𝒟[PRFPRNG.branch prng true (B_forged (N + 1))] {true} ≤
+          𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketForgedHdr cka prng (fs o) lam 1 N tL par (A o)] {true} := by
+      dsimp only [B_forged]
+      rw [Signed.prngBranch_avg]
+      exact evalDist_bind_true_mono oa _ _ fun o =>
+        DeliverForge.prng_branch_true_redPRNGAuthDFPaperBucketForgedHdr_top_le_local
+          cka prng (fs o) lam 1 N tL par htH (A o)
+    exact hTel.trans (add_le_add le_rfl hTop)
+  have hPack := DeliverForge.sum_ico_forged_add_main_eq_bucketSlotPacked (by omega : 4 ≤ 3 + 1) tL par N
+    (fun t0 => PRFPRNG.advantage prng (B_forged t0))
+    (fun t0 => PRFPRNG.advantage prng (B_main t0))
+    (fun t0 _ hInact => Stage2BucketPRNGPackedBridge.prng_advantage_advAvg_eq_zero_of_forall_zero prng oa _
+      fun o => DeliverForge.prng_advantage_redPRNGAuthDFPaperBucketForgedHdr_eq_zero_of_inactive
+        cka prng (fs o) lam 1 N tL par t0 hInact (A o))
+    (fun t0 _ hInact => Stage2BucketPRNGPackedBridge.prng_advantage_advAvg_eq_zero_of_forall_zero prng oa _
+      fun o => DeliverForge.prng_advantage_redPRNGAuthDFPaperBucketMain_eq_zero_of_inactive
+        cka prng (fs o) lam 1 N tL par t0 hInact (A o))
+  have hPackEq :
+      (∑ t ∈ Finset.Ico a (N + 2),
+        if DeliverForge.bucketSlotIsMain (3 + 1) tL par t then
+          PRFPRNG.advantage prng (B_main (DeliverForge.bucketSlotEpoch (3 + 1) tL par t))
+        else
+          PRFPRNG.advantage prng (B_forged (DeliverForge.bucketSlotEpoch (3 + 1) tL par t))) =
+      ∑ t ∈ Finset.Ico a (N + 2),
+        PRFPRNG.advantage prng
+          (Signed.advAvg oa fun o =>
+            DeliverForge.redPRNGAuthDFPaperBucketPacked cka prng (fs o) lam 1 N tL par t (A o)) := by
+    refine Finset.sum_congr rfl fun t _ => ?_
+    unfold DeliverForge.redPRNGAuthDFPaperBucketPacked DeliverForge.redPRNGAuthDFPaperBucketSplit
+    split_ifs <;> rfl
+  rw [hPackEq] at hPack
+  calc _ ≤ _ := hSplit
+    _ ≤ _ := add_le_add hMain hForged
+    _ = ((∑ t0 ∈ Finset.Ico a (N + 2), PRFPRNG.advantage prng (B_forged t0)) +
+          (∑ t0 ∈ Finset.Ico a (N + 1), PRFPRNG.advantage prng (B_main t0))) +
+        (𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMode cka prng (fs o) lam 1 N true tL par (A o)] {true} +
+          𝒟[oa >>= fun o => DeliverForge.localAuthDFPaperBucketMode cka prng (fs o) lam 1 N false tL par (A o)] {true}) := by
+        ac_rfl
+    _ = _ := by rw [hPack]
+
+/-- Mixture (`oa : ProbComp α`) counterpart of `forgeStage2CellBucketSumPaper_le_v1SessionRedsPaper_dfAdv`:
+bounds `∫⁻ o, forgeStage2CellBucketSumPaper ... ∂𝒟[oa]` with `prefixAdvAvg` and
+`fsAeadAuthMixtureCompBound` inside every leaf advantage. -/
+theorem forgeStage2CellBucketSumPaper_mix_le_v1SessionRedsPaper_dfAdv
+    {α : Type} [MeasurableSpace α] [DiscreteMeasurableSpace α]
+    (Z : Crypto) (K : MlKem) (hD : ∀ k x, Z.D k (Z.E k x) = x)
+    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (oa : ProbComp α) (ida idb : α → IdentityKey) (lam : Pt) (qep q : ℕ)
+    (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (dfAdv : α → DeliverForge.AdversaryDF (LibsignalSim.Fig8St Pt)
+      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (LibsignalSim.Fig8C Pt))
+    (hq_df : ∀ o, DeliverForge.MakesAtMostQueriesDF (dfAdv o) q)
+    (hsh_df : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (dfAdv o))
+    (hg_df : ∀ o, GuardedSMDFShort (dfAdv o)) :
+    let qR := min (2 * q) (q + 2)
+    let R := fun o => v1SessionRedsPaper ℓ Z K (ida o) (idb o) Dh encPt encT decT lam qep q
+    let challAdvDF := fun o => DeliverForge.challSimDF'Paper (2 + 1) (qep + 1) (dfAdv o)
+    (∫⁻ o, forgeStage2CellBucketSumPaper
+        (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) 25000 lam)
+        qep DeliverForge.sameHdrScheme (challAdvDF o) ∂𝒟[oa]) ≤
+    (∑ t ∈ Finset.Ico 2 ((qep + 1) + 2),
+      let tL : Option ℕ := some (t - 2)
+      (CKA.advantage (dhScheme Dh) 1 (healEpoch tL)
+          (prefixAdvAvg oa fun o => ((R o).B_cka tL t).eval (fun _ => challAdvDF o) ()) +
+        PRFPRNG.advantage (rootPRNG Z.F encPt)
+          (prefixAdvAvg oa fun o => ((R o).B_prng tL t).eval (fun _ => challAdvDF o) ()) +
+        (∑ j ∈ Finset.range q,
+          CryptoVerification.E2E.fsAeadAuthMixtureCompBound Z protoSignalCodec ℓ oa qR
+            (fun o => (R o).fs)
+            (fun stage la o => ((R o).B_fs stage la j tL t).eval (fun _ => challAdvDF o) ())) +
+        4 * CryptoVerification.LibsignalSession.macForgeryTerm Z q)) +
+      (∑ t ∈ Finset.Ico 3 ((qep + 1) + 2),
+        let tL : Option ℕ := some (t - 3)
+        (CKA.advantage (dhScheme Dh) 1 (healEpoch tL)
+            (prefixAdvAvg oa fun o => ((R o).B_cka tL t).eval (fun _ => challAdvDF o) ()) +
+          PRFPRNG.advantage (rootPRNG Z.F encPt)
+            (prefixAdvAvg oa fun o => ((R o).B_prng tL t).eval (fun _ => challAdvDF o) ()) +
+          (∑ j ∈ Finset.range q,
+            CryptoVerification.E2E.fsAeadAuthMixtureCompBound Z protoSignalCodec ℓ oa qR
+              (fun o => (R o).fs)
+              (fun stage la o => ((R o).B_fs stage la j tL t).eval (fun _ => challAdvDF o) ())) +
+          4 * CryptoVerification.LibsignalSession.macForgeryTerm Z q)) +
+      (∑ tL ∈ admissibleLastLeakGuesses 4 ((qep + 1) + 1), ∑ par ∈ ({false, true} : Finset Bool),
+        (CKA.advantage (dhScheme Dh) 1 (healEpoch tL)
+            (prefixAdvAvg oa fun o => ((R o).B_cka_u tL par).eval (fun _ => challAdvDF o) ()) +
+          (∑ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
+            (PRFPRNG.advantage (rootPRNG Z.F encPt)
+                (prefixAdvAvg oa fun o => ((R o).B_prng_u tL par t).eval (fun _ => challAdvDF o) ()) +
+              (∑ j ∈ Finset.range q,
+                CryptoVerification.E2E.fsAeadAuthMixtureCompBound Z protoSignalCodec ℓ oa qR
+                  (fun o => (R o).fs)
+                  (fun stage la o => ((R o).B_fs_u stage la j tL par t).eval (fun _ => challAdvDF o) ())))) +
+          4 * CryptoVerification.LibsignalSession.macForgeryTerm Z q)) := by
+  intro qR R challAdvDF
+  let idOf : α → Party → IdentityKey := fun o => idsOf (ida o) (idb o)
+  have hq32' : 2 * q + 25002 < 2 ^ 32 := by omega
+  have hq_ch : ∀ o, DeliverForge.MakesAtMostQueriesDF (challAdvDF o) q :=
+    fun o => challSimDF'Paper_queries (2 + 1) (qep + 1) (dfAdv o) (hq_df o)
+  have hsh_ch : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (challAdvDF o) :=
+    fun o => challSimDF'Paper_sendOk (2 + 1) (qep + 1) _ (dfAdv o) (hsh_df o)
+  have hg_ch : ∀ o, GuardedSMDFShort (challAdvDF o) :=
+    fun o => challSimDF'Paper_guardedSMDFShort (2 + 1) (qep + 1) (dfAdv o) (hg_df o)
+  have hRfs : (fun o => (R o).fs) = (fun o => fsCostedRedsInst Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) qR) := rfl
+  unfold forgeStage2CellBucketSumPaper
+  rw [lintegral_add_left Measurable.of_discrete, lintegral_add_left Measurable.of_discrete,
+    lintegral_finsetSum _ (fun _ _ => Measurable.of_discrete),
+    lintegral_finsetSum _ (fun _ _ => Measurable.of_discrete),
+    lintegral_finsetSum _ (fun _ _ => Measurable.of_discrete)]
+  refine add_le_add (add_le_add (Finset.sum_le_sum fun t ht => ?_) (Finset.sum_le_sum fun t ht => ?_)) ?_
+  · dsimp only []
+    have ht2 : 2 ≤ t := (Finset.mem_Ico.mp ht).1
+    have h12 := hB1_mix_hops12 Z Dh hDh encPt encT oa idOf lam qep t ht2 dfAdv
+    have hcka_prog : ∀ o, ((R o).B_cka (some (t - 2)) t) =
+        Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic ℓ Pt Z Dh encPt encT (idOf o) lam
+          ((q + 1) * (maxForwardJumps + 1))
+          (SM.Construction.redCKAAuthDFShiftedPaperGenProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
+            0 (qep + 1) maxForwardJumps (t - 1) 0 t) := fun o => by
+      simp only [R, idOf, v1SessionRedsPaper,
+        Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper.redCKAAuthDFCasePaperAtomicProg,
+        ht2, and_self, ↓reduceIte]
+    have hprng_prog : ∀ o, ((R o).B_prng (some (t - 2)) t) =
+        Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt Z Dh encPt encT (idOf o) lam
+          ((q + 1) * (maxForwardJumps + 1))
+          (SM.Construction.redPRNGAuthDFShiftedPaperGenProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
+            0 (qep + 1) maxForwardJumps (t - 1) t false) := fun o => by
+      simp only [R, idOf, v1SessionRedsPaper,
+        Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper.redPRNGAuthDFCasePaperAtomicProg,
+        ht2, and_self, ↓reduceIte]
+    have hcka := compileCkaDFAtomic_shiftedPaperGen_mix_advantage Dh encPt Z ℓ hℓ encT oa idOf lam
+      1 (healEpoch (some (t - 2))) 0 (qep + 1) q (t - 1) 0 t challAdvDF hq_ch hsh_ch
+    have hprng := compilePrngDFAtomic_shiftedPaperGen_mix_advantage Dh encPt Z ℓ hℓ encT oa idOf lam
+      0 (qep + 1) q (t - 1) t false challAdvDF hq_ch hsh_ch
+    have hcka_gen : ∀ o,
+        Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redCKAAuthDFShiftedPaperGen
+          (dhScheme Dh) (rootPRNG Z.F encPt) (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+          lam 0 (qep + 1) (t - 1) 0 t (challAdvDF o) =
+        DeliverForge.redCKAAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam (qep + 1) (t - 1) t (challAdvDF o) :=
+      fun o => Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redCKAAuthDFShiftedPaperGen_zero
+        (dhScheme Dh) (rootPRNG Z.F encPt) (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+        lam (qep + 1) (t - 1) t (challAdvDF o)
+    have hprng_gen : ∀ o,
+        DeliverForge.redPRNGAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 0 (qep + 1) (t - 1) t false (challAdvDF o) =
+        DeliverForge.redPRNGAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam (qep + 1) (t - 1) t (challAdvDF o) :=
+      fun o => DeliverForge.redPRNGAuthDFShiftedPaperGen_false
+        (dhScheme Dh) (rootPRNG Z.F encPt) (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+        lam (qep + 1) (t - 1) t (challAdvDF o)
+    simp_rw [hcka_gen] at hcka
+    simp_rw [hprng_gen] at hprng
+    have hfs := Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNERedsHop3B1.localAuthDFShiftedDir2Paper_mix_le_casePaperAtomic_sum_min
+      ℓ Z Dh hD encPt encT hinj hdum oa ida idb lam hℓ q qep t hq32' ht challAdvDF hq_ch hsh_ch hg_ch
+    change _ ≤ CKA.advantage (dhScheme Dh) 1 (healEpoch (some (t - 2)))
+        (Signed.advAvg oa fun o => ((R o).B_cka (some (t - 2)) t).eval (fun _ => challAdvDF o) ()) +
+      PRFPRNG.advantage (rootPRNG Z.F encPt)
+        (Signed.advAvg oa fun o => ((R o).B_prng (some (t - 2)) t).eval (fun _ => challAdvDF o) ()) + _ + _
+    simp_rw [hcka_prog, hprng_prog]
+    rw [hcka, hprng, hRfs]
+    exact h12.trans ((add_le_add le_rfl hfs).trans (le_of_eq (add_assoc _ _ _).symm))
+  · dsimp only []
+    have ht3 : 3 ≤ t := (Finset.mem_Ico.mp ht).1
+    have hne2 : ¬ (2 ≤ t ∧ (some (t - 3) : Option ℕ) = some (t - 2)) := by
+      rintro ⟨_, hEq⟩; have := Option.some.inj hEq; omega
+    have h12 := hB2_mix_hops12 Z Dh hDh encPt encT oa idOf lam qep t ht3 dfAdv
+    have hcka_prog : ∀ o, ((R o).B_cka (some (t - 3)) t) =
+        Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic ℓ Pt Z Dh encPt encT (idOf o) lam
+          ((q + 1) * (maxForwardJumps + 1))
+          (SM.Construction.redCKAAuthDFShiftedPaperGenProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
+            1 (qep + 1) maxForwardJumps (t - 2) t t) := fun o => by
+      simp only [R, idOf, v1SessionRedsPaper,
+        Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper.redCKAAuthDFCasePaperAtomicProg,
+        hne2, ht3, and_self, ↓reduceIte]
+    have hprng_prog : ∀ o, ((R o).B_prng (some (t - 3)) t) =
+        Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt Z Dh encPt encT (idOf o) lam
+          ((q + 1) * (maxForwardJumps + 1))
+          (SM.Construction.redPRNGAuthDFShiftedPaperGenProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
+            1 (qep + 1) maxForwardJumps (t - 2) t true) := fun o => by
+      simp only [R, idOf, v1SessionRedsPaper,
+        Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper.redPRNGAuthDFCasePaperAtomicProg,
+        hne2, ht3, and_self, ↓reduceIte]
+    have hcka := compileCkaDFAtomic_shiftedPaperGen_mix_advantage Dh encPt Z ℓ hℓ encT oa idOf lam
+      1 (healEpoch (some (t - 3))) 1 (qep + 1) q (t - 2) t t challAdvDF hq_ch hsh_ch
+    have hprng := compilePrngDFAtomic_shiftedPaperGen_mix_advantage Dh encPt Z ℓ hℓ encT oa idOf lam
+      1 (qep + 1) q (t - 2) t true challAdvDF hq_ch hsh_ch
+    have hcka_gen : ∀ o,
+        Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redCKAAuthDFShiftedPaperGen
+          (dhScheme Dh) (rootPRNG Z.F encPt) (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+          lam 1 (qep + 1) (t - 2) t t (challAdvDF o) =
+        DeliverForge.redCKAAuthDFShiftedPaper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) (t - 2) t (challAdvDF o) :=
+      fun o => Computational.Proofs.SessionCostedFig8.DFFsAtomicBSwapShifted.redCKAAuthDFShiftedPaperGen_one
+        (dhScheme Dh) (rootPRNG Z.F encPt) (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+        lam (qep + 1) (t - 2) t (challAdvDF o)
+    have hprng_gen : ∀ o,
+        DeliverForge.redPRNGAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 (qep + 1) (t - 2) t true (challAdvDF o) =
+        DeliverForge.redPRNGAuthDFShiftedPaper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) (t - 2) t (challAdvDF o) :=
+      fun o => DeliverForge.redPRNGAuthDFShiftedPaperGen_true
+        (dhScheme Dh) (rootPRNG Z.F encPt) (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps)
+        lam 1 (qep + 1) (t - 2) t (challAdvDF o)
+    simp_rw [hcka_gen] at hcka
+    simp_rw [hprng_gen] at hprng
+    have hfs := Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNERedsHop3B2.localAuthDFShiftedPaper_mix_le_casePaperAtomic_sum_min
+      ℓ Z Dh hD encPt encT hinj hdum oa ida idb lam hℓ q qep t hq32' ht challAdvDF hq_ch hsh_ch hg_ch
+    change _ ≤ CKA.advantage (dhScheme Dh) 1 (healEpoch (some (t - 3)))
+        (Signed.advAvg oa fun o => ((R o).B_cka (some (t - 3)) t).eval (fun _ => challAdvDF o) ()) +
+      PRFPRNG.advantage (rootPRNG Z.F encPt)
+        (Signed.advAvg oa fun o => ((R o).B_prng (some (t - 3)) t).eval (fun _ => challAdvDF o) ()) + _ + _
+    simp_rw [hcka_prog, hprng_prog]
+    rw [hcka, hprng, hRfs]
+    exact h12.trans ((add_le_add le_rfl hfs).trans (le_of_eq (add_assoc _ _ _).symm))
+  · refine Finset.sum_le_sum fun tL htL => ?_
+    rw [lintegral_finsetSum _ (fun _ _ => Measurable.of_discrete)]
+    refine Finset.sum_le_sum fun par _hpar => ?_
+    have hc : (dhScheme Dh).Correct := dhScheme_correct Dh hDh
+    have h9_mix :
+        (∫⁻ o, DeliverForge.forgeBucketAdvantagePaper
+            (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+            1 (qep + 1) DeliverForge.sameHdrScheme tL par (challAdvDF o) ∂𝒟[oa]) ≤
+          CKA.advantage (dhScheme Dh) 1 (healEpoch tL)
+            (Signed.advAvg oa fun o =>
+              DeliverForge.redCKAAuthDFPaperBucket (dhScheme Dh) (rootPRNG Z.F encPt)
+                (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) tL par (challAdvDF o)) +
+          𝒟[oa >>= fun o =>
+              CKA.branch (dhScheme Dh) 1 (healEpoch tL) true
+                (DeliverForge.redCKAAuthDFPaperBucket (dhScheme Dh) (rootPRNG Z.F encPt)
+                  (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) tL par (challAdvDF o))] {true} := by
+      have h9 :
+          (∫⁻ o, DeliverForge.forgeBucketAdvantagePaper
+              (lFig8 Dh encPt Z protoSignalCodec ℓ encT (idOf o) 25000 lam)
+              1 (qep + 1) DeliverForge.sameHdrScheme tL par (challAdvDF o) ∂𝒟[oa]) ≤
+            𝒟[CKA.branch (dhScheme Dh) 1 (healEpoch tL) false
+                (Signed.advAvg oa fun o =>
+                  DeliverForge.redCKAAuthDFPaperBucket (dhScheme Dh) (rootPRNG Z.F encPt)
+                    (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) tL par (challAdvDF o))] {true} := by
+        rw [Signed.ckaBranch_avg, evalDist_bind_of_discrete,
+          Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
+        exact lintegral_mono fun o =>
+          DeliverForge.lemma9_df_paper_bucket (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) hc Nat.one_pos tL par (challAdvDF o)
+      refine h9.trans ?_
+      set D_b := Signed.advAvg oa fun o =>
+        DeliverForge.redCKAAuthDFPaperBucket (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) tL par (challAdvDF o)
+      have hb := Measure.apply_true_le_add_boolDist
+        𝒟[CKA.branch (dhScheme Dh) 1 (healEpoch tL) false D_b]
+        𝒟[CKA.branch (dhScheme Dh) 1 (healEpoch tL) true D_b]
+      rw [Measure.boolDist_comm, ← CKA.advantage_eq_boolDist,
+        add_comm (𝒟[CKA.branch (dhScheme Dh) 1 (healEpoch tL) true D_b] {true})] at hb
+      simpa only [D_b, Signed.ckaBranch_avg] using hb
+    have hcka_u := Computational.Proofs.HeadlineV1.Stage2BucketCKASwap.compileCkaDFAtomic_paperBucket_mix_advantage
+      Dh encPt Z ℓ hℓ encT oa idOf lam (healEpoch tL) (qep + 1) q tL par challAdvDF hq_ch hsh_ch
+    have htH : healEpoch tL ≤ (qep + 1) + 1 :=
+      Computational.Proofs.HeadlineV1.Stage2BucketPRNGSwap.admissibleLastLeakGuesses_four_healEpoch_le htL
+    have hprng := cka_branch_true_redCKAAuthDFPaperBucket_mix_le_sum_prng_add_local
+      Z Dh hDh encPt encT oa idOf lam qep tL par htH challAdvDF
+    have hprng_sum :
+        (∑ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
+          PRFPRNG.advantage (rootPRNG Z.F encPt)
+            (Signed.advAvg oa fun o =>
+              DeliverForge.redPRNGAuthDFPaperBucketPacked (dhScheme Dh) (rootPRNG Z.F encPt)
+                (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 1 (qep + 1) tL par t (challAdvDF o))) ≤
+        ∑ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
+          PRFPRNG.advantage (rootPRNG Z.F encPt)
+            (Signed.advAvg oa fun o => ((R o).B_prng_u tL par t).eval (fun _ => challAdvDF o) ()) :=
+      Finset.sum_le_sum fun t _ht =>
+        Stage2BucketPRNGPackedBridge.compilePrngDFAtomic_paperBucketPacked_mix_le_advantage_nereds
+          Dh encPt Z ℓ hℓ encT oa idOf lam (qep + 1) q tL par t challAdvDF hq_ch hsh_ch
+    have hfs := Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNERedsHop3Bucket.localAuthDFPaperBucket_mix_main_add_forgedHdr_le_B_fs_u_sum_min
+      ℓ Z Dh hDh hD encPt encT hinj hdum oa ida idb lam hℓ q qep hq32' tL htL par challAdvDF hq_ch hsh_ch hg_ch
+    change _ ≤ CKA.advantage (dhScheme Dh) 1 (healEpoch tL)
+        (Signed.advAvg oa fun o => ((R o).B_cka_u tL par).eval (fun _ => challAdvDF o) ()) +
+      (∑ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
+        (PRFPRNG.advantage (rootPRNG Z.F encPt)
+            (Signed.advAvg oa fun o => ((R o).B_prng_u tL par t).eval (fun _ => challAdvDF o) ()) +
+          (∑ j ∈ Finset.range q,
+            CryptoVerification.E2E.fsAeadAuthMixtureCompBound Z protoSignalCodec ℓ oa qR
+              (fun o => (R o).fs)
+              (fun stage la o => ((R o).B_fs_u stage la j tL par t).eval (fun _ => challAdvDF o) ())))) +
+      4 * CryptoVerification.LibsignalSession.macForgeryTerm Z q
+    rw [hRfs]
+    refine h9_mix.trans ?_
+    rw [add_assoc]
+    refine add_le_add (le_of_eq hcka_u.symm) ?_
+    refine hprng.trans ?_
+    refine (add_le_add hprng_sum hfs).trans ?_
+    rw [← add_assoc, ← Finset.sum_add_distrib]
+    exact le_rfl
 
 end PaperEvalBridges
 end CryptoVerification.E2E

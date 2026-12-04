@@ -1,0 +1,91 @@
+{
+  "bug_id": "synthetic-zero-base-key-pqxdh",
+  "impl_subdir": "ZeroBaseKeyPqxdh",
+  "spec_ident": "zbkSpec",
+  "valid_thm": "zbkSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticZeroBaseKeyPqxdh.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "zbkRunK0",
+      "real_inp_expr": "zbkFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf zbkKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "zbkFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "zbkKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "zbkFastKgInpA",
+        "zbkKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "zbkRunK1",
+      "real_inp_expr": "zbkFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf zbkKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "zbkFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "zbkKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "zbkFastKgInpB",
+        "zbkKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "zbkRun0",
+      "real_inp_expr": "zbkFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf zbkFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "zbkFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "zbkFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "zbkFastInp0",
+        "zbkFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "zbkRun1",
+      "real_inp_expr": "zbkFastInp1",
+      "real_out_expr": ".exited 0 zbkFastOut1 (filesOf zbkFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "zbkFastInp1",
+      "default_fast_stdout": "zbkFastOut1",
+      "default_out_files": "zbkFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "zbkFastInp1",
+        "zbkFastOut1",
+        "zbkFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "zbkRun2",
+      "real_inp_expr": "zbkFastInp2",
+      "real_out_expr": ".exited 0 zbkFastOut2 (filesOf zbkFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "zbkFastInp2",
+      "default_fast_stdout": "zbkFastOut2",
+      "default_out_files": "zbkFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "zbkFastInp2",
+        "zbkFastOut2",
+        "zbkFiles2"
+      ],
+      "exit_code": 0
+    }
+  }
+}

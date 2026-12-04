@@ -117,7 +117,7 @@ theorem sigAuth1KeyStep_of_bundle_some (S : Setup) (K : Nat) (q : AuthQuery S)
 @[expose] def a1sSendCheckShallow2 (S : Setup) (K : Nat) (bu : PreKeyBundleInput)
     (st : SigAuth1KeySimState S) : OracleComp GdhSignSimSpec (a1sRS.denote ⊕ Unit) := do
   let fg' ← _root_.SignalPqxdh.Security.embedPrim (spec := sigAndDdhSpec)
-    (extractBundleForgeryPrim S st.targetParty st.targetPk
+    (extractBundleForgeryPrimB5 S st.targetParty st.targetPk
       st.fg.sim.base.principals st.fg.sim.base.spkBundles bu st.forgery)
   if fg'.isSome then pure (.inl (a1sRS2Val K (.noneResp, { st with forgery := fg' })))
   else pure (.inr ())
@@ -136,7 +136,7 @@ theorem a1sSendCheckC_eval2 (s : Var Γ₁ a1sStTy) (x : Var Γ₂ sendQTy)
     (a1sSendCheckC S K s x).eval env = a1sSendCheckShallow2 S K bu st := by
   unfold a1sSendCheckC a1sSendCheckShallow2
   simp only [letV, bindV, Comp.eval_letC, Comp.eval, KeyIndGapDh.liftBase_eval]
-  rw [extractC_eval S K _ st.fg.sim.base _ _ _ _ st.targetParty st.targetPk bu
+  rw [extractB5C_eval S K _ st.fg.sim.base _ _ _ _ st.targetParty st.targetPk bu
     ?_ ?_ ?_ ?_ hK hPrin]
   rw [hfg]
   refine bind_congr fun fg' => ?_

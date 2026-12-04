@@ -161,10 +161,14 @@ structure Auth1KeySigCoupling (S : Setup) (P : Primitives) (b : QueryBudget) (k 
   inv_empty : ∀ secb, Inv b.q_total (AuthFgCutoffState.empty S secb)
     (FgAuth1KeySimState.empty S secb)
   inv_prinLen : ∀ rem hst st, Inv rem hst st → st.sim.base.principals.length ≤ S.N_dh
+  inv_ecKeys : ∀ rem hst st, Inv rem hst st →
+    (∀ kv ∈ hst.base.principals, ∃ sk0, kv.2.ikAPk = P.x25519Base sk0) ∧
+    (∀ kv ∈ hst.base.spkBundles, ∃ sk0, kv.2.spkPk = P.x25519Base sk0) ∧
+    (∀ kv ∈ hst.base.advKeys, ∃ sk0, kv.2 = P.x25519Base sk0)
   inv_ext : ∀ rem hst st, Inv rem hst st → ∀ bundle,
-    extractBundleForgery P k (P.sigPkGen sk) st.sim.base.principals st.sim.base.spkBundles
+    extractBundleForgeryB5 P k (P.sigPkGen sk) st.sim.base.principals st.sim.base.spkBundles
         bundle none =
-      extractBundleForgery P k (P.sigPkGen sk) hst.base.principals hst.base.spkBundles bundle none
+      extractBundleForgeryB5 P k (P.sigPkGen sk) hst.base.principals hst.base.spkBundles bundle none
   inv_signed : ∀ rem hst st, Inv rem hst st →
     ∀ m ∈ bundleSignedMessages k st.sim.base.spkBundles, m ∈ bundleSignedMessages k hst.base.spkBundles
   step : ∀ (q : AuthQuery S) (rem : ℕ) (hst : AuthFgCutoffState S) (st : FgAuth1KeySimState S),
@@ -365,7 +369,7 @@ theorem sigAuth1Key_step_send (S : Setup) (P : Primitives) (hP : CryptoWellForme
     (hInv : C.Inv (rem + 1) hst st.fg)
     (hl : ∀ m ∈ l, m ∈ bundleSignedMessages k hst.base.spkBundles)
     (hq : sigAuth1KeyStep S b.q_total q st = sigAuth1KeySend S b.q_total q bundle st)
-    (hGoodN : extractBundleForgery P k (P.sigPkGen sk) hst.base.principals hst.base.spkBundles
+    (hGoodN : extractBundleForgeryB5 P k (P.sigPkGen sk) hst.base.principals hst.base.spkBundles
         bundle none = none →
       ∀ x ∈ support ((pqxdhAuthSigPreImpl1Key k (some sk) S P q).run hst.base),
         authSigGood1Key S P k sk x.2)
@@ -388,14 +392,14 @@ theorem sigAuth1Key_step_send (S : Setup) (P : Primitives) (hP : CryptoWellForme
   subst forg tp tpk
   unfold sigAuth1KeySend
   simp only [simulateQ_bind, StateT.run_bind, simulateQ_embedPrim_sigDdh_run,
-    simulateQ_extractBundleForgeryPrim S P k (P.sigPkGen sk) _ _ bundle none hPrin, hExt,
+    simulateQ_extractBundleForgeryPrimB5 S P k (P.sigPkGen sk) _ _ bundle none hPrin, hExt,
     map_pure, pure_bind]
-  cases hE : extractBundleForgery P k (P.sigPkGen sk) hst.base.principals hst.base.spkBundles
+  cases hE : extractBundleForgeryB5 P k (P.sigPkGen sk) hst.base.principals hst.base.spkBundles
       bundle none with
   | some ms =>
     rcases ms with ⟨mStar, sigStar⟩
     simp only [Option.isSome_some, ↓reduceIte, simulateQ_pure, StateT.run_pure, pure_bind]
-    have hValid := extractBundleForgery_valid_euf_cma P k (P.sigPkGen sk)
+    have hValid := extractBundleForgeryB5_valid_euf_cma P k (P.sigPkGen sk)
       hst.base.principals hst.base.spkBundles bundle hE
     calc 𝒟[(pqxdhAuthSigPreImpl1Key k (some sk) S P q).run hst.base >>= Kr] {true}
         ≤ 1 := MeasureTheory.prob_le_one
@@ -458,12 +462,14 @@ theorem sigAuth1Key_step_le (S : Setup) (P : Primitives) (hP : CryptoWellFormedP
   | sendOPK u i bundle m0 m1 =>
     exact sigAuth1Key_step_send S P hP b k sk C _ bundle rem hst st l hFg hParty hPk hG hWon hInv
       hl (by unfold sigAuth1KeyStep; simp [hFg])
-      (fun hE => authSigGood1Key_step_sendOPK S P k sk u i bundle m0 m1 hst.base hG hE)
+      (fun hE => authSigGood1Key_step_sendOPK_b5 S P hP k sk u i bundle m0 m1 hst.base hG
+        (C.inv_ecKeys _ _ _ hInv) hE)
       Kr K2 hSafe hWonC hAnti hCont hWinCont
   | sendNoOPK u i bundle m0 m1 =>
     exact sigAuth1Key_step_send S P hP b k sk C _ bundle rem hst st l hFg hParty hPk hG hWon hInv
       hl (by unfold sigAuth1KeyStep; simp [hFg])
-      (fun hE => authSigGood1Key_step_sendNoOPK S P k sk u i bundle m0 m1 hst.base hG hE)
+      (fun hE => authSigGood1Key_step_sendNoOPK_b5 S P hP k sk u i bundle m0 m1 hst.base hG
+        (C.inv_ecKeys _ _ _ hInv) hE)
       Kr K2 hSafe hWonC hAnti hCont hWinCont
   | _ =>
     exact sigAuth1Key_step_nonsend S P hP b k sk C _ (fun _ _ _ _ _ h => by cases h)

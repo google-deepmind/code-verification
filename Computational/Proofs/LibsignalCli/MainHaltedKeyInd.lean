@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.TagSync1KeyReal
@@ -43,7 +43,7 @@ open CryptoVerification.E2E (BHDRCtlQuery BHModelInst BHE2EDrvState BHE2ESmResp 
   allTestedSessionsFresh bhDecodePreKeyMsgE bhDrvKiQueryOk bhE2EDrvInstClean bhE2EDrvWon
   bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhE2EMirror bhExpectedPreKeyMsg bhFwdU
   bhHdrOfPreKeyMsg bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery bhKeySOf bhLiftP
-  bhNoOpkRespPromoted
+  bhNoOpkRespPromoted bhKiRefusedByInstMeta
   bhPackSmResp bhShallowImplOfHandle bhTargetGameSpec bhTargetQenc bhTargetRdec
   bhUnpackSmResp composedClean compositionLocalStart configRefuseEarlyBobCorr
   deliverRM injectRM keyIndReductionBudget liftStateT paramsIdsWithSpqr pqxdhKeyIndExpForHandshake
@@ -71,14 +71,16 @@ abbrev BHE2EDrvStateHalted (S : SignalPqxdh.Setup) (ℓ : ℕ) : Type :=
   match bhE2EGuard σ sid with
   | none => return (none, σH)
   | some (_, _, (u, j)) =>
-    let (kr1, st1) ← (ki (.testSession sid)).run σ.st
-    let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
-    let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-    let (idx?, σ') := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac
-    let tracks' := match idx?, kr1 with
-      | some _, .drKeyResp dk => σH.2 ++ [initTrack (bhKeySOf dk ac)]
-      | _, _ => σH.2
-    return (idx?, (σ', tracks'))
+    match ← (ki (.testSession sid)).run σ.st with
+    | (.drKeyResp dk, st1) =>
+      let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
+      let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+      let (idx?, σ') := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac
+      let tracks' := match idx? with
+        | some _ => σH.2 ++ [initTrack (bhKeySOf dk ac)]
+        | none => σH.2
+      return (idx?, (σ', tracks'))
+    | (_, st1) => return (none, ({ σ with st := st1 }, σH.2))
 
 def bhE2ELocalStartHalted {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
@@ -264,7 +266,7 @@ abbrev bhE2EStepLocalSmHalted {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)
@@ -297,7 +299,7 @@ def bhE2EDrvImplWithHalted {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)
@@ -515,7 +517,7 @@ end StepSmLemmas
   match q with
   | .inl (.inl kq) =>
     if bhDrvKiQueryOk P σH.1.toModelDriverBase kq &&
-        !(match kq with | .corruptIK u => bhNoOpkRespPromoted σH.1.instMeta u | _ => false) then do
+        !bhKiRefusedByInstMeta σH.1.instMeta kq then do
       let kr ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr kq)) :
         OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
       return (.inl (.inl kr), (bhE2EMirror σH.1 kq kr, σH.2))
@@ -527,11 +529,14 @@ end StepSmLemmas
     | some (u, j) => do
       let ts ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.testSession sid))) :
         OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
-      let sk ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
-        OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
-      let bv ← bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-      let fin := bhE2EFinishStartSpkTracked initTrack C K (some σH.1.b) σH sid ts sk bv
-      return (.inl (.inr fin.1), fin.2)
+      match ts with
+      | .drKeyResp dk =>
+        let sk ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
+          OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
+        let bv ← bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+        let fin := bhE2EFinishStartSpkTracked initTrack C K (some σH.1.b) σH sid (.drKeyResp dk) sk bv
+        return (.inl (.inr fin.1), fin.2)
+      | _ => return (.inl (.inr none), σH)
   | .inr (i, sq) => do
     let res ← bhLiftP (G := SignalPqxdh.keyIndSpec S)
       (bhE2EStepLocalSmTracked initTrack smImpl σH i sq)
@@ -663,9 +668,7 @@ private theorem stateT_run_liftM_with {M : Type → Type} [Monad M] {σ α : Typ
 private def bhKiNoOpkRefused {S : SignalPqxdh.Setup}
     (instMeta : List (ModelDriverInstanceMeta S))
     (kq : SignalPqxdh.KeyIndQuery S) : Bool :=
-  match kq with
-  | .corruptIK u => bhNoOpkRespPromoted instMeta u
-  | _ => false
+  bhKiRefusedByInstMeta instMeta kq
 
 section CouplingPrivate
 variable {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} (initTrack : SampledSessionKey → τ)
@@ -689,13 +692,8 @@ variable {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} (initTrack : SampledSes
   unfold bhE2EDrvImplWithTracked bhKiNoOpkRefused
   cases h : bhDrvKiQueryOk P σH.1.toModelDriverBase kq
   · simp only [h, Bool.not_false, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind]
-  · cases kq with
-    | corruptIK u =>
-      cases hRef : bhNoOpkRespPromoted σH.1.instMeta u <;>
-        simp only [h, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-          StateT.run_get, StateT.run_pure, stateT_run_liftM_with, StateT.run_set, bind_assoc, pure_bind]
-    | _ =>
-      simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+  · cases hRef : bhKiRefusedByInstMeta σH.1.instMeta kq <;>
+      simp only [h, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
         StateT.run_get, StateT.run_pure, stateT_run_liftM_with, StateT.run_set, bind_assoc, pure_bind]
 
 @[simp] private theorem bhE2EDrvImplWithTracked_run_startDR
@@ -727,15 +725,10 @@ private theorem bhKindHandleWithTracked_impl_run_ki
   dsimp [bhShallowImplOfHandle, bhKindHandleWithTracked, bhTargetQenc, bhTargetRdec, bhKiNoOpkRefused]
   cases bhDrvKiQueryOk P σH.1.toModelDriverBase kq
   · simp only [Bool.false_and, Bool.false_eq_true, Bool.not_false, ↓reduceIte, pure_bind]
-  · cases kq with
-    | corruptIK u =>
-      dsimp only
-      by_cases hRef : bhNoOpkRespPromoted σH.1.instMeta u = true
-      · simp only [hRef, Bool.not_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte, pure_bind]
-      · simp only [Bool.eq_false_iff.mpr hRef, Bool.not_true, Bool.not_false, Bool.true_and,
-          Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-    | _ => simp only [Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
-        bind_assoc, pure_bind]
+  · by_cases hRef : bhKiRefusedByInstMeta σH.1.instMeta kq = true
+    · simp only [hRef, Bool.not_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte, pure_bind]
+    · simp only [Bool.eq_false_iff.mpr hRef, Bool.not_true, Bool.not_false, Bool.true_and,
+        Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
 
 private theorem bhKindHandleWithTracked_impl_run_startDR
     (sid : SignalPqxdh.SessionId S) (σH : BHE2EDrvStateTracked τ S ℓ) :
@@ -746,14 +739,21 @@ private theorem bhKindHandleWithTracked_impl_run_startDR
       | some (u, j) =>
         (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.testSession sid))) :
           OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _) >>= fun kr1 =>
-        (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
-          OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _) >>= fun kr2 =>
-        bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256) >>= fun ac =>
-        pure (bhE2EFinishStartSpkTracked initTrack C K (some σH.1.b) σH sid kr1 kr2 ac) := by
+        match kr1 with
+        | .drKeyResp dk =>
+          (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
+            OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _) >>= fun kr2 =>
+          bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256) >>= fun ac =>
+          pure (bhE2EFinishStartSpkTracked initTrack C K (some σH.1.b) σH sid (.drKeyResp dk) kr2 ac)
+        | _ => pure (none, σH) := by
   dsimp [bhShallowImplOfHandle, bhKindHandleWithTracked, bhTargetQenc, bhTargetRdec]
   cases (bhE2EGuard σH.1 sid).map (fun x => x.2.2) with
   | none => simp only [pure_bind]
-  | some uj => rcases uj with ⟨u, j⟩; simp only [bind_assoc, pure_bind, Prod.mk.eta]
+  | some uj =>
+    rcases uj with ⟨u, j⟩
+    simp only [bind_assoc]
+    refine bind_congr fun kr1 => ?_
+    cases kr1 <;> simp only [bind_assoc, pure_bind, Prod.mk.eta]
 
 private theorem bhKindHandleWithTracked_impl_run_sm (i : ℕ)
     (sq : (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
@@ -828,21 +828,29 @@ private theorem simulateQ_bhKindRedWithTracked_impl_step
           map_eq_bind_pure_comp, Function.comp_def, pure_bind]
       | some val =>
         rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-        simp only [Option.map_some, bind_assoc, pure_bind,
+        simp only [Option.map_some, bind_assoc,
           simulateQ_bind, StateT.run_bind, simulateQ_keyIndFullImplWith_query_inr,
-          simulateQ_keyIndFullImplWith_bhLiftP_run, simulateQ_pure, StateT.run_pure,
           map_eq_bind_pure_comp, Function.comp_def]
-        refine bind_congr fun p1 => bind_congr fun p2 => bind_congr fun ac => congrArg pure ?_
-        unfold bhE2EFinishStartSpkTracked
-        dsimp only
-        have hFin := bhE2EFinishStartSpk_with_st C K (some σ.b)
-          { σ with st := p2.2 } (bhKindDummySt S) sid p1.1 p2.1 ac
-        have hSt2 := bhE2EFinishStartSpk_st_eq C K (some σ.b)
-          { σ with st := p2.2 } sid p1.1 p2.1 ac
-        dsimp only at hFin hSt2
-        rw [hFin, hSt2]
-        cases (bhE2EFinishStartSpk C K (some σ.b) { σ with st := p2.2 } sid p1.1 p2.1 ac).1 <;>
-          cases p1.1 <;> rfl
+        refine bind_congr fun p1 => ?_
+        cases p1 with
+        | mk kr1 st1 =>
+          cases kr1 with
+          | drKeyResp dk =>
+            simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
+              simulateQ_keyIndFullImplWith_query_inr, simulateQ_keyIndFullImplWith_bhLiftP_run,
+              simulateQ_pure, StateT.run_pure]
+            refine bind_congr fun p2 => bind_congr fun ac => congrArg pure ?_
+            unfold bhE2EFinishStartSpkTracked
+            dsimp only
+            have hFin := bhE2EFinishStartSpk_with_st C K (some σ.b)
+              { σ with st := p2.2 } (bhKindDummySt S) sid (.drKeyResp dk) p2.1 ac
+            have hSt2 := bhE2EFinishStartSpk_st_eq C K (some σ.b)
+              { σ with st := p2.2 } sid (.drKeyResp dk) p2.1 ac
+            dsimp only at hFin hSt2
+            rw [hFin, hSt2]
+            cases (bhE2EFinishStartSpk C K (some σ.b) { σ with st := p2.2 } sid (.drKeyResp dk) p2.1 ac).1 <;> rfl
+          | _ =>
+            simp only [simulateQ_pure, StateT.run_pure, pure_bind]
     · rw [bhE2EDrvImplWithTracked_run_startDR]
       unfold bhE2ELocalStartTracked
       dsimp only
@@ -851,12 +859,20 @@ private theorem simulateQ_bhKindRedWithTracked_impl_step
         simp only [map_eq_bind_pure_comp, Function.comp_def, pure_bind]
       | some val =>
         rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-        refine bind_congr fun p1 => bind_congr fun p2 => bind_congr fun ac => congrArg pure ?_
-        have hB := congrArg Prod.snd (bhE2EFinishStartSpk_b_eq C K (some σ.b)
-          { σ with st := p2.2 } σ.b rfl sid p1.1 p2.1 ac)
-        dsimp only at hB
-        exact Prod.ext rfl (Prod.ext hB rfl)
+        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
+        refine bind_congr fun p1 => ?_
+        cases p1 with
+        | mk kr1 st1 =>
+          cases kr1 with
+          | drKeyResp dk =>
+            simp only [bind_assoc, pure_bind]
+            refine bind_congr fun p2 => bind_congr fun ac => congrArg pure ?_
+            have hB := congrArg Prod.snd (bhE2EFinishStartSpk_b_eq C K (some σ.b)
+              { σ with st := p2.2 } σ.b rfl sid (.drKeyResp dk) p2.1 ac)
+            dsimp only at hB
+            exact Prod.ext rfl (Prod.ext hB rfl)
+          | _ =>
+            simp only [pure_bind]
   | .inr (.inr ⟨i, sq⟩) =>
     refine ⟨?_, ?_⟩
     · rw [bhKindHandleWithTracked_impl_run_sm, bhE2EDrvImplWithTracked_run_sm]

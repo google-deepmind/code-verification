@@ -9,279 +9,63 @@ limitations under the License.
 
 module
 
-public import Std.Data.HashMap
-public meta import Std.Data.HashMap -- shake: keep
-public meta import Arm64.Trusted.Object.Placed -- shake: keep
-public meta import ProofLib.Exec -- shake: keep
-public import GeneratedLean.LibsignalSessionPlacedObj -- shake: keep
-public meta import GeneratedLean.LibsignalSessionPlacedObj -- shake: keep
+public import Computational.Tests.Binary.ElfRunner
+public meta import Computational.Tests.Binary.ElfRunner -- shake: keep
 public import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst
 public meta import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst -- shake: keep
+public import LibsignalBinary.Proofs.ProtoCodecKat
 public meta import LibsignalBinary.Proofs.ProtoCodecKat -- shake: keep
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public meta import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession -- shake: keep
 
 /-!
-# Binary Known-Answer Tests for `SignalMessage::try_from`
+# Binary Known-Answer Tests for `SignalMessage::try_from` (`Program.pureMem`)
 
-Executes the compiled `<SignalMessage as TryFrom<&[u8]>>::try_from` in
-`CryptoVerification.libsignalSessionMultiLib` placed at `0x400000` and checks that its `sret` output
-matches `SignalMessage.tryFrom protoSignalCodec` across canonical messages, duplicate and unknown
-fields, nested groups, fast/slow-path and malformed varints, version/length errors, and `PublicKey`
-errors. Verifies multiset heap balance on every call (`allocs = deallocs + result-owned buffers`)
-and cross-checks the `DecodeError` and slow-varint hooks against `drop_glue::<DecodeError>` and the
-compiled `decode_varint_slow::<&mut &[u8]>`.
+Executes the compiled `<SignalMessage as TryFrom<&[u8]>>::try_from`, `DecodeError::from`,
+`DecodeError::push`, `drop_glue::<DecodeError>`, and `decode_varint_slow::<&mut &[u8]>` in the
+zero-stub static `libsignal-cli.elf` binary under hook-free `Program.pureMem`,
+checking that:
+1. `<SignalMessage as TryFrom<&[u8]>>::try_from`'s `sret` output matches
+   `SignalMessage.tryFrom protoSignalCodec` across all 61 canonical, duplicate/unknown-field,
+   nested-group, fast/slow varint, length/version, and `PublicKey` test vectors;
+2. Multiset heap balance holds on every call (`allocs = deallocs + result-owned buffers`) against
+   the real compiled `mallocng` allocator;
+3. Compaction does not change architectural state (`fastRun compactEvery = fastRun 0 = execUntilPCPureMem`);
+4. Compiled `DecodeError::from`, `DecodeError::push`, and `drop_glue::<DecodeError>` match the
+   72-byte `Box<Inner>` layout and free every owned block cleanly; and
+5. Compiled `decode_varint_slow::<&mut &[u8]>` matches `LibsignalTripleRatchet.varintSlow` across
+   all 35 boundary inputs.
 -/
+
+set_option autoImplicit false
 
 @[expose] public section
 
 namespace CryptoVerification.ProtoCodecKat
 
-open Arm64 ProofLib CryptoGames CryptoGames.LibsignalSession
+open Arm64 CryptoGames CryptoGames.LibsignalSession CryptoVerification.ElfRunner
 
-def testBase : BitVec 64 := 0x400000#64
-def dataBase : BitVec 64 := testBase + BitVec.ofNat 64 (2 * 1024 * 1024)
-def logFilterSym : String := "_RNvCs4Dv7yoBiUx4_3log20MAX_LOG_LEVEL_FILTER"
-def ed25519TableSym : String :=
-  "_RNvNtNtNtNtCs2wR8L9wiBdT_16curve25519_dalek7backend6serial3u649constants23ED25519_BASEPOINT_TABLE"
+def tryFromSym : String :=
+  "_RNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
 
-/-- Maps mangled Rust v0 extern symbols in `libsignalSessionMultiLib` to the demangled names used
-by the specification hook tables and `Rust.withPanics`. -/
-def demangleExtern (sym : String) : String :=
-  match sym with
-  | "_RINvCsdqpLrhraQXi_6subtle9black_boxhECs2wR8L9wiBdT_16curve25519_dalek" =>
-    "subtle::black_box::<u8>"
-  | "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedjjEB4_" =>
-    "core::panicking::assert_failed::<usize, usize>"
-  | "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_" =>
-    "core::panicking::assert_failed::<u64, u64>"
-  | "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" => "__rustc::__rust_alloc"
-  | "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" => "__rustc::__rust_dealloc"
-  | "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc" => "__rustc::__rust_realloc"
-  | "_RNvCs1njKG4L9aB3_7___rustc19___rust_alloc_zeroed" => "__rustc::__rust_alloc_zeroed"
-  | "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" =>
-    "__rustc::__rust_no_alloc_shim_is_unstable_v2"
-  | "_RNvMs6_NtCscSWoUTnaXmu_12x25519_dalek6x25519NtB5_12StaticSecret14diffie_hellman" =>
-    "<x25519_dalek::x25519::StaticSecret>::diffie_hellman"
-  | "_RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error" => "alloc::alloc::handle_alloc_error"
-  | "_RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error" => "alloc::raw_vec::handle_error"
-  | "_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_decrypt" =>
-    "signal_crypto::aes_cbc::aes_256_cbc_decrypt"
-  | "_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_encrypt" =>
-    "signal_crypto::aes_cbc::aes_256_cbc_encrypt"
-  | "_RNvNtCsbvWyylYiyxg_4sha26sha25611compress256" => "sha2::sha256::compress256"
-  | "_RNvNtCskxtBwYRO61I_4core3fmt5write" => "core::fmt::write"
-  | "_RNvNtCskxtBwYRO61I_4core6option13expect_failed" => "core::option::expect_failed"
-  | "_RNvNtCskxtBwYRO61I_4core6option13unwrap_failed" => "core::option::unwrap_failed"
-  | "_RNvNtCskxtBwYRO61I_4core6result13unwrap_failed" => "core::result::unwrap_failed"
-  | "_RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check" => "core::panicking::panic_bounds_check"
-  | "_RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner" => "core::panicking::assert_failed_inner"
-  | "_RNvNtCskxtBwYRO61I_4core9panicking5panic" => "core::panicking::panic"
-  | "_RNvNtCskxtBwYRO61I_4core9panicking9panic_fmt" => "core::panicking::panic_fmt"
-  | "_RNvNtNtCsfr5T3GFabw_3std4sync9lazy_lock14panic_poisoned" => "std::sync::lazy_lock::panic_poisoned"
-  | "_RNvNtNtCskxtBwYRO61I_4core5slice5index16slice_index_fail" => "core::slice::index::slice_index_fail"
-  | "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_add_overflow" =>
-    "core::panicking::panic_const::panic_const_add_overflow"
-  | "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_mul_overflow" =>
-    "core::panicking::panic_const::panic_const_mul_overflow"
-  | "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_shl_overflow" =>
-    "core::panicking::panic_const::panic_const_shl_overflow"
-  | "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow" =>
-    "core::panicking::panic_const::panic_const_sub_overflow"
-  | "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed" =>
-    "core::panicking::panic_const::panic_const_async_fn_resumed"
-  | "_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed" =>
-    "<alloc::vec::Vec<_, _>>::remove::assert_failed"
-  | "_RNvNvNtCs69KKACWg7bl_5alloc3fmt6format12format_inner" => "alloc::fmt::format::format_inner"
-  | "_RNvXs0_NtCs4Dv7yoBiUx4_3log13___private_apiNtB5_12GlobalLoggerNtB7_3Log3log" =>
-    "<log::__private_api::GlobalLogger as log::Log>::log"
-  | "_RNvXs8_NtCscSWoUTnaXmu_12x25519_dalek6x25519NtB5_9PublicKeyINtNtCskxtBwYRO61I_4core7convert4FromRNtB5_12StaticSecretE4from" =>
-    "<x25519_dalek::x25519::PublicKey as core::convert::From<&x25519_dalek::x25519::StaticSecret>>::from"
-  | "_RNvXsa_NtCscSWoUTnaXmu_12x25519_dalek6x25519NtB5_12StaticSecretNtNtNtCskxtBwYRO61I_4core3ops4drop4Drop4drop" =>
-    "<x25519_dalek::x25519::StaticSecret as core::ops::drop::Drop>::drop"
-  | "_RNvXse_NtCscSWoUTnaXmu_12x25519_dalek6x25519NtB5_12SharedSecretNtNtNtCskxtBwYRO61I_4core3ops4drop4Drop4drop" =>
-    "<x25519_dalek::x25519::SharedSecret as core::ops::drop::Drop>::drop"
-  | _ => sym
+def dropDecodeErrorSym : String :=
+  "_RINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCslxaXlBbp2xk_5prost5error11DecodeErrorECsaH01afIOROt_18libsignal_protocol"
 
-def checkCodeRelocRange (kind : Obj.RelocKind) (place target : BitVec 64) : Bool :=
-  let sInRange (lo hi : Int) (d : BitVec 64) : Bool :=
-    decide (lo ≤ d.toInt) && decide (d.toInt < hi)
-  match kind with
-  | .call26 | .jump26 =>
-    decide ((target - place).toNat % 4 = 0) && sInRange (-134217728) 134217728 (target - place)
-  | .adrpHi21 => sInRange (-4294967296) 4294967296 (Obj.pageOf target - Obj.pageOf place)
-  | .adrpHi21Nc | .addLo12 | .ldst8Lo12 => true
-  | .ldst16Lo12 => (target &&& 1#64) == 0#64
-  | .ldst32Lo12 => (target &&& 3#64) == 0#64
-  | .ldst64Lo12 => (target &&& 7#64) == 0#64
-  | .ldst128Lo12 => (target &&& 15#64) == 0#64
-  | _ => false
+def decodeErrorFromSym : String :=
+  "_RNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from"
 
-/-- Synthetic concrete placement of an `Obj.MultiPlacedLib` at `testBase` (`r-x` blocks + extern
-stubs) and `dataBase` (`r--` / `rw-` data objects). -/
-structure PlacedImg where
-  base : BitVec 64
-  code : Array (BitVec 8)
-  dataAddr : BitVec 64
-  data : Array (BitVec 8)
-  dataPerm : Array (Option Perm)
-  symbols : List (String × Nat)
-  stubs : List (String × Nat)
-  mpl : Obj.MultiPlacement
-  logFilterAddr : BitVec 64
-  symtab : String → String → Option (BitVec 64)
+def decodeErrorPushSym : String :=
+  "_RNvMNtCslxaXlBbp2xk_5prost5errorNtB2_11DecodeError4push"
 
-def loadPlaced (lib : Obj.MultiPlacedLib := CryptoVerification.libsignalSessionMultiLib) :
-    IO PlacedImg := do
-  let blks := lib.blocks.toArray
-  let mut curAddr : Nat := testBase.toNat
-  let mut baseArr : Array (BitVec 64) := Array.mkEmpty blks.size
-  let mut symMap : Std.HashMap String (BitVec 64) := {}
-  let mut symbols : List (String × Nat) := []
-  let mut rawExts : List String := []
-  let mut seenExt : Std.HashMap String Unit := {}
-  for i in [0:blks.size] do
-    let blk := blks[i]!
-    let a := Nat.max 4 blk.align
-    let addr := (curAddr + a - 1) / a * a
-    let off := addr - testBase.toNat
-    let bAddr := BitVec.ofNat 64 addr
-    baseArr := baseArr.push bAddr
-    for (sname, soff) in blk.symbols do
-      if symMap.contains sname then
-        throw (IO.userError s!"duplicate block symbol: {sname}")
-      symMap := symMap.insert sname (bAddr + BitVec.ofNat 64 soff)
-      symbols := (sname, off + soff) :: symbols
-    for ext in blk.externs do
-      if !seenExt.contains ext then
-        seenExt := seenExt.insert ext ()
-        rawExts := ext :: rawExts
-    curAddr := addr + blk.code.length
-  symbols := symbols.reverse
-  rawExts := rawExts.reverse
-  let stubStartOff := ((curAddr - testBase.toNat) + 3) / 4 * 4
-  let mut rhoMap : Std.HashMap String (BitVec 64) := {}
-  let mut stubs : List (String × Nat) := []
-  let mut extIdx : Nat := 0
-  for rawExt in rawExts do
-    let off := stubStartOff + 4 * extIdx
-    let sAddr := testBase + BitVec.ofNat 64 off
-    let dem := demangleExtern rawExt
-    rhoMap := rhoMap.insert rawExt sAddr
-    symMap := (symMap.insert rawExt sAddr).insert dem sAddr
-    stubs := (dem, off) :: stubs
-    extIdx := extIdx + 1
-  stubs := stubs.reverse
-  let totalCodeBytes := stubStartOff + 4 * rawExts.length
-  if testBase.toNat + totalCodeBytes > dataBase.toNat then
-    throw (IO.userError "placed code overlaps dataBase")
-  let dataItems := lib.data.toArray
-  let mut dataAddrs : Array Nat := Array.mkEmpty dataItems.size
-  let mut dataCur : Nat := dataBase.toNat
-  for i in [0:dataItems.size] do
-    let d := dataItems[i]!
-    let a := Nat.max 1 d.align
-    let addr := (dataCur + a - 1) / a * a
-    dataAddrs := dataAddrs.push addr
-    let bvAddr := BitVec.ofNat 64 addr
-    rhoMap := rhoMap.insert d.sym bvAddr
-    symMap := symMap.insert d.sym bvAddr
-    dataCur := addr + d.bytes.length + d.zeroTail
-  let logFilterAddr : BitVec 64 := BitVec.ofNat 64 (((dataCur + 4095) / 4096 + 1) * 4096)
-  let ed25519TableAddr : BitVec 64 := logFilterAddr + 0x1000#64
-  rhoMap := (rhoMap.insert logFilterSym logFilterAddr).insert ed25519TableSym ed25519TableAddr
-  symMap := ((symMap.insert logFilterSym logFilterAddr).insert
-    "log::MAX_LOG_LEVEL_FILTER" logFilterAddr).insert ed25519TableSym ed25519TableAddr
-  let mut codeArr : Array (BitVec 8) := Array.replicate totalCodeBytes 0#8
-  for i in [0:blks.size] do
-    let blk := blks[i]!
-    let bAddr := baseArr[i]!
-    let bOff := (bAddr - testBase).toNat
-    let raw := blk.code.toArray
-    let nw := raw.size / 4
-    let mut words : Array (BitVec 32) := Array.mkEmpty nw
-    for j in [0:nw] do
-      words := words.push (raw[4 * j + 3]! ++ raw[4 * j + 2]! ++ raw[4 * j + 1]! ++ raw[4 * j]!)
-    for r in blk.relocs do
-      let place := bAddr + BitVec.ofNat 64 r.off
-      let some symAddr := symMap[r.sym]?
-        | throw (IO.userError s!"unresolved code reloc symbol: {r.sym}")
-      let target := Obj.addSignedAddr symAddr r.addend
-      unless r.off % 4 == 0 && r.off + 4 ≤ raw.size && checkCodeRelocRange r.kind place target do
-        throw (IO.userError s!"code reloc out of range in block {i}: {r.sym}")
-      let wIdx := r.off / 4
-      words := words.set! wIdx (Obj.patchRelocWord r.kind words[wIdx]! place target)
-    for j in [0:nw] do
-      let w := words[j]!
-      let o := bOff + 4 * j
-      codeArr := (((codeArr.set! o (w.extractLsb' 0 8)).set! (o + 1) (w.extractLsb' 8 8)).set!
-        (o + 2) (w.extractLsb' 16 8)).set! (o + 3) (w.extractLsb' 24 8)
-  let totalDataBytes := dataCur - dataBase.toNat
-  let mut dataArr : Array (BitVec 8) := Array.replicate totalDataBytes 0#8
-  let mut dataPerm : Array (Option Perm) := Array.replicate totalDataBytes none
-  for i in [0:dataItems.size] do
-    let d := dataItems[i]!
-    let addr := dataAddrs[i]!
-    let dOff := addr - dataBase.toNat
-    let raw := d.bytes.toArray
-    let sz := raw.size + d.zeroTail
-    let p : Option Perm := some (if d.readOnly then .ro else .rw)
-    for k in [0:raw.size] do
-      dataArr := dataArr.set! (dOff + k) raw[k]!
-    for k in [0:sz] do
-      dataPerm := dataPerm.set! (dOff + k) p
-    for r in d.relocs do
-      let some symAddr := symMap[r.sym]?
-        | throw (IO.userError s!"unresolved data reloc symbol: {r.sym}")
-      let t := Obj.addSignedAddr symAddr r.addend
-      match r.kind with
-      | .abs64 =>
-        unless r.off + 8 ≤ raw.size do throw (IO.userError s!"data reloc OOB in {d.sym}")
-        for k in [0:8] do
-          dataArr := dataArr.set! (dOff + r.off + k) (t.extractLsb' (8 * k) 8)
-      | .abs32 =>
-        unless r.off + 4 ≤ raw.size do throw (IO.userError s!"data reloc OOB in {d.sym}")
-        for k in [0:4] do
-          dataArr := dataArr.set! (dOff + r.off + k) (t.extractLsb' (8 * k) 8)
-      | .prel32 =>
-        unless r.off + 4 ≤ raw.size do throw (IO.userError s!"data reloc OOB in {d.sym}")
-        let rel := t - BitVec.ofNat 64 (addr + r.off)
-        for k in [0:4] do
-          dataArr := dataArr.set! (dOff + r.off + k) (rel.extractLsb' (8 * k) 8)
-      | _ => throw (IO.userError s!"unsupported data reloc in {d.sym}")
-  let mpl : Obj.MultiPlacement :=
-    { base := fun i => baseArr[i]?.getD 0#64
-      ρ := fun s => rhoMap.getD s 0#64 }
-  return {
-    base := testBase
-    code := codeArr
-    dataAddr := dataBase
-    data := dataArr
-    dataPerm
-    symbols
-    stubs
-    mpl
-    logFilterAddr
-    symtab := fun _ name => symMap[name]?
-  }
+def decodeVarintSlowSym : String :=
+  "_RINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr"
 
-def PlacedImg.toProgram (img : PlacedImg)
-    (externs : String → Option (State → State) := fun _ => none)
-    (overrides : String → Option (State → State) := fun _ => none) : Program :=
-  { base := img.base
-    code := img.code.toList
-    symbols := img.symbols
-    stubs := img.stubs
-    externs
-    overrides
-    svc := Syscall.standard }
+def logFilterSym : String :=
+  "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER"
 
-def progress (msg : String) : IO Unit := do
-  let h ← IO.FS.Handle.mk "/tmp/pckat.progress" .append
-  h.putStrLn msg
-  h.flush
+def le (n : ℕ) (v : ℕ) : List (BitVec 8) :=
+  (List.range n).map fun i => BitVec.ofNat 8 (v / 256 ^ i)
 
-def le (n : ℕ) (v : ℕ) : List (BitVec 8) := (List.range n).map fun i => BitVec.ofNat 8 (v / 256 ^ i)
 def le64 (v : BitVec 64) : List (BitVec 8) := le 8 v.toNat
 
 def hexStr (l : List (BitVec 8)) : String :=
@@ -289,212 +73,12 @@ def hexStr (l : List (BitVec 8)) : String :=
     let d (n : ℕ) : Char := "0123456789abcdef".toList[n]!
     String.ofList [d (b.toNat / 16), d (b.toNat % 16)])
 
-/-- Bump-allocator pool base, capacity, and cursor address. -/
-def heapBase : BitVec 64 := 0x50000000#64
-def heapCap : ℕ := 0x100000
-def heapCur : BitVec 64 := 0x4fff0000#64
-
-def heapEv (tag : String) (p : BitVec 64) (n a : ℕ) : TraceEvent :=
-  .userDefined tag (le64 p ++ le 8 n ++ le 8 a)
-
-def bump (s : State) (n a : ℕ) : State × BitVec 64 :=
-  let cur := (s.mem.read64 heapCur).toNat
-  let off := (cur + a - 1) / a * a
-  if off + n ≤ heapCap then
-    let p := heapBase + BitVec.ofNat 64 off
-    ({ s.setMem (s.mem.write64 heapCur (BitVec.ofNat 64 (off + n))) with
-        trace := s.trace ++ [heapEv "alloc" p n a] }, p)
-  else (s, 0#64)
-
-def allocHook (s : State) : State :=
-  let (s', p) := bump s (s.readReg64 .x0).toNat (s.readReg64 .x1).toNat
-  retHook (fun _ => s'.writeReg64 .x0 p) s
-
-def deallocHook (s : State) : State :=
-  retHook (fun s => { s with trace := s.trace ++
-    [heapEv "dealloc" (s.readReg64 .x0) (s.readReg64 .x1).toNat (s.readReg64 .x2).toNat] }) s
-
-def reallocHook (s : State) : State :=
-  let p := s.readReg64 .x0
-  let old := (s.readReg64 .x1).toNat
-  let a := (s.readReg64 .x2).toNat
-  let new := (s.readReg64 .x3).toNat
-  let (s1, q) := bump s new a
-  if q = 0 then retHook (fun _ => s.writeReg64 .x0 0) s else
-  let s2 := s1.setMem (s1.mem.writeBytes q (s1.mem.readBytes p (min old new)))
-  retHook (fun _ => { s2 with trace := s2.trace ++ [heapEv "dealloc" p old a] }.writeReg64 .x0 q) s
-
-def mark (s : State) (tag : String) (pl : List (BitVec 8) := []) : State :=
-  { s with trace := s.trace ++ [.userDefined tag pl] }
-
-/-- Allocates a 72-byte `DecodeError` `Box<Inner>` with empty stack `Vec` (`{0, 8, 0}`) and 48-byte
-`kind` at `+24`. -/
-def newDecodeError (s : State) (kind : List (BitVec 8)) : State × BitVec 64 :=
-  let (s1, p) := bump s 72 8
-  let m := ((((s1.mem.write64 p 0).write64 (p + 8) 8).write64 (p + 16) 0)).writeBytes (p + 24) kind
-  (s1.setMem m, p)
-
-def decodeErrorFromHook (s : State) : State :=
-  let kind := s.mem.readBytes (s.readReg64 .x0) 48
-  let s := mark s "decode_error" (kind.take 8)
-  let (s1, e) := newDecodeError s kind
-  retHook (fun _ => s1.writeReg64 .x0 e) s
-
-/-- Wraps `LibsignalTripleRatchet.decodeVarintSlowHook` with a `varint_slow` coverage trace event. -/
-def decodeVarintSlowHook (s : State) : State :=
-  let slot := s.mem.read64 (s.readReg64 .x0)
-  let bytes := s.mem.readBytes (s.mem.read64 slot) (min 10 (s.mem.read64 (slot + 8)).toNat)
-  LibsignalTripleRatchet.decodeVarintSlowHook decodeErrorFromHook (mark s "varint_slow" bytes)
-
-/-- Hook for `<DecodeError>::push`: appends a 32-byte `(message, field)` pair, doubling stack
-capacity from `4` as in `RawVec`. -/
-def decodeErrorPushHook (s : State) : State :=
-  let inner := s.mem.read64 (s.readReg64 .x0)
-  let cap := (s.mem.read64 inner).toNat
-  let ptr := s.mem.read64 (inner + 8)
-  let len := (s.mem.read64 (inner + 16)).toNat
-  let field := s.mem.readBytes (s.readReg64 .x3) (s.readReg64 .x4).toNat
-  let msg := s.mem.readBytes (s.readReg64 .x1) (s.readReg64 .x2).toNat
-  let s := mark s "push" (msg ++ [0x2e] ++ field)
-  let entry := le64 (s.readReg64 .x1) ++ le64 (s.readReg64 .x2) ++ le64 (s.readReg64 .x3) ++
-    le64 (s.readReg64 .x4)
-  let (s1, cap', ptr') :=
-    if len < cap then (s, cap, ptr) else
-      let nc := max 4 (2 * cap)
-      let (s1, q) := bump s (nc * 32) 8
-      let s1 := s1.setMem (s1.mem.writeBytes q (s1.mem.readBytes ptr (len * 32)))
-      let s1 := if cap = 0 then s1 else
-        { s1 with trace := s1.trace ++ [heapEv "dealloc" ptr (cap * 32) 8] }
-      (s1, nc, q)
-  let m := (((s1.mem.writeBytes (ptr' + BitVec.ofNat 64 (len * 32)) entry).write64 inner
-    (BitVec.ofNat 64 cap')).write64 (inner + 8) ptr').write64 (inner + 16)
-    (BitVec.ofNat 64 (len + 1))
-  retHook (fun _ => s1.setMem m) s
-
-def externs : String → Option (State → State) := fun sym =>
-  if sym == "memcpy" then some hookMemcpy
-  else if sym == "memmove" then some hookMemmove
-  else if sym == "memset" then some hookMemset
-  else if sym == "__rustc::__rust_alloc" then some allocHook
-  else if sym == "__rustc::__rust_dealloc" then some deallocHook
-  else if sym == "__rustc::__rust_realloc" then some reallocHook
-  else if sym == "__rustc::__rust_no_alloc_shim_is_unstable_v2" then some hookNoop
-  else if sym == "prost::encoding::varint::decode_varint_slow::<&mut &[u8]>" then
-    some decodeVarintSlowHook
-  else if sym == "<prost::error::DecodeError as core::convert::From<prost::error::DecodeErrorKind>>::from" then
-    some decodeErrorFromHook
-  else if sym == "<prost::error::DecodeError>::push" then some decodeErrorPushHook
-  else if sym == "bytes::panic_advance" then some Rust.panicked
-  else none
-
-def prog (img : PlacedImg) (ovr : String → Option (State → State) := externs) : Program :=
-  img.toProgram (Rust.withPanics externs) ovr
-
-/-- Initial placed memory: `r-x` relocated code and stubs, `r--` / `rw-` placed data objects, and
-zeroed `rw` elsewhere (`log::MAX_LOG_LEVEL_FILTER = 0`). -/
-def imgMem (img : PlacedImg) : Memory :=
-  let code := img.code
-  let data := img.data
-  let dPerm := img.dataPerm
-  Memory.ofFn
-    (fun a =>
-      let i := (a - img.base).toNat
-      let j := (a - img.dataAddr).toNat
-      if i < code.size then code[i]! else if j < data.size then data[j]! else 0)
-    (fun a =>
-      let i := (a - img.base).toNat
-      let j := (a - img.dataAddr).toNat
-      if i < code.size then some .rx
-      else if j < dPerm.size then dPerm[j]!
-      else some .rw)
-
-def retAddr : BitVec 64 := 0x00dead00#64
-def stackTop : BitVec 64 := 0x70000000#64
-
-def callState (img : PlacedImg) (entry : BitVec 64) (m : Memory) (regs : List (Reg × BitVec 64)) :
-    State :=
-  let s : State := { sp := stackTop, pc := entry, mem := m, symtab := img.symtab }
-  (regs.foldl (fun s (r, v) => s.writeReg64 r v) s).writeReg64 .lr retAddr
-
-def returned (sf : State) : Bool := sf.pc == retAddr && sf.status == .Running
-
-/-- Instruction words and hooks of `prog img ovr`, indexed by 32-bit word offset. -/
-structure Runner where
-  prog : Program
-  words : Array (BitVec 32)
-  hooks : Array (Option (State → State))
-
-def Runner.ofPlaced (img : PlacedImg)
-    (ovr : String → Option (State → State) := externs) : Runner :=
-  let P := ProtoCodecKat.prog img ovr
-  let code := img.code
-  let nw := code.size / 4
-  let words := Id.run do
-    let mut w : Array (BitVec 32) := Array.mkEmpty nw
-    for i in [0:nw] do
-      w := w.push (code[4 * i + 3]! ++ code[4 * i + 2]! ++ code[4 * i + 1]! ++ code[4 * i]!)
-    return w
-  let hooks := Id.run do
-    let mut h : Array (Option (State → State)) := Array.replicate nw none
-    for (_, o) in img.stubs ++ img.symbols do
-      if o % 4 = 0 ∧ o / 4 < nw then h := h.set! (o / 4) (P.hookAtOff? o)
-    return h
-  { prog := P, words, hooks }
-
-/-- Array-indexed fast path for `stepState R.prog s` over immutable `r-x` code. -/
-def Runner.step (R : Runner) (s : State) : State :=
-  let off := (s.pc - R.prog.base).toNat
-  let inCode := off < 4 * R.words.size
-  match (if inCode ∧ off % 4 = 0 then R.hooks[off / 4]! else none) with
-  | some f => f s
-  | none =>
-    if inCode then
-      if off % 4 ≠ 0 then { s with status := .Halted } else
-      match Arm64.decode R.words[off / 4]! with
-      | some inst => execInst inst s
-      | none => { s with status := .Halted }
-    else
-      match R.prog.fetchMem s.mem s.pc with
-      | some inst => execInst inst s
-      | none => { s with status := .Halted }
-
-def snap (m : Memory) (a : BitVec 64) (n : ℕ) : Array (BitVec 8) := Id.run do
-  let mut r : Array (BitVec 8) := Array.mkEmpty n
-  for i in [0:n] do
-    r := r.push (m.read8 (a + BitVec.ofNat 64 i))
-  return r
-
-/-- Rebuilds `m` as a depth-1 overlay of `regions` onto `base` to avoid quadratic closure chains. -/
-def compact (base m : Memory) (regions : List (BitVec 64 × ℕ)) : Memory :=
-  let snaps := regions.map fun (a, n) => (a, snap m a n)
-  Memory.ofFn
-    (fun x =>
-      match snaps.find? (fun (a, arr) => (x - a).toNat < arr.size) with
-      | some (a, arr) => arr[(x - a).toNat]!
-      | none => base.read8 x)
-    base.perm
-
 def inputA : BitVec 64 := 0x13000000#64
-def sretA : BitVec 64 := 0x13100000#64
-
-def regions (n : ℕ) (s : State) : List (BitVec 64 × ℕ) :=
-  let sp := s.sp - 64
-  [(sp, (stackTop - sp).toNat + 64), (heapCur, 8),
-   (heapBase, (s.mem.read64 heapCur).toNat), (inputA, n), (sretA, 128)]
-
-/-- Executes `R.step` up to `fuel` steps until `retAddr` or non-`Running` status, compacting memory
-every `every` steps (`0` disables compaction). -/
-def fastRun (R : Runner) (base : Memory) (n : ℕ) (every : ℕ) (fuel : ℕ) (s : State) :
-    State × ℕ := Id.run do
-  let mut s := s
-  let mut k := 0
-  for _ in [0:fuel] do
-    if s.pc == retAddr || s.status != .Running then break
-    s := R.step s
-    k := k + 1
-    if every ≠ 0 ∧ k % every = 0 then
-      s := { s with mem := compact base s.mem (regions n s) }
-  return (s, k)
+def sretA  : BitVec 64 := 0x13002000#64
+def kindA  : BitVec 64 := 0x13003000#64
+def slotA  : BitVec 64 := 0x13003100#64
+def sliceA : BitVec 64 := 0x13003200#64
+def strA   : BitVec 64 := 0x13003300#64
 
 structure Msg where
   version : BitVec 8
@@ -515,7 +99,7 @@ def Msg.ofModel (m : SignalMessage) : Msg :=
 inductive Out where
   | ok (m : Msg)
   | err (e : SignalProtocolError)
-  | panicked
+  | aborted
   | bad (why : String)
   deriving DecidableEq, Repr
 
@@ -524,11 +108,8 @@ def Out.show : Out → String
       s!"key={hexStr (m.key.take 4)}.. ct={m.ciphertext.length}B pq={m.pqRatchet.length}B " ++
       s!"addr={(m.addresses.map List.length)} ser={m.serialized.length}B"
   | .err e => s!"error {repr e}"
-  | .panicked => "panicked"
+  | .aborted => "aborted (SIGABRT)"
   | .bad w => s!"bad: {w}"
-
-/-- Heap buffer descriptor `(ptr, size, align)`. -/
-abbrev Buf := BitVec 64 × ℕ × ℕ
 
 /-- Decodes the 120-byte `Result<SignalMessage, SignalProtocolError>` `sret` at `r` and collects
 its owned heap buffers. -/
@@ -572,21 +153,9 @@ def decResult (m : Memory) (r : BitVec 64) : Out × List Buf :=
       (if adPtr = 0 ∨ adLen = 0 then [] else [(adPtr, adLen, 1)])
     (.ok msg, bufs)
 
-def decEv (tag : String) : TraceEvent → Option Buf
-  | .userDefined t pl =>
-    if t = tag then
-      let w (i : ℕ) : ℕ := (pl.drop (8 * i)).take 8 |>.foldr (fun b acc => b.toNat + 256 * acc) 0
-      some (BitVec.ofNat 64 (w 0), w 1, w 2)
-    else none
-  | _ => none
-
-def sameBufs (a b : List Buf) : Bool :=
-  a.length == b.length && a.all fun x => a.count x == b.count x
-
 /-- Multiset heap balance: `allocs = deallocs + resBufs`. -/
-def heapOk (sf : State) (resBufs : List Buf) : Bool :=
-  sameBufs (sf.trace.filterMap (decEv "alloc"))
-    (resBufs ++ sf.trace.filterMap (decEv "dealloc"))
+def heapOk (log : RunLog Unit) (resBufs : List Buf) : Bool :=
+  sameBufs log.allocs (resBufs ++ log.deallocs)
 
 def model (bytes : List (BitVec 8)) : Out :=
   match SignalMessage.tryFrom LibsignalProtoCodec.protoSignalCodec bytes with
@@ -618,6 +187,7 @@ def fb (t : ℕ) (b : List ℕ) : List ℕ := key t 2 ++ vi b.length ++ b
 def f64 (t : ℕ) : List ℕ := key t 1 ++ [1, 2, 3, 4, 5, 6, 7, 8]
 def f32 (t : ℕ) : List ℕ := key t 5 ++ [9, 10, 11, 12]
 def grp (t : ℕ) (body : List ℕ) : List ℕ := key t 3 ++ body ++ key t 4
+
 def nest (t : ℕ) : ℕ → List ℕ → List ℕ
   | 0, b => b
   | d + 1, b => grp t (nest t d b)
@@ -731,34 +301,10 @@ def cases : List (String × String × List (BitVec 8)) :=
     ("key error before missing counter", "badkeytype", wire 0x44 (fb 1 [6] ++ fb 4 ct16)),
     ("key error before missing ciphertext", "badkeylen", wire 0x44 (fb 1 [5, 1] ++ fv 2 1)) ]
 
-/-!
-Checks `decodeErrorFromHook` and `decodeErrorPushHook` against the `decodeErrorAtStackLen` memory
-shape and `drop_glue::<DecodeError>`, and differentially tests `decodeVarintSlowHook` against
-the compiled `decode_varint_slow::<&mut &[u8]>` block and `varintSlow`.
--/
-
-def calleeSaved : List Reg := [.x19, .x20, .x21, .x22, .x23, .x24, .x25, .x26, .x27, .x28, .fp]
-
-def hookState (img : PlacedImg) (m : Memory) (regs : List (Reg × BitVec 64)) : State :=
-  let marks := (calleeSaved.zip (List.range 11)).map fun (r, i) =>
-    (r, 0x5a5a000000000000#64 + BitVec.ofNat 64 i)
-  callState img 0 m (marks ++ regs)
-
-def framed (s0 sf : State) : Bool :=
-  returned sf && sf.sp == s0.sp && calleeSaved.all fun r => sf.readReg64 r == s0.readReg64 r
-
-def outstandingIs (sf : State) (exp : List Buf) : Bool :=
-  sameBufs (sf.trace.filterMap (decEv "alloc")) (exp ++ sf.trace.filterMap (decEv "dealloc"))
-
 /-- Expected heap blocks of a `DecodeError` box at `e` (72-byte header plus stack buffer when `cap ≠ 0`). -/
 def errBlocks (m : Memory) (e : BitVec 64) : List Buf :=
   let cap := (m.read64 e).toNat
   (e, 72, 8) :: (if cap = 0 then [] else [(m.read64 (e + 8), cap * 32, 8)])
-
-def kindA : BitVec 64 := 0x13200000#64
-def slotA : BitVec 64 := 0x13300000#64
-def sliceA : BitVec 64 := 0x13300100#64
-def strA : BitVec 64 := 0x13400000#64
 
 def kindBytes (w : BitVec 64) : List (BitVec 8) :=
   le64 w ++ (List.range 40).map fun i => BitVec.ofNat 8 (0xc0 + i)
@@ -773,186 +319,146 @@ def varintInputs : List (List ℕ) :=
   ((List.range 10).map fun k => List.replicate k 0xff) ++
   ((List.range 9).map fun k => List.replicate (k + 1) 0xff ++ [0x7f, 0x55])
 
-def compactEvery : ℕ := 1000
-def runFuel : ℕ := 400000
+def invalidVarintWord : BitVec 64 := 0x8000000000000001#64
+
+def decodeErrorKindWords : List (BitVec 64) :=
+  (List.range 8).map fun i => 0x8000000000000000#64 + BitVec.ofNat 64 i
+
+def runFuel : ℕ := 500000
 
 #eval show IO Unit from do
-  IO.FS.writeFile "/tmp/pckat.progress" ""
   let t0 ← IO.monoMsNow
-  let lib := CryptoVerification.libsignalSessionMultiLib
-  let img ← loadPlaced lib
+  let ctx ← loadCtx
   let failures ← IO.mkRef ([] : List String)
   let check (name : String) (b : Bool) : IO Unit := do
     let line := s!"{if b then "ok  " else "FAIL"} {name}"
     IO.println line
-    progress line
     unless b do failures.modify (· ++ [name])
-  let blk0 := lib.blocks[0]!
-  let bpl0 : Obj.Placement :=
-    { base := img.mpl.base 0, ρ := fun s => (img.symtab "" s).getD (img.mpl.ρ s) }
-  check "MultiPlacedLib loads at 0x400000 (624 blocks, non-empty data, block 0 patched, log filter resolved)"
-    (lib.blocks.length == 624 && !lib.data.isEmpty &&
-      (img.code.extract 0 blk0.code.length).toList == blk0.patched bpl0 &&
-      img.mpl.ρ logFilterSym == img.logFilterAddr)
-  let entryName := "<libsignal_protocol::protocol::SignalMessage as core::convert::TryFrom<&[u8]>>::try_from"
-  let entry := (img.toProgram).fnAddr entryName
-  check "try_from resolves in MultiPlacedLib"
-    ((Obj.lookupBlockSym entryName lib.blocks).isSome && entry == lib.fnAddr img.mpl entryName)
-  let R := Runner.ofPlaced img
-  let m0 := imgMem img
-  progress s!"setup {(← IO.monoMsNow) - t0} ms"
-  let setup (input : List (BitVec 8)) : Memory × State :=
-    let base := compact m0 (m0.writeBytes inputA input) [(inputA, input.length)]
-    (base, callState img entry base
-      [(.x0, inputA), (.x1, BitVec.ofNat 64 input.length), (.x8, sretA)])
-  let outcome (sf : State) : Out × Bool :=
-    if sf.status == .Panicked then (.panicked, true)
-    else if !returned sf then
-      let off := (sf.pc - img.base).toNat
-      let stub := (img.stubs.find? fun (_, o) => o == off).map (·.1)
-      (.bad s!"did not return: pc={sf.pc.toHex} (stub {stub}) status={repr sf.status}", false)
+  let logFilterAddr ← ctx.sym! logFilterSym
+  check "ELF image WellFormed, booted to main under Program.pureMem, and log filter is Off (0)"
+    (ctx.elf.WellFormed && ctx.bootState.mem.read64 logFilterAddr == 0#64)
+  let entry ← ctx.sym! tryFromSym
+  let dropE ← ctx.sym! dropDecodeErrorSym
+  let fromE ← ctx.sym! decodeErrorFromSym
+  let pushE ← ctx.sym! decodeErrorPushSym
+  let vsE   ← ctx.sym! decodeVarintSlowSym
+  let setup (input : List (BitVec 8)) : PagedState :=
+    let pst := ctx.bootPaged.writeBytes inputA input
+    prepPagedCall ctx pst entry
+      [(.x0, inputA), (.x1, BitVec.ofNat 64 input.length), (.x8, sretA)]
+  let outcome (s0 : State) (log : RunLog Unit) : Out × Bool :=
+    if log.sf.status == .Signaled 6#7 then (.aborted, true)
+    else if !framed s0 log.sf then
+      (.bad s!"did not return cleanly: pc={log.sf.pc.toHex} status={repr log.sf.status}", false)
     else
-      let (o, bufs) := decResult sf.mem sretA
-      (o, heapOk sf bufs)
-  let tags (sf : State) : List String :=
-    sf.trace.filterMap fun | .userDefined t _ => some t | _ => none
-  let pushes (sf : State) : List String :=
-    sf.trace.filterMap fun
-      | .userDefined "push" pl => some (String.ofList (pl.map fun b => Char.ofNat b.toNat))
-      | _ => none
+      let (o, bufs) := decResult log.sf.mem sretA
+      (o, heapOk log bufs)
   let mut seen : List String := []
   let mut maxSteps := 0
   for (name, cls, input) in cases do
     let t1 ← IO.monoMsNow
-    let (base, s0) := setup input
-    let (sf, k) := fastRun R base input.length compactEvery runFuel s0
-    let (ob, heap) := outcome sf
+    let p0 := setup input
+    let log := fastRunPaged ctx runFuel retAddr p0
+    let (ob, heap) := outcome p0.st log
     let om := model input
-    maxSteps := max maxSteps k
-    seen := seen ++ tags sf
-    let line := s!"     [{name}] {k} steps, {(← IO.monoMsNow) - t1} ms; binary: {ob.show}; " ++
-      s!"model: {om.show}; pushes {pushes sf}"
+    maxSteps := max maxSteps log.steps
+    seen := seen ++ log.tags
+    let line := s!"     [{name}] {log.steps} steps, {(← IO.monoMsNow) - t1} ms; binary: {ob.show}; " ++
+      s!"model: {om.show}; pushes {log.pushes}"
     IO.println line
-    progress line
     check s!"[{name}] model class = {cls}" (om.cls == cls)
     check s!"[{name}] binary = model" (ob == om)
     check s!"[{name}] heap discipline" heap
     if cls == "ok" then
       check s!"[{name}] serialized = input" (match ob with | .ok m => m.serialized == input | _ => false)
   for t in ["varint_slow", "decode_error", "push", "alloc", "dealloc"] do
-    check s!"hook / event `{t}` exercised" (seen.contains t)
-  -- Cross-check `fastRun` without compaction and against `execUntilPC`.
+    check s!"compiled code path `{t}` exercised" (seen.contains t)
+  -- Cross-check `fastRunPaged` against uncompacted reference `execUntilPCPureMem`.
   let obs (sf : State) : String :=
     s!"{sf.pc.toHex} {repr sf.status} {sf.sp.toHex} {(sf.readReg64 .x0).toHex} " ++
-    s!"{(sf.readReg64 .x19).toHex} {hexStr (sf.mem.readBytes sretA 120)} {repr sf.trace}"
-  for name in ["canonical v4", "unknown fields of every wire type, nested groups",
-      "group nesting depth 101", "reverse order, duplicates (last wins), shrinking duplicate"] do
-    match cases.find? (·.1 == name) with
-    | none => check s!"[cross-check {name}] case exists" false
-    | some (_, _, input) =>
-      let t1 ← IO.monoMsNow
-      let (base, s0) := setup input
-      let (a, _) := fastRun R base input.length compactEvery runFuel s0
-      let (b, _) := fastRun R base input.length 0 runFuel s0
-      check s!"[cross-check {name}] compaction does not change the run ({(← IO.monoMsNow) - t1} ms)"
-        (obs a == obs b)
+    s!"{(sf.readReg64 .x19).toHex} {hexStr (sf.mem.readBytes sretA 120)}"
   for name in ["canonical v4", "slow path: InvalidVarint (truncated counter)"] do
     match cases.find? (·.1 == name) with
     | none => check s!"[cross-check {name}] case exists" false
     | some (_, _, input) =>
       let t1 ← IO.monoMsNow
-      let (base, s0) := setup input
-      let (a, _) := fastRun R base input.length compactEvery runFuel s0
-      let b := execUntilPC runFuel R.prog retAddr s0
-      check s!"[cross-check {name}] fastRun = execUntilPC ({(← IO.monoMsNow) - t1} ms)"
-        (obs a == obs b)
-  let dropName := "core::ptr::drop_glue::<prost::error::DecodeError> [local#1]"
-  let dropE := (img.toProgram).fnAddr dropName
-  check "drop_glue::<DecodeError> resolves in MultiPlacedLib"
-    ((Obj.lookupBlockSym dropName lib.blocks).isSome && dropE == lib.fnAddr img.mpl dropName)
+      let p0 := setup input
+      let a := fastRunPaged ctx runFuel retAddr p0
+      let b := execUntilPCPureMem runFuel retAddr p0.st
+      check s!"[cross-check {name}] fastRunPaged = execUntilPCPureMem ({(← IO.monoMsNow) - t1} ms)"
+        (obs a.sf == obs b)
+  -- Execute real compiled `DecodeError::from`, `DecodeError::push`, and `drop_glue::<DecodeError>`
   let msg := strBytes "SignalMessage"
   let fld := strBytes "counter"
-  let mStr := (m0.writeBytes strA msg).writeBytes (strA + 0x100) fld
-  for w in LibsignalTripleRatchet.decodeErrorKindWords do
-    let s0 := hookState img (mStr.writeBytes kindA (kindBytes w)) [(.x0, kindA)]
-    let s1 := decodeErrorFromHook s0
+  let pstStr := (ctx.bootPaged.writeBytes strA msg).writeBytes (strA + 0x100) fld
+  for w in decodeErrorKindWords do
+    let pFrom := prepPagedCall ctx (pstStr.writeBytes kindA (kindBytes w)) fromE [(.x0, kindA)]
+    let l1 := fastRunPaged ctx 50000 retAddr pFrom
+    let s1 := l1.sf
     let e := s1.readReg64 .x0
     check s!"[from {w.toHex}] returns (sp, callee-saved kept), x0 = e ≠ 0, 8-aligned, header (0, 8, 0), kind word at e+24, outstanding = [(e, 72, 8)]"
-      (framed s0 s1 && e != 0 && e.toNat % 8 == 0 && s1.mem.read64 e == 0 &&
+      (framed pFrom.st s1 && e != 0 && e.toNat % 8 == 0 && s1.mem.read64 e == 0 &&
         s1.mem.read64 (e + 8) == 8 && s1.mem.read64 (e + 16) == 0 && s1.mem.read64 (e + 24) == w &&
-        outstandingIs s1 [(e, 72, 8)])
-    let mut states : List State := [s1]
+        sameBufs l1.allocs ([(e, 72, 8)] ++ l1.deallocs))
+    let mut totAllocs : List Buf := l1.allocs
+    let mut totDeallocs : List Buf := l1.deallocs
+    let mut states : List PagedState := [l1.pst]
     let mut caps : List ℕ := []
     let mut okPush := true
-    let mut s := s1
+    let mut curPst := l1.pst
     for n in [0:5] do
-      let p0 := hookState img (s.mem.write64 slotA e) [(.x0, slotA), (.x1, strA),
-        (.x2, BitVec.ofNat 64 msg.length), (.x3, strA + 0x100), (.x4, BitVec.ofNat 64 fld.length)]
-      let p0 := { p0 with trace := s.trace }
-      let p1 := decodeErrorPushHook p0
+      let p0 := prepPagedCall ctx (curPst.write64 slotA e) pushE
+        [(.x0, slotA), (.x1, strA), (.x2, BitVec.ofNat 64 msg.length),
+         (.x3, strA + 0x100), (.x4, BitVec.ofNat 64 fld.length)]
+      let pl := fastRunPaged ctx 50000 retAddr p0
+      let p1 := pl.sf
+      totAllocs := totAllocs ++ pl.allocs
+      totDeallocs := totDeallocs ++ pl.deallocs
       let cap := (p1.mem.read64 e).toNat
       caps := caps ++ [cap]
-      okPush := okPush && framed p0 p1 && p1.mem.read64 slotA == e &&
+      okPush := okPush && framed p0.st p1 && p1.mem.read64 slotA == e &&
         p1.mem.read64 (e + 16) == BitVec.ofNat 64 (n + 1) && decide (n + 1 ≤ cap) &&
-        p1.mem.read64 (e + 24) == w && outstandingIs p1 (errBlocks p1.mem e)
-      states := states ++ [p1]
-      s := p1
+        p1.mem.read64 (e + 24) == w && sameBufs totAllocs (errBlocks p1.mem e ++ totDeallocs)
+      states := states ++ [pl.pst]
+      curPst := pl.pst
     check s!"[from {w.toHex}] 5 pushes: each returns (frame kept), slot = e, len = n + 1 ≤ cap, kind kept, outstanding = box + buffer; caps {caps}"
       (okPush && caps == [4, 4, 4, 4, 8])
     for n in [0, 1, 4, 5] do
-      let sn := (states[n]?).getD s1
-      let blocks := errBlocks sn.mem e
-      let d0 := hookState img sn.mem [(.x0, e)]
-      let d0 := { d0 with pc := dropE }
-      let (d1, _) := fastRun R sn.mem 0 0 1000 d0
-      check s!"[from {w.toHex}, {n} pushes] in-image drop_glue frees exactly the {blocks.length} outstanding blocks"
-        (framed d0 d1 && sameBufs (d1.trace.filterMap (decEv "dealloc")) blocks &&
-          (d1.trace.filterMap (decEv "alloc")).isEmpty)
-  let vsName := "prost::encoding::varint::decode_varint_slow::<&mut &[u8]>"
-  let vsE := (img.toProgram).fnAddr vsName
-  check "decode_varint_slow::<&mut &[u8]> resolves in MultiPlacedLib"
-    ((Obj.lookupBlockSym vsName lib.blocks).isSome && vsE == lib.fnAddr img.mpl vsName)
-  let R_vs := Runner.ofPlaced img (fun sym => if sym == vsName then none else externs sym)
-  let heapEvs (sf : State) : List String :=
-    sf.trace.filterMap fun
-      | .userDefined t pl =>
-        if t == "alloc" || t == "dealloc" || t == "decode_error" then some s!"{t} {hexStr pl}"
-        else none
-      | _ => none
-  let view (sf : State) : String :=
-    s!"x0={(sf.readReg64 .x0).toHex} x1={(sf.readReg64 .x1).toHex} " ++
-    s!"slice=({(sf.mem.read64 sliceA).toHex}, {(sf.mem.read64 (sliceA + 8)).toHex}) " ++
-    (if sf.readReg64 .x0 == 1 then s!"box={hexStr (sf.mem.readBytes (sf.readReg64 .x1) 72)} "
-     else "") ++ s!"{heapEvs sf}"
+      let pn := (states[n]?).getD l1.pst
+      let blocks := errBlocks pn.st.mem e
+      let d0 := prepPagedCall ctx pn dropE [(.x0, e)]
+      let dl := fastRunPaged ctx 50000 retAddr d0
+      check s!"[from {w.toHex}, {n} pushes] compiled drop_glue frees exactly the {blocks.length} outstanding blocks"
+        (framed d0.st dl.sf && sameBufs dl.deallocs blocks && dl.allocs.isEmpty)
+  -- Differentially test compiled `decode_varint_slow::<&mut &[u8]>` against `varintSlow`
   let mut nDiff := 0
   let mut nOk := 0
   for l in varintInputs do
     let input := bs l
-    let m := (((mStr.writeBytes inputA input).write64 sliceA inputA).write64 (sliceA + 8)
+    let pstIn := (((pstStr.writeBytes inputA input).write64 sliceA inputA).write64 (sliceA + 8)
       (BitVec.ofNat 64 input.length)).write64 slotA sliceA
-    let a0 := hookState img m [(.x0, slotA)]
-    let a0 := { a0 with pc := vsE }
-    let (a1, _) := fastRun R_vs m 0 0 10000 a0
-    let b0 := hookState img m [(.x0, slotA)]
-    let b1 := LibsignalTripleRatchet.decodeVarintSlowHook decodeErrorFromHook b0
+    let a0 := prepPagedCall ctx pstIn vsE [(.x0, slotA)]
+    let al := fastRunPaged ctx 50000 retAddr a0
+    let a1 := al.sf
     let advanced (k : ℕ) : Bool :=
-      b1.mem.read64 sliceA == inputA + BitVec.ofNat 64 k &&
-        b1.mem.read64 (sliceA + 8) == BitVec.ofNat 64 (input.length - k)
+      a1.mem.read64 sliceA == inputA + BitVec.ofNat 64 k &&
+        a1.mem.read64 (sliceA + 8) == BitVec.ofNat 64 (input.length - k)
     let modelOk : Bool :=
       match LibsignalTripleRatchet.varintSlow input with
-      | some (v, k) => b1.readReg64 .x0 == 0 && b1.readReg64 .x1 == v && advanced k
+      | some (v, k) =>
+        a1.readReg64 .x0 == 0 && a1.readReg64 .x1 == v && advanced k &&
+          al.allocs.isEmpty && al.deallocs.isEmpty
       | none =>
-        let e := b1.readReg64 .x1
-        b1.readReg64 .x0 == 1 && b1.mem.read64 (e + 24) == LibsignalTripleRatchet.invalidVarintWord &&
-          advanced (min 10 input.length) && outstandingIs b1 [(e, 72, 8)]
-    if b1.readReg64 .x0 == 0 then nOk := nOk + 1
-    unless framed a0 a1 && framed b0 b1 && view a1 == view b1 && modelOk do
+        let e := a1.readReg64 .x1
+        a1.readReg64 .x0 == 1 && a1.mem.read64 (e + 24) == invalidVarintWord &&
+          advanced (min 10 input.length) && sameBufs al.allocs ([(e, 72, 8)] ++ al.deallocs)
+    if a1.readReg64 .x0 == 0 then nOk := nOk + 1
+    unless framed a0.st a1 && modelOk do
       nDiff := nDiff + 1
-      IO.println s!"     [varint {hexStr input}] image: {view a1}; hook: {view b1}; model: {modelOk}"
-  check s!"varint hook = compiled decode_varint_slow::<&mut &[u8]> = varintSlow on {varintInputs.length} inputs ({nOk} Ok, {varintInputs.length - nOk} Err)"
+      IO.println s!"     [varint {hexStr input}] status={repr a1.status} x0={(a1.readReg64 .x0).toHex} x1={(a1.readReg64 .x1).toHex} modelOk={modelOk}"
+  check s!"compiled decode_varint_slow::<&mut &[u8]> = varintSlow on {varintInputs.length} inputs ({nOk} Ok, {varintInputs.length - nOk} Err)"
     (nDiff == 0)
   IO.println s!"{cases.length} cases, max {maxSteps} steps, all checks done in {(← IO.monoMsNow) - t0} ms"
-  progress s!"done in {(← IO.monoMsNow) - t0} ms"
   let fs ← failures.get
   unless fs.isEmpty do throw (IO.userError s!"{fs.length} FAILED: {fs}")
 

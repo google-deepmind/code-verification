@@ -36,18 +36,18 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 public section
 
@@ -76,24 +76,24 @@ unseal DY.Bytes in
 private instance subKdf0PKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance subTrWire0PKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance subDhPkPKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0PKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem termShapeId_iff_termShapeId_x25519Key_pkd (pk : DY.Bytes) :
     G1.TermShapeId pk ↔ G1.TermShapeId (DY.X25519.normalizeX25519Key pk) := by
@@ -138,28 +138,28 @@ unseal DY.Bytes in
 private theorem notSpqrHeaded_dhPk_pkd (a : DY.Bytes) :
     G1.notSpqrHeaded (DY.DiffieHellman.dhPk a) := by
   dsimp only [G1.notSpqrHeaded, DY.DiffieHellman.dhPk]
-  simp only [Symbolic.DYBridge.DY.Bytes.view?_pack_cross]
+  simp only [DY.Bytes.view?_pack_cross]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 unseal DY.Bytes in
 private theorem notOpaqueHeaded_dhPk_pkd (a : DY.Bytes) :
     G1.notOpaqueHeaded (DY.DiffieHellman.dhPk a) := by
   dsimp only [G1.notOpaqueHeaded, DY.DiffieHellman.dhPk]
-  simp only [Symbolic.DYBridge.DY.Bytes.view?_pack_cross]
+  simp only [DY.Bytes.view?_pack_cross]
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 unseal DY.Bytes in
 private theorem dhPk_not_mem_ptAtoms_pkd (r₀ : ProtocolSetup) (ms : List Move) (a : DY.Bytes) :
     DY.DiffieHellman.dhPk a ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
   not_mem_ptAtoms_of_view_random_none_pkd r₀ ms _
-    (by dsimp only [DY.DiffieHellman.dhPk]; exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)
+    (by dsimp only [DY.DiffieHellman.dhPk]; exact DY.BytesView.view?_pack_eq_none _ _)
 
 unseal DY.Bytes in
 private theorem variant_pack_not_mem_ptAtoms_pkd (r₀ : ProtocolSetup) (ms : List Move)
     (x : DY.X25519.Variant.SubF DY.Bytes) :
     x.pack ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
   not_mem_ptAtoms_of_view_random_none_pkd r₀ ms _
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)
+    (DY.BytesView.view?_pack_eq_none _ _)
 
 theorem false_of_noRatchet_sameBase_dhPk_pkd
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)

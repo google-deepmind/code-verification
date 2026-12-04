@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Proofs.SpqrV1Sync.ChainSyncBase
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Chain
-public import ProofLib.Lemmas
 import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 
 /-!

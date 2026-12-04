@@ -1,0 +1,74 @@
+{
+  "bug_id": "synthetic-unack-prekey-omitted",
+  "impl_subdir": "UnackPrekeyOmitted",
+  "spec_ident": "uoSpec",
+  "valid_thm": "uoSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticUnackPrekeyOmitted.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "uoRunK0",
+      "real_inp_expr": "uoFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf uoKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "uoFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "uoKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "uoFastKgInpA",
+        "uoKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "uoRunK1",
+      "real_inp_expr": "uoFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf uoKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "uoFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "uoKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "uoFastKgInpB",
+        "uoKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "uoRun0",
+      "real_inp_expr": "uoFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf uoFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "uoFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "uoFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "uoFastInp0",
+        "uoFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "uoRun1",
+      "real_inp_expr": "uoFastInp1",
+      "real_out_expr": ".exited 0 uoFastOut1 (filesOf uoFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "uoFastInp1",
+      "default_fast_stdout": "uoFastOut1",
+      "default_out_files": "uoFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "uoFastInp1",
+        "uoFastOut1",
+        "uoFiles1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

@@ -1017,7 +1017,7 @@ theorem badAuthFgAnyLatchedMono_mono_pqxdhAuthAdvLatchedStageImpl1Key
       simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
         Set.mem_singleton_iff] at hyAdv
       rcases hyAdv with ⟨⟨_, _⟩, _, hEq⟩
-      rw [(Prod.mk.inj hEq).2]; exact ⟨by simp, by simp⟩)
+      rw [(Prod.mk.inj hEq).2]; exact ⟨by simp, by (try split_ifs) <;> simp⟩)
   have hLatch :
       ((∀ u, q ≠ .corruptIK u) → y.2.toFg.latchedDh1 = s3.toFg.latchedDh1) ∧
       (∀ u, q = .corruptIK u →
@@ -1115,10 +1115,20 @@ theorem badAuthFgAnyLatchedMono_mono_pqxdhAuthFgLatchedImpl1Key
     simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
       Set.mem_singleton_iff] at hy
     rcases hy with ⟨⟨resp, h'⟩, hh, rfl⟩
+    have hSubR : hst.respRecs.Sublist
+        (if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true then
+          { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: hst.respRecs
+        else hst.respRecs) := by split_ifs <;> simp
+    have hLenR :
+        (if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true then
+          { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: hst.respRecs
+        else hst.respRecs).length ≤ S.N_sess_tot := by
+      cases hB : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) <;>
+        simp only [hB, Bool.false_eq_true, ↓reduceIte, List.length_cons, Nat.add_zero,
+          Setup.N_sess_tot] at hRecv ⊢ <;> omega
     exact badAuthFgAnyLatchedMono_step_of_kosk1Key P hP maxRo .g3 false _
       hst _ (mkG3Hybrid hst.base) h' resp rfl rfl hKS hh
-      (List.Sublist.refl _) hRo (List.sublist_cons_self _ _)
-      (by simp only [List.length_cons, Setup.N_sess_tot]; omega)
+      (List.Sublist.refl _) hRo hSubR hLenR
       (fun _ => rfl) (fun _ hQ => nomatch hQ) hBad
   | genSPK _ _ | genOPK _ _ _ | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _
   | roRootQuery _ _ | revealDhSecrets | registerKey _ =>

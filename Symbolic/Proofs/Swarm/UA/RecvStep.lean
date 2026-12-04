@@ -18,11 +18,11 @@ import all DY.Actions.PersistentLocalState
 import all DY.Actions.PersistentGlobalState
 import all DY.Actions.ProtocolEvent
 import all DY.Actions.Random
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.StateFaithfulMoves
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
 import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureA
@@ -32,19 +32,21 @@ import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
 import Symbolic.Proofs.Swarm.CREF.CBadG2.Stamps -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.CBadReadableBridge -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.CBadG2Pure -- shake: keep
+import Symbolic.Proofs.Swarm.CREF.StateFaithfulMoves
 public import Symbolic.Proofs.Refinement.Composed.Cli.LeakRecordsCompat -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredClassical -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatement -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.PureCanon -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
-# Shared Whisper `recv` Slot Helpers
+# Shared Whisper Receive Helpers
 
-Provides schedule, flattening, and collision-predicate bridges for `recv` calls, preservation of
-`AliceRecordPendingInSession` across whisper `recv` runs, `UAInv` closure on rejected whisper
-`recv` runs, and lifting of `RecvDecryptRawWitness` to `ModelAcceptsTermAfterAttackerSendsClassical`.
+Provides schedule, flattening, and collision bridges across trace translations, preservation of
+`AliceRecordPendingInSession` and `UAInvM` on whisper `recv` steps, and lifting of raw decrypt
+witnesses to `ModelAcceptsTermAfterAttackerSendsM`.
 -/
 
 public section
@@ -71,7 +73,8 @@ open _root_.DY.Libsignal.Composed.Refinement (ProtocolSetup ProtocolSetupWF Opaq
   setupTrace setupRandoms runSteps runTrace runMoves runTraceMoves runVis Move ModelRun StateFaithful
   gamma gamma' ecKey kyberKey pendingPreKey sessionHasDecrypted activeBundleIds BundlePreKeyIds stepView runWrapped inputKind
   BytesMatchEntry EventMatchesEntry DrawsMatch OutputsMatch ReadsFaithfully PathFaithfulAt
-  RunMatches RunRejected MatchesEventsClassical MatchesEventsClassicalAt ExplainsClassical ExplainsMoves MatchedPrefix
+  RunMatches RunRejected MatchesEvents MatchesEventsAt Explains ExplainsMoves MatchedPrefix
+  MatchesEventsClassical ExplainsClassical
   recvRepresentations recvRepresentationsOn preKeyRepresentations preKeyRepresentationsOn
   KnownBaseKey KnownBaseKeyOn honestSalts honestSaltsOf prefixTerms plaintextTerms
   MemoCollisionOn RecvCollision RecvCollisionOn ReselectCollision ReselectCollisionOn
@@ -80,8 +83,10 @@ open _root_.DY.Libsignal.Composed.Refinement (ProtocolSetup ProtocolSetupWF Opaq
   callStarts newIndices newRandoms rngEntry receivedPlaintext decVis bobVis bobOpkPk
   exposures isAliceDone randTerm eventKind eventBytes)
 open _root_.DY.Libsignal.Composed.Refinement.Cli (CliCall CliTurn cliEntryEvents cliExitEvents
-  runEventOf runInput ReadCollisionCliClassical ModelAcceptsTermAfterAttackerSendsClassical SignalMsgAcceptedOnlyViaCollisionClassical
-  PreKeyStartCollidesOrRejectsClassical CollisionAfterExplainedPrefixClassical ExplainsCli RecvBody)
+  runEventOf runInput ReadCollisionCli ReadCollisionCliClassical
+  ModelAcceptsTermAfterAttackerSends ModelAcceptsTermAfterAttackerSendsClassical
+  SignalMsgAcceptedOnlyViaCollision PreKeyStartCollidesOrRejects CollisionAfterExplainedPrefix
+  ExplainsCli RecvBody)
 open CryptoVerification.SignalSession (Cmd Address)
 open CryptoGames.LibsignalSessionApi (Session PendingPreKey PendingKyberPreKey)
 open Symbolic.Swarm.COMPOSED.CompTrace (TRStEntry getLocalState_tr_fst at?_le_some at?_append_here at?_append_of_lt)
@@ -97,10 +102,13 @@ open Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure
   (sessionToRecordRecPending recordBytes_sessionToRecordRecPending_of_canonical_Q)
 open Symbolic.Swarm.Coinsplit.Lift (CliLiveAtCli)
 open Symbolic.Proofs.Swarm.UA.Defs (SchedFits callsOf flatEvents failedSend
-  AlicePendingKeysOn AliceRecordPendingInSession UAInv XlateInvSpec)
+  AlicePendingKeysOn AliceRecordPendingInSession UAInv)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs (UAMode MatchesEventsM ExplainsM ReadCollisionCliM
+  ModelAcceptsTermAfterAttackerSendsM UAInvM matchesEventsAtM_cases explainsM_iff readCollisionCliM_iff
+  modelAcceptsM_iff uaInvM_iff explainsM_snoc_rejected)
 open Symbolic.Proofs.Swarm.UA.Base (callsOf_append callsOf_run_call schedFits_of_append
-  flatEvents_append flatEvents_run_call callStarts_flatEvents_length
-  explains_snoc_rejected   runSteps_append runTrace_append)
+  flatEvents_append flatEvents_run_call callStarts_flatEvents_length runSteps_append runTrace_append)
+open Symbolic.Swarm.CREF (stepsStateFaithful_snoc_of_isCurrentSnapshot_gen)
 
 attribute [local instance 2000]
   _root_.DY.Libsignal.Composed.instBytesFunctor_symbolic _root_.DY.Libsignal.Composed.instBytesLength_symbolic
@@ -112,7 +120,6 @@ attribute [local instance 2000]
 
 /-! ## Schedule, Flattening, and Collision Bridges -/
 
-/-- Schedule and flattening consequences for any `recv` call `c`. -/
 theorem schedFits_recv_call {c : CliCall} {peer : Address} {code : Nat} {out : HwBytes}
     {evs_pre : List CliEvent} {who : List Participant} {ok : Nat → Bool}
     (hcmd : c.cmd = .recv peer)
@@ -176,7 +183,7 @@ theorem reselectCollision_iff_of_xlate {interp : ExternInterpretation} {r : Prot
   simp only [recvRepresentations_eq_of_trace htr, recvCollision_iff_of_xlate htr hsalts hpre hpt]
   rw [htr]
 
-/-! ## `AliceRecordPendingInSession` Preservation for Whisper `recv` -/
+/-! ## Pending Session Preservation for Whisper Receive -/
 
 private theorem stepIn_next_eq (c : _root_.DY.ReachabilityConfig)
     [inst : _root_.DY.ReachabilityConfig.HasStep c reachability] (x : c.Input) (tr : ExecTrace) :
@@ -254,7 +261,7 @@ private theorem decrypt_ok_ends_with_logMKStore {s : Step} {me : Participant} {t
       (stepIn_ok' _root_.DY.Libsignal.TripleRatchet.messageDecrypt.reachability
         (me, stateIdx, msgIdx, pqIdx, spqrMsgIdx) tr) ▸ hok
     rw [hnext]
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hok' ⊢
+    sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hok' ⊢
     refine (endsWith_bind _ fun st => endsWith_bind _ fun msg =>
       endsWith_bind _ fun ⟨st, c, ratcheted⟩ => ?_) tr hok'
     dsimp only; split
@@ -345,17 +352,17 @@ private theorem runSteps_le_local : ∀ (ss : List Step) (tr : ExecTrace), tr �
 /-- On Alice whisper `recv` `code = 0`, the updated record satisfies `WireRecCanon` (`sess.pendingPreKey = none`),
 and Alice's decrypt step logs `TREvent.MessageKey _ .receiver ..`, establishing `AliceNotPendingOn` and
 `AliceRecordPendingInSession` on any explanation with `RoleSnapshots`. -/
-theorem aliceRecordPendingInSession_of_alice_canon {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {vis : List VisEntry}
-    {evs_pre : List CliEvent} {ev : RunEvent} {peer : Address} {out body : HwBytes}
-    {records : Participant → Option HwBytes} {rec_out : HwBytes}
+theorem aliceRecordPendingInSession_of_alice_canonM {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step}
+    {vis : List VisEntry} {evs_pre : List CliEvent} {ev : RunEvent} {peer : Address}
+    {out body : HwBytes} {records : Participant → Option HwBytes} {rec_out : HwBytes}
     {initIds : Option BundlePreKeyIds}
     (hwf : ProtocolSetupWF r)
     (hcmd : ev.cmd = .recv peer)
     (hp : ev.party = r.alice)
     (hexit : ev.exit = some (0, out))
     (hinp : ev.input = wireWhisperTag :: body)
-    (hex : ExplainsClassical interp r S g ss vis (evs_pre ++ [.run ev]))
+    (hex : ExplainsM mode interp r S g ss vis (evs_pre ++ [.run ev]))
     (hrole : Symbolic.Swarm.CREF.RoleSnapshots r (runTrace r ss))
     (hrec : records r.alice = some rec_out)
     (hwrc : WireRecCanon rec_out) :
@@ -374,9 +381,9 @@ theorem aliceRecordPendingInSession_of_alice_canon {interp : ExternInterpretatio
     cases hpp : sess.pendingPreKey
     · rfl
     · rw [hpp, hppk₀] at hp_eq; cases hp_eq
-  · obtain ⟨_, _, hrun, hm⟩ := hex
+  · obtain ⟨_, _, hrun, hm⟩ := (explainsM_iff (m := mode)).mp hex
     obtain ⟨ss₁, ss₂, _, vis₂, rfl, rfl, _, hm₂⟩ :=
-      Symbolic.Proofs.Swarm.UA.PendingPreKey.matchesEvents_split [.run ev] evs_pre hm
+      Symbolic.Proofs.Swarm.UA.PendingPreKey.matchesEventsM_split [.run ev] evs_pre hm
     have hevs_no_start : ∀ ev₀, .run ev₀ ∈ ([CliEvent.run ev] : List CliEvent) →
         (∀ p d, ev₀.cmd ≠ .init p d) ∧
         (ev₀.party = r.alice → ∀ p, ev₀.cmd = .recv p → ev₀.input.head? = some wireWhisperTag) := by
@@ -385,17 +392,14 @@ theorem aliceRecordPendingInSession_of_alice_canon {interp : ExternInterpretatio
       subst hmem
       exact ⟨fun _ _ h => by simp [hcmd] at h, fun _ _ _ => by simp [hinp]⟩
     have hno_start :=
-      Symbolic.Proofs.Swarm.UA.PendingPreKey.matchesEvents_noStart_alice hwf hm₂ hevs_no_start
-    generalize hE : ([CliEvent.run ev] : List CliEvent) = E at hm₂
-    cases hm₂ with
-    | nil _ => cases hE
-    | env _ _ _ => cases hE
-    | run0 _ hrej _ =>
-      injection hE with hev _
-      injection hev with hev'
-      subst hev'
-      exact absurd hexit (hrej out)
-    | @run1 _ _ pre s tail ev' evs_rem _ vs hpre hrm htail =>
+      Symbolic.Proofs.Swarm.UA.PendingPreKey.matchesEventsM_noStart_alice hwf hm₂ hevs_no_start
+    rcases matchesEventsAtM_cases hm₂ with
+        ⟨hE, _, _⟩
+      | ⟨pre, s, tail, ev', evs_rem, _, vs, hss2, hE, _, hpre, hrm, htail⟩
+      | ⟨_, _, ev', _, _, hE, _, hrej, _⟩
+      | ⟨_, _, _, _, _, _, _, _, hE, _, _, _, _⟩
+    · cases hE
+    · subst hss2
       injection hE with hev hevs_rem
       injection hev with hev'
       subst hev' hevs_rem
@@ -439,8 +443,31 @@ theorem aliceRecordPendingInSession_of_alice_canon {interp : ExternInterpretatio
         rw [htr_post_eq, hs_next]
         exact aliceNotPendingOn_of_logMKStore (hs_next ▸ hrole_post)
       rw [hss_assoc]
-      exact Symbolic.Proofs.Swarm.UA.PendingPreKey.aliceNotPendingOn_of_matchesEvents
+      exact Symbolic.Proofs.Swarm.UA.PendingPreKey.aliceNotPendingOn_of_matchesEventsM
         hwf (hss_assoc ▸ hrun) (htr_post_eq ▸ htail) (fun _ h => by cases h) hnp_post
+    · injection hE with hev _
+      injection hev with hev'
+      subst hev'
+      exact absurd hexit (hrej out)
+    · cases hE
+
+theorem aliceRecordPendingInSession_of_alice_canon {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {vis : List VisEntry}
+    {evs_pre : List CliEvent} {ev : RunEvent} {peer : Address} {out body : HwBytes}
+    {records : Participant → Option HwBytes} {rec_out : HwBytes}
+    {initIds : Option BundlePreKeyIds}
+    (hwf : ProtocolSetupWF r)
+    (hcmd : ev.cmd = .recv peer)
+    (hp : ev.party = r.alice)
+    (hexit : ev.exit = some (0, out))
+    (hinp : ev.input = wireWhisperTag :: body)
+    (hex : ExplainsClassical interp r S g ss vis (evs_pre ++ [.run ev]))
+    (hrole : Symbolic.Swarm.CREF.RoleSnapshots r (runTrace r ss))
+    (hrec : records r.alice = some rec_out)
+    (hwrc : WireRecCanon rec_out) :
+    AliceRecordPendingInSession interp r S g (runTrace r ss) records initIds :=
+  aliceRecordPendingInSession_of_alice_canonM (mode := .classical)
+    hwf hcmd hp hexit hinp hex hrole hrec hwrc
 
 private theorem run_snd_eq {α β : Type} {x : Traceful α} {f : α → Traceful β} {tr : ExecTrace}
     (hx : (x.run tr).2.val = tr) (hf : ∀ a, ((f a).run tr).2.val = tr) :
@@ -473,8 +500,33 @@ private theorem verifyMacAndDecrypt_run_snd (st : TRState)
   rwa [hbp] at h
 
 /-- Preserves `AliceRecordPendingInSession` across a single whisper `recv` event whenever Alice's
-leaked record bytes are unchanged and the event is not an accepting Alice `recv`
-(Bob `code = 0` or any `code ≠ 0`). -/
+leaked record bytes are unchanged and the event is not an accepting Alice `recv`. -/
+theorem aliceRecordPendingInSession_whisper_same_recordM {mode : UAMode}
+    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+    {evs_pre : List CliEvent} {ev : RunEvent} {peer : Address}
+    {records₁ records₂ : Participant → Option HwBytes}
+    (hwf : ProtocolSetupWF r) (hcmd : ev.cmd = .recv peer)
+    (hno_alice_acc : ev.party = r.alice → ∀ out, ev.exit ≠ some (0, out))
+    (hrec_eq : records₂ r.alice = records₁ r.alice)
+    (hap_pre : ∀ g ss vis, ExplainsM mode interp r S g ss vis evs_pre →
+      ¬ ReadCollisionCliM mode interp r S g ss evs_pre →
+      AliceRecordPendingInSession interp r S g (runTrace r ss) records₁ (activeBundleIds evs_pre)) :
+    ∀ g ss vis, ExplainsM mode interp r S g ss vis (evs_pre ++ [.run ev]) →
+      ¬ ReadCollisionCliM mode interp r S g ss (evs_pre ++ [.run ev]) →
+      AliceRecordPendingInSession interp r S g (runTrace r ss) records₂
+        (activeBundleIds (evs_pre ++ [.run ev])) := by
+  have hevs_ok : ∀ ev₀, .run ev₀ ∈ ([CliEvent.run ev] : List CliEvent) →
+      (∀ p d, ev₀.cmd ≠ .init p d) ∧
+      (ev₀.party = r.alice → ∀ p out, ev₀.cmd = .recv p → ev₀.exit ≠ some (0, out)) := by
+    intro ev₀ hmem
+    simp only [List.mem_singleton, CliEvent.run.injEq] at hmem
+    subst hmem
+    exact ⟨fun p d h => by simp [hcmd] at h, fun ha _ out _ => hno_alice_acc ha out⟩
+  intro g ss vis hex hnrc
+  exact Symbolic.Proofs.Swarm.UA.PendingPreKey.aliceRecordPendingInSession_of_explainsM_append
+    hwf hex hnrc hevs_ok hrec_eq
+    (fun ss₁ vis₁ hex₁ hnrc₁ => hap_pre g ss₁ vis₁ hex₁ hnrc₁)
+
 theorem aliceRecordPendingInSession_whisper_same_record {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {evs_pre : List CliEvent} {ev : RunEvent} {peer : Address}
     {records₁ records₂ : Participant → Option HwBytes}
@@ -487,18 +539,56 @@ theorem aliceRecordPendingInSession_whisper_same_record {interp : ExternInterpre
     ∀ g ss vis, ExplainsClassical interp r S g ss vis (evs_pre ++ [.run ev]) →
       ¬ ReadCollisionCliClassical interp r S g ss (evs_pre ++ [.run ev]) →
       AliceRecordPendingInSession interp r S g (runTrace r ss) records₂
-        (activeBundleIds (evs_pre ++ [.run ev])) := by
-  have hevs_ok : ∀ ev₀, .run ev₀ ∈ ([CliEvent.run ev] : List CliEvent) →
-      (∀ p d, ev₀.cmd ≠ .init p d) ∧
-      (ev₀.party = r.alice → ∀ p out, ev₀.cmd = .recv p → ev₀.exit ≠ some (0, out)) := by
-    intro ev₀ hmem
-    simp only [List.mem_singleton, CliEvent.run.injEq] at hmem
-    subst hmem
-    exact ⟨fun p d h => by simp [hcmd] at h, fun ha _ out _ => hno_alice_acc ha out⟩
-  intro g ss vis hex hnrc
-  exact Symbolic.Proofs.Swarm.UA.PendingPreKey.aliceRecordPendingInSession_of_explains_append
-    hwf hex hnrc hevs_ok hrec_eq
-    (fun ss₁ vis₁ hex₁ hnrc₁ => hap_pre g ss₁ vis₁ hex₁ hnrc₁)
+        (activeBundleIds (evs_pre ++ [.run ev])) :=
+  aliceRecordPendingInSession_whisper_same_recordM (mode := .classical)
+    hwf hcmd hno_alice_acc hrec_eq hap_pre
+
+/-- Closes `UAInvM` on a rejected whisper `recv` call once `CliLiveAtCli` is updated and Alice's
+leaked record is unchanged. -/
+theorem uaInvM_recv_rejected {mode : UAMode} {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {t_clean t_clean' : CliTurn} {accepted' : List HwBytes} {evs_pre : List CliEvent}
+    {c : CliCall} {peer : Address} {code : Nat} {out : HwBytes}
+    (hwf : ProtocolSetupWF r) (hcmd : c.cmd = .recv peer) (hne : code ≠ 0)
+    (_hhead : c.party = r.alice → (runInput c).head? = some wireWhisperTag)
+    (hrec_alice : t_clean'.leakRecords r r.alice = t_clean.leakRecords r r.alice)
+    (hlive' : CliLiveAtCli interp r S who ok t_clean' accepted'
+      (flatEvents (evs_pre ++ [.run (runEventOf c (some (code, out)))])))
+    (hap_pre : ∀ g ss vis, ExplainsM mode interp r S g ss vis evs_pre →
+      ¬ ReadCollisionCliM mode interp r S g ss evs_pre →
+      AliceRecordPendingInSession interp r S g (runTrace r ss) (t_clean.leakRecords r)
+        (activeBundleIds evs_pre))
+    (hex_pre : ∃ g ss vis, ExplainsM mode interp r S g ss vis evs_pre ∧
+      ¬ ReadCollisionCliM mode interp r S g ss evs_pre) :
+    UAInvM mode interp r S who ok t_clean' accepted'
+      (evs_pre ++ [.run (runEventOf c (some (code, out)))]) := by
+  let ev := runEventOf c (some (code, out))
+  have hrej : RunRejected ev := by
+    intro out' h
+    simp only [ev, runEventOf, Option.some.injEq, Prod.mk.injEq] at h
+    exact hne h.1
+  refine (uaInvM_iff (m := mode)).mpr (Or.inr ?_)
+  refine ⟨hlive', aliceRecordPendingInSession_whisper_same_recordM (mode := mode) (peer := peer) hwf
+    (by simp [runEventOf, hcmd]) (fun _ out' => hrej out') hrec_alice hap_pre, ?_⟩
+  obtain ⟨g, ss, vis, hex, hnrc⟩ := hex_pre
+  refine ⟨g, ss, vis, explainsM_snoc_rejected hrej hex, ?_⟩
+  intro hrc
+  obtain ⟨evs₁, ev₀, evs₂, ss₁, ss₂, m, vis₁, out₀,
+    heq, hss, hrcmd, hexit₀, hm₁, hcol⟩ := (readCollisionCliM_iff (m := mode)).mp hrc
+  rcases evs₂.eq_nil_or_concat with rfl | ⟨evs₂', e_last, rfl⟩
+  · have hlast : [CliEvent.run ev] = [CliEvent.run ev₀] := List.append_inj_right' heq rfl
+    injection hlast with hlast'
+    injection hlast' with hev_eq
+    subst hev_eq
+    exact hrej out₀ hexit₀
+  · have hevs_eq : evs_pre = evs₁ ++ .run ev₀ :: evs₂' := by
+      have h1 : evs_pre ++ [CliEvent.run ev] =
+          (evs₁ ++ .run ev₀ :: evs₂') ++ [e_last] := by
+        simpa only [List.concat_eq_append, List.cons_append, List.append_assoc] using heq
+      exact List.append_inj_left' h1 rfl
+    subst hevs_eq
+    exact hnrc ((readCollisionCliM_iff (m := mode)).mpr ⟨evs₁, ev₀, evs₂', ss₁, ss₂, m, vis₁, out₀,
+      rfl, hss, hrcmd, hexit₀, hm₁, hcol⟩)
 
 /-- Closes `UAInv` on a rejected (`code ≠ 0`) whisper `recv` call once `CliLiveAtCli` is updated
 and Alice's leaked record is unchanged. -/
@@ -518,33 +608,8 @@ theorem uaInv_recv_rejected {interp : ExternInterpretation} {r : ProtocolSetup} 
     (hex_pre : ∃ g ss vis, ExplainsClassical interp r S g ss vis evs_pre ∧
       ¬ ReadCollisionCliClassical interp r S g ss evs_pre) :
     UAInv interp r S who ok t_clean' accepted'
-      (evs_pre ++ [.run (runEventOf c (some (code, out)))]) := by
-  let ev := runEventOf c (some (code, out))
-  have hrej : RunRejected ev := by
-    intro out' h
-    simp only [ev, runEventOf, Option.some.injEq, Prod.mk.injEq] at h
-    exact hne h.1
-  right
-  refine ⟨hlive', aliceRecordPendingInSession_whisper_same_record (peer := peer) hwf
-    (by simp [runEventOf, hcmd]) (fun _ out' => hrej out') hrec_alice hap_pre, ?_⟩
-  obtain ⟨g, ss, vis, hex, hnrc⟩ := hex_pre
-  refine ⟨g, ss, vis, explains_snoc_rejected hrej hex, ?_⟩
-  rintro ⟨evs₁, ev₀, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out₀, b₀, t₀,
-    heq, hss, hrcmd, hexit₀, hrb, hm₁, hdec, hget, hcol⟩
-  rcases evs₂.eq_nil_or_concat with rfl | ⟨evs₂', e_last, rfl⟩
-  · have hlast : [CliEvent.run ev] = [CliEvent.run ev₀] := List.append_inj_right' heq rfl
-    injection hlast with hlast'
-    injection hlast' with hev_eq
-    subst hev_eq
-    exact hrej out₀ hexit₀
-  · have hevs_eq : evs_pre = evs₁ ++ .run ev₀ :: evs₂' := by
-      have h1 : evs_pre ++ [CliEvent.run ev] =
-          (evs₁ ++ .run ev₀ :: evs₂') ++ [e_last] := by
-        simpa only [List.concat_eq_append, List.cons_append, List.append_assoc] using heq
-      exact List.append_inj_left' h1 rfl
-    subst hevs_eq
-    exact hnrc ⟨evs₁, ev₀, evs₂', ss₁, ss₂, m, vis₁, msgIdx, out₀, b₀, t₀,
-      rfl, hss, hrcmd, hexit₀, hrb, hm₁, hdec, hget, hcol⟩
+      (evs_pre ++ [.run (runEventOf c (some (code, out)))]) :=
+  uaInvM_recv_rejected (mode := .classical) hwf hcmd hne _hhead hrec_alice hlive' hap_pre hex_pre
 
 /-! ## Whisper Accepting Witness Lift -/
 
@@ -572,10 +637,6 @@ private theorem bind_pure_unit_snd {α : Type} (x : Traceful α) (tr : ExecTrace
     ((x >>= fun _ => pure ()).run tr).2.val = (x.run tr).2.val := by
   rw [_root_.DY.Traceful.run_bind]; rcases x.run tr with ⟨_ | _, _⟩ <;> rfl
 
-private theorem bind_pure_unit_isSome {α : Type} (x : Traceful α) (tr : ExecTrace) :
-    ((x >>= fun _ => pure ()).run tr).1.isSome = (x.run tr).1.isSome := by
-  rw [_root_.DY.Traceful.run_bind]; rcases x.run tr with ⟨_ | _, _⟩ <;> rfl
-
 private theorem stepIn_ok (c : _root_.DY.ReachabilityConfig)
     [i : _root_.DY.ReachabilityConfig.HasStep c reachability] (x : c.Input) (tr : ExecTrace) :
     ((reachability.step (stepIn c x)).2.run tr).1.isSome = ((c.step x).2.run tr).1.isSome :=
@@ -592,89 +653,6 @@ private theorem stepToMove_next {s : Step} (hs : StepHasMove s) (tr : ExecTrace)
     (dsimp only [stepToMove, Move.next, Move.act, Step.next, Step.toInput];
      symm; refine (stepIn_next_eq _ _ tr).trans (bind_pure_unit_snd _ tr).symm)
 
-private theorem stepToMove_stateLoad (s : Step) : (stepToMove s).stateLoad? = s.stateLoad? := by
-  cases s <;> rfl
-
-private theorem stepToMove_ok_of_stateLoad {s : Step} {p : Participant} {k : Nat} {b : Bool}
-    (h : s.stateLoad? = some (p, k, b)) (tr : ExecTrace) :
-    ((stepToMove s).act.run tr).1.isSome = s.ok tr := by
-  cases s <;> try cases h
-  all_goals
-    dsimp only [stepToMove, Move.act, Step.ok, Step.toInput]
-    symm; refine (stepIn_ok _ _ tr).trans (bind_pure_unit_isSome _ tr).symm
-
-private theorem runMoves_cons_fst_loc (m : Move) (ms : List Move) (tr : ExecTrace) :
-    (runMoves (m :: ms) tr).1 = (runMoves ms (m.next tr)).1 := by simp [runMoves]
-
-private theorem runSteps_eq_runMoves_map :
-    ∀ {ss : List Step}, (∀ s ∈ ss, StepHasMove s) → ∀ (tr : ExecTrace),
-      runSteps ss tr = (runMoves (ss.map stepToMove) tr).1
-  | [], _, _ => rfl
-  | s :: ss, h, tr => by
-    rw [List.map_cons, runMoves_cons_fst_loc, stepToMove_next (h s (List.mem_cons_self ..)) tr, runSteps]
-    exact runSteps_eq_runMoves_map (fun s' hs' => h s' (List.mem_cons_of_mem _ hs')) (s.next tr)
-
-private theorem runTrace_eq_runTraceMoves (r : ProtocolSetup) {ss : List Step}
-    (h : ∀ s ∈ ss, StepHasMove s) : runTrace r ss = runTraceMoves r (ss.map stepToMove) := by
-  unfold runTrace runTraceMoves
-  rw [runMoves_cons_fst_loc, show r.setupMove.next _root_.DY.Trace.nil = setupTrace r from rfl]
-  exact runSteps_eq_runMoves_map h (setupTrace r)
-
-private theorem matchesEvents_stepHasMove {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step}
-    {evs : List CliEvent} {vis : List VisEntry}
-    (hme : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis) : ∀ s ∈ ss, StepHasMove s := by
-  induction hme with
-  | nil hinv => exact fun s hs => Or.inl (hinv s hs)
-  | run1 hpre hrm _ ih =>
-    intro x hx; rcases List.mem_append.mp hx with hx | hx
-    · exact Or.inl (hpre x hx)
-    · rcases List.mem_cons.mp hx with rfl | hx
-      · exact Or.inr (Or.inl hrm.1)
-      · exact ih x hx
-  | run0 hpre _ _ ih =>
-    intro x hx; rcases List.mem_append.mp hx with hx | hx
-    · exact Or.inl (hpre x hx)
-    · exact ih x hx
-  | @env _ _ _ _ _ ev _ _ _ hpre hem _ ih =>
-    intro x hx; rcases List.mem_append.mp hx with hx | hx
-    · exact Or.inl (hpre x hx)
-    · rcases List.mem_cons.mp hx with rfl | hx
-      · cases ev with
-        | leak _ _ => exact Or.inr (Or.inr hem.2.1)
-        | breakDH | breakKEM | invertDH _ | invertKEM _ | registerCorrupt _ _ => cases hem
-      · exact ih x hx
-
-private theorem stepsStateFaithful_iff_map {r : ProtocolSetup} {ss : List Step}
-    (h : ∀ s ∈ ss, StepHasMove s) :
-    StepsStateFaithful r ss ↔ StateFaithful r (ss.map stepToMove) := by
-  constructor
-  · intro hsf i j mi mj p k b hij hmi hmj hli hok hlj
-    rw [List.getElem?_map] at hmi hmj
-    obtain ⟨si, hsi, rfl⟩ := Option.map_eq_some_iff.mp hmi
-    obtain ⟨sj, hsj, rfl⟩ := Option.map_eq_some_iff.mp hmj
-    rw [stepToMove_stateLoad] at hli hlj
-    rw [← List.map_take, ← runTrace_eq_runTraceMoves r
-      (fun x hx => h x (List.mem_of_mem_take hx)),
-      stepToMove_ok_of_stateLoad hli] at hok
-    exact hsf i j si sj p k b hij hsi hsj hli hok hlj
-  · intro hsf i j si sj p k b hij hsi hsj hli hok hlj
-    have hmi : (ss.map stepToMove)[i]? = some (stepToMove si) := by
-      rw [List.getElem?_map, hsi]; rfl
-    have hmj : (ss.map stepToMove)[j]? = some (stepToMove sj) := by
-      rw [List.getElem?_map, hsj]; rfl
-    have hli' : (stepToMove si).stateLoad? = some (p, k, true) := by
-      rwa [stepToMove_stateLoad]
-    have hlj' : (stepToMove sj).stateLoad? = some (p, k, b) := by
-      rwa [stepToMove_stateLoad]
-    have hok' : ((stepToMove si).act.run
-        (runTraceMoves r ((ss.map stepToMove).take i))).1.isSome = true := by
-      rw [← List.map_take, ← runTrace_eq_runTraceMoves r
-        (fun x hx => h x (List.mem_of_mem_take hx)),
-        stepToMove_ok_of_stateLoad hli]
-      exact hok
-    exact hsf i j (stepToMove si) (stepToMove sj) p k b hij hmi hmj hli' hok' hlj'
-
 private theorem network_next_eq_append (msg : _root_.DY.Bytes) (tr : ExecTrace) :
     (Step.network msg).next tr = tr.append (⟨msg⟩ : _root_.DY.Network.ExecEntryT) :=
   stepIn_next_eq _root_.DY.Network.reachability msg tr
@@ -689,38 +667,29 @@ private theorem isCurrentSnapshot_runSteps_network :
     exact Symbolic.Swarm.CREF.TR.RecvDec.isCurrentSnapshot_append_non_st tr
       (⟨x⟩ : _root_.DY.Network.ExecEntryT) rfl k
 
-theorem stepsStateFaithful_snoc_decrypt {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
+theorem stepsStateFaithful_snoc_decrypt_gen {r : ProtocolSetup} {ss : List Step}
     {ext : List _root_.DY.Bytes} {s : Step}
-    (hme : MatchesEventsClassical interp r S g (setupTrace r) ss evs vis)
     (hsf : StepsStateFaithful r ss)
-    (hs_party : s.cls = .party)
     (hcur : ∀ p k b, s.stateLoad? = some (p, k, b) →
       isCurrentSnapshot (runTrace r ss) k = true) :
     StepsStateFaithful r (ss ++ ext.map .network ++ [s]) := by
-  have hhas_ss := matchesEvents_stepHasMove hme
-  have hhas_net : ∀ x ∈ ss ++ ext.map .network, StepHasMove x := by
-    intro x hx
-    rcases List.mem_append.mp hx with hx | hx
-    · exact hhas_ss x hx
-    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx; exact Or.inl rfl
-  have hhas_all : ∀ x ∈ ss ++ ext.map .network ++ [s], StepHasMove x := by
-    intro x hx
-    rcases List.mem_append.mp hx with hx | hx
-    · exact hhas_net x hx
-    · rw [List.mem_singleton.mp hx]; exact Or.inr (Or.inl hs_party)
   have hsf_net : StepsStateFaithful r (ss ++ ext.map .network) :=
     Symbolic.Proofs.Swarm.UA.SlotInitTransfer.stepsStateFaithful_append_noLoad hsf
       (fun x hx => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx; rfl)
-  have hsf_mv : StateFaithful r ((ss ++ ext.map Step.network).map stepToMove) :=
-    (stepsStateFaithful_iff_map hhas_net).mp hsf_net
-  have hsf_mv' : StateFaithful r (((ss ++ ext.map Step.network) ++ [s]).map stepToMove) := by
-    rw [List.map_append, List.map_singleton]
-    refine stateFaithful_snoc_of_isCurrentSnapshot hsf_mv fun p k b hload => ?_
-    rw [stepToMove_stateLoad] at hload
-    rw [← runTrace_eq_runTraceMoves r hhas_net, runTrace_append, isCurrentSnapshot_runSteps_network]
-    exact hcur p k b hload
-  exact (stepsStateFaithful_iff_map hhas_all).mpr hsf_mv'
+  refine stepsStateFaithful_snoc_of_isCurrentSnapshot_gen hsf_net fun p k b hload => ?_
+  rw [runTrace_append, isCurrentSnapshot_runSteps_network]
+  exact hcur p k b hload
+
+theorem stepsStateFaithful_snoc_decrypt {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
+    {ext : List _root_.DY.Bytes} {s : Step}
+    (_hme : MatchesEventsClassical interp r S g (setupTrace r) ss evs vis)
+    (hsf : StepsStateFaithful r ss)
+    (_hs_party : s.cls = .party)
+    (hcur : ∀ p k b, s.stateLoad? = some (p, k, b) →
+      isCurrentSnapshot (runTrace r ss) k = true) :
+    StepsStateFaithful r (ss ++ ext.map .network ++ [s]) :=
+  stepsStateFaithful_snoc_decrypt_gen hsf hcur
 
 private theorem at?_eq_of_le_lt {E : Type} [ExecTraceTypes.Has E] {t₁ t₂ : ExecTrace}
     (hle : t₁ ≤ t₂) {i : Nat} (hlt : i < t₁.length) :
@@ -825,11 +794,11 @@ private theorem preVerifyInv_bind {α β : Type} {x : Traceful α} {f : α → T
 private theorem preVerifyInv_ensureReceiverChain (st : TRState) (rk : _root_.DY.Bytes)
     (tr : ExecTrace) :
     PreVerifyInv tr ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st rk).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   rcases _root_.DY.Libsignal.TripleRatchet.recvChainFor st.toDRState rk with _ | ⟨c, false | true⟩
   · exact preVerifyInv_refl tr
   · exact preVerifyInv_refl tr
-  · simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  · sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
     refine preVerifyInv_bind ?_ fun _ => preVerifyInv_refl _
     refine preVerifyInv_bind (preVerifyInv_same (guard_run_snd _ tr)) fun _ => ?_
     rcases _root_.DY.Libsignal.TripleRatchet.createChain st.rk rk st.dhs with ⟨rk1, ckr⟩
@@ -991,7 +960,7 @@ private theorem decrypt_step_ok_and_rand32 {s : Step} {p : Participant}
       stepIn_ok _root_.DY.Libsignal.TripleRatchet.messageDecrypt.reachability
         (p, stateIdx, msgIdx, pqIdx, spqrMsgIdx) tr
     rw [hnext, hok_eq]
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+    sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
     refine preVerify_same_ok hpv₀ (getLocalState_tr_run_snd p stateIdx tr) fun st => ?_
     refine preVerify_same_ok hpv₀ (receiveSignalMsg_run_snd msgIdx tr) fun msg => ?_
     have hx_ens := preVerifyInv_ensureReceiverChain st msg.ratchetKey tr
@@ -1111,13 +1080,13 @@ private theorem eventMatchesEntry_to_bytesMatchEntry {interp : ExternInterpretat
   case preKeyInner eks => exact absurd hl (hv2 eks)
   all_goals exact hm
 
-/-- Lifts `RecvDecryptRawWitness` on a whisper `recv` call to `ModelAcceptsTermAfterAttackerSendsClassical` on `Step` runs. -/
-theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost}
+/-- Lifts `RecvDecryptRawWitness` on a whisper `recv` call to `ModelAcceptsTermAfterAttackerSends` on `Step` runs. -/
+theorem acceptsViaCli_whisper_of_rawWitnessM {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost}
     {ss : List Step} {vis : List VisEntry} {evs_pre : List CliEvent}
     {ms : List Move} {τ mid : List MachineEvent}
     {ev : RunEvent} {peer : Address} {body pt : HwBytes}
-    (hex_pre : ExplainsClassical interp r S g ss vis evs_pre)
+    (hex_pre : ExplainsM mode interp r S g ss vis evs_pre)
     (hmp_pre : MatchedPrefix interp r S who g ms τ)
     (htr : runTraceMoves r ms = runTrace r ss)
     (hcmd : ev.cmd = .recv peer)
@@ -1128,7 +1097,8 @@ theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r :
     (hw : Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.RecvDecryptRawWitness interp r S who g ms τ mid
       ev.party wireWhisperTag body body pt) :
     ∃ t_m ∈ recvRepresentationsOn interp S g (runTrace r ss) body,
-      ModelAcceptsTermAfterAttackerSendsClassical interp r S g ss evs_pre ev t_m := by
+      ModelAcceptsTermAfterAttackerSendsM mode interp r S g ss evs_pre ev t_m := by
+  have hex_pre := (explainsM_iff (m := mode)).mp hex_pre
   obtain ⟨g₁, stateIdx, spqrMsgIdx, pqSalt, t_m, m_mv,
     hfr_mv, ht_m_mv, hpq_kn_mv, hcur_mv, hm_mv, hmp₁⟩ := hw
   have hfr : CBadSigmaFrame g g₁ (runTrace r ss).length := htr ▸ hfr_mv
@@ -1149,7 +1119,7 @@ theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r :
     · exact ⟨.messageDecryptSkipped ev.party stateIdx msgIdx skIdx pqIdx spqrMsgIdx,
         Or.inr ⟨skIdx, rfl⟩, rfl⟩
   obtain ⟨m_step, hm_cases, hstm⟩ := hmv_ex
-  refine ⟨t_m, ht_m_on, ext, m_step, msgIdx, g₁, ?_⟩
+  refine ⟨t_m, ht_m_on, (modelAcceptsM_iff (m := mode)).mpr ⟨ext, m_step, msgIdx, g₁, ?_⟩⟩
   let tr_ss := runTrace r ss
   let tr_net := runTrace r (ss ++ ext.map .network)
   have htr_net_eq : tr_net =
@@ -1274,7 +1244,7 @@ theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r :
   have htr_lt := Symbolic.Swarm.CREF.TR.FreshSigma.traceEntriesLt_of_reachable interp S g
     (runSteps ss (setupTrace r)).length hReach_ss (Nat.le_refl _)
   have hvis_lt :=
-    Symbolic.Proofs.Swarm.UA.SlotInitTransfer.matchesEvents_visStampsLt
+    Symbolic.Proofs.Swarm.UA.SlotInitTransfer.matchesEventsM_visStampsLt
       hex_pre.2.2.2 hReach_setup hwf_ss (Nat.le_refl _) htr_lt
   have hgwf_vis : GhostWF g₁ vis :=
     Symbolic.Proofs.Swarm.UA.SlotInitTransfer.ghostWF_transfer hfr hvis_lt hex_pre.2.1
@@ -1405,7 +1375,7 @@ theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r :
       rw [htr_eq_net]
       exact ⟨hm_pre_loc.1, hm_pre_loc.2, trivial⟩
     have hssf_all : StepsStateFaithful r (ss ++ ext.map Step.network ++ [m_step]) :=
-      stepsStateFaithful_snoc_decrypt hex_pre.2.2.2 hex_pre.2.2.1.2.2.2 hm_party_cls
+      stepsStateFaithful_snoc_decrypt_gen hex_pre.2.2.1.2.2.2
         fun p k b hld => by
           rcases hm_cases with rfl | ⟨_, rfl⟩ <;>
             (simp only [Step.stateLoad?, Option.some.injEq, Prod.mk.injEq] at hld;
@@ -1436,8 +1406,8 @@ theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r :
       · rw [hcmd]; rcases hm_cases with rfl | ⟨_, rfl⟩ <;> trivial
       · rcases hm_cases with rfl | ⟨_, rfl⟩ <;> trivial
       · rw [hkind, hinp]; exact eventMatchesEntry_to_bytesMatchEntry (fun h => by cases h) (fun _ h => by cases h) hinp_em
-    have hme_pre₁ : MatchesEventsClassical interp r S g₁ (setupTrace r) ss evs_pre vis :=
-      Symbolic.Proofs.Swarm.UA.SlotInitTransfer.matchesEvents_transfer hfr
+    have hme_pre₁ : MatchesEventsM mode interp r S g₁ (setupTrace r) ss evs_pre vis :=
+      Symbolic.Proofs.Swarm.UA.SlotInitTransfer.matchesEventsM_transfer hfr
         hex_pre.2.2.2 hReach_setup hwf_ss (Nat.le_refl _)
     have hrm_ua' : RunMatches interp r S g₁
         (runSteps (ext.map Step.network) (runSteps ss (setupTrace r))) m_step ev v_m
@@ -1445,10 +1415,32 @@ theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r :
       have heq_tr : runSteps (ext.map Step.network) (runSteps ss (setupTrace r)) = tr_net :=
         (runTrace_append r ss (ext.map Step.network)).symm
       exact heq_tr ▸ hrm_ua
-    have hme_all : MatchesEventsClassical interp r S g₁ (setupTrace r)
+    have hme_all : MatchesEventsM mode interp r S g₁ (setupTrace r)
         (ss ++ ext.map Step.network ++ [m_step]) (evs_pre ++ [.run ev]) (vis ++ v_m) :=
-      Symbolic.Proofs.Swarm.UA.SlotInitTransfer.matchesEvents_snoc_run1 hme_pre₁
+      Symbolic.Proofs.Swarm.UA.SlotInitTransfer.matchesEventsM_snoc_run1 hme_pre₁
         (fun x hx => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx; rfl) hrm_ua'
-    exact ⟨hmp₁.1, hgwf_all, ⟨hex_pre.2.2.1.1, hReach_setup, hswf_all, hssf_all⟩, hme_all⟩
+    exact (explainsM_iff (m := mode)).mpr
+      ⟨hmp₁.1, hgwf_all, ⟨hex_pre.2.2.1.1, hReach_setup, hswf_all, hssf_all⟩, hme_all⟩
+
+/-- Lifts `RecvDecryptRawWitness` on a whisper `recv` call to `ModelAcceptsTermAfterAttackerSendsClassical` on `Step` runs. -/
+theorem acceptsViaCli_whisper_of_rawWitness {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost}
+    {ss : List Step} {vis : List VisEntry} {evs_pre : List CliEvent}
+    {ms : List Move} {τ mid : List MachineEvent}
+    {ev : RunEvent} {peer : Address} {body pt : HwBytes}
+    (hex_pre : ExplainsClassical interp r S g ss vis evs_pre)
+    (hmp_pre : MatchedPrefix interp r S who g ms τ)
+    (htr : runTraceMoves r ms = runTrace r ss)
+    (hcmd : ev.cmd = .recv peer)
+    (hexit : ev.exit = some (0, pt))
+    (hinp : ev.input = wireWhisperTag :: body)
+    (hcoins : ev.coins.length = 32)
+    (hmid : mid = [] ∨ mid = [.rng ev.coins])
+    (hw : Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.RecvDecryptRawWitness interp r S who g ms τ mid
+      ev.party wireWhisperTag body body pt) :
+    ∃ t_m ∈ recvRepresentationsOn interp S g (runTrace r ss) body,
+      ModelAcceptsTermAfterAttackerSendsClassical interp r S g ss evs_pre ev t_m :=
+  acceptsViaCli_whisper_of_rawWitnessM (mode := .classical)
+    hex_pre hmp_pre htr hcmd hexit hinp hcoins hmid hw
 
 end Symbolic.Proofs.Swarm.UA.RecvStep

@@ -1,0 +1,64 @@
+diff --git a/rust/protocol/src/session_management.rs b/rust/protocol/src/session_management.rs
+index d1b18fb..47c1441 100644
+--- a/rust/protocol/src/session_management.rs
++++ b/rust/protocol/src/session_management.rs
+@@ -260,32 +260,42 @@ pub async fn message_decrypt_prekey<R: Rng + CryptoRng>(
+         csprng,
+     )?;
+ 
+-    identity_store
+-        .save_identity(
+-            identity_to_save.remote_address,
+-            identity_to_save.their_identity_key,
+-        )
+-        .await?;
+-
+-    if let Some(pre_key_used) = pre_key_used {
+-        if let Some(kyber_pre_key_id) = pre_key_used.kyber_pre_key_id {
++    let mark_kyber_result = match pre_key_used
++        .as_ref()
++        .and_then(|u| u.kyber_pre_key_id.map(|id| (id, u.signed_ec_pre_key_id)))
++    {
++        Some((kyber_pre_key_id, signed_ec_pre_key_id)) => {
+             kyber_pre_key_store
+                 .mark_kyber_pre_key_used(
+                     kyber_pre_key_id,
+-                    pre_key_used.signed_ec_pre_key_id,
++                    signed_ec_pre_key_id,
+                     ciphertext.base_key(),
+                 )
+-                .await?;
++                .await
+         }
++        None => Ok(()),
++    };
+ 
+-        if let Some(pre_key_id) = pre_key_used.one_time_ec_pre_key_id {
+-            pre_key_store.remove_pre_key(pre_key_id).await?;
+-        }
+-    }
++    let save_identity_result = identity_store
++        .save_identity(
++            identity_to_save.remote_address,
++            identity_to_save.their_identity_key,
++        )
++        .await;
+ 
+-    session_store
++    let store_session_result = session_store
+         .store_session(remote_address, &session_record)
+-        .await?;
++        .await;
++
++    let remove_pre_key_result = match pre_key_used.and_then(|u| u.one_time_ec_pre_key_id) {
++        Some(pre_key_id) => pre_key_store.remove_pre_key(pre_key_id).await,
++        None => Ok(()),
++    };
++
++    mark_kyber_result?;
++    save_identity_result?;
++    store_session_result?;
++    remove_pre_key_result?;
+ 
+     Ok(ptext)
+ }

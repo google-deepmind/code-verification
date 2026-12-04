@@ -16,6 +16,7 @@ import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.E2E.SpkLeakIoFacts
 
 /-!
 # Evaluation, Cost, and Query Bridges for E2E Signed-Pre-Key Reductions
@@ -2635,6 +2636,8 @@ theorem spkLeakRedUProg_gRedBounded {Pt : Type} (q qep : ℕ) :
   refine gRedBounded_of_bounds_const _ (fun _ => 1) (fun _ => 0) (q + 1) (q + 1)
     (ratchetCostBudget q qep) ?_ ?_ ?_ spkLeakRedUOps_sizeHonest
     (SampSizeHonest.sum SampSizeHonest.empty spkLeakRedUSamp_sizeHonest)
+    (ReductionDsl.prfSig_ioCapSound _ _) (ReductionDsl.prfConstantInputOps_noTbl _)
+    (ReductionDsl.spkLeakRedU_ioHonest Pt)
   · rw [spkLeakRedUProg_totalCost]
     unfold ratchetCostBudget maxForwardJumps
     have hb : 1 ≤ bits qep := ReductionDsl.one_le_bits qep
@@ -3250,6 +3253,9 @@ theorem spkLeakRedProg_gRedBounded {Pt : Type} [DecidableEq Pt] [Zero Pt]
   let B3 := ratchetCostBudget q qep + 2 ^ 12 * (q + 1) ^ 2 * q
   refine gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q (q + 1) B3
     ?_ ?_ ?_ (e2eFullOps_sizeHonest P ℓ Dh encPt encT decT s) (e2ePrfSamp_sizeHonest ℓ (PQC := PQC))
+    (ReductionDsl.spkLeakSessionSig_ioCapSound Pt ℓ PQC)
+    (ReductionDsl.spkLeakSessionOps_noTbl P ℓ Dh encPt encT decT s)
+    (ReductionDsl.spkLeakPrf_ioHonest P ℓ Dh encPt encT decT s)
   · rw [spkLeakRedProg_totalCost]
     have hh := spkLeakRedProg_handle_cost_le P ℓ Dh encPt encT decT s
       q (max (q + 1) (2 ^ 32)) qep
@@ -3980,6 +3986,9 @@ theorem hop2PrgRedKProg_gRedBounded {Pt : Type} [DecidableEq Pt] [Zero Pt]
   let B3 := ratchetCostBudget q qep + 2 ^ 12 * (q + 1) ^ 2 * q
   refine gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 B3
     ?_ ?_ ?_ (e2eFullOps_sizeHonest P ℓ Dh encPt encT decT s) (e2ePrgSamp_sizeHonest ℓ (PQC := PQC))
+    (ReductionDsl.spkLeakSessionSig_ioCapSound Pt ℓ PQC)
+    (ReductionDsl.spkLeakSessionOps_noTbl P ℓ Dh encPt encT decT s)
+    (ReductionDsl.spkLeakPrg_ioHonest P ℓ Dh encPt encT decT s)
   · rw [hop2PrgRedKProg_totalCost]
     have hCoins : ∀ {Γ}, (prgDrawCoins ℓ (Pt := Pt) (PQC := PQC)
         (O' := spkLeakSessionSmOps P ℓ decT encT) (Γ := Γ)).cost ≤ 10 := by
@@ -4073,6 +4082,9 @@ theorem hop2PrfRedKProg_gRedBounded {Pt : Type} [DecidableEq Pt] [Zero Pt]
   let B3 := ratchetCostBudget q qep + 2 ^ 12 * (q + 1) ^ 2 * q
   refine gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q q B3
     ?_ ?_ ?_ (e2eFullOps_sizeHonest P ℓ Dh encPt encT decT s) (e2ePrfSamp_sizeHonest ℓ (PQC := PQC))
+    (ReductionDsl.spkLeakSessionSig_ioCapSound Pt ℓ PQC)
+    (ReductionDsl.spkLeakSessionOps_noTbl P ℓ Dh encPt encT decT s)
+    (ReductionDsl.spkLeakPrf_ioHonest P ℓ Dh encPt encT decT s)
   · rw [hop2PrfRedKProg_totalCost]
     have hCoins : ∀ {Γ}, (spkDrawCoins ℓ (Pt := Pt) (PQC := PQC)
         (O' := spkLeakSessionSmOps P ℓ decT encT) (Γ := Γ)).cost ≤ 10 := by

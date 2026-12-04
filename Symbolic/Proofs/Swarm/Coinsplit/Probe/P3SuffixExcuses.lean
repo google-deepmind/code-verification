@@ -39,6 +39,8 @@ import VCVio.OracleComp.Constructions.SampleableType.Basic
 import VCVio.OracleComp.QueryTracking.QueryBound.Basic
 import VCVio.OracleComp.SimSemantics.Append.Core
 import Mathlib.Data.List.Forall2
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Suffix Two-Cut Reduction and Collision Reselection
@@ -133,10 +135,8 @@ private theorem p3_run_bind_pure_val {α : Type} (m : Traceful α) (tr : ExecTra
 
 private theorem p3_at?_append_lt {E E2 : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E) {i : Nat} (hi : i < tr.length) :
-    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  have hi' : i < (tr.append e).length := by simp [Trace.append, Trace.length]; omega
-  simp only [Trace.at?, hi, hi', ↓reduceDIte]
-  rw [← Trace.at_le tr (tr.append e) i hi (Trace.append_le tr e)]
+    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_append_of_lt tr e hi
 
 private theorem p3_at?_append_length {E E2 : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E) :
@@ -212,16 +212,8 @@ private theorem newRandoms_eq_nil_of_noNewRand {tr tr' : ExecTrace}
   rfl
 
 private theorem getLocalState_snd (me : Participant) (stH : Nat) (tr : ExecTrace) :
-    ((DY.PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr := by
-  unfold DY.PersistentLocalState.getLocalState DY.PersistentGlobalState.getGlobalState
-    DY.getEntry _root_.guard
-  rw [run_bind_snd, run_bind_fst, run_bind_snd, DY.Traceful.run_mk]
-  rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
-  · rfl
-  · change (((if p = me then pure () else failure : Traceful Unit) >>= fun _ => pure st).run tr).2.val = tr
-    by_cases hp : p = me
-    · rw [ite_eq_left_iff.mpr fun h => absurd hp h]; rfl
-    · rw [ite_eq_right_iff.mpr fun h => absurd h hp]; rfl
+    ((DY.PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.getLocalState_tr_snd me stH tr
 
 private theorem receiveMessage_snd (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
@@ -230,17 +222,8 @@ private theorem receiveMessage_snd (idx : Nat) (tr : ExecTrace) :
   rcases (tr.at? idx : Option DY.Network.ExecEntryT) with _ | ⟨t⟩ <;> rfl
 
 private theorem receiveSignalMsg_snd (msgIdx : Nat) (tr : ExecTrace) :
-    ((receiveSignalMsg msgIdx).run tr).2.val = tr := by
-  unfold receiveSignalMsg
-  rw [run_bind_snd, receiveMessage_snd]
-  rcases ((DY.Network.receiveMessage msgIdx).run tr).1 with _ | raw
-  · rfl
-  · dsimp only
-    rcases parseTrSignalMsg raw with _ | msg
-    · rfl
-    · dsimp only
-      by_cases hv : msg.version = DY.Libsignal.TripleRatchet.messageVersion <;>
-        simp only [_root_.guard, hv, ↓reduceIte] <;> rfl
+    ((receiveSignalMsg msgIdx).run tr).2.val = tr :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.receiveSignalMsg_snd msgIdx tr
 
 private theorem verifyMacAndDecrypt_snd {st : TRState} {msg : TRSignalMsg}
     {pqSalt seed : DY.Bytes} (tr : ExecTrace) :
@@ -388,7 +371,7 @@ private theorem onlyRecvValid_logMessageKeyAndStore {P : DY.Bytes → Prop}
 
 private theorem onlyRecvValid_ensureReceiverChain {P : DY.Bytes → Prop}
     (st : TRState) (pk : DY.Bytes) : OnlyRecvValid P (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   rcases recvChainFor st.toDRState pk with _ | ⟨c, b⟩
   · exact onlyRecvValid_same fun _ => rfl
   · cases b
@@ -397,7 +380,7 @@ private theorem onlyRecvValid_ensureReceiverChain {P : DY.Bytes → Prop}
       refine onlyRecvValid_bind ?_ fun _ => onlyRecvValid_same fun _ => rfl
       rcases hlow : DY.Libsignal.TripleRatchet.x25519LowOrder pk with _ | _
       · refine onlyRecvValid_append_nonTREntry (⟨32⟩ : DY.Random.ExecEntryT) rfl fun tr => ?_
-        simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+        sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
         have hg1 : ((_root_.guard (!DY.Libsignal.TripleRatchet.x25519LowOrder pk) : Traceful Unit).run tr).1 = some () := by
           simp [_root_.guard, hlow, DY.Traceful.run_pure]
         have hg2 : ((_root_.guard (!DY.Libsignal.TripleRatchet.x25519LowOrder pk) : Traceful Unit).run tr).2.val = tr := by
@@ -407,7 +390,7 @@ private theorem onlyRecvValid_ensureReceiverChain {P : DY.Bytes → Prop}
         have hr2 : ((DY.Random.genRand 32).run tr).2.val = tr.append (⟨32⟩ : DY.Random.ExecEntryT) := rfl
         rw [run_bind_snd, hr1, hr2]; rfl
       · refine onlyRecvValid_same fun tr => ?_
-        simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+        sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
         have hg1 : ((_root_.guard (!DY.Libsignal.TripleRatchet.x25519LowOrder pk) : Traceful Unit).run tr).1 = none := by
           simp [_root_.guard, hlow]; rfl
         have hg2 : ((_root_.guard (!DY.Libsignal.TripleRatchet.x25519LowOrder pk) : Traceful Unit).run tr).2.val = tr := by
@@ -424,7 +407,7 @@ private theorem onlyRecvValid_messageDecrypt_after_rcv (me : Participant)
     (hev : ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val.getEventAt TREvent idx =
       some (.Received me' peer' rk' cnt' ptTerm)) :
     ∃ k iv, DY.SymEnc.symDec k iv msg.ciphertext = some ptTerm := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hev
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hev
   rw [run_bind_snd, hst, getLocalState_snd] at hev; dsimp only at hev
   rw [run_bind_snd, hrcv, receiveSignalMsg_snd] at hev; dsimp only at hev
   refine ( ?_ : OnlyRecvValid (fun m => ∃ k iv, DY.SymEnc.symDec k iv msg.ciphertext = some m) _)
@@ -495,7 +478,7 @@ private theorem decrypt_ratchet_info {m : Move} {msgIdx : Nat} {tr : ExecTrace} 
       · exfalso; apply hnr_ne; apply newRandoms_eq_nil_of_noNewRand; intro i
         unfold Move.next Move.act
         rw [p3_run_bind_pure_val]
-        simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+        sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
         rw [run_bind_snd, hst, getLocalState_snd]
       · exact ⟨st, rfl⟩
     obtain ⟨st, hst⟩ := hst_some
@@ -504,7 +487,7 @@ private theorem decrypt_ratchet_info {m : Move} {msgIdx : Nat} {tr : ExecTrace} 
       · exfalso; apply hnr_ne; apply newRandoms_eq_nil_of_noNewRand; intro i
         unfold Move.next Move.act
         rw [p3_run_bind_pure_val]
-        simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+        sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
         rw [run_bind_snd, hst, getLocalState_snd]; dsimp only
         rw [run_bind_snd, hrcv, receiveSignalMsg_snd]
       · exact ⟨msg, rfl⟩
@@ -532,22 +515,22 @@ private theorem decrypt_ratchet_info {m : Move} {msgIdx : Nat} {tr : ExecTrace} 
       rcases hrc : recvChainFor st.toDRState msg.ratchetKey with _ | ⟨c, b⟩
       · exfalso; apply hnr_ne; apply newRandoms_eq_nil_of_noNewRand; intro i
         unfold Move.next Move.act
-        rw [p3_run_bind_pure_val]; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+        rw [p3_run_bind_pure_val]; sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
         rw [run_bind_snd, hst, getLocalState_snd]; dsimp only
         rw [run_bind_snd, hrcv, receiveSignalMsg_snd]; dsimp only
         have hens : ((ensureReceiverChain st msg.ratchetKey).run tr).1 = none ∧
             ((ensureReceiverChain st msg.ratchetKey).run tr).2.val = tr := by
-          simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc]; exact ⟨rfl, rfl⟩
+          sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc]; exact ⟨rfl, rfl⟩
         rw [run_bind_snd, hens.1, hens.2]
       · cases b
         · exfalso; apply hnr_ne; apply newRandoms_eq_nil_of_noNewRand; intro i
           unfold Move.next Move.act
-          rw [p3_run_bind_pure_val]; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+          rw [p3_run_bind_pure_val]; sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
           rw [run_bind_snd, hst, getLocalState_snd]; dsimp only
           rw [run_bind_snd, hrcv, receiveSignalMsg_snd]; dsimp only
           have hens : ((ensureReceiverChain st msg.ratchetKey).run tr).1 = some (st, c, false) ∧
               ((ensureReceiverChain st msg.ratchetKey).run tr).2.val = tr := by
-            simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc]; exact ⟨rfl, rfl⟩
+            sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc]; exact ⟨rfl, rfl⟩
           rw [run_bind_snd, hens.1, hens.2]; dsimp only
           rcases consumeMessageKey c msg.counter with _ | ⟨seed, c'⟩
           · rfl

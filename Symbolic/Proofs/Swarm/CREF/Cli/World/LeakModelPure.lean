@@ -23,12 +23,13 @@ import Symbolic.Proofs.Swarm.CREF.ModelSplit
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Sem
 public import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon -- proof-setup: allow-public-import
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.CREF.Cli.World.InitModelPure
 
 /-!
 # Exposure-Only Trace Lemmas for Leak Moves
@@ -70,21 +71,21 @@ private theorem compromise_next_cases {m : Move} {p : Participant} {i : Nat}
     rcases ((DY.Libsignal.PQXDH.getKey _ _ .identity).run tr).1 with _ | sk
     · exact Or.inl rfl
     · refine Or.inr ⟨sk, ?_⟩
-      simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+      simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
         Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   · unfold DY.Libsignal.PQXDH.compromiseSPK
     rw [TR.run_bind_snd, XplSteps.xfix_getKey _ _ .signedPrekey tr]
     rcases ((DY.Libsignal.PQXDH.getKey _ _ .signedPrekey).run tr).1 with _ | sk
     · exact Or.inl rfl
     · refine Or.inr ⟨sk, ?_⟩
-      simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+      simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
         Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   · unfold DY.Libsignal.PQXDH.compromisePQSPK
     rw [TR.run_bind_snd, XplSteps.xfix_getKey _ _ .pqPrekey tr]
     rcases ((DY.Libsignal.PQXDH.getKey _ _ .pqPrekey).run tr).1 with _ | sk
     · exact Or.inl rfl
     · refine Or.inr ⟨sk, ?_⟩
-      simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+      simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
         Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   · unfold DY.Libsignal.PQXDH.compromiseOPK
     rw [TR.run_bind_snd, XplSteps.xfix_getKey _ _ .oneTimePrekey tr]
@@ -97,7 +98,7 @@ private theorem compromise_next_cases {m : Move} {p : Participant} {i : Nat}
       dsimp only
       split
       · refine Or.inr ⟨sk, ?_⟩
-        simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+        simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
           Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       · exact Or.inl rfl
 
@@ -150,35 +151,35 @@ theorem leakKind_next_cases {m : Move} (tr : ExecTrace) (hk : LeakKind m) :
           TR.visOf_exposeKey_rk hget⟩)
         rw [TR.exposeKey_next_eq]; unfold TripleRatchet.exposeKey
         rw [TR.run_bind_snd, hget, TR.getLocalState_snd]
-        simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+        simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
           Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       | dhs =>
         refine Or.inr (Or.inl ⟨.ExposedDHs (st.sessionInfo p) st.dhs st.rIdx, st.dhs, trivial, ?_,
           TR.visOf_exposeKey_dhs hget⟩)
         rw [TR.exposeKey_next_eq]; unfold TripleRatchet.exposeKey
         rw [TR.run_bind_snd, hget, TR.getLocalState_snd]
-        simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+        simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
           Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       | cks =>
         refine Or.inr (Or.inl ⟨.ExposedCKs (st.sessionInfo p) st.cks st.ns st.rIdx, st.cks, trivial, ?_,
           TR.visOf_exposeKey_cks hget⟩)
         rw [TR.exposeKey_next_eq]; unfold TripleRatchet.exposeKey
         rw [TR.run_bind_snd, hget, TR.getLocalState_snd]
-        simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+        simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
           Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       | ckr pk =>
         rcases hf : TripleRatchet.findRecvChain st.recv pk with _ | c
         · have hnext : (Move.exposeKey p stateIdx (.ckr pk)).next tr = tr := by
             rw [TR.exposeKey_next_eq]; unfold TripleRatchet.exposeKey
             rw [TR.run_bind_snd, hget, TR.getLocalState_snd]
-            simp [hf]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+            simp [hf]; (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
           exact Or.inl ⟨hnext, by
             unfold Move.vis; rw [List.nil_append, hnext, XplSteps.xpl_exposures_self]⟩
         · refine Or.inr (Or.inl ⟨.ExposedCKr (st.sessionInfo p) c.chainKey c.index c.rIdx, c.chainKey,
             trivial, ?_, TR.visOf_exposeKey_ckr hget hf⟩)
           rw [TR.exposeKey_next_eq]; unfold TripleRatchet.exposeKey
           rw [TR.run_bind_snd, hget, TR.getLocalState_snd]
-          simp [hf, Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+          simp [hf, DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
             Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   case exposeSpqr p stateIdx =>
     rcases hget :
@@ -191,7 +192,7 @@ theorem leakKind_next_cases {m : Move} (tr : ExecTrace) (hk : LeakKind m) :
         TR.visOf_exposeSpqr hget⟩)
       rw [TR.exposeSpqr_next_eq]; unfold TripleRatchet.exposeSpqr
       rw [TR.run_bind_snd, hget, TR.getLocalState_snd]
-      simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+      simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
         Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   case exposeSkipped evH =>
     rcases TR.exposeSkipped_trace evH tr with heq | ⟨s, seed, n, r, heq⟩
@@ -218,12 +219,12 @@ private theorem setupMove_vis_nil (r : ProtocolSetup) (hne : r.alice ≠ r.bob) 
   have hnil : P Trace.nil := by
     refine ⟨fun j ev h => ?_, fun j => ?_⟩
     · have hge : ¬ j < (Trace.nil : ExecTrace).length := by
-        simp only [Symbolic.DYBridge.DY.Trace.length_eq_1]; omega
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte] at h
+        simp only [DY.Trace.length_eq_1]; omega
+      simp only [DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte] at h
       cases h
     · have hge : ¬ j < (Trace.nil : ExecTrace).length := by
-        simp only [Symbolic.DYBridge.DY.Trace.length_eq_1]; omega
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte]
+        simp only [DY.Trace.length_eq_1]; omega
+      simp only [DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte]
   have hstep : ∀ {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} (e : E),
       P tr →
       (match (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
@@ -237,9 +238,9 @@ private theorem setupMove_vis_nil (r : ProtocolSetup) (hne : r.alice ≠ r.bob) 
     · rcases Nat.lt_trichotomy j tr.length with hlt | rfl | hgt
       · rw [XplSteps.xgetEventAt_le_eq (Trace.append_le tr e) hlt] at hj
         exact h.1 j ev hj
-      · simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?,
-          Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
-          Nat.lt_succ_self, ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2] at hj
+      · simp only [DY.Trace.getEventAt_eq_1, Trace.at?,
+          DY.Trace.append_eq_1, DY.Trace.length_eq_2,
+          Nat.lt_succ_self, ↓reduceDIte, DY.Trace.at_eq_2] at hj
         rcases hx : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
             Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with _ | ⟨ev'⟩
         · rw [hx] at hj; cases hj
@@ -248,20 +249,20 @@ private theorem setupMove_vis_nil (r : ProtocolSetup) (hne : r.alice ≠ r.bob) 
           subst hj'
           exact hpq
       · have hge : ¬ j < (tr.append e).length := by
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
           omega
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte] at hj
+        simp only [DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte] at hj
         cases hj
     · rcases Nat.lt_trichotomy j tr.length with hlt | rfl | hgt
       · rw [XplSteps.xgetEventAt_le_eq (Trace.append_le tr e) hlt]
         exact h.2 j
-      · simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?,
-          Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
-          Nat.lt_succ_self, ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2, htr]
+      · simp only [DY.Trace.getEventAt_eq_1, Trace.at?,
+          DY.Trace.append_eq_1, DY.Trace.length_eq_2,
+          Nat.lt_succ_self, ↓reduceDIte, DY.Trace.at_eq_2, htr]
       · have hge : ¬ j < (tr.append e).length := by
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
           omega
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte]
+        simp only [DY.Trace.getEventAt_eq_1, Trace.at?, hge, ↓reduceDIte]
   have hexp : ∀ {tr' : ExecTrace}, P tr' → exposures Trace.nil tr' = [] := by
     intro tr' h
     unfold exposures
@@ -294,9 +295,8 @@ private theorem setupMove_vis_nil (r : ProtocolSetup) (hne : r.alice ≠ r.bob) 
   · exact hexp h5
 
 private theorem leak_runVis_nil (r : ProtocolSetup) (hne : r.alice ≠ r.bob) :
-    runVis r [] = [] := by
-  change (r.setupMove.vis Trace.nil) ++ [] = []
-  rw [setupMove_vis_nil r hne, List.append_nil]
+    runVis r [] = [] :=
+  _root_.Symbolic.Swarm.CREF.CliPure.init_runVis_nil r hne
 
 private theorem xpl_ownVis_not_leak (m : Move) (tr : ExecTrace) {v : VisEntry}
     (hv : v ∈ xpl_ownVis m tr) : v.kind ≠ .leak := by
@@ -388,7 +388,7 @@ private theorem bobDoneBaseKeys_append_nonBobDone {E : Type} [ExecTraceTypes.Has
     bobDoneBaseKeys (tr.append e) = bobDoneBaseKeys tr := by
   unfold bobDoneBaseKeys
   have hlen : (tr.append e).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rw [hlen, List.range_succ, List.filterMap_append]
   simp only [List.filterMap_cons, List.filterMap_nil]
   rcases hev : (tr.append e).getEventAt PQXDHEvent tr.length with _ | ev
@@ -410,17 +410,17 @@ private theorem bobDoneBaseKeys_of_leakKind {tr : ExecTrace} {m : Move}
   · rw [hnext]
   · rw [hnext,
       bobDoneBaseKeys_append_nonBobDone _ _ (fun _ _ _ _ _ _ _ _ _ _ h => by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
+        simp only [DY.Trace.getEventAt_eq_1] at h
         rw [TR.at?_append_eq_of_proj _ _ rfl none rfl] at h; cases h),
       bobDoneBaseKeys_append_nonBobDone _ _ (fun _ _ _ _ _ _ _ _ _ _ h => by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
+        simp only [DY.Trace.getEventAt_eq_1] at h
         rw [TR.at?_append_eq_of_proj _ _ rfl none rfl] at h; cases h)]
   · rw [hnext,
       bobDoneBaseKeys_append_nonBobDone _ _ (fun _ _ _ _ _ _ _ _ _ _ h => by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
+        simp only [DY.Trace.getEventAt_eq_1] at h
         rw [TR.at?_append_eq_of_proj _ _ rfl none rfl] at h; cases h),
       bobDoneBaseKeys_append_nonBobDone _ _ (fun _ _ _ _ _ _ _ _ _ _ h => by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
+        simp only [DY.Trace.getEventAt_eq_1] at h
         rw [TR.at?_append_self] at h
         simp only [Option.some.injEq] at h
         subst h; cases hpq)]
@@ -492,7 +492,7 @@ theorem roleSnapshots_of_appendsOnlyExposure {r : ProtocolSetup} {t t' : ExecTra
 
 theorem getMessageSentAt_of_le {t t' : ExecTrace} (hle : t ≤ t') {i : Nat} {x : DY.Bytes}
     (hi : t.getMessageSentAt i = some x) : t'.getMessageSentAt i = some x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hi ⊢
+  simp only [DY.Trace.getMessageSentAt_eq_1] at hi ⊢
   rcases hat : (t.at? i : Option Network.ExecEntryT) with _ | e
   · rw [hat] at hi; cases hi
   · rw [XplSteps.xat?_le_some hle hat, ← hat]; exact hi
@@ -521,7 +521,7 @@ theorem skippedKeyStored_of_appendsOnlyExposure {t t' : ExecTrace}
     {pk : DY.Bytes} {n : UInt32} {seed : DY.Bytes} {rIdx src i : Nat}
     (hlog : t'.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i) :
     t.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
   by_cases hi : i < t.length
   · have hi' : i < t'.length := Nat.lt_of_lt_of_le hi (Trace.length_le t t' h.1)
     simp only [Trace.at?, hi, hi', ↓reduceDIte, Trace.at_le t t' i hi h.1] at hlog ⊢

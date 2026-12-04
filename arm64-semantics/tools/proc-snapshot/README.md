@@ -23,10 +23,13 @@ symbol, default `main`).
 
 ## How it runs
 
-- qemu is started as `qemu-aarch64 -g <port> -seed 0 -0 <argv0> <elf>` with an empty
-  environment and host ASLR disabled (`personality(ADDR_NO_RANDOMIZE)`). The exec-entry
-  snapshot is byte-identical from run to run. Before `main`, libc stores the host thread id,
-  so a few bytes of the `main` snapshot can differ between runs.
+- qemu is started as `qemu-aarch64 -U MALLOC_ARENA_MAX -g <port> -seed 0 -0 <argv0> <elf>` with a
+  cleared host environment except `MALLOC_ARENA_MAX=1` (preventing qemu's RCU thread from racing to
+  map a 128 MiB glibc thread arena before `setup_arg_pages()`, while `-U MALLOC_ARENA_MAX` keeps
+  the guest `envp` empty unless overridden by `--env`) and host ASLR disabled
+  (`personality(ADDR_NO_RANDOMIZE)`). The exec-entry snapshot is byte-identical from run to run.
+  Before `main`, libc stores the host thread id, so a few bytes of the `main` snapshot can differ
+  between runs.
 - Memory is only read through the gdbstub (`m addr,len`). qemu's `/proc/<pid>/mem` and the
   guest's emulated `/proc/self/maps` are never consulted.
 
@@ -68,7 +71,7 @@ cargo test --locked --manifest-path tools/Cargo.toml -p proc-snapshot
 
 The unit tests cover RSP framing, checksums, escapes, run-length decoding, stop replies,
 target-XML parsing, and page rounding. The integration test builds a tiny static ELF with
-`zig cc`, snapshots it twice, and checks the snapshot against the ELF file, run-to-run
-reproducibility, and qemu's real `sbrk(0)`. It is skipped when qemu or zig is missing;
+`clang` (pinned LLVM `22.1.8`), snapshots it twice, and checks the snapshot against the ELF file, run-to-run
+reproducibility, and qemu's real `sbrk(0)`. It is skipped when qemu or clang is missing;
 set `REQUIRE_PROC_SNAPSHOT=1` to make that a failure. qemu is looked up in
 `$QEMU_AARCH64`, then the `scripts/fetch-qemu-aarch64` cache, then `PATH`.

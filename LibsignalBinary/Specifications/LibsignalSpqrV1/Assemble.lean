@@ -15,9 +15,10 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Top
 /-!
 # SPQR V1: concrete model assembly (`spqrV1Assembled`)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use every definition in this file
-except `saltToMessageKey` and `spqrV1RecvAssembled`, which are checked by Lean (see
-`Computational/docs/TRUSTED_BASE.md`).
+**Trusted: definitions used by the statement.** The theorems of `Computational/Theorems/` use
+`spqrPolyApi`, `spqrAuthApi`, `spqrDeps`, and `spqrV1Assembled`, and the real-primitive headlines of
+`Symbolic/Theorems/` additionally unfold `saltToMessageKey` and `spqrV1RecvAssembled` via
+`RealSpqrMatch` (see `Computational/docs/TRUSTED_BASE.md`).
 
 Instantiates the abstract dependency bundles (`spqrPolyApi`, `spqrAuthApi`, `spqrDeps`) to produce
 the concrete SPQR V1 models `spqrV1Assembled` and `spqrV1RecvAssembled` (DEV-SPQR2). Proves chain

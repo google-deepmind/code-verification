@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound  -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.KindedCost
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
@@ -418,11 +418,12 @@ private theorem cliAdapterDlArmTbl_cost_le {S : SignalPqxdh.Setup} {ℓ : ℕ} {
     (cliAdapterDlArmTbl S ℓ decT encT).cost ≤ 1024 + 4 * (ℓ / 32) := by
   have hB32 : bits (32 : ℕ+) = 6 := by decide
   have hB0 : bits 0 = 1 := by decide
+  have hW32 : ((32 : ℕ+) : ℕ) = 32 := rfl
   dsimp only [cliAdapterDlArmTbl, cliBobUpdateStateTblExpr, cliAliceUpdateStateTblExpr,
     isEmptyBytesExpr, cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr,
     Comp.cost, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2,
     Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0]
+  rw [hB32, hB0, hW32]
   omega
 
 private theorem cliAdapterIjArmTbl_cost_le {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -430,12 +431,13 @@ private theorem cliAdapterIjArmTbl_cost_le {S : SignalPqxdh.Setup} {ℓ : ℕ} {
     (cliAdapterIjArmTbl S ℓ decT encT).cost ≤ 1024 + 4 * (ℓ / 32) := by
   have hB32 : bits (32 : ℕ+) = 6 := by decide
   have hB0 : bits 0 = 1 := by decide
+  have hW32 : ((32 : ℕ+) : ℕ) = 32 := rfl
   have hBCap : bits stdinCapBytes = 21 := by decide
   dsimp only [cliAdapterIjArmTbl, cliAliceUpdateStateTblExpr, isEmptyBytesExpr, capOkBytesExpr,
     cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost,
     cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
     Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0, hBCap]
+  rw [hB32, hB0, hBCap, hW32]
   omega
 
 private theorem cliAdapterHandleTblRo_cost_le {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}

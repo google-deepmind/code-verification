@@ -383,7 +383,7 @@ theorem redFSAuthMultiBucketShallow_totalQueries
   dsimp only [redFSAuthMultiBucketShallow]
   exact redFSAuthMultiBucketProg_totalQueries (q + 1) B0 1 qep maxForwardJumps gMain la tL par q
 
-private theorem redFSAuthMultiBucketProg_listM_and_qCount
+theorem redFSAuthMultiBucketProg_listM_and_qCount
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     {ckaInitA ckaInitB : KC → Γ} {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
     {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}

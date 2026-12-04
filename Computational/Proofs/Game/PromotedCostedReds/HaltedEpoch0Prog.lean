@@ -14,6 +14,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit -- pro
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedDeliverWitness -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Step -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.E2E.Dsl.DrSessionSim
 public import Computational.Specifications.Game.StatementPqOomFlag
 public import Computational.Proofs.E2E.Dsl.StartAndExtSmAux -- proof-setup: allow-public-import
@@ -37,9 +38,9 @@ import Computational.Proofs.CryptoGames.SM.Theorem1.Queries
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables
 import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.CostedTables
-import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-import Computational.Specifications.Reductions.ReductionDsl.Core
-import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
 import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionSM
 import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
@@ -966,6 +967,9 @@ theorem epoch0DistinguisherProgHalted_gRedBounded_of_clamp {qep' : ℕ}
     (epoch0DistinguisherProgHalted_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep hqep_B)
     (Nat.le_of_eq (epoch0DistinguisherProgHalted_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem epoch0DistinguisherProgHalted_gRedBounded_of_le {qep' : ℕ} (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
     GRedBounded (epoch0DistinguisherProgHalted C K Dh encPt encT decT idA idB lam ℓ q qep)

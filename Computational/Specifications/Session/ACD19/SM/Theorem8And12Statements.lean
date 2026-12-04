@@ -19,8 +19,8 @@ public import LibsignalBinary.Specifications.CryptoGames.SM.Construction -- shak
 /-!
 # Theorems 8 and 12: authenticity and privacy of the Fig. 8 SM scheme (statements)
 
-**Trusted: definitions used by the statement.** The theorems of `Computational/Theorems/` use
-`healEpoch` and `SM.specDF`, the only definitions in this file. `SchemeAdversary`, `Theorem8` and
+**Trusted in part.** The theorems of `Computational/Theorems/` use `healEpoch` from this file;
+`SM.specDF` is checked by Lean. `SchemeAdversary`, `Theorem8` and
 `Theorem12` are in `Computational/Proofs/SpecLemmas/Session/ACD19/SM/Theorem8And12Statements.lean`,
 checked by Lean. See `Computational/docs/TRUSTED_BASE.md` §7.
 

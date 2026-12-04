@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #14: Accepting Downgraded 0x33 (v3) Outer PreKeySignalMessages (prekey-start-v3-accept) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How p.version = 4 guards on BytesMatchEntry and NextEventCollides catch synthetic-prekey-start-v3-accept when process_prekey_impl drops pre-Kyber version rejection.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Downgraded v3 Outer PreKey</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link active" href="prekey-start-v3-accept.html" aria-current="page"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link active" href="prekey-start-v3-accept.html" aria-current="page"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #14: prekey-start-v3-accept</div>
+        <h1>Mutant #14: Accepting Downgraded <code>0x33</code> (v3) Outer <code>PreKeySignalMessage</code>s (<code>prekey-start-v3-accept</code>)</h1>
+        <p class="lead">
+          In <code>libsignal v0.105.4</code>, protobuf wire deserialization (<code>PreKeySignalMessage::try_from</code>) still parses legacy version-3 (<code>0x33</code>) outer pre-key frames even when post-quantum Kyber fields 7 and 8 are present—relying on a separate protocol check in <code>process_prekey_impl</code> to reject <code>CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION</code> (<code>3</code>, <code>"X3DH no longer supported"</code>) when starting a new session. Because the inner <code>SignalMessage</code> HMAC does not cover the outer envelope&rsquo;s version byte, deleting that check lets a network MITM downgrade byte 1 from <code>0x44</code> to <code>0x33</code>, and is caught on both branches of <code>SignalSessionSecure</code> with zero specification edits.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-prekey-start-v3-accept</code><br><span class="tag tag-accent">Caught &amp; Refuted</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/session.rs:121&ndash;132</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug14/witness.json</code><br>(3 CLI calls, <code>0344... &rarr; 0333...</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Disproof Status</span>
+            <span class="meta-value"><span class="tag tag-verified">Refuted (0 sorry)</span></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          When Bob receives a <code>0x03</code> <code>PreKeySignalMessage</code> that does not match an already-promoted session, <code>process_prekey_impl</code> in <code>rust/protocol/src/session.rs</code> checks <code>message.message_version() == CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION</code> (<code>3</code>) and rejects legacy X3DH-versioned handshakes before loading Bob&rsquo;s pre-keys. This mutant deletes that version guard:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/session.rs (lines 121–132)</strong><span>synthetic-prekey-start-v3-accept: removes CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION rejection on session start</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">async fn process_prekey_impl(...) -&gt; Result&lt;...&gt; {</span><span class="code-line">    // Check this *after* looking for an existing session; since we have already performed XDH for</span><span class="code-line">    // such a session, enforcing PQXDH *now* would be silly.</span><span class="code-line diff-del">-    if message.message_version() == CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION {</span><span class="code-line diff-del">-        return Err(SignalProtocolError::InvalidMessage(</span><span class="code-line diff-del">-            CiphertextMessageType::PreKey,</span><span class="code-line diff-del">-            &quot;X3DH no longer supported&quot;.to_owned(),</span><span class="code-line diff-del">-        ));</span><span class="code-line diff-del">-    }</span><span class="code-line">    let our_signed_pre_key_pair = signed_prekey_store</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Unauthenticated Outer Protocol-Version Malleability &amp; Legacy X3DH Surface</div>
+          <div class="callout-body">
+            <p>
+              Because the outer <code>PreKeySignalMessage</code> header sits outside the inner 8-byte HMAC input, an active network attacker with zero keys can rewrite outer version byte <code>0x44 &rarr; 0x33</code> in transit without invalidating the inner ciphertext MAC—forcing Bob to accept a pre-Kyber outer protocol version and reopening legacy v3 session-establishment code paths.
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          In 3 CLI calls, Alice initializes from Bob&rsquo;s bundle and sends <code>"hello bob"</code>; an active participant rewrites the leading bytes <code>03 44</code> (CLI pre-key tag <code>0x03</code> + outer version <code>0x44</code>) to <code>03 33</code> while preserving Kyber fields 7 and 8:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>3-Call CLI Witness Trace (BugInjection/Mutants/Synthetic/Bug14/witness.json)</strong><span>Clean v0.105.4 rejects 0x33 outer PreKey frame (exit 1) · Mutant accepts &amp; decrypts &quot;hello bob&quot; (exit 0)</span></div>
+          <pre><code><span class="code-line"># Call 0–1: Alice initializes from Bob&#x27;s bundle and sends &#x27;hello bob&#x27; (outer 0x03 || 0x44 v4 frame)</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello bob&quot; &gt; m0.bin  # exit 0 (starts with 03 44 12 21 ...)</span>
+<span class="code-line"></span>
+<span class="code-line"># Active attacker downgrades byte 1 (outer PreKeySignalMessage version) from 0x44 (v4) to 0x33 (v3)</span>
+<span class="code-line"># while keeping Kyber fields 7 &amp; 8 and the inner v4 SignalMessage intact:</span>
+<span class="code-line">$ libsignal-cli recv --party bob &lt; m0_outer_v3_downgraded.bin</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (InvalidMessage: &quot;X3DH no longer supported&quot;)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (accepts legacy 0x33 outer PreKey frame &amp; prints &quot;hello bob&quot;!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>Outer Framing Delivered to Bob</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev1</code></td>
+                <td><code>alice send "hello bob"</code></td>
+                <td>Emits <code>0x03 &Vert; 0x44</code> (v4 PQXDH)</td>
+                <td>Emits <code>0x03 &Vert; 0x44</code> (identical)</td>
+              </tr>
+              <tr>
+                <td><strong><code>ev2</code></strong></td>
+                <td><strong><code>bob recv</code> with outer byte <code>0x44 &rarr; 0x33</code></strong></td>
+                <td><span class="tag tag-verified">exit 1</span> <code>X3DH no longer supported</code></td>
+                <td><span class="tag tag-universal">exit 0</span> Accepts v3 frame &amp; prints <code>"hello bob"</code>!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It</h2>
+        <p>
+          This mutant tests the unified wire codec (<code>parsePreKey</code>), which—just like Rust&rsquo;s <code>PreKeySignalMessage::try_from</code>—parses <code>p.version = 3</code> alongside Kyber fields 7 and 8. Even though parsing succeeds, downstream invariants enforce <code>p.version = 4</code> on <strong>both</strong> branches of <code>SignalSessionSecure</code>:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 236" role="img" aria-label="Diagram showing outer 0x33 PreKeySignalMessage parsed with p.version = 3 and rejected on Gate 1A by BytesMatchEntry .preKeyRecv and on Gate 1B by BobSessionStartCollidesOrImplicitRejectsOn">
+            <title>How p.version = 4 Guards Catch prekey-start-v3-accept Across Both Branches</title>
+            <defs>
+              <marker id="psv-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="216" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <rect x="22" y="34" width="248" height="168" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="146" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">Downgraded Packet (ev2)</text>
+            <rect x="36" y="70" width="220" height="48" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="146" y="89" text-anchor="middle" font-family="monospace" font-size="9.6" font-weight="700" fill="#9f1239">[0x03] [0x44 &rarr; 0x33] [fields 1..8]</text>
+            <text x="146" y="106" text-anchor="middle" font-family="monospace" font-size="9.2" fill="#be123c">parsePreKey &rArr; p.version = 3</text>
+            <text x="146" y="140" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#047857">Kyber ct &amp; inner MAC unchanged</text>
+            <text x="146" y="162" text-anchor="middle" font-family="sans-serif" font-size="9.3" font-weight="600" fill="#9f1239">Mutant skips v3 check &rarr; exit 0</text>
+
+            <path d="M 270 90 L 324 66" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#psv-red)"/>
+            <path d="M 270 150 L 324 168" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#psv-red)"/>
+
+            <rect x="330" y="26" width="466" height="82" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="563" y="48" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Gate 1A: BytesMatchEntry (.preKeyRecv / .preKeyInner)</text>
+            <text x="563" y="67" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#065f46">Both .preKeyRecv and .preKeyInner require p.version = 4</text>
+            <text x="563" y="84" text-anchor="middle" font-family="sans-serif" font-size="9.8" font-weight="700" fill="#047857">p.version = 3 &ne; 4 &rarr; No symbolic recv transition matches (Explains FAILS)</text>
+
+            <rect x="330" y="122" width="466" height="84" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="563" y="144" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Gate 1B: NextEventCollides (Statement.lean)</text>
+            <text x="563" y="163" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#1e3a8a">Both <tspan font-family="monospace">KnownBaseKeyOn</tspan> and <tspan font-family="monospace">BobSessionStartCollidesOrImplicitRejectsOn</tspan> conjoin</text>
+            <text x="563" y="181" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#1d4ed8">p.version = 4 &rarr; v3 session-start packets get ZERO collision excuse!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 14.1:</strong> Even when Kyber fields 7 and 8 remain present on a downgraded <code>0x33</code> packet, <code>BytesMatchEntry</code> and <code>NextEventCollides</code> both require <code>p.version = 4</code>, rejecting <code>prekey-start-v3-accept</code> without a single specification change.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Honest Pre-Key Reception Requires <code>p.version = 4</code></span>
+              <span class="tag tag-verified">TraceExplanation.lean</span>
+            </div>
+            <p>
+              Complementing <a href="promoted-prekey-headers.html">Mutant #06</a> (which tested session promotion on an already-known <code>base_key</code>), Call 2 here starts a brand-new session on Bob. Both <code>.preKeyRecv</code> and <code>.preKeyInner</code> in <code>BytesMatchEntry</code> conjoin <code>p.version = 4</code>, immediately ruling out <code>Explains</code> when byte 1 is <code>0x33</code>.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Session-Start Collision Excuses Also Require <code>p.version = 4</code></span>
+              <span class="tag tag-accent">Statement.lean</span>
+            </div>
+            <p>
+              On Gate 1B, <code>NextEventCollides</code> requires <code>p.version = 4</code> on both the fresh session-start clause (<code>BobSessionStartCollidesOrImplicitRejectsOn</code>) and the promoted-session clause (<code>KnownBaseKeyOn</code>), while Splits 0–1 (honest <code>init</code> and <code>send</code>) have no memo collision under concrete SHA-256.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic Specification Refutation</span><span class="tag tag-verified">Proved (0 sorry)</span></div>
+            <p>Machine-checked in <code>BugInjection/Proofs/Spec/SyntheticPrekeyStartV3Accept/Top.lean</code>.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p><code>CliSpecPqxdh</code> enforces outer version <code>4</code> on fresh PQXDH handshakes and rejects <code>exit 0</code> on Call 2.</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification &amp; Disproof References (<code>prekey-start-v3-accept</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Outer v4 guards:</strong> <code>parsePreKey</code> in <code>Symbolic/Specifications/Refinement/WireFormat.lean</code>, <code>BytesMatchEntry</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>, and <code>NextEventCollides</code> in <code>Symbolic/Specifications/Refinement/Statement.lean</code>.</li>
+              <li><strong>Specification-level refutation &amp; artifacts:</strong> Patch &amp; witness registered in <code>BugInjection/Mutants/Synthetic/bugs.toml</code> (<code>BugInjection/Mutants/Synthetic/Bug14/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug14/NonVacuity.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug14/DisproofSymbolic.lean</code>), with <code>0 sorry</code> specification-level refutation.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="signal-msg-canonical-mac.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#13: Raw-Wire Encrypt-then-MAC Canonicality (signal-msg-canonical-mac)</span></a>
+          <a class="pager-link next" href="skipped-key-replay.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#15: Retaining Consumed Skipped Message Keys Across Replays (skipped-key-replay)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

@@ -33,6 +33,7 @@ public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setu
 public import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
 public import Symbolic.Proofs.Swarm.CREF.Initiate.InitOk35Pure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Initiate.PostBridgePure -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Cut-Polymorphic `init` Slot Refinement
@@ -66,17 +67,8 @@ open Symbolic.Swarm.Coinsplit.Lift
 
 private theorem coinSplit_append_inv {σ₁ σ₂ τ : List MachineEvent}
     (hcs : CoinSplit (σ₁ ++ σ₂) τ) :
-    ∃ τ₁ τ₂, τ = τ₁ ++ τ₂ ∧ CoinSplit σ₁ τ₁ ∧ CoinSplit σ₂ τ₂ := by
-  induction σ₁ generalizing τ with
-  | nil => exact ⟨[], τ, rfl, .nil, hcs⟩
-  | cons x xs ih =>
-    cases hcs with
-    | keep hnx hcs_xs =>
-      obtain ⟨τ₁, τ₂, rfl, h₁, h₂⟩ := ih hcs_xs
-      exact ⟨x :: τ₁, τ₂, rfl, .keep hnx h₁, h₂⟩
-    | split hne hpref hcs_xs =>
-      obtain ⟨τ₁, τ₂, rfl, h₁, h₂⟩ := ih hcs_xs
-      exact ⟨_, τ₂, (List.append_assoc _ _ _).symm, .split hne hpref h₁, h₂⟩
+    ∃ τ₁ τ₂, τ = τ₁ ++ τ₂ ∧ CoinSplit σ₁ τ₁ ∧ CoinSplit σ₂ τ₂ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.coinSplit_append_inv hcs
 
 private theorem coinSplit_init_inv {blob coins : HwBytes} {blk_hw : List MachineEvent}
     (hcs : CoinSplit [.recv blob, .rng coins] blk_hw) :
@@ -95,28 +87,14 @@ private theorem coinSplit_init_inv {blob coins : HwBytes} {blk_hw : List Machine
 private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool} {ms₁ ms₂ : List Move}
     (h : OutcomeFaithfulCli r ok (ms₁ ++ ms₂))
     (hof₁ : OutcomeFaithful r ok ms₁) :
-    OutcomeFaithfulCli r ok ms₁ := by
-  refine ⟨hof₁, fun i m hi => ?_⟩
-  have hi_lt : i < ms₁.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hi_app : (ms₁ ++ ms₂)[i]? = some m := by
-    rw [List.getElem?_append_left hi_lt]; exact hi
-  have htake : (ms₁ ++ ms₂).take i = ms₁.take i :=
-    List.take_append_of_le_length (Nat.le_of_lt hi_lt)
-  have hstep := h.2 i m hi_app
-  rwa [htake] at hstep
+    OutcomeFaithfulCli r ok ms₁ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.outcomeFaithfulCli_prefix h hof₁
 
 private theorem rngLengthsFaithfulCli_prefix {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms₁ ms₂ : List Move}
     (h : RngLengthsFaithfulCli interp r S g (ms₁ ++ ms₂)) :
-    RngLengthsFaithfulCli interp r S g ms₁ := by
-  intro i m hi
-  have hi_lt : i < ms₁.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hi_app : (ms₁ ++ ms₂)[i]? = some m := by
-    rw [List.getElem?_append_left hi_lt]; exact hi
-  have htake : (ms₁ ++ ms₂).take i = ms₁.take i :=
-    List.take_append_of_le_length (Nat.le_of_lt hi_lt)
-  have hstep := h i m hi_app
-  rwa [htake] at hstep
+    RngLengthsFaithfulCli interp r S g ms₁ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.rngLengthsFaithfulCli_prefix h
 
 private theorem explainsCli_split_recv {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}

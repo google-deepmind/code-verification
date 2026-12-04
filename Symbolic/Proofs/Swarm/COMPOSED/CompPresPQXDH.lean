@@ -23,17 +23,18 @@ import DY.Actions.Random
 import Symbolic.Specifications.Model.EquationalTheory.Kem
 public import Symbolic.Proofs.Swarm.COMPOSED.CompInvDefs
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 /-!
 # Composed PQXDH-Side Invariant Preservation
 
@@ -61,7 +62,7 @@ theorem proj_inj {E : Type} [ExecTraceTypes.Has E] (e : E) :
 theorem at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
     ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  have hi' : i < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+  have hi' : i < (tr.append e).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [Trace.at?, hi, hi', ↓reduceDIte]
   rw [← Trace.at_le tr (tr.append e) i hi (Trace.append_le tr e)]
 theorem at?_append_eq {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
@@ -73,12 +74,12 @@ theorem netAt_here (tr : ExecTrace) (msg : Bytes) : NetAt (tr.append (NetE msg))
   at?_append_eq tr (NetE msg)
 private theorem append_len {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem eventLoggedAt_here {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
     (tr : ExecTrace) (ev : Ev) :
     (tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT Ev)).EventLoggedAt ev tr.length := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  rw [DY.Trace.EventLoggedAt_eq_1]
   exact at?_append_eq tr (⟨ev⟩ : ProtocolEvent.ExecEntryT Ev)
 
 theorem at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
@@ -95,7 +96,7 @@ theorem at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.
   · rw [at?_append_of_lt tr e hi] at h
     exact .inl ⟨hi, h⟩
   · simp only [Trace.at?, hlt, ↓reduceDIte] at h
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte] at h
+    simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte] at h
     exact .inr ⟨rfl, h⟩
 theorem storedAt_append_st_iff {tr : ExecTrace} {me₀ me : Participant}
     {st₀ st : PQXDHState} {idx : Nat} :
@@ -148,9 +149,9 @@ theorem eventLoggedAt_append_ev_iff {Ev : Type}
     (i < tr.length ∧ tr.EventLoggedAt ev i) ∨ (i = tr.length ∧ ev₀ = ev) := by
   constructor
   · intro h
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h
+    rw [DY.Trace.EventLoggedAt_eq_1] at h
     rcases at?_append_cases h with ⟨hi, h⟩ | ⟨rfl, hp⟩
-    · exact .inl ⟨hi, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr h⟩
+    · exact .inl ⟨hi, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr h⟩
     · rw [proj_inj] at hp; injection hp with hp; injection hp with hp
       exact .inr ⟨rfl, hp⟩
   · rintro (⟨_, h⟩ | ⟨rfl, rfl⟩)
@@ -163,7 +164,7 @@ theorem eventLoggedAt_append_other {E Ev : Type}
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT Ev)) = none) :
     tr.EventLoggedAt ev i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   rcases at?_append_cases h with ⟨_, h⟩ | ⟨_, hp⟩
   · exact h
   · rw [hnone] at hp; cases hp
@@ -185,75 +186,75 @@ theorem eventLogged_append_ev_iff {Ev : Type}
     x = msg ∨ Trace.BaseAttackerKnows tr x := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (NetE msg)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e x = (x = msg) :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e x).trans
-      (Symbolic.DYBridge.DY.Network.baseAttackerKnowledge_attackerKnows tr (NetE msg) x)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+      (DY.Network.baseAttackerKnowledge_attackerKnows tr (NetE msg) x)
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
 @[scoped simp] theorem baseAttackerKnows_append_rnd (tr : ExecTrace) (n : Nat) (x : Bytes) :
     Trace.BaseAttackerKnows (tr.append (RndE n)) x ↔ Trace.BaseAttackerKnows tr x := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (RndE n)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e x = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e x).trans
-      (Symbolic.DYBridge.DY.Random.baseAttackerKnowledge_attackerKnows tr (RndE n) x)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+      (DY.Random.baseAttackerKnowledge_attackerKnows tr (RndE n) x)
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 @[scoped simp] theorem baseAttackerKnows_append_trEv (tr : ExecTrace) (ev : TREvent) (x : Bytes) :
     Trace.BaseAttackerKnows (tr.append (TREvE ev)) x ↔ Trace.BaseAttackerKnows tr x := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (TREvE ev)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e x = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e x).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr (TREvE ev) x)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr (TREvE ev) x)
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 @[scoped simp] theorem baseAttackerKnows_append_ev (tr : ExecTrace) (ev : PQXDHEvent) (x : Bytes) :
     Trace.BaseAttackerKnows (tr.append (EvE ev)) x ↔ Trace.BaseAttackerKnows tr x := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (EvE ev)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e x = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e x).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr (EvE ev) x)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr (EvE ev) x)
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 @[scoped simp] theorem baseAttackerKnows_append_cEv (tr : ExecTrace) (ev : ComposedEvent) (x : Bytes) :
     Trace.BaseAttackerKnows (tr.append (CEvE ev)) x ↔ Trace.BaseAttackerKnows tr x := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (CEvE ev)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e x = False :=
-    (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
       DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e x).trans
-      (Symbolic.DYBridge.DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr (CEvE ev) x)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr (CEvE ev) x)
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 @[scoped simp] theorem baseAttackerKnows_append_trSt (tr : ExecTrace) (me : Participant) (st : TRState)
     (x : Bytes) :
     Trace.BaseAttackerKnows (tr.append (TRStE me st)) x ↔ Trace.BaseAttackerKnows tr x := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (TRStE me st)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e x = False :=
-    (((Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (((DY.SubBaseAttackerKnowledge.combine_attackerKnows
         DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e x).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.CompromisableState.baseAttackerKnowledge.internal TRState) tr e.entry x)).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.State.baseAttackerKnowledge.internal TRState) tr e.entry.entry x)).trans
-      (Symbolic.DYBridge.DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows
+      (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows
         (PersistentLocalState.LocalState TRState) tr (TRStE me st) x)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 @[scoped simp] theorem baseAttackerKnows_append_st (tr : ExecTrace) (me : Participant) (st : PQXDHState)
     (x : Bytes) :
     Trace.BaseAttackerKnows (tr.append (StE me st)) x ↔ Trace.BaseAttackerKnows tr x := by
   let e : ExecTrace.Entry := TraceEntryHas.inj (StE me st)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e x = False :=
-    (((Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (((DY.SubBaseAttackerKnowledge.combine_attackerKnows
         DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e x).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.CompromisableState.baseAttackerKnowledge.internal PQXDHState) tr e.entry x)).trans
-      (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
         (PersistentLocalState.State.baseAttackerKnowledge.internal PQXDHState) tr e.entry.entry x)).trans
-      (Symbolic.DYBridge.DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows
+      (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows
         (PersistentLocalState.LocalState PQXDHState) tr (StE me st) x)
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2, h0]
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 theorem append_net {tr : ExecTrace} (hinv : SpqrInv tr) {msg : Bytes}
     (hmsg : Pub (tr.append (NetE msg)) msg) : SpqrInv (tr.append (NetE msg)) := by
@@ -429,7 +430,7 @@ theorem run_pure_bind_snd {α β : Type} (a : α) (f : α → Traceful β) (tr :
 theorem run_genRand_bind_snd {α : Type} (n : Nat) (f : Bytes → Traceful α) (tr : ExecTrace) :
     ((Random.genRand n >>= f).run tr).2.val =
       ((f (rnd tr.length n)).run (tr.append (RndE n))).2.val := by
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1]
   rw [run_bind_assoc_snd, run_bind_snd, Traceful.run_mk]
   dsimp only
   rw [run_pure_bind_snd]
@@ -438,9 +439,9 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
       match (tr.at? stH : Option StEntry) with
       | some ⟨⟨p, st⟩⟩ => if p = me then some st else none
       | none => none := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1,
-    Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1,
+    DY.getEntry_eq_1]
   rw [run_bind_fst, run_bind_fst, run_bind_snd, Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
   · rfl
@@ -457,9 +458,9 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
         run_bind_fst, Traceful.run_failure]
 theorem getLocalState_snd (me : Participant) (stH : Nat) (tr : ExecTrace) :
     ((PersistentLocalState.getLocalState me stH : Traceful PQXDHState).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1,
-    Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1,
+    DY.getEntry_eq_1]
   rw [run_bind_snd, run_bind_fst, run_bind_snd, Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
   · rfl
@@ -521,14 +522,14 @@ theorem receiveMessage_fst (h : Nat) (tr : ExecTrace) :
       match (tr.at? h : Option NetEntry) with
       | some ⟨msg⟩ => some msg
       | none => none := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   rw [run_bind_fst, Traceful.run_mk]
   rcases (tr.at? h : Option NetEntry) with _ | ⟨⟨msg⟩⟩
   · rfl
   · dsimp only; rw [Traceful.run_pure]
 theorem receiveMessage_snd (h : Nat) (tr : ExecTrace) :
     ((Network.receiveMessage h).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   rw [run_bind_snd, Traceful.run_mk]
   rcases (tr.at? h : Option NetEntry) with _ | ⟨⟨msg⟩⟩
   · rfl
@@ -539,20 +540,20 @@ theorem NetAt.baseAttackerKnows {tr : ExecTrace} {msg : Bytes} {idx : Nat}
   rw [Trace.at?_eq_some] at h
   obtain ⟨hi, hat⟩ := h
   induction tr with
-  | nil => simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at hi
+  | nil => simp [DY.Trace.length_eq_1] at hi
   | snoc tr' entry ih =>
-    rw [Symbolic.DYBridge.DY.Trace.at_eq_2] at hat
-    rw [Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2]
+    rw [DY.Trace.at_eq_2] at hat
+    rw [DY.Trace.BaseAttackerKnows_eq_2]
     split at hat
     · subst hat
       let e : ExecTrace.Entry := TraceEntryHas.inj (NetE msg)
       have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr' e msg = (msg = msg) :=
-        (Symbolic.DYBridge.DY.SubBaseAttackerKnowledge.combine_attackerKnows
+        (DY.SubBaseAttackerKnowledge.combine_attackerKnows
           DY.Libsignal.Composed.baseAttackerKnowledge.internal tr' e msg).trans
-          (Symbolic.DYBridge.DY.Network.baseAttackerKnowledge_attackerKnows tr' (NetE msg) msg)
+          (DY.Network.baseAttackerKnowledge_attackerKnows tr' (NetE msg) msg)
       rw [h0]
       exact Or.inl rfl
-    · exact Or.inr (ih (Symbolic.DYBridge.DY.Trace.at_snoc_lt_aux hi ‹_›) hat)
+    · exact Or.inr (ih (DY.Trace.at_snoc_lt_aux hi ‹_›) hat)
 theorem NetAt.attackerKnows {tr : ExecTrace} {msg : Bytes} {idx : Nat}
     (h : NetAt tr msg idx) : msg.AttackerKnows tr :=
   Bytes.AttackerKnows.prove_from_base msg tr (NetAt.baseAttackerKnows h)
@@ -579,8 +580,8 @@ private theorem logEvent_run_eq {Ev : Type}
     ((ProtocolEvent.logEvent ev).run tr).1 = some () ∧
     ((ProtocolEvent.logEvent ev).run tr).2.val =
       tr.append ({ ev := ev } : ProtocolEvent.ExecEntryT Ev) := by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact ⟨trivial, trivial⟩
 
 private theorem run_logEvent {Inv : ExecTrace → Prop} {Ev : Type}
@@ -600,7 +601,7 @@ private theorem run_bind_logEvent {Inv : ExecTrace → Prop} {Ev : Type}
 private theorem run_sendMessage {Inv : ExecTrace → Prop} (msg : Bytes) {tr : ExecTrace}
     (hf : Inv (tr.append (NetE msg))) :
     Inv ((Network.sendMessage msg).run tr).2.val := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_mk]
   exact hf
 
@@ -608,8 +609,8 @@ private theorem run_bind_sendMessage {Inv : ExecTrace → Prop} {α : Type}
     (msg : Bytes) {f : Nat → Traceful α} (tr : ExecTrace)
     (hf : Inv ((f tr.length).run (tr.append (NetE msg))).2.val) :
     Inv ((Network.sendMessage msg >>= f).run tr).2.val := by
-  rw [run_bind_snd, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [run_bind_snd, DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact hf
 
 private theorem run_storeLocalState {Inv : ExecTrace → Prop} {St : Type}
@@ -618,9 +619,9 @@ private theorem run_storeLocalState {Inv : ExecTrace → Prop} {St : Type}
     (hf : Inv (tr.append (PersistentGlobalState.State.ExecEntryT.mk
       ({ participant := p, state := st } : PersistentLocalState.LocalState St)))) :
     Inv ((PersistentLocalState.storeLocalState p st).run tr).2.val := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact hf
 
 private theorem run_bind_storeLocalState {Inv : ExecTrace → Prop} {St : Type}
@@ -629,9 +630,9 @@ private theorem run_bind_storeLocalState {Inv : ExecTrace → Prop} {St : Type}
     (hf : Inv ((f tr.length).run (tr.append (PersistentGlobalState.State.ExecEntryT.mk
       ({ participant := p, state := st } : PersistentLocalState.LocalState St)))).2.val) :
     Inv ((PersistentLocalState.storeLocalState p st >>= f).run tr).2.val := by
-  rw [run_bind_snd, Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [run_bind_snd, DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact hf
 
 private theorem run_bind_traceLength {Inv : ExecTrace → Prop} {α : Type}
@@ -904,7 +905,7 @@ theorem eventLogged_of_someEventB {tr : ExecTrace} {p : PQXDHEvent → Bool}
   rcases he : (tr.at? i : Option EvEntry) with _ | ⟨⟨ev⟩⟩
   · rw [he] at hm; cases hm
   · rw [he] at hm
-    exact ⟨ev, i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he, hm⟩
+    exact ⟨ev, i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he, hm⟩
 
 theorem eventLogged_of_brokenDHB {tr : ExecTrace} (h : brokenDHB tr = true) :
     tr.EventLogged PQXDHEvent.BrokenDH := by
@@ -1065,10 +1066,10 @@ theorem bind_lookupIdentity_at {Inv : ExecTrace → Prop} {α : Type}
     Inv (((lookupIdentity p regIdx >>= f).run tr).2.val) := by
   unfold DY.Libsignal.PQXDH.lookupIdentity
   have hge2 : ((DY.getEntry regIdx : Traceful EvEntry).run tr).2.val = tr := by
-    simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
+    simp only [DY.getEntry_eq_1]
     rw [Traceful.run_mk]
   rw [run_bind_assoc_snd, run_bind_snd, hge2]
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.getEntry_eq_1]
   rw [Traceful.run_mk]
   dsimp only
   rcases he : (tr.at? regIdx : Option EvEntry) with _ | ⟨⟨ev⟩⟩
@@ -1081,7 +1082,7 @@ theorem bind_lookupIdentity_at {Inv : ExecTrace → Prop} {α : Type}
       refine bind_guard_at (p' = p) tr hInv fun hp => ?_
       subst hp
       rw [run_pure_bind_snd]
-      exact hf ikPk vkPk honest ((Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he)
+      exact hf ikPk vkPk honest ((DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr he)
     | _ =>
       dsimp only
       rw [run_bind_snd, Traceful.run_failure]
@@ -1176,7 +1177,7 @@ theorem preserves_aliceStart_step (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) :
     Preserves SpqrInv (aliceStart a b idStateIdx regIdxB bh) := by
   intro tr hinv
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hinv (append_rnd hinv 32)
     fun ikA ikBPk vkBPk spkPk spkSig pqPk pqSig opk honest hstA hregB hspkSig hpqSig hv1 hv2 => ?_
   have hikA : IKAt tr a ikA := hinv.stOK a { kind := .identity, sk := ikA } idStateIdx hstA

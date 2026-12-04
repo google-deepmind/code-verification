@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.ISA.State
-public import Arm64.Trusted.ISA.Semantics
+public import Arm64.Trusted.Linux.Program
 public import Arm64.Trusted.Object.Reloc
 
 /-!
@@ -39,22 +38,22 @@ structure Snapshot.Region where
   bytes      : List (BitVec 8)
   nonAnonLen : Nat := 0
 
-/-- The permission and byte at `a` in the first region containing `a`, if any. -/
+/-- The permission, default VM metadata, and byte at `a` in the first region containing `a`, if any. -/
 def Snapshot.cellAt (regions : List Snapshot.Region) (a : BitVec 64) :
-    Option (Option Perm × BitVec 8) :=
+    Option (Option (Perm × LinuxVmMeta) × BitVec 8) :=
   regions.findSome? fun r =>
     let i := (a - r.start).toNat
-    if h : i < r.bytes.length then some (some r.perm, r.bytes[i]) else none
+    if h : i < r.bytes.length then some (some (r.perm, {}), r.bytes[i]) else none
 
 /-- Process-loader cell lookup: like `Snapshot.cellAt`, clearing `lazyFree := false` and marking
     bytes in the file-backed prefix `i < r.nonAnonLen` with `anon := false`. -/
 def Snapshot.loadCellAt (regions : List Snapshot.Region) (a : BitVec 64) :
-    Option (Option Perm × BitVec 8) :=
+    Option (Option (Perm × LinuxVmMeta) × BitVec 8) :=
   regions.findSome? fun r =>
     let i := (a - r.start).toNat
     if h : i < r.bytes.length then
-      let p := { r.perm with lazyFree := false, anon := if i < r.nonAnonLen then false else r.perm.anon }
-      some (some p, r.bytes[i])
+      let vm : LinuxVmMeta := { lazyFree := false, anon := if i < r.nonAnonLen then false else true }
+      some (some (r.perm, vm), r.bytes[i])
     else none
 
 end Arm64
@@ -107,10 +106,6 @@ def execfn : BitVec 64 := 31#64
 end AuxvTag
 
 /-! ## Process Environment Inputs (`AuxvConfig`, `ProcessInit`, `ProcessInputs`) -/
-
-/-- Convert an ASCII `String` into `List (BitVec 8)` (kernel-reducible via `String.toList`). -/
-def bytesOfString (s : String) : List (BitVec 8) :=
-  s.toList.map fun c => BitVec.ofNat 8 c.toNat
 
 /-- Deterministic auxiliary-vector parameters (no ASLR). Image-derived entries (`AT_PHDR`,
     `AT_PHENT`, `AT_PHNUM`, `AT_PAGESZ`, `AT_BASE`, `AT_ENTRY`, `AT_PLATFORM`, `AT_RANDOM`,

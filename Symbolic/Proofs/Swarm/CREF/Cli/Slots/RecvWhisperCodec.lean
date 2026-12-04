@@ -11,7 +11,9 @@ module
 
 public import Symbolic.Proofs.Swarm.CREF.TR.PureRecvEval -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
+public import LibsignalBinary.Proofs.Cli.AddressParamDefs
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Whisper Receive Codec and 32-Byte Coin Helpers
@@ -35,7 +37,10 @@ open CryptoVerification.E2E
 open CryptoVerification.E2E.Bin (Role)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.SignalSession
-open Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval (pureCoinsOf pureSerializeRole)
+open Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval (pureCoinsOf pureRoleParty pureSerializeRole)
+open LibsignalBinary.Proofs.Cli.AddressParamDefs
+  (ValidAddressPair addrOfParty pqxdhSessionParamsFor serializedAddressesFor
+   serializeAddresses serializedAddressesFor_eq_serializeAddresses)
 
 /-! ## Coin Roundtrips and Role Serialization -/
 
@@ -60,19 +65,8 @@ private theorem extractLsb'_zero_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 
 private theorem extractLsb'_succ_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 256) (j : Nat)
     (hj : j + 1 < 32) :
     ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
-  have h2 : 8 * (j + 1) + i < 256 := by omega
-  have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
-  have hb : b.getLsbD (8 * (j + 1) + i) = false := by
-    unfold BitVec.getLsbD
-    exact Nat.testBit_lt_two_pow
-      (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (Nat.zero_lt_succ 1) (by omega)))
-  simp [h1, h2, h3, hb]
+      acc.extractLsb' (8 * j) 8 :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.extractLsb'_succ_bytesToKey32_cons b acc j hj
 
 private theorem extractLsb'_bytesToKey32 (bs : List (BitVec 8)) (j : Nat)
     (hj : j < bs.length) (h32 : j < 32) :
@@ -112,10 +106,36 @@ theorem coinsOf_keyToBytes32 (rc : BitVec 256) :
   rw [List.take_append_of_le_length hlen1, List.take_of_length_le hlen2,
     bytesToKey32_keyToBytes32]
 
+/-- Address-parametric `pureSerializeRole` over arbitrary protocol addresses `(aA, aB)`. -/
+@[expose] def pureSerializeRoleFor (aA aB : Address) (sender recipient : Role) :
+    Option (List (BitVec 8)) :=
+  serializedAddressesFor CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse
+    (addrOfParty aA aB (pureRoleParty sender))
+    (addrOfParty aA aB (pureRoleParty recipient))
+
+theorem pureSerializeRoleFor_partyAddress (sender recipient : Role) :
+    pureSerializeRoleFor (partyAddress .A) (partyAddress .B) sender recipient =
+      pureSerializeRole sender recipient := by
+  cases sender <;> cases recipient <;> rfl
+
+theorem serializeAddrVal_role_expectedAddrs_pqFor (W : PEParams) (aA aB : Address) (P : Party) :
+    pureSerializeRoleFor aA aB (Role.ofParty P).peer (Role.ofParty P) =
+      (pqxdhSessionParamsFor W aA aB).expectedAddrs P := by
+  cases P <;> rfl
+
+theorem serializeAddrVal_role_expectedAddrs_pqFor_eq_some (W : PEParams) {aA aB : Address}
+    (hpair : ValidAddressPair aA aB) (P : Party) :
+    (pqxdhSessionParamsFor W aA aB).expectedAddrs P =
+      some (serializeAddresses (addrOfParty aA aB P.other) (addrOfParty aA aB P)) := by
+  cases P
+  · exact serializedAddressesFor_eq_serializeAddresses hpair.2.1 hpair.1
+  · exact serializedAddressesFor_eq_serializeAddresses hpair.1 hpair.2.1
+
 theorem serializeAddrVal_role_expectedAddrs_pq (W : PEParams) (P : Party) :
     pureSerializeRole (Role.ofParty P).peer (Role.ofParty P) =
       (pqxdhSessionParams W).expectedAddrs P := by
-  cases P <;> rfl
+  rw [← pureSerializeRoleFor_partyAddress]
+  exact serializeAddrVal_role_expectedAddrs_pqFor W (partyAddress .A) (partyAddress .B) P
 
 /-! ## Protobuf Ciphertext Length Bound -/
 

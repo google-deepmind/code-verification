@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedPRNG2 -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma10 -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma9
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # Shifted-Paper Hop 2, Part 3

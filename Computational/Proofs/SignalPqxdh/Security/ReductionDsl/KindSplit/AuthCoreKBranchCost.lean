@@ -208,7 +208,7 @@ private theorem resolveSigPkC_r64 (S : Setup) (K : ℕ) {Γ Δ : List (Ty pqSig)
 theorem sendKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (sendKC S K_on K_ro opk (Δ := Δ) st x).cost ≤
-      12000 + 3570 * K_on + 1030 * min K_on S.N_dh + 531 * K_ro := by
+      90200 + 3570 * K_on + 1030 * min K_on S.N_dh + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   cases opk <;>
   · simp only [sendKC, AuthCoreKArmsHs.sendKC,
@@ -223,7 +223,8 @@ theorem sendKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ �
       hdMk, aNone, aSendFresh, aSendUnfresh, rs,
       costUB_encEC, costUB_encKEM, costUB_bytesLen, costUB_bytesBeq, costUB_litBytes,
       costUB_sampleBytes32, costUB_queryPrim,
-      _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, List.length_nil, bits_32,
+      _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, List.length_nil, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxMsgLen_val,
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxWireLen_val, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bits_4096,
       Bool.false_eq_true, ite_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
     omega
 
@@ -266,7 +267,7 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
     (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (AuthCoreKArmsHs.recvTailKC S K_on K_ro true st x kE bE oSk?).costUB =
-      oSk?.costUB + 9147 + 140 * K_on + 206 * min K_on S.N_dh + 531 * K_ro := by
+      oSk?.costUB + 74960 + 140 * K_on + 206 * min K_on S.N_dh + 531 * K_ro := by
   simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_costUB, hkdfOrRoC_true_costUB, rootRoC_costUB,
     firstMsgADE_costUB, buildSecretsE_costUB, kyberCheckE_costUB,
     bindV, letV, caseOptV, eMap, eCaseOpt, Comp.costUB_letC,
@@ -279,6 +280,7 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
     hdIkAPk, hdEkAPk, hdSpkId, hdPqspkId, hdKemCt,
     aNone, aRecvHonest, aRecvUnfresh, rs,
     costUB_litBytes, costUB_queryPrim,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxWireLen_val,
     _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, List.length_nil,
     ite_true, costUB_v, Comp.costUB, Expr.costUB]
   omega
@@ -289,7 +291,7 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
     (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (AuthCoreKArmsHs.recvTailKC S K_on K_ro false st x kE bE oSk?).costUB =
-      oSk?.costUB + 9007 + 100 * K_on + 206 * min K_on S.N_dh + 531 * K_ro := by
+      oSk?.costUB + 74820 + 100 * K_on + 206 * min K_on S.N_dh + 531 * K_ro := by
   simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_costUB, hkdfOrRoC_true_costUB, rootRoC_costUB,
     firstMsgADE_costUB, buildSecretsE_costUB, kyberCheckE_costUB,
     bindV, letV, caseOptV, eCaseOpt, Comp.costUB_letC,
@@ -300,6 +302,7 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
     hdIkAPk, hdEkAPk, hdSpkId, hdPqspkId, hdKemCt,
     aNone, aRecvHonest, aRecvUnfresh, rs,
     costUB_queryPrim, _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxWireLen_val,
     Bool.false_eq_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
   omega
 
@@ -338,7 +341,7 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
 @[local simp] private theorem recvKB_true_costUB (S : Setup) (K_on K_ro : ℕ)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (AuthCoreKArmsHs.recvKB S K_on K_ro true (Δ := Δ) st x).costUB =
-      9474 + 286 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
+      75293 + 286 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
   simp only [AuthCoreKArmsHs.recvKB, recvTailKC_true_costUB, koskSenderOkC_costUB, optU32Eq_costUB,
     bindV, letV, caseOptV, eFind, eAny, Comp.costUB_letC, nat3Eq, nat2Eq, natEq,
     stPrin, stSpks, stOpks, stUsedO, pmHdr, pmEphAPk, oeOpkSk, oeConsumed,
@@ -350,7 +353,7 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
 @[local simp] private theorem recvKB_false_costUB (S : Setup) (K_on K_ro : ℕ)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (AuthCoreKArmsHs.recvKB S K_on K_ro false (Δ := Δ) st x).costUB =
-      9304 + 221 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
+      75123 + 221 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
   simp only [AuthCoreKArmsHs.recvKB, recvTailKC_false_costUB, koskSenderOkC_costUB, optU32Eq_costUB,
     bindV, letV, caseOptV, eFind, eAny, Comp.costUB_letC, nat3Eq, nat2Eq, natEq,
     stPrin, stSpks, stUsedN, pmHdr, pmEphAPk,
@@ -383,7 +386,7 @@ set_option linter.unusedSimpArgs false in
 theorem recvKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (recvKB S K_on K_ro opk (Δ := Δ) st x).cost ≤
-      9500 + 300 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
+      75400 + 300 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   cases opk <;> · simp only [recvKB, recvKB_true_costUB, recvKB_false_costUB]; omega
 
@@ -420,7 +423,7 @@ theorem recvKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
     (sc : Var Γ₄ (.prod (B 32) (B 1568)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (AuthCoreKArmsHs.shcrFinishSendKC K_on K_ro (Δ := Δ) st d ks sc).costUB =
-      4603 + 3241 * K_on + 531 * K_ro := by
+      74448 + 3241 * K_on + 531 * K_ro := by
   simp only [AuthCoreKArmsHs.shcrFinishSendKC,
     hkdfOrRoC_true_costUB, rootRoC_costUB, firstMsgADE_costUB, buildSecretsE_costUB,
     bindV, letV, caseOptV, eAny, eCaseOpt, Comp.costUB_letC,
@@ -432,6 +435,7 @@ theorem recvKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
     hdMk, pdSid, pdBu, pdM0, pdM1, pdUI,
     aNone, aSendFresh, aSendUnfresh,
     costUB_bytesBeq, costUB_litBytes, costUB_queryPrim,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxMsgLen_val, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxWireLen_val,
     _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, List.length_nil,
     costUB_v, Comp.costUB, Expr.costUB]
   omega
@@ -463,7 +467,7 @@ theorem shcrFinishSendKC_cost_le (K_on K_ro : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Δ :
     (sc : Var Γ₄ (.prod (B 32) (B 1568)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (shcrFinishSendKC K_on K_ro (Δ := Δ) st d ks sc).cost ≤
-      5000 + 3250 * K_on + 531 * K_ro := by
+      74500 + 3250 * K_on + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   simp only [shcrFinishSendKC, shcrFinishSendKC_costUB]; omega
 
@@ -508,7 +512,7 @@ set_option linter.unusedSimpArgs false in
 theorem shcrSendKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrSendKC S K_on K_ro opk (Δ := Δ) s x).cost ≤
-      12300 + 3570 * K_on + 1030 * min K_on S.N_dh + 531 * K_ro := by
+      90500 + 3570 * K_on + 1030 * min K_on S.N_dh + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   cases opk <;>
   · simp only [shcrSendKC, AuthCoreKArmsHs.shcrSendKC, sendGuardE,
@@ -557,7 +561,7 @@ set_option linter.unusedSimpArgs false in
 theorem shcrAcceptKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrAcceptKB S K_on K_ro opk (Δ := Δ) s x).cost ≤
-      16000 + 370 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
+      80300 + 370 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   cases opk <;>
   · simp only [shcrAcceptKB, AuthCoreKArmsHs.shcrAcceptKB,
@@ -607,7 +611,7 @@ theorem shcrResumeKC_cost_le (K_on1 K_ro : ℕ) {Γ₁ Γ₂ Γ₃ Δ : List (Ty
     (sc : Var Γ₁ (.prod (B 32) (B 1568))) (d : Var Γ₂ pauseTy) (s : Var Γ₃ shcrStTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     (shcrResumeKC K_on1 K_ro (Δ := Δ) sc d s).cost ≤
-      10000 + 3970 * K_on1 + 531 * K_ro := by
+      75000 + 3970 * K_on1 + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   simp only [shcrResumeKC, AuthCoreKArmsHs.shcrResumeKC, shcrFinishSendKC_costUB, shcrFinC_costUB,
     bindV, letV, Comp.costUB_letC, buPqspkB, pdSid, pdBu,

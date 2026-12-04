@@ -10,9 +10,10 @@ limitations under the License.
 module
 
 import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthGames
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 public import Computational.Specifications.Assumptions.Assumptions
 public import Computational.Specifications.Pqxdh.Security.Auth.Game
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline
 
 /-!
 # Legacy PQXDH `ReductionDsl` Compatibility Tables
@@ -124,7 +125,7 @@ inductive BOp
     | .widen w d => w + d
     | .takeK w k => w + k
     | .take w | .drop w => w + 1
-    | .len w => bits w
+    | .len w => (w + 31) / 32 + bits w + 1
     | .eq m n => m + n
     | .varint => 10
 
@@ -475,7 +476,8 @@ abbrev pqGapDhIface := pqChalIface gapDhDdhOracle
 abbrev pqPrfMkIface := pqChalIface msgKeyPrfOracle
 abbrev pqPrfHmacIface := pqChalIface hmacPrfOracle
 
-@[expose, reducible] def preKeyMsgT : PT := .prod hdrT (.prod (B 32) (.prod (B 32) (B 32)))
+@[expose, reducible] def preKeyMsgT : PT :=
+  .prod hdrT (.prod (B 32) (.prod (B authMaxWireLen) (B authMaxWireLen)))
 
 @[expose] def preKeyMsgV (m : PreKeyMsg) : preKeyMsgT.denote :=
   (hdrV m.hdr, (m.ephAPk, (m.pqRatchetMsg, m.aeadCt)))
@@ -484,8 +486,8 @@ abbrev pqPrfHmacIface := pqChalIface hmacPrfOracle
 
 @[expose, reducible] def authQT : PT :=
   .sum .nat (.sum .nat (.sum (.prod .nat .nat) (.sum (.prod .nat (.prod .nat .nat))
-  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B 32) (B 32)))))
-  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B 32) (B 32)))))
+  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B authMaxMsgLen) (B authMaxMsgLen)))))
+  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B authMaxMsgLen) (B authMaxMsgLen)))))
   (.sum (.prod .nat (.prod .nat (.prod .nat preKeyMsgT)))
   (.sum (.prod .nat (.prod .nat (.prod .nat preKeyMsgT)))
   (.sum (B 192) (.sum (.prod (B 32) (B 32)) (.sum .unit (B 32)))))))))))
@@ -517,7 +519,7 @@ abbrev pqPrfHmacIface := pqChalIface hmacPrfOracle
   .sum .unit (.sum (.prod (B 32) (B 32)) (.sum (B 32) (.sum (.prod (B 32) (B 32))
   (.sum bundleT (.sum preKeyMsgT
   (.sum (.prod drKeyT (.prod (B 32) (.prod (B 32) preKeyMsgT)))
-  (.sum .unit (.sum (.prod drKeyT (.prod (B 32) (.prod (B 32) (B 32))))
+  (.sum .unit (.sum (.prod drKeyT (.prod (B 32) (.prod (B 32) (B authMaxWireLen))))
   (.sum drKeyT (.sum (.prod (B 32) (B 32)) dhSecretsT))))))))))
 
 @[expose] def authRdec : authRT.denote → AuthResponse
@@ -551,7 +553,14 @@ abbrev pqPrfHmacIface := pqChalIface hmacPrfOracle
 /-! ## Legacy cost and block-size bounds -/
 
 @[expose] def stepCostBudget (S : Setup) (b : QueryBudget) : Nat :=
-  2 ^ 16 * (b.q_total + S.N_dh + S.N_sess_tot + 1) ^ 2
+  _root_.SignalPqxdh.Security.stepCostLead * (b.q_total + S.N_dh + S.N_sess_tot + 1) ^ 2
+
+/-- The legacy budget dominates its shape with any lead `L ≤ stepCostLead` (see
+`SignalPqxdh.Security.le_stepCostBudget_of_lead_le`). -/
+theorem legacy_le_stepCostBudget_of_lead_le {L : Nat}
+    (hL : L ≤ _root_.SignalPqxdh.Security.stepCostLead) (S : Setup) (b : QueryBudget) :
+    L * (b.q_total + S.N_dh + S.N_sess_tot + 1) ^ 2 ≤ stepCostBudget S b :=
+  Nat.mul_le_mul_right _ hL
 
 @[expose] def outputSizeBudget (S : Setup) (b : QueryBudget) (ℓ : Nat) : Nat :=
   2 * stepCostBudget S b * (ℓ + 1) + 2 * (b.q_total + 1) * ℓ

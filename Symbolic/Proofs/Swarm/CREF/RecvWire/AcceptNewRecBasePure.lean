@@ -20,6 +20,7 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Current-Read Premise, Quiet Prefix/Suffix Helpers, and Snapshot/Chain Uniqueness
@@ -107,7 +108,7 @@ private theorem a2b_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b : 
         (PersistentLocalState.LocalState TRState))) = none := by
       simp only [Trace.at?, hge, ↓reduceDIte]
     rw [hnone] at hb; cases hb
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hca
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hca
   rw [ha] at hca
   have hmem : b ∈ List.range' (a + 1) (tr.length - (a + 1)) :=
     List.mem_range'_1.mpr ⟨by omega, by omega⟩

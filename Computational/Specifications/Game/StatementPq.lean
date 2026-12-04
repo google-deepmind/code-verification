@@ -18,7 +18,7 @@ public import LibsignalBinary.Specifications.SignalSession.PqDir
 
 **Trusted: the statement.** Read with `PqDir.lean` (`CliSpecPqxdh`, `encodeDir`, `pqInputs`) and
 `Run.lean` (in `LibsignalBinary/Specifications/SignalSession/`), and
-`Computational/Specifications/Game/StatementBinaryHarnessCore.lean`. See
+`Computational/Specifications/Game/BinaryHarnessNative.lean`. See
 `Computational/docs/TRUSTED_BASE.md`.
 
 Multi-session security game `cliPqExp` and distinguishing advantage `CliPqxdhAdvantage` for a
@@ -26,8 +26,9 @@ libsignal command-line client `run : CliRun` executing PQXDH handshakes followed
 Double Ratchet sessions. It instantiates the generic composed game `G(Σ)`
 (`Computational/Specifications/Game/GenericGame.lean`) at the CLI interface `cliIface` (`Σ_bin`),
 where each ACD19 secure-messaging (SM) step (`init`, `send`, `recv`) is one invocation of `run` on
-a party directory; the headline theorems instantiate `run` with the placed ARM64 semantics
-`Placed.cliRunPlacedSig` (`LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`).
+a party directory; the headline theorems instantiate `run` with the hook-free, unpatched ELF
+semantics `cliRun elf` (`Program.pureMem`,
+`LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`).
 
 At `startDR`, Alice's `init <Bob> bundle` runs on her initial `encodeDir` directory (`pqInitInputs`)
 and Bob's initial directory is encoded once from the `KeyInd` metadata (`cliPartyStateB0`). Across
@@ -398,7 +399,8 @@ def cliDrvStartM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     | none => pure (some none)
     | some opkId =>
       match st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) with
-      | some (_, oe) => pure (some (some (opkId.toNat, oe.opkSk)))
+      | some (_, oe) =>
+        if !oe.consumed then pure (some (some (opkId.toNat, oe.opkSk))) else pure none
       | none => pure none
   let some opkOpt := opkSk? | return none
   let some meA := mkMeEStrict u_init.val initPrinEntry.secIKA0 | return none
@@ -425,7 +427,13 @@ def cliDrvStartM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
   let bi : ModelDriverInstance S l := { bi0 with gs := gs }
   let im0 : ModelDriverInstanceMeta S :=
     { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-  StateT.lift (set st)
+  let st' : SignalPqxdh.KeyIndState S := match hdr.opkId? with
+    | none => st
+    | some opkId =>
+      { st with opkEntries := st.opkEntries.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+          if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+          else (idx, e)) }
+  StateT.lift (set st')
   set { ds with bhInsts := ds.bhInsts ++ [bi], instMeta := ds.instMeta ++ [im0],
                 instGs := ds.instGs ++ [gsDir] }
   return some ds.bhInsts.length

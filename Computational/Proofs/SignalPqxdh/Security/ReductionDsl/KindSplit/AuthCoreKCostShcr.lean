@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
@@ -51,7 +51,7 @@ open _root_.Computational.Proofs.SignalPqxdh.AtomicLift
 open _root_.SignalPqxdh.Security.ReductionDsl (authStateTy)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs
   (Ext RS shcrStTy pauseTy sendQTy recvQTy
-   shcrReductionAuthProg shcrGenSpkB tryPauseC shcrExtractC
+   shcrReductionAuthProg shcrInit1KeyC shcrInit1KeyC_cost_le_tight shcrGenSpkB tryPauseC shcrExtractC
    shcr_init_cost_le_tight shcr_chDone_cost_le shcr_finish_cost_le
    shcrGenSpkB_costUB_le_tight tryPauseC_costUB
    shcr_init_queries shcr_chDone_queries shcr_finish_queries
@@ -196,17 +196,17 @@ private theorem wrapInl_queries (S : Setup) {a : Ty pqAtomicSig}
       m.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight := by
   simp only [Comp.queries, Nat.add_zero]
 
-theorem shcrKindInitC_cost_le (S : Setup) (F : AuthKindFuels) :
-    (shcrKindInitC S F).cost ≤
+theorem shcrKindInitC_cost_le (S : Setup) (b : QueryBudget) :
+    (shcrKindInitC S b).cost ≤
       1200 + 8 * Nat.log 2 S.N_dh + 8 * Nat.log 2 S.N_sess_tot := by
-  have hc := shcr_init_cost_le_tight S F.K_on F.K_on
-  have hr64 : (shcrReductionAuthProg S F.K_on F.K_on).init.queries (fun _ => 0) (sampR64W tlAuthPrim.hsmp) = 0 := by
+  have hc := shcrInit1KeyC_cost_le_tight S b.q_total
+  have hr64 : (shcrInit1KeyC S b.q_total).queries (fun _ => 0) (sampR64W tlAuthPrim.hsmp) = 0 := by
     have hbool : sampR64W tlAuthPrim.hsmp _root_.SignalPqxdh.LegacyCosted.PSamp.bool = 0 := rfl
     have hidx : ∀ n, sampR64W tlAuthPrim.hsmp (_root_.SignalPqxdh.LegacyCosted.PSamp.index n) = 0 := fun _ => rfl
-    dsimp only [shcrReductionAuthProg]
+    dsimp only [shcrInit1KeyC]
     split_ifs <;> simp [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bindV,
       _root_.ReductionDsl.Comp.sampleBool, _root_.ReductionDsl.Comp.sampleIndex, hbool, hidx, Comp.queries]
-  have hm := mapComp_cost_two_mul_le tlAuthPrim (shcrReductionAuthProg S F.K_on F.K_on).init
+  have hm := mapComp_cost_two_mul_le tlAuthPrim (shcrInit1KeyC S b.q_total)
   have he := emptyRoBothAvlE_cost_le (Γ := [.prod .unit (embedTy shcrStTy), .prod (PB 1568) (PB 3168)])
   unfold shcrKindInitC; simp only [Comp.cost, Expr.cost, Expr.v0]; omega
 
@@ -370,7 +370,7 @@ private theorem shcrSendArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     (roBothE : Expr pqAtomicOps (.prod authRespAtomicTy (embedTy shcrStTy) :: Γ) roBothAvlTy)
     (hArg : argE.cost ≤ 5) (hRo : roBothE.cost ≤ 5) :
     (shcrSendArmC S F opk argE roBothE).cost ≤
-      18700 + 5355 * F.K_on + 1545 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 1975) := by
+      135900 + 5355 * F.K_on + 1545 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 1975) := by
   let Δs := [sendQTy, shcrStTy, .prod shcrStTy sendQTy]
   have hl := liftAuthPrim1_cost_two_mul_le (shcrSendStep S F opk) argE
   have hc := shcrSendKC_cost_le S F.K_on F.K_ro opk (.vz : Var [shcrStTy, .prod shcrStTy sendQTy] _) (.vz : Var Δs _) (Δ := Δs)
@@ -382,7 +382,7 @@ private theorem shcrSendArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
 
 private theorem shcrRecvArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool) {Γ : List (Ty pqAtomicSig)} :
     (shcrRecvArmC S F opk (Γ := Γ)).cost ≤
-      24200 + 555 * F.K_on + 618 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 1975) := by
+      120600 + 555 * F.K_on + 618 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 1975) := by
   let Δr := [recvQTy, shcrStTy, .prod shcrStTy recvQTy]
   have hl := liftAuthPrim1_cost_two_mul_le (shcrRecvStep S F opk)
     (.pair (.fst .v1) .v0 : Expr pqAtomicOps (authRecvQAtomicTy :: .prod (embedTy shcrStTy) roBothAvlTy :: Γ) _)
@@ -395,7 +395,7 @@ private theorem shcrRecvArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
 
 private theorem shcrSendPreArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool) {Γ : List (Ty pqAtomicSig)} :
     (shcrSendPreArmC S F opk (Γ := Γ)).cost ≤
-      44978 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 2055) := by
+      162178 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 2055) := by
   let Δs := [sendQTy, shcrStTy, .prod shcrStTy sendQTy]
   have hl := liftAuthPrim1_cost_two_mul_le (shcrPauseStep S F opk)
     (.pair (.fst .v1) .v0 : Expr pqAtomicOps (authSendQAtomicTy :: .prod (embedTy shcrStTy) roBothAvlTy :: Γ) _)
@@ -419,10 +419,10 @@ private theorem shcrSendPreArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bo
 
 private theorem shcrKindHandlePreC_cost_le_aux (S : Setup) (F : AuthKindFuels) :
     (shcrKindHandlePreC S F).cost ≤
-      45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 2080) := by
+      162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 2080) := by
   dsimp only [shcrKindHandlePreC]
   refine le_trans (dispatchAuthQ_cost_le _ _ _ _ _ _ _ _ _ _ _ _ _
-    (B := 44978 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 2058))
+    (B := 162178 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro + (8500 * bits F.K_cap + 2058))
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) (by simp [Expr.cost]; omega)
   · rw [wrapInl_cost S]
     have h := shcrBaseArmC_cost_two_mul_le S (fun st u => initPrin1KeyKB F st u)
@@ -465,13 +465,13 @@ theorem shcrKindHandlePreC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (embedTy shcrStTy) roBothAvlTy).denote) (q : AuthQuery S)
     (_hk : authQueryKind q = 0) :
     (shcrKindHandlePreC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
-      45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+      162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 2080) :=
   le_trans (Comp.costAt_le_cost (shcrKindHandlePreC S F) _) (shcrKindHandlePreC_cost_le_aux S F)
 
 theorem shcrKindHandlePreC_cost_le (S : Setup) (F : AuthKindFuels) :
     (shcrKindHandlePreC S F).cost ≤
-      45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+      162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 2080) :=
   shcrKindHandlePreC_cost_le_aux S F
 
@@ -491,12 +491,12 @@ theorem shcrKindFinishC_cost_le (S : Setup) (F : AuthKindFuels) :
   have hm := mapComp_cost_two_mul_le tlAuthPrim (shcrReductionAuthProg S F.K_on F.K_on).finish
   unfold shcrKindFinishC; simp only [Comp.cost, Expr.cost, Expr.v0]; rw [compRename_cost]; omega
 
-theorem shcrKindInitC_queries_prim_le (S : Setup) (F : AuthKindFuels) :
-    (shcrKindInitC S F).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight = 0 := by
-  have hq := shcr_init_queries S F.K_on F.K_on
+theorem shcrKindInitC_queries_prim_le (S : Setup) (b : QueryBudget) :
+    (shcrKindInitC S b).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight = 0 := by
+  have hq := _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC_queries_primW S b.q_total
   have hm := mapComp_queries_le tlAuthPrim _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.primW
     _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.primWS authPrimIfacePrimQueryWeight tlAuthPrim_primW
-    (shcrReductionAuthProg S F.K_on F.K_on).init
+    (shcrInit1KeyC S b.q_total)
   apply Nat.eq_zero_of_le_zero; unfold shcrKindInitC; simp only [Comp.queries, Nat.add_zero]
   exact le_trans hm (by omega)
 
@@ -617,7 +617,8 @@ private theorem bits_fuels_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     unfold bits; exact Nat.add_le_add_right (Nat.log_mono_right h) 1
   have hBud : 6 * b.q_total + 6 ≤ stepCostBudget S b := by
     have h0 : 6 * b.q_total + 6 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) := by nlinarith
-    unfold stepCostBudget; dsimp only; omega
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _); omega
   have hOn := AuthCoreK.AuthKindFuels.K_on_le_q_total S b
   have hOn1 := AuthCoreK.AuthKindFuels.K_on1_le_q_total S b
   have hRo := AuthCoreK.AuthKindFuels.K_ro_le_q_total S b
@@ -673,7 +674,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (
 
 set_option linter.unusedSimpArgs false in
 local macro "shcr_leaf_sz" : tactic => `(tactic| (
-  try dsimp only [shcrReductionAuthProg]
+  try dsimp only [shcrReductionAuthProg, shcrInit1KeyC]
   try split_ifs
   all_goals
     simp (config := { maxSteps := 500000 }) only [
@@ -707,9 +708,9 @@ local macro "shcr_leaf_sz" : tactic => `(tactic| (
     omega))
 
 set_option linter.unusedSimpArgs false in
-private theorem shcrLeaf_sizes (S : Setup) (F : AuthKindFuels) :
-    (shcrReductionAuthProg S F.K_on F.K_on).init.size ≤ 200 ∧
-    compLitSize (shcrReductionAuthProg S F.K_on F.K_on).init ≤ 20 ∧
+private theorem shcrLeaf_sizes (S : Setup) (F : AuthKindFuels) (M : ℕ) :
+    (shcrInit1KeyC S M).size ≤ 200 ∧
+    compLitSize (shcrInit1KeyC S M) ≤ 20 ∧
     (shcrReductionAuthProg S F.K_on F.K_on).chDone.size ≤ 20 ∧
     compLitSize (shcrReductionAuthProg S F.K_on F.K_on).chDone ≤ 20 ∧
     (shcrReductionAuthProg S F.K_on F.K_on).finish.size ≤ 400 + 2 * bits F.K_on ∧
@@ -863,11 +864,11 @@ theorem shcrAuth1KeyKindProg_size_le (S : Setup) (b : QueryBudget) :
     (shcrAuth1KeyKindProg S b).size ≤
       reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b) := by
   let F := AuthKindFuels.ofBudget S b
-  obtain ⟨hInitS, hInitL, hChS, hChL, hFinS, hFinL⟩ := shcrLeaf_sizes S F
+  obtain ⟨hInitS, hInitL, hChS, hChL, hFinS, hFinL⟩ := shcrLeaf_sizes S F b.q_total
   obtain ⟨hIpS, hIpL, hCoS, hCoL, hGoS, hGoL, hRgS, hRgL, _, _, _, _⟩ := shcrArmLeaf_sizes S F true
   obtain ⟨hbOn, hbOn1, hbRo, hbDh, hbAvl⟩ := bits_fuels_le_stepCostBudget S b
-  have hInit : (shcrKindInitC S F).size ≤ 3000 := by
-    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe (shcrReductionAuthProg S F.K_on F.K_on).init
+  have hInit : (shcrKindInitC S b).size ≤ 3000 := by
+    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe (shcrInit1KeyC S b.q_total)
     have he := emptyRoBothAvlE_size_le (Γ := [.prod .unit (embedTy shcrStTy), .prod (PB 1568) (PB 3168)])
     unfold shcrKindInitC; simp only [Comp.size, Expr.size, Expr.v0]; omega
   have hCh : (shcrKindChDoneC S F).size ≤ 500 := by

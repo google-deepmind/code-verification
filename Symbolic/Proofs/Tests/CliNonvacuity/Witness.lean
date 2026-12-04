@@ -16,8 +16,8 @@ public import Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import DY.ALaCarte.Ordering
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
 
 /-!
 # Provisioning Setup, Plaintexts, and `keySetupTrace` Reachability
@@ -47,7 +47,7 @@ open DY.Libsignal.PQXDH.Refinement
 open DY.Libsignal.Composed.Refinement
   (ProtocolSetup OpaqueSymbolSemantics Ghost GhostAndSemMatchSetup MatchesEventsAt MatchesEvents
    ExternInterpretationTotalOnUsedSymbols ReturnsLength ProtocolSetupWF
-   PreKeyFields KyberMismatch kyberKey kyberEncapsBytes kyberDecapsBytes
+   PreKeyFields PreKeyRep KyberMismatchOn kyberKey kyberEncapsBytes kyberDecapsBytes
    gamma gamma' concretizeAll concretizeRandom concretizeLit concretizeConcat
    concretizeKemPk concretizeSign node ofByteArray
    setupRandomsAt setupPublic slice randTerm)
@@ -278,7 +278,7 @@ private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
@@ -287,7 +287,7 @@ private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
       DY.Libsignal.Composed.Refinement.litFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
@@ -296,7 +296,7 @@ private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
       DY.Libsignal.Composed.Refinement.concatFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
@@ -305,7 +305,7 @@ private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
       DY.Libsignal.Composed.Refinement.kemFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
@@ -314,7 +314,7 @@ private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
       DY.Libsignal.Composed.Refinement.sigFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 private theorem sign_ne_kemPk (sk nonce msg seed : DY.Bytes) :
@@ -381,9 +381,11 @@ theorem mkRecords_wf (withOpk : Bool) : ProtocolSetupWF (mkRecords withOpk) := b
     rw [List.append_assoc, List.drop_left' List.length_replicate,
       List.take_left' (by simp only [myKyberPubBytes, List.length_replicate])]
 
-theorem not_kyberMismatch_myInterp (withOpk : Bool) (p : PreKeyFields) :
-    ¬ KyberMismatch myInterp (mkRecords withOpk) p := by
-  rintro ⟨e, ct, ss, he32, _, henc, hndec⟩
+theorem not_kyberMismatchOn_myInterp (withOpk : Bool) (S : OpaqueSymbolSemantics)
+    (g : Ghost) (p : PreKeyFields) (x : PreKeyRep) :
+    ¬ KyberMismatchOn myInterp (mkRecords withOpk) S g p x := by
+  rintro ⟨eTerm, ct, ss, _, he32, _, henc, hndec⟩
+  set e := gamma myInterp S g eTerm
   unfold kyberEncapsBytes DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm at henc
   rw [mkRecords_opaqueBytes_6, myInterp,
     interpOfParams_other myBaseInterp myParams kyberEncapsSymbol [myKyberPubBytes, e] (by decide)]

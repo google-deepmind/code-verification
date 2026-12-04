@@ -9,9 +9,9 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets
 
 /-!
 # Satisfiability of Run-Local Query-Size Premises

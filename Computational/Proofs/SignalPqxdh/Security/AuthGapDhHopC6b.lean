@@ -442,17 +442,17 @@ theorem prob_badAuthFgAnyLatched_runAuthFgLatchedSim_le_gapDh_of_dh1 (S : Setup)
   | _          => 0
 
 @[expose] def authRecvStepInc {S : Setup} : AuthQuery S → ℕ
-  | .recvOPK _ _ _ _   => 1
-  | .recvNoOPK _ _ _ _ => 1
-  | _                  => 0
+  | .recvOPK _ _ _ msg   => if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then 1 else 0
+  | .recvNoOPK _ _ _ msg => if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then 1 else 0
+  | _                    => 0
 
 theorem authRoStepInc_eq_ite {S : Setup} (q : AuthQuery S) :
     authRoStepInc q = (if isAuthRoQuery (Sum.inr q) then 1 else 0) := by
   cases q <;> rfl
 
-theorem authRecvStepInc_eq_ite {S : Setup} (q : AuthQuery S) :
-    authRecvStepInc q = (if isAuthRecvQuery (Sum.inr q) then 1 else 0) := by
-  cases q <;> rfl
+theorem authRecvStepInc_le_ite {S : Setup} (q : AuthQuery S) :
+    authRecvStepInc q ≤ (if isAuthRecvQuery (Sum.inr q) then 1 else 0) := by
+  cases q <;> simp only [authRecvStepInc, isAuthRecvQuery] <;> split_ifs <;> omega
 
 theorem advRoLog_length_pqxdhAuthAdvStageImpl {S : Setup} (stage : AuthHybridStage)
     (P : Primitives) (q : AuthQuery S) (s : AuthAdvCutoffState S)
@@ -550,13 +550,15 @@ theorem respRecs_length_pqxdhAuthAdvStageImpl {S : Setup} (stage : AuthHybridSta
     simp only [StateT_run_mk, MonadAttach.mem_support_bind, support_pure,
       Set.mem_singleton_iff] at hy
     rcases hy with ⟨⟨_, _⟩, _, rfl⟩
-    simp [authRecvStepInc]
+    simp only [authRecvStepInc]
+    split_ifs <;> simp
   | recvNoOPK k j l msg =>
     unfold pqxdhAuthAdvStageImpl at hy
     simp only [StateT_run_mk, MonadAttach.mem_support_bind, support_pure,
       Set.mem_singleton_iff] at hy
     rcases hy with ⟨⟨_, _⟩, _, rfl⟩
-    simp [authRecvStepInc]
+    simp only [authRecvStepInc]
+    split_ifs <;> simp
   | initPrin u =>
     unfold pqxdhAuthAdvStageImpl at hy
     simp only [StateT_run_mk, MonadAttach.mem_support_bind, support_pure,

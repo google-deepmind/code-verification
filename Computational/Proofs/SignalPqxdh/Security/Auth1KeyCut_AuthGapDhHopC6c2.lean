@@ -61,6 +61,10 @@ theorem pqxdhAuthAdvLatchedStageImpl_recvOPK_run_eq1Key {S : Setup} (stage : Aut
     parseAuthRecvOPKPre finishLatchedRecvOPK wrapAuthAdvLatchedRecv
     recvHandshakeSecrets AuthAdvLatchedState.hyb
   simp only [StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind]
+  set respRecs' : List AuthRespRecord :=
+    if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+      { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: s.adv.respRecs
+    else s.adv.respRecs
   split_ifs with hWon h1 h2 h3 h5
   · simp [StateT.run_pure]
   · simp [StateT.run_pure]
@@ -132,6 +136,10 @@ theorem pqxdhAuthAdvLatchedStageImpl_recvNoOPK_run_eq1Key {S : Setup} (stage : A
     parseAuthRecvNoOPKPre finishLatchedRecvNoOPK wrapAuthAdvLatchedRecv
     recvHandshakeSecrets AuthAdvLatchedState.hyb
   simp only [StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind]
+  set respRecs' : List AuthRespRecord :=
+    if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+      { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: s.adv.respRecs
+    else s.adv.respRecs
   split_ifs with hWon h1 h2 h3 h4
   · simp [StateT.run_pure]
   · simp [StateT.run_pure]

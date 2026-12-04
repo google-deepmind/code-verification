@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNERel -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedFS -- proof-setup: allow-public-import
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.GameProofDefs
 import Computational.Proofs.CryptoGames.SM.Theorem1.Lemma17Aux

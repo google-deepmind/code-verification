@@ -1,0 +1,125 @@
+{
+  "bug_id": "synthetic-promoted-prekey-headers",
+  "impl_subdir": "PromotedPrekeyHeaders",
+  "spec_ident": "pphSpec",
+  "valid_thm": "pphSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticPromotedPrekeyHeaders.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "pphRunK0",
+      "real_inp_expr": "pphFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf pphKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pphFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "pphKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pphFastKgInpA",
+        "pphKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "pphRunK1",
+      "real_inp_expr": "pphFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf pphKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pphFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "pphKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pphFastKgInpB",
+        "pphKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "pphRun0",
+      "real_inp_expr": "pphFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf pphFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pphFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "pphFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pphFastInp0",
+        "pphFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "pphRun1",
+      "real_inp_expr": "pphFastInp1",
+      "real_out_expr": ".exited 0 pphFastOut1 (filesOf pphFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pphFastInp1",
+      "default_fast_stdout": "pphFastOut1",
+      "default_out_files": "pphFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pphFastInp1",
+        "pphFastOut1",
+        "pphFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "pphRun2",
+      "real_inp_expr": "pphFastInp2",
+      "real_out_expr": ".exited 0 pphFastOut2 (filesOf pphFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pphFastInp2",
+      "default_fast_stdout": "pphFastOut2",
+      "default_out_files": "pphFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pphFastInp2",
+        "pphFastOut2",
+        "pphFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "pphRun3",
+      "real_inp_expr": "pphFastInp3",
+      "real_out_expr": ".exited 0 pphFastOut3 (filesOf pphFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pphFastInp3",
+      "default_fast_stdout": "pphFastOut3",
+      "default_out_files": "pphFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pphFastInp3",
+        "pphFastOut3",
+        "pphFiles3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "pphRun4",
+      "real_inp_expr": "pphFastInp4",
+      "real_out_expr": ".exited 0 pphFastOut4 (filesOf pphFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pphFastInp4",
+      "default_fast_stdout": "pphFastOut4",
+      "default_out_files": "pphFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pphFastInp4",
+        "pphFastOut4",
+        "pphFiles4"
+      ],
+      "exit_code": 0
+    }
+  }
+}

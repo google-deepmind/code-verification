@@ -688,6 +688,15 @@ def aeadCpaReductionAuthFixedAtChoose1Key (idx : Nat) (S : Setup) (fuel : Nat) (
   q_dec  := S.N_recv_tot
   q_prim := b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5
 
+/-- `aeadMuIntReductionAuth1Key` with its encryption/forgery budgets clamped to the adversary's total
+    query budget `b.q_total`; same `run`. -/
+@[expose] def aeadMuIntReductionAuth1KeyC (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) : AeadMuIntCtxtAdv where
+  run    := aeadMuIntReductionAuthRun1Key S A.1
+  q_enc  := min b.q_total S.N_send_tot
+  q_dec  := min b.q_total S.N_recv_tot
+  q_prim := b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5
+
 /-! ## `KemShCr` reduction (`G2 → G3`) -/
 
 @[expose] def pqxdhAuthSimImplPrim1Key (S : Setup) :
@@ -900,8 +909,9 @@ def aeadCpaReductionAuthFixedAtChoose1Key (idx : Nat) (S : Setup) (fuel : Nat) (
 @[expose] def shcrReductionAuthCore1Key (S : Setup) (b : QueryBudget) (A : AuthAdversary S) : KemShCrAdv where
   State := AuthShCrFinishState S
   choosePk := fun pk sk => do
-    let idx ← embedUnif (FgGapDh.sampleIndexRange (S.N_spk_tot * S.N_send_tot))
-    choosePkAuthPrimAt1Key S b (idx / S.N_send_tot) (idx % S.N_send_tot) A pk sk
+    let idx ← embedUnif (FgGapDh.sampleIndexRange (S.N_spk_tot * min b.q_total S.N_send_tot))
+    choosePkAuthPrimAt1Key S b (idx / min b.q_total S.N_send_tot)
+      (idx % min b.q_total S.N_send_tot) A pk sk
   findCollision := findCollisionAuthPrim1Key S b
   q_prim := primQueryBudget S b
 
@@ -914,7 +924,9 @@ def aeadCpaReductionAuthFixedAtChoose1Key (idx : Nat) (S : Setup) (fuel : Nat) (
 
 /-- Black-box `PrfHmac` reduction for one-key `Auth` (`G3.8 → G5`). -/
 @[expose] def prfHmacReductionAuth1Key (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) : PrfHmacAdv :=
-  prfHmacOfMu (aeadMuIntReductionAuth1Key S b A)
+    (A : BoundedAdv (AuthAdversary S) b) : PrfHmacAdv where
+  run    := prfHmacOfMuRun (aeadMuIntReductionAuth1KeyC S b A)
+  q_prf  := (prfHmacOfMu (aeadMuIntReductionAuth1Key S b A)).q_prf
+  q_prim := (prfHmacOfMu (aeadMuIntReductionAuth1Key S b A)).q_prim
 
 end SignalPqxdh.Security

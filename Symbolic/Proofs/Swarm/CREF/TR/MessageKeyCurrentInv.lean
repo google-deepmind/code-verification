@@ -28,15 +28,17 @@ import Symbolic.Proofs.Swarm.CREF.TR.GhostsPure
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Current-Snapshot Invariant for Message-Key Events
@@ -94,7 +96,7 @@ reads a snapshot `parent` that was current up to `j`. -/
 
 private theorem mkInv_append_length {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem at?_eq_of_le_of_lt {E : Type} [ExecTraceTypes.Has E]
     {tr tr' : ExecTrace} (hle : tr ≤ tr') {i : Nat} (hi : i < tr.length) :
@@ -113,25 +115,15 @@ private theorem at?_append_non_entry_local {E1 E2 : Type}
     (tr : ExecTrace) (e : E1)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
     (i : Nat) :
-    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  by_cases hlt : i < tr.length
-  · exact at?_append_of_lt tr e hlt
-  · by_cases heq : i = tr.length
-    · subst heq
-      have h1 : tr.length < (tr.append e).length := by
-        rw [mkInv_append_length]; exact Nat.lt_succ_self _
-      have h2 : ¬ tr.length < tr.length := Nat.lt_irrefl _
-      simp only [Trace.at?, h1, h2, ↓reduceDIte]
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte, hnone]
-    · rw [at?_eq_none_of_le_local (tr.append e) (by rw [mkInv_append_length]; omega),
-          at?_eq_none_of_le_local tr (by omega)]
+    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_append_non_entry tr e hnone i
 
 private theorem isCurrentSnapshot_append_non_st_local {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = none)
     (stateIdx : Nat) :
     isCurrentSnapshot (tr.append e) stateIdx = isCurrentSnapshot tr stateIdx := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
   rw [at?_append_non_entry_local tr e hnone]
   rcases h : (tr.at? stateIdx : Option TRStEntry) with _ | s
   · rfl
@@ -159,7 +151,7 @@ theorem IsCurrentSnapshotBefore.mono {tr tr' : ExecTrace} (hle : tr ≤ tr')
 theorem isCurrentSnapshotBefore_of_isCurrentSnapshot {tr : ExecTrace} {parent : Nat}
     (hc : isCurrentSnapshot tr parent = true) :
     IsCurrentSnapshotBefore tr parent tr.length := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hc
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hc
   rcases he : (tr.at? parent : Option TRStEntry) with _ | e
   · rw [he] at hc; cases hc
   · rw [he] at hc
@@ -180,7 +172,7 @@ theorem isCurrentSnapshot_of_isCurrentSnapshotBefore {tr₀ tr : ExecTrace}
   obtain ⟨e, he, _, hno⟩ := h
   have he₀ : (tr₀.at? parent : Option TRStEntry) = some e := by
     rw [← at?_eq_of_le_of_lt hle hplt]; exact he
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
   rw [he₀]; dsimp only
   rw [List.all_eq_true]
   intro k hk
@@ -193,8 +185,8 @@ theorem isCurrentSnapshot_of_isCurrentSnapshotBefore {tr₀ tr : ExecTrace}
 
 private theorem messageKeyCurrentInv_nil : MessageKeyCurrentInv Trace.nil := by
   intro _ _ _ _ _ _ _ _ h _
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, Trace.at?,
-    Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+  simp only [DY.Trace.EventLoggedAt_eq_1, Trace.at?,
+    DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
 private theorem messageKeyCurrentInv_append_other {E : Type} [ExecTraceTypes.Has E]
     {tr : ExecTrace} {x : E}
@@ -266,28 +258,28 @@ private theorem invAndCurrent_append_tr_nonMK {stateIdx : Nat} {tr : ExecTrace} 
 
 private theorem mkInv_sendMessage_snd (msg : Bytes) (tr : ExecTrace) :
     ((Network.sendMessage msg).run tr).2.val = tr.append (NetE msg) := by
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 private theorem mkInv_genRand_snd (k : Nat) (tr : ExecTrace) :
     ((Random.genRand k).run tr).2.val = tr.append (RndE k) := by
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
 
 private theorem mkInv_logEvent_run {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     (ev : E) (tr : ExecTrace) :
     ((ProtocolEvent.logEvent ev).run tr).1 = some () ∧
       ((ProtocolEvent.logEvent ev).run tr).2.val =
         tr.append ({ ev := ev } : ProtocolEvent.ExecEntryT E) := by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure,
     and_self]
 
 private theorem mkInv_storeLocalState_tr_snd (p : Participant) (st : TRState) (tr : ExecTrace) :
     ((PersistentLocalState.storeLocalState p st).run tr).2.val = tr.append (TRStE p st) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 private theorem mkInv_logMessageKeyAndStore_snd
     (me : Participant) (s : SessionInfo) (dir : KeyDir) (seed pqSalt : Bytes)
@@ -380,7 +372,7 @@ private theorem logSkippedKeys_run_total (s : SessionInfo) (pk : Bytes) (rIdx sr
 private theorem preserves_invAndCurrent_ensureReceiverChain (stateIdx : Nat)
     (st : TRState) (pk : Bytes) :
     Preserves (InvAndCurrent stateIdx) (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   split
   · exact Preserves.pure _
   · exact Preserves.bind
@@ -391,7 +383,7 @@ private theorem preserves_invAndCurrent_ensureReceiverChain (stateIdx : Nat)
 
 private theorem preserves_mkInv_ensureReceiverChain (st : TRState) (pk : Bytes) :
     Preserves MessageKeyCurrentInv (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   split
   · exact Preserves.pure _
   · exact Preserves.bind
@@ -426,7 +418,7 @@ private theorem mkInv_logMessageKeyAndStore_of_invAndCurrent
 private theorem mkInv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) :
     Preserves MessageKeyCurrentInv (aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr₀ hInv₀
     (messageKeyCurrentInv_append_other rfl hInv₀)
     fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
@@ -479,7 +471,7 @@ private theorem mkInv_bobStart (b a : Participant) (kh : BobKeyHandles)
     (regIdxA : Nat) (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves MessageKeyCurrentInv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr₀ hInv₀
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr₀ hInv₀
     fun _ _ _ opkB _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
   refine (Preserves.bind (Preserves.receiveSignalMsg _) fun msg => ?_) tr₀ hInv₀
@@ -574,7 +566,7 @@ private theorem mkInv_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr : ExecTrace) (hPre : isCurrentSnapshot tr stH = true)
     (hInv : MessageKeyCurrentInv tr) :
     MessageKeyCurrentInv ((messageDecrypt me stH msgH pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine preserves_of_invAndCurrent (Preserves.getLocalState_tr me stH) (fun st₀ => ?_) tr ⟨hInv, hPre⟩
   refine preserves_of_invAndCurrent (Preserves.receiveSignalMsg msgH) (fun msg => ?_)
   refine preserves_of_invAndCurrent (preserves_invAndCurrent_ensureReceiverChain stH st₀ msg.ratchetKey)
@@ -789,7 +781,7 @@ private theorem messageDecrypt_dichotomy (me : Participant) (stateIdx msgIdx pqI
     NoNewTREvent tr ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val ∨
       HasLoggedMessageKeyFrom tr
         ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val stateIdx := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   rw [run_bind_snd, getLocalState_tr_fst, getLocalState_tr_snd]
   rcases he : (tr.at? stateIdx : Option TRStEntry) with _ | ⟨⟨p, st₀⟩⟩
   · exact .inl (noNewTREvent_refl tr)
@@ -931,7 +923,7 @@ private theorem receivedPlaintext_eq_none_of_noNewTREvent {tr t : ExecTrace}
   rw [List.findSome?_eq_none_iff]
   intro i hi
   obtain ⟨hlo, _⟩ := List.mem_range'_1.mp hi
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [h i hlo]
 
 private theorem not_accept_of_noNewTREvent {tr t : ExecTrace} (stateIdx msgIdx : Nat)

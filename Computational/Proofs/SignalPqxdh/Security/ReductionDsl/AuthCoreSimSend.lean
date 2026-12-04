@@ -335,9 +335,11 @@ theorem sendB_eval_opk (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) (uf 
     (sendB S K true st x).eval env =
       Prod.map authRespToVal authStateToVal <$>
         (pqxdhAuthSimImplPrim S (.sendOPK uf i b m0 m1)).run s := by
-  have hx' : @Env.get pqSig Δ (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B 32) (B 32)))))
+  have hx' : @Env.get pqSig Δ
+      (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B authMaxMsgLen) (B authMaxMsgLen)))))
       env
-      (@Ext.wk Γ₂ Δ h₂ (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B 32) (B 32))))) x) =
+      (@Ext.wk Γ₂ Δ h₂
+        (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B authMaxMsgLen) (B authMaxMsgLen))))) x) =
       (uf.val, (i.val, (preKeyBundleToVal b, (m0, m1)))) := hx
   send_unfold
   simp only [hx]
@@ -443,9 +445,11 @@ theorem sendB_eval_noopk (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) (u
     (sendB S K false st x).eval env =
       Prod.map authRespToVal authStateToVal <$>
         (pqxdhAuthSimImplPrim S (.sendNoOPK uf i b m0 m1)).run s := by
-  have hx' : @Env.get pqSig Δ (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B 32) (B 32)))))
+  have hx' : @Env.get pqSig Δ
+      (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B authMaxMsgLen) (B authMaxMsgLen)))))
       env
-      (@Ext.wk Γ₂ Δ h₂ (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B 32) (B 32))))) x) =
+      (@Ext.wk Γ₂ Δ h₂
+        (.prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B authMaxMsgLen) (B authMaxMsgLen))))) x) =
       (uf.val, (i.val, (preKeyBundleToVal b, (m0, m1)))) := hx
   send_unfold
   simp only [hx]

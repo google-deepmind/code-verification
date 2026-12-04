@@ -1,0 +1,492 @@
+{
+  "bug_id": "synthetic-evicted-chain-skipped-key",
+  "impl_subdir": "EvictedChainSkippedKey",
+  "spec_ident": "evSpec",
+  "valid_thm": "evSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "evRunK0",
+      "real_inp_expr": "evFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf evKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "evKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastKgInpA",
+        "evKgFilesA"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "101": {
+      "run_thm": "evRunK1",
+      "real_inp_expr": "evFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf evKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "evKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastKgInpB",
+        "evKgFilesB"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "0": {
+      "run_thm": "evRun0",
+      "real_inp_expr": "evFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf evFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "evFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp0",
+        "evFiles0"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "1": {
+      "run_thm": "evRun1",
+      "real_inp_expr": "evFastInp1",
+      "real_out_expr": ".exited 0 evFastOut1 (filesOf evFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp1",
+      "default_fast_stdout": "evFastOut1",
+      "default_out_files": "evFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp1",
+        "evFastOut1",
+        "evFiles1"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "2": {
+      "run_thm": "evRun2",
+      "real_inp_expr": "evFastInp2",
+      "real_out_expr": ".exited 0 evFastOut2 (filesOf evFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp2",
+      "default_fast_stdout": "evFastOut2",
+      "default_out_files": "evFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp2",
+        "evFastOut2",
+        "evFiles2"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "3": {
+      "run_thm": "evRun3",
+      "real_inp_expr": "evFastInp3",
+      "real_out_expr": ".exited 0 evFastOut3 (filesOf evFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp3",
+      "default_fast_stdout": "evFastOut3",
+      "default_out_files": "evFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp3",
+        "evFastOut3",
+        "evFiles3"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "4": {
+      "run_thm": "evRun4",
+      "real_inp_expr": "evFastInp4",
+      "real_out_expr": ".exited 0 evFastOut4 (filesOf evFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp4",
+      "default_fast_stdout": "evFastOut4",
+      "default_out_files": "evFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp4",
+        "evFastOut4",
+        "evFiles4"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "5": {
+      "run_thm": "evRun5",
+      "real_inp_expr": "evFastInp5",
+      "real_out_expr": ".exited 0 evFastOut5 (filesOf evFiles5)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp5",
+      "default_fast_stdout": "evFastOut5",
+      "default_out_files": "evFiles5",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp5",
+        "evFastOut5",
+        "evFiles5"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "6": {
+      "run_thm": "evRun6",
+      "real_inp_expr": "evFastInp6",
+      "real_out_expr": ".exited 0 evFastOut6 (filesOf evFiles6)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp6",
+      "default_fast_stdout": "evFastOut6",
+      "default_out_files": "evFiles6",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp6",
+        "evFastOut6",
+        "evFiles6"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "7": {
+      "run_thm": "evRun7",
+      "real_inp_expr": "evFastInp7",
+      "real_out_expr": ".exited 0 evFastOut7 (filesOf evFiles7)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp7",
+      "default_fast_stdout": "evFastOut7",
+      "default_out_files": "evFiles7",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp7",
+        "evFastOut7",
+        "evFiles7"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "8": {
+      "run_thm": "evRun8",
+      "real_inp_expr": "evFastInp8",
+      "real_out_expr": ".exited 0 evFastOut8 (filesOf evFiles8)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp8",
+      "default_fast_stdout": "evFastOut8",
+      "default_out_files": "evFiles8",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp8",
+        "evFastOut8",
+        "evFiles8"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "9": {
+      "run_thm": "evRun9",
+      "real_inp_expr": "evFastInp9",
+      "real_out_expr": ".exited 0 evFastOut9 (filesOf evFiles9)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp9",
+      "default_fast_stdout": "evFastOut9",
+      "default_out_files": "evFiles9",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp9",
+        "evFastOut9",
+        "evFiles9"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "10": {
+      "run_thm": "evRun10",
+      "real_inp_expr": "evFastInp10",
+      "real_out_expr": ".exited 0 evFastOut10 (filesOf evFiles10)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp10",
+      "default_fast_stdout": "evFastOut10",
+      "default_out_files": "evFiles10",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp10",
+        "evFastOut10",
+        "evFiles10"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "11": {
+      "run_thm": "evRun11",
+      "real_inp_expr": "evFastInp11",
+      "real_out_expr": ".exited 0 evFastOut11 (filesOf evFiles11)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp11",
+      "default_fast_stdout": "evFastOut11",
+      "default_out_files": "evFiles11",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp11",
+        "evFastOut11",
+        "evFiles11"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "12": {
+      "run_thm": "evRun12",
+      "real_inp_expr": "evFastInp12",
+      "real_out_expr": ".exited 0 evFastOut12 (filesOf evFiles12)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp12",
+      "default_fast_stdout": "evFastOut12",
+      "default_out_files": "evFiles12",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp12",
+        "evFastOut12",
+        "evFiles12"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "13": {
+      "run_thm": "evRun13",
+      "real_inp_expr": "evFastInp13",
+      "real_out_expr": ".exited 0 evFastOut13 (filesOf evFiles13)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp13",
+      "default_fast_stdout": "evFastOut13",
+      "default_out_files": "evFiles13",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp13",
+        "evFastOut13",
+        "evFiles13"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "14": {
+      "run_thm": "evRun14",
+      "real_inp_expr": "evFastInp14",
+      "real_out_expr": ".exited 0 evFastOut14 (filesOf evFiles14)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp14",
+      "default_fast_stdout": "evFastOut14",
+      "default_out_files": "evFiles14",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp14",
+        "evFastOut14",
+        "evFiles14"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "15": {
+      "run_thm": "evRun15",
+      "real_inp_expr": "evFastInp15",
+      "real_out_expr": ".exited 0 evFastOut15 (filesOf evFiles15)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp15",
+      "default_fast_stdout": "evFastOut15",
+      "default_out_files": "evFiles15",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp15",
+        "evFastOut15",
+        "evFiles15"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "16": {
+      "run_thm": "evRun16",
+      "real_inp_expr": "evFastInp16",
+      "real_out_expr": ".exited 0 evFastOut16 (filesOf evFiles16)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp16",
+      "default_fast_stdout": "evFastOut16",
+      "default_out_files": "evFiles16",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp16",
+        "evFastOut16",
+        "evFiles16"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "17": {
+      "run_thm": "evRun17",
+      "real_inp_expr": "evFastInp17",
+      "real_out_expr": ".exited 0 evFastOut17 (filesOf evFiles17)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp17",
+      "default_fast_stdout": "evFastOut17",
+      "default_out_files": "evFiles17",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp17",
+        "evFastOut17",
+        "evFiles17"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "18": {
+      "run_thm": "evRun18",
+      "real_inp_expr": "evFastInp18",
+      "real_out_expr": ".exited 0 evFastOut18 (filesOf evFiles18)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp18",
+      "default_fast_stdout": "evFastOut18",
+      "default_out_files": "evFiles18",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp18",
+        "evFastOut18",
+        "evFiles18"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "19": {
+      "run_thm": "evRun19",
+      "real_inp_expr": "evFastInp19",
+      "real_out_expr": ".exited 0 evFastOut19 (filesOf evFiles19)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp19",
+      "default_fast_stdout": "evFastOut19",
+      "default_out_files": "evFiles19",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp19",
+        "evFastOut19",
+        "evFiles19"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "20": {
+      "run_thm": "evRun20",
+      "real_inp_expr": "evFastInp20",
+      "real_out_expr": ".exited 0 evFastOut20 (filesOf evFiles20)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp20",
+      "default_fast_stdout": "evFastOut20",
+      "default_out_files": "evFiles20",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp20",
+        "evFastOut20",
+        "evFiles20"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "21": {
+      "run_thm": "evRun21",
+      "real_inp_expr": "evFastInp21",
+      "real_out_expr": ".exited 0 evFastOut21 (filesOf evFiles21)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp21",
+      "default_fast_stdout": "evFastOut21",
+      "default_out_files": "evFiles21",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp21",
+        "evFastOut21",
+        "evFiles21"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "22": {
+      "run_thm": "evRun22",
+      "real_inp_expr": "evFastInp22",
+      "real_out_expr": ".exited 0 evFastOut22 (filesOf evFiles22)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp22",
+      "default_fast_stdout": "evFastOut22",
+      "default_out_files": "evFiles22",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp22",
+        "evFastOut22",
+        "evFiles22"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "23": {
+      "run_thm": "evRun23",
+      "real_inp_expr": "evFastInp23",
+      "real_out_expr": ".exited 0 evFastOut23 (filesOf evFiles23)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp23",
+      "default_fast_stdout": "evFastOut23",
+      "default_out_files": "evFiles23",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp23",
+        "evFastOut23",
+        "evFiles23"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    },
+    "24": {
+      "run_thm": "evRun24",
+      "real_inp_expr": "evFastInp24",
+      "real_out_expr": ".exited 0 evFastOut24 (filesOf evFiles24)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "evFastInp24",
+      "default_fast_stdout": "evFastOut24",
+      "default_out_files": "evFiles24",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "evFastInp24",
+        "evFastOut24",
+        "evFiles24"
+      ],
+      "exit_code": 0,
+      "use_lse_eval": true
+    }
+  }
+}

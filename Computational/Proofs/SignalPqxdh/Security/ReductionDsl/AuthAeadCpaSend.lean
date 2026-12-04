@@ -56,7 +56,8 @@ theorem cpS_any_sid_iff {S : Setup} (l : List (SessionId S)) (P : sessionIdTy.de
 theorem cpS_hkdf_eq (c : List (Bytes × DRKey)) (sec : Bytes) :
     AuthSubHops1to3.evalHkdfRoPure c sec = evalHkdfRoPure c sec := rfl
 
-@[simp] theorem getDBytes_eval {Γ : List PT} (o : Expr pqxdhOps Γ (.opt (B 32))) (env : Env Γ) :
+@[simp] theorem getDBytes_eval {w : ℕ+} {Γ : List PT} (o : Expr pqxdhOps Γ (.opt (B w)))
+    (env : Env Γ) :
     (getDBytes o).eval env = (o.eval env).getD [] := by
   simp only [getDBytes, eCaseOpt, v, litB_eval, Expr.eval, Ext.wk, Env.get_zero]
   cases o.eval env <;> rfl
@@ -95,7 +96,7 @@ theorem spkHonIdealFromPeerC_eval (st : Var Γ₁ authStateTy)
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 theorem finishCpaC_eval (fhst : Var Γ₁ authHybridStateFixedTy) [h₁ : Ext Γ₁ Δ] (env : Env Δ)
-    (fresh isIdeal : Expr pqxdhOps Δ .bool) (pE : Expr pqxdhOps Δ cpaPayloadTy) (ctE : Expr pqxdhOps Δ (B 32))
+    (fresh isIdeal : Expr pqxdhOps Δ .bool) (pE : Expr pqxdhOps Δ cpaPayloadTy) (ctE : Expr pqxdhOps Δ (B authMaxWireLen))
     (hst : AuthHybridStateFixed S) (p : AuthCpaPausePayload S)
     (hs : Env.get env (h₁.wk fhst) = authHybridStateFixedToVal hst)
     (hp : pE.eval env = cpaPayloadToVal p) :

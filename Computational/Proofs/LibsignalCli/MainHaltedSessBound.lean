@@ -9,11 +9,11 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 public import Computational.Proofs.LibsignalCli.MainHaltedDefs
 import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge
-import Computational.Proofs.LibsignalCli.HeadlineSession
+public import Computational.Proofs.LibsignalCli.HeadlineSession -- proof-setup: allow-public-import
 
 /-!
 # Tracker-Halted Single-Session 5-Hop Bound
@@ -249,7 +249,40 @@ private theorem gameRSessionTracked_kemFailCoreTracker_eq
 
 /-! ## Halted single-session 5-hop bound -/
 
-private theorem exists_haltedSessionBound_of_witness
+/-- Witness-explicit body of `exists_haltedSessionBound` at `D`. -/
+@[expose] def HaltedSessionBoundAt
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (D : SessionCostedReductionFamily Pt ℓ) : Prop :=
+  SessionCostedReductionFamilyBounded ℓ D ∧
+  ∀ (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
+    (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
+    (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
+    (_hdec : ∀ T, decT (encT T) = some T)
+    (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
+    (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x) (_hkerAll : DhKerUniform Dh)
+    (δ : ℝ≥0∞)
+    (_hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
+    (R_e2e : CompositionCostedReductions S ℓ (modelPrims X Wp) Wp.C Wp.Q.K qep decT encT)
+    (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool)
+    (qTot q : ℕ) (_hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (k : ℕ) (flip : Bool)
+    (_hq : ∀ o ∈ support (stageOneAsProbComp ((R_e2e.prefixRed k).eval1 (fun _ => B_A) () qTot false)),
+      CryptoGames.SM.MakesAtMostQueries ((R_e2e.prefixRed k).eval2 o.2 flip qTot false) q),
+    let P := modelPrims X Wp
+    let spqr := spqrV1SessionUniformCoins Wp.C.F Wp.Q.K
+    let oa := stageOneAsProbComp ((R_e2e.prefixRed k).eval1 (fun _ => B_A) () qTot false)
+    𝒟[oa >>= fun o =>
+        Prod.fst <$> gameRSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
+          (sessionSchemeFixedSpk (paramsIdsWithSpqr Wp.C spqr o.1.1 o.1.2.1) ℓ o.1.2.2)
+          (2 + 1) qep (configRefuseEarlyBobCorr decT encT)
+          ((R_e2e.prefixRed k).eval2 o.2 flip qTot false)].boolBias ≤
+      bhPrefixFullBoundMixV1With S P ℓ D Wp.C Wp.Q.K Dh encPt encT decT qep qTot q δ k flip
+        R_e2e B_A
+
+theorem exists_haltedSessionBound_of_witness
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (S : SignalPqxdh.Setup) (ℓ : ℕ)
     (D : SessionCostedReductionFamily Pt ℓ)
@@ -274,35 +307,8 @@ private theorem exists_haltedSessionBound_of_witness
                 ℓ (s o))
               3 qep (configRefuseEarlyBobCorr decT encT) (A o)].boolBias ≤
         sessionAdvantageBound ℓ D C K Dh encPt encT decT qep q δ oa ida idb s A) :
-    ∃ (D : SessionCostedReductionFamily Pt ℓ),
-      SessionCostedReductionFamilyBounded ℓ D ∧
-      ∀ (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
-        (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-        (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
-        (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
-        (_hdec : ∀ T, decT (encT T) = some T)
-        (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
-        (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x) (_hkerAll : DhKerUniform Dh)
-        (δ : ℝ≥0∞)
-        (_hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
-        (R_e2e : CompositionCostedReductions S ℓ (modelPrims X Wp) Wp.C Wp.Q.K qep decT encT)
-        (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool)
-        (qTot q : ℕ) (_hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-        (k : ℕ) (flip : Bool)
-        (_hq : ∀ o ∈ support (stageOneAsProbComp ((R_e2e.prefixRed k).eval1 (fun _ => B_A) () qTot false)),
-          CryptoGames.SM.MakesAtMostQueries ((R_e2e.prefixRed k).eval2 o.2 flip qTot false) q),
-        let P := modelPrims X Wp
-        let spqr := spqrV1SessionUniformCoins Wp.C.F Wp.Q.K
-        let oa := stageOneAsProbComp ((R_e2e.prefixRed k).eval1 (fun _ => B_A) () qTot false)
-        𝒟[oa >>= fun o =>
-            Prod.fst <$> gameRSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
-              (sessionSchemeFixedSpk (paramsIdsWithSpqr Wp.C spqr o.1.1 o.1.2.1) ℓ o.1.2.2)
-              (2 + 1) qep (configRefuseEarlyBobCorr decT encT)
-              ((R_e2e.prefixRed k).eval2 o.2 flip qTot false)].boolBias ≤
-          bhPrefixFullBoundMixV1With S P ℓ D Wp.C Wp.Q.K Dh encPt encT decT qep qTot q δ k flip
-            R_e2e B_A := by
-  refine ⟨D, hD_cost, ?_⟩
+    HaltedSessionBoundAt (Pt := Pt) S ℓ D := by
+  refine ⟨hD_cost, ?_⟩
   intro X Wp _hK_tot Dh encPt encT decT qep _hℓ _hDh _hX _hdec _hdum _hz _hD _hkerAll δ _hδ
     R_e2e B_A qTot q _hq32 k flip _hq P spqr oa
   have h_tr :
@@ -325,42 +331,21 @@ private theorem exists_haltedSessionBound_of_witness
     (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2)
     (fun o => (R_e2e.prefixRed k).eval2 o.2 flip qTot false) _hq
 
-/-- Costed single-session reduction family bounding the `kemFailCoreTracker`-halted mixture bias by
-`bhPrefixFullBoundMixV1With`. -/
+/-- `exists_haltedSessionBound` at the concrete witness. -/
+theorem haltedSessionBound_v1Clamped
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) :
+    HaltedSessionBoundAt (Pt := Pt) S ℓ (v1SessionRedsHaltedClamped (Pt := Pt) ℓ) :=
+  exists_haltedSessionBound_of_witness S ℓ
+    (v1SessionRedsHaltedClamped (Pt := Pt) ℓ)
+    (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ)
+    (fun {α} C K => boolBias_gameRTrackHalted_session_le (Pt := Pt) (α := α) ℓ C K)
+
 theorem exists_haltedSessionBound
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (S : SignalPqxdh.Setup) (ℓ : ℕ) :
     ∃ (D : SessionCostedReductionFamily Pt ℓ),
-      SessionCostedReductionFamilyBounded ℓ D ∧
-      ∀ (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
-        (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-        (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
-        (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
-        (_hdec : ∀ T, decT (encT T) = some T)
-        (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
-        (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x) (_hkerAll : DhKerUniform Dh)
-        (δ : ℝ≥0∞)
-        (_hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
-        (R_e2e : CompositionCostedReductions S ℓ (modelPrims X Wp) Wp.C Wp.Q.K qep decT encT)
-        (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool)
-        (qTot q : ℕ) (_hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-        (k : ℕ) (flip : Bool)
-        (_hq : ∀ o ∈ support (stageOneAsProbComp ((R_e2e.prefixRed k).eval1 (fun _ => B_A) () qTot false)),
-          CryptoGames.SM.MakesAtMostQueries ((R_e2e.prefixRed k).eval2 o.2 flip qTot false) q),
-        let P := modelPrims X Wp
-        let spqr := spqrV1SessionUniformCoins Wp.C.F Wp.Q.K
-        let oa := stageOneAsProbComp ((R_e2e.prefixRed k).eval1 (fun _ => B_A) () qTot false)
-        𝒟[oa >>= fun o =>
-            Prod.fst <$> gameRSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
-              (sessionSchemeFixedSpk (paramsIdsWithSpqr Wp.C spqr o.1.1 o.1.2.1) ℓ o.1.2.2)
-              (2 + 1) qep (configRefuseEarlyBobCorr decT encT)
-              ((R_e2e.prefixRed k).eval2 o.2 flip qTot false)].boolBias ≤
-          bhPrefixFullBoundMixV1With S P ℓ D Wp.C Wp.Q.K Dh encPt encT decT qep qTot q δ k flip
-            R_e2e B_A := by
-  exact exists_haltedSessionBound_of_witness S ℓ
-    (v1SessionRedsHaltedClamped (Pt := Pt) ℓ)
-    (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ)
-    (fun {α} C K => boolBias_gameRTrackHalted_session_le (Pt := Pt) (α := α) ℓ C K)
+      HaltedSessionBoundAt (Pt := Pt) S ℓ D :=
+  ⟨_, haltedSessionBound_v1Clamped (Pt := Pt) S ℓ⟩
 
 end Computational.Proofs.LibsignalCli.MainHaltedSessBound

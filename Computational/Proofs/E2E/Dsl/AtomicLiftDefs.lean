@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound  -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1 -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.CliPqAdapterDefs

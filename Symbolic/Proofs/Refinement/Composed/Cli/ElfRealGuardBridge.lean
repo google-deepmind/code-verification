@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Refinement.Composed.Cli.ElfShaGuardBridge -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
+public import Symbolic.Proofs.SpecLemmas.ElfBindingProofDefs -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.Composed.Cli.ParD7PureGates
 import Symbolic.Proofs.Swarm.UA.Assembly
 import Symbolic.Proofs.Swarm.UA.SlotInit

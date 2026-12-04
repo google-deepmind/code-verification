@@ -233,8 +233,9 @@ fn run_cli_keep_coins(party_dir: &Path, args: &[&str], stdin_bytes: &[u8]) -> Cl
 
 fn cli_keygen(party_dir: &Path, addr: &str, n_opk: u32, coins: &CoinStream) {
     let n_str = n_opk.to_string();
-    // Each keygen draws coins for identity, reg_id, spk + sig, lr_kyber + sig, and `n_opk` pairs.
-    let tape = coins.bytes(512 + (n_opk as usize) * 256);
+    // Each keygen draws coins for identity, reg_id, spk + sig, lr_kyber + sig, and `n_opk` pairs
+    // (`452 + 352 * n_opk` bytes due to rand 0.9.5 stride-4 `next_u32()` in Kyber keygen).
+    let tape = coins.bytes(452 + (n_opk as usize) * 352);
     let r = run_cli(party_dir, &tape, &["keygen", addr, &n_str], &[]);
     assert_eq!(r.code, 0, "keygen {addr} n={n_opk} failed with exit {}", r.code);
     assert!(r.stdout.is_empty());

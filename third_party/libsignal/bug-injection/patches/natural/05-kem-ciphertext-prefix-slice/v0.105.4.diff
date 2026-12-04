@@ -1,0 +1,23 @@
+diff --git a/rust/protocol/src/kem.rs b/rust/protocol/src/kem.rs
+index 19d192d..dcab0bd 100644
+--- a/rust/protocol/src/kem.rs
++++ b/rust/protocol/src/kem.rs
+@@ -491,7 +491,8 @@ impl<'a> Ciphertext<'a> {
+             return Err(SignalProtocolError::NoKeyTypeIdentifier);
+         }
+         let key_type = KeyType::try_from(value[0])?;
+-        if value.len() != key_type.parameters().ciphertext_length() + 1 {
++        let ct_len = key_type.parameters().ciphertext_length();
++        if value.len() < ct_len + 1 {
+             return Err(SignalProtocolError::BadKEMCiphertextLength(
+                 key_type,
+                 value.len(),
+@@ -499,7 +500,7 @@ impl<'a> Ciphertext<'a> {
+         }
+         Ok(Ciphertext {
+             key_type,
+-            data: &value[1..],
++            data: &value[1..=ct_len],
+         })
+     }
+ 

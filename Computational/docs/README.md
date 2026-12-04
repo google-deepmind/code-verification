@@ -9,13 +9,20 @@ For the PQXDH handshake and end-to-end composition, items are also cited from
 FG24: Fiedler, Günther, "Security Analysis of Signal's PQXDH Handshake" (ePrint 2024/702); BJKS24:
 Bhargavan, Jacomme, Kiefer, Schmidt, "Formal verification of the PQXDH Post-Quantum key agreement
 protocol for end-to-end secure messaging" (USENIX Security 2024) and its CryptoVerif model
-`PQXDH.m4.ocv`; and Signal's "The PQXDH Key Agreement Protocol" (Revision 3, 2024). Only the
-classical parts of FG24 (Thm 5.1) and BJKS24 (Thms 2, 5, 6) are used; their post-quantum theorems
-(FG24 Thm 5.2, BJKS24 Thm 3) have no counterpart here ([DEV-PQ19](DEVIATIONS.md#dev-pq19)).
+`PQXDH.m4.ocv`; and Signal's "The PQXDH Key Agreement Protocol" (Revision 3, 2024). The promoted
+headlines in `Computational/Theorems/` cover the classical (`-D DH`) parts of FG24 (Thm 5.1) and
+BJKS24 (Thms 2, 5, 6) ([DEV-PQ19](DEVIATIONS.md#dev-pq19)); standard-model Tier-1 post-quantum
+harvest-now-decrypt-later (`-D KEM` HNDL) specifications and proofs now live under
+`Computational/Specifications/Assumptions/HndlAssumptions.lean`,
+`Computational/Specifications/Pqxdh/Security/HeadlineHndlClean.lean`, and
+`Computational/Proofs/Hndl/**` (pending side-by-side promotion).
 
 | Document | What it gives you |
 |---|---|
 | this file | where things are, and an index of the other documents |
+| [`../Specifications/REVIEW_GUIDE.md`](../Specifications/REVIEW_GUIDE.md) | 10-minute human reviewer's guide: timed checklist, verified `(t, ε) → (t', ε')` bounds, disproof contract, and PR rollout map |
+| [`../Specifications/README.md`](../Specifications/README.md) | top-down Reader's Map of `Computational/Specifications/` and exact promoted-vs-legacy closure partition |
+| [`../Specifications/Complexity/README.md`](../Specifications/Complexity/README.md) | Word-RAM complexity model, side-conditions, overhead formulas, and Curve25519 numerical regimes |
 | [`READING_THE_THEOREMS.md`](READING_THE_THEOREMS.md) | how to read the Lean security statements in concrete-security notation, worked through on Lemma 1 (`PqxdhKeyIndSecureδ`) |
 | [`TRUSTED_BASE.md`](TRUSTED_BASE.md) | the three tiers of the trusted base, with exact numbers and a reading list |
 | [`DEVIATIONS.md`](DEVIATIONS.md) | every place where the Lean differs from ACD19, one entry per ID |
@@ -30,7 +37,7 @@ Where things are:
 |---|---|
 | `Computational/Theorems/Lemmas.lean` | Lemmas 1–3 of the paper (PQXDH, single session, composition) and `kyber1024_kem_delta_correct` (concrete Kyber-1024 decapsulation-failure bound) |
 | `Computational/Theorems/Main.lean` | Lemma 4 (the binary refines the model) and the Main Theorem (Theorem 2 of the paper), in lake library `CliElfLib` |
-| `Computational/Specifications/LibsignalCli/StatementPqElf.lean` | the statement of the Main Theorem (`CliPqxdhBinaryCorrectAndSecure`); Lemma 4's (`CliPqxdhBinaryCorrect`) is in `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` |
+| `Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean` | the clean direct-style, L4-decoupled `keygen`-backed Main Theorem (`CliBinaryKeygenSecure`); `keygen`-backed concrete `(t, ε) → (t', ε')` security/refutation corollaries live in `Computational/Specifications/LibsignalCli/ConcreteProfiles.lean`; KEM-generic intermediate (`CliBinaryCorrectAndSecureAnyKem`) lives in `Computational/Specifications/LibsignalCli/HeadlineClean.lean`; Lemma 4's (`CliPqxdhBinaryCorrect`) is in `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` |
 | `Computational/Specifications/` | the game, assumptions, reductions, handshake and session specifications |
 | `Computational/Proofs/` | the proofs (checked by Lean; not part of the trusted base) |
 | `Computational/Tests/` | non-vacuity, sanity, consistency and known-answer tests |

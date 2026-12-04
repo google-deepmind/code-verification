@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.BugInjection.NonVacuity.CliSatisfiable
+public import BugInjection.Framework.CliSatisfiable
 public import Symbolic.Proofs.Tests.Refinement.Cli.Cheval26.Fixture -- proof-setup: allow-public-import
 
 /-!

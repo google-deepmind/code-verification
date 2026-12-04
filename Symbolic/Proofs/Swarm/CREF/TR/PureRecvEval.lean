@@ -18,6 +18,8 @@ import Symbolic.Proofs.Swarm.CREF.OooPure
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
+import Symbolic.Proofs.Swarm.CREF.RecvWire.HistHwPureA
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Pure Whisper Receive Evaluation and Canonical Gate Helpers
@@ -163,13 +165,8 @@ theorem pureDecryptCoinsOk_of_draws_true {PQ : Type} {C : Crypto} {st : SessionS
     Mut.exec (m >>= f) s =
       match Mut.exec m s with
       | (.ok a, s') => Mut.exec (f a) s'
-      | (.error e, s') => (.error e, s') := by
-  unfold Mut.exec
-  change (ExceptT.run (m >>= f)).run s = _
-  rw [ExceptT.run_bind]
-  simp only [StateT.run_bind]
-  rcases (m.run).run s with ⟨r, s'⟩
-  cases r <;> rfl
+      | (.error e, s') => (.error e, s') :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.exec_bind_hw m f s
 
 @[local simp] private theorem exec_onRatchet {PQ α : Type} (m : Mut RatchetState α)
     (t : TripleRatchet PQ) :
@@ -303,26 +300,11 @@ theorem pureEvalRecvWireWithCoinsW_some_inv {C : Crypto} {W : AesW} {S : SpqrMod
           exact ⟨body, msg, role, hw, hm, rfl, by rw [hdc]⟩
   · cases h
 
-private theorem flatten_map_lenField_length_ge_pure {α : Type} (tag : Nat) (f : α → HwBytes)
-    (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤
-      (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length := by
-  induction l with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.map_cons, List.flatten_cons, List.length_append]
-    rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
-    · have := ih hmem; omega
-
 private theorem encReceiverChain_length_le_encSession_pure (s : Session HwBytes)
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
     (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
-  have h1 := flatten_map_lenField_length_ge_pure 7
-    CryptoVerification.E2E.Record.encReceiverChain s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession
-  simp only [List.length_append]; omega
+      (CryptoVerification.E2E.Record.encSession s).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.encReceiverChain_le_encSession s rc hrc
 
 theorem recordBytes_sessionToRecordRecPending_of_pureCanonical_Q
     {Q : HwBytes → Prop} {bs : HwBytes} {s : Session HwBytes}

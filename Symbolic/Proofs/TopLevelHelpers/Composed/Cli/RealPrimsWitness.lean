@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref
 import Symbolic.Proofs.SpecLemmas.ElfBindingSha256
@@ -19,7 +19,7 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.MlKemExternWitness
 /-!
 # Real-Primitive Admissibility Witness (`RP-ADM`)
 
-Proves `real_prims_admissible_witness : RealPrimsAdmissible`, showing that there exists an extern
+Proves `real_prims_admissible_witness : RealPrimsAdmissibleLegacy`, showing that there exists an extern
 interpretation obeying `ExternContractsHoldCli` and agreeing with `realCliHooks` (`RealPrimsMatch`,
 blueprint node `RP-ADM`).
 
@@ -47,7 +47,7 @@ namespace Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsWitness
 
 open CryptoProofLib.Refinement (ByteString ExternInterpretation)
 open DY.Libsignal.Composed.Refinement.Cli (
-  ExternContractsHoldCli RealPrimsAdmissible RealPrimsMatch shaStateOfBytes_shaStateBytes
+  ExternContractsHoldCli RealPrimsAdmissibleLegacy RealPrimsMatch shaStateOfBytes_shaStateBytes
 )
 open DY.Libsignal.PQXDH.Refinement (kyberDecapsSymbol kyberEncapsSymbol libcruxHmacSymbol)
 open DY.Libsignal.Refinement (
@@ -174,7 +174,7 @@ private theorem sha256CompressFunction_realCliInterp :
   simp [sha256CompressFunction, realCliInterp, shaStateOfBytes_shaStateBytes]
 
 private theorem realCliInterp_matches : RealPrimsMatch realCliInterp := by
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, rfl, rfl⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact sha256CompressFunction_realCliInterp.symm
   · intro p k iv _ _
     exact realCliInterp_aesEnc p k iv
@@ -201,8 +201,8 @@ private theorem realCliInterp_matches : RealPrimsMatch realCliInterp := by
     rw [hkyb_dec]
     exact hag
 
-/-- The closed ELF primitives (`realCliHooks`) obey all symbolic extern laws (`RealPrimsAdmissible`). -/
-theorem real_prims_admissible_witness : RealPrimsAdmissible :=
+/-- The closed ELF primitives (`realCliHooks`) obey all symbolic extern laws (`RealPrimsAdmissibleLegacy`). -/
+theorem real_prims_admissible_witness : RealPrimsAdmissibleLegacy :=
   ⟨realCliInterp, realCliInterp_contracts, realCliInterp_matches⟩
 
 end Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsWitness

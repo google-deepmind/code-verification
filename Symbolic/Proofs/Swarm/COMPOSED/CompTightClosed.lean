@@ -41,24 +41,24 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.Misc.Fixpoint
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.Literal
-import Symbolic.DYBridge.DY.EquationalTheory.Concat
-import Symbolic.DYBridge.DY.EquationalTheory.DiffieHellman
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.Misc.Fixpoint
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.Literal
+import DyLeanLemmas.DY.EquationalTheory.Concat
+import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.EquationalTheory.Sign
 
 /-!
 # Composed Tight Attacker-Knowledge Closure
@@ -141,7 +141,7 @@ theorem baseAttackerKnows_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Byte
   induction hle with
   | equal => exact hb
   | extend _ _ _ ih =>
-    rw [Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_2]
+    rw [DY.Trace.BaseAttackerKnows_eq_2]
     exact .inr ih
 
 theorem attackerKnows_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
@@ -149,7 +149,7 @@ theorem attackerKnows_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
   refine Bytes.AttackerKnows.is_least_fixpoint (fun x => x.AttackerKnows tr') b tr
     (fun x hx => Bytes.AttackerKnows.prove AttackerKnowledge.attackerKnowledge x tr' hx)
     (fun x hx => ?_) hk
-  simp only [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
+  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
   exact Bytes.AttackerKnows.prove_from_base x tr' (baseAttackerKnows_mono hle hx)
 
 theorem CompStructuredExposure.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
@@ -354,7 +354,7 @@ theorem CompTightClosed.inv_dhPk {tr : ExecTrace} {sk : Bytes}
   | exposed hexp =>
     rcases hexp.exists_mkRand_or_kdfExtract with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
       · dsimp [DiffieHellman.dhPk, mkRand, kdfExtract] at hq
-        exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+        exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
   | dhPkRand hsk =>
     obtain rfl := dhPk_inj hq
     exact .inl hsk
@@ -365,7 +365,7 @@ theorem CompTightClosed.inv_dhPk {tr : ExecTrace} {sk : Bytes}
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_kemPk {tr : ExecTrace} {sk : Bytes}
     (h : CompTightClosed tr (PQKem.kemPk sk)) :
@@ -375,7 +375,7 @@ theorem CompTightClosed.inv_kemPk {tr : ExecTrace} {sk : Bytes}
   | exposed hexp =>
     rcases hexp.exists_mkRand_or_kdfExtract with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
       · dsimp [PQKem.kemPk, mkRand, kdfExtract] at hq
-        exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+        exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
   | kemPkRand hsk =>
     obtain rfl := kemPk_inj hq
     exact .inl hsk
@@ -386,7 +386,7 @@ theorem CompTightClosed.inv_kemPk {tr : ExecTrace} {sk : Bytes}
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_concat {tr : ExecTrace} {lhs rhs : Bytes}
     (h : CompTightClosed tr (Concat.concat lhs rhs)) :
@@ -406,7 +406,7 @@ theorem CompTightClosed.inv_concat {tr : ExecTrace} {lhs rhs : Bytes}
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_trWireMsg {tr : ExecTrace}
     {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes} {ev : TrWire.EncodingVariation}
@@ -430,7 +430,7 @@ theorem CompTightClosed.inv_trWireMsg {tr : ExecTrace}
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_symEnc {tr : ExecTrace} {k iv msg : Bytes}
     (h : CompTightClosed tr (SymEnc.symEnc k iv msg)) : CompTightClosed tr msg := by
@@ -452,7 +452,7 @@ theorem CompTightClosed.inv_symEnc {tr : ExecTrace} {k iv msg : Bytes}
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_variant {tr : ExecTrace} {x : X25519.Variant.SubF Bytes}
     (h : CompTightClosed tr x.pack) : CompTightClosed tr x.key := by
@@ -470,7 +470,7 @@ theorem CompTightClosed.inv_variant {tr : ExecTrace} {x : X25519.Variant.SubF By
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_spqrInit {tr : ExecTrace} {x : Spqr.InitState.SubF Bytes}
     (h : CompTightClosed tr x.pack) :
@@ -489,7 +489,7 @@ theorem CompTightClosed.inv_spqrInit {tr : ExecTrace} {x : Spqr.InitState.SubF B
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_spqrSendState {tr : ExecTrace} {x : Spqr.SendState.SubF Bytes}
     (h : CompTightClosed tr x.pack) :
@@ -508,7 +508,7 @@ theorem CompTightClosed.inv_spqrSendState {tr : ExecTrace} {x : Spqr.SendState.S
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTightClosed.inv_spqrRecvState {tr : ExecTrace} {x : Spqr.RecvState.SubF Bytes}
     (h : CompTightClosed tr x.pack) :
@@ -527,7 +527,7 @@ theorem CompTightClosed.inv_spqrRecvState {tr : ExecTrace} {x : Spqr.RecvState.S
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 end TightInversions
 
@@ -601,7 +601,7 @@ theorem CompTightClosed.attackerKnowledge_implies (tr : ExecTrace) :
   rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, hlt⟩
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Random.attackerKnowledge]
     intro b hb
-    rw [Symbolic.DYBridge.DY.Random.attKnowsRand_pred] at hb
+    rw [DY.Random.attKnowsRand_pred] at hb
     exact hb.elim
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
       Literal.attackerKnowledge]
@@ -609,7 +609,7 @@ theorem CompTightClosed.attackerKnowledge_implies (tr : ExecTrace) :
     rintro ⟨_ | n, hlt'⟩
     · intro b hb
       dsimp [Literal.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Literal.literalToBytes.attackerKnowledge_pred] at hb
+      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hb
       rcases hb with ⟨bs, rfl⟩; exact .literal bs
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -618,16 +618,16 @@ theorem CompTightClosed.attackerKnowledge_implies (tr : ExecTrace) :
     rintro ⟨_ | _ | _ | n, hlt'⟩
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.concat.attackerKnowledge_pred] at hb
+      rw [DY.Concat.concat.attackerKnowledge_pred] at hb
       rcases hb with ⟨lhs, rhs, rfl, hlhs, hrhs⟩; exact .concat hlhs hrhs
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred] at hb
+      rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hb
       rcases hb with ⟨inp, rhs, i, hsplit, hinp⟩
       exact (CompTightClosed.inv_concat (Concat.concat_split inp i b rhs hsplit.symm ▸ hinp)).1
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred] at hb
+      rw [DY.Concat.splitRight.attackerKnowledge_pred] at hb
       rcases hb with ⟨inp, lhs, i, hsplit, hinp⟩
       exact (CompTightClosed.inv_concat (Concat.concat_split inp i lhs b hsplit.symm ▸ hinp)).2
     · omega
@@ -637,11 +637,11 @@ theorem CompTightClosed.attackerKnowledge_implies (tr : ExecTrace) :
     rintro ⟨_ | _ | n, hlt'⟩
     · intro b hb
       dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hb
+      rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, rfl, hsk⟩; exact .dhPk (.inr hsk)
     · intro b hb
       dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dh.attackerKnowledge_pred] at hb
+      rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hb
       rcases hb with ⟨pk, sk, rfl, _, hsk⟩; exact CompTightClosed.dh hsk
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -650,7 +650,7 @@ theorem CompTightClosed.attackerKnowledge_implies (tr : ExecTrace) :
     rintro ⟨_ | n, hlt'⟩
     · intro b hb
       dsimp [KdfExtract.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hb
+      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hb
       rcases hb with ⟨salt, ikm, rfl, hsalt, hikm⟩; exact .kdf hsalt hikm
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -710,11 +710,11 @@ theorem CompTightClosed.attackerKnowledge_implies (tr : ExecTrace) :
     rintro ⟨_ | _ | n, hlt'⟩
     · intro b hb
       dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Signature.vk.attackerKnowledge_pred] at hb
+      rw [DY.Signature.vk.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, rfl, _⟩; exact .vk sk
     · intro b hb
       dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Signature.sign.attackerKnowledge_pred] at hb
+      rw [DY.Signature.sign.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, nonce, msg, rfl, _, _, _⟩; exact .sign sk nonce msg
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -755,7 +755,7 @@ theorem CompTightClosed.of_attackerKnows {tr : ExecTrace}
     {b : Bytes} (hk : b.AttackerKnows tr) : CompTightClosed tr b := by
   refine Bytes.AttackerKnows.is_least_fixpoint (CompTightClosed tr) b tr
     (CompTightClosed.attackerKnowledge_implies tr) (fun x hx => ?_) hk
-  simp only [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
+  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
   exact hbase x hx
 
 theorem CompTightClosed.parseTrSignalMsg_pqRatchet {tr : ExecTrace}

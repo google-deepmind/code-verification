@@ -77,7 +77,7 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
   letV (a1sTpk (v s)) fun tpk =>
   letV (a1sBase (v s)) fun st =>
   letV (.fst (.snd (.snd (v x)))) fun bu =>
-  bindV (KeyInd.liftBase (C := sigAndDdhOracle) (extractC S K tp tpk st bu)) fun fg =>
+  bindV (KeyInd.liftBase (C := sigAndDdhOracle) (extractB5C S K tp tpk st bu)) fun fg =>
   .iteC (isSomeE (v fg))
     (.ret (.inl (.pair aNone (a1sMk (a1sG (v s)) (a1sTp (v s)) (a1sTpk (v s)) (v fg)))))
     (.ret (.inr .litUnit))

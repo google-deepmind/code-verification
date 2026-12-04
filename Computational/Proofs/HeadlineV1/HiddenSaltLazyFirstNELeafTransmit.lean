@@ -13,7 +13,6 @@ public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple7 -- pr
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Sync
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit4
 import Computational.Specifications.Pqxdh.Game
-import ProofLib.BV.WidthNorm
 import VCVio.EvalDist.Monad.Basic
 
 /-!

@@ -12,6 +12,7 @@ module
 public import Computational.Specifications.Pqxdh.Game
 import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthGames
 public import Computational.Specifications.Pqxdh.Security.Auth.Game
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline
 
 public section
 

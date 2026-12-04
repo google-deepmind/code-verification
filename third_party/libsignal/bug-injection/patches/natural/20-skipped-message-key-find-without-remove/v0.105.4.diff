@@ -1,0 +1,24 @@
+diff --git a/rust/protocol/src/double_ratchet.rs b/rust/protocol/src/double_ratchet.rs
+index aa49bfe..24f2e24 100644
+--- a/rust/protocol/src/double_ratchet.rs
++++ b/rust/protocol/src/double_ratchet.rs
+@@ -327,17 +327,13 @@ impl RatchetState {
+         let Some(chain_idx) = self.find_receiver_chain_index(their_ephemeral) else {
+             return Ok(None);
+         };
+-        let keys = &mut self.receiver_chains[chain_idx].message_keys;
++        let keys = &self.receiver_chains[chain_idx].message_keys;
+ 
+         // Scan by protobuf index field — no deserialization needed for non-matches.
+-        let Some(pos) = keys.iter().position(|mk| mk.index == counter) else {
++        let Some(key_pb) = keys.iter().find(|mk| mk.index == counter).cloned() else {
+             return Ok(None);
+         };
+ 
+-        // Remove before deserializing. If from_pb fails the key was corrupt
+-        // and unrecoverable — slightly different from main which preserves it,
+-        // but the outcome (error) is the same.
+-        let key_pb = keys.remove(pos);
+         MessageKeyGenerator::from_pb(key_pb)
+             .map(Some)
+             .map_err(InvalidSessionError)

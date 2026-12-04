@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs
+index 28c7ac0..904115a 100644
+--- a/rust/protocol/src/protocol.rs
++++ b/rust/protocol/src/protocol.rs
+@@ -247,7 +247,7 @@ impl SignalMessage {
+         bytes.extend_from_slice(&sender_service_id.service_id_fixed_width_binary());
+         bytes.push(sender.device_id().into());
+         bytes.extend_from_slice(&recipient_service_id.service_id_fixed_width_binary());
+-        bytes.push(recipient.device_id().into());
++        bytes.push(sender.device_id().into());
+         Some(bytes)
+     }
+ }

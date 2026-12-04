@@ -10,15 +10,15 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Tests.Refinement.Cli.ExternWitness -- proof-setup: allow-public-import
-public import Symbolic.Proofs.SpecLemmas.ElfBindingPlaced -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.Refinement.Cli.Cheval26.Session -- proof-setup: allow-public-import
+public import Symbolic.Proofs.SpecLemmas.ElfBindingProofDefs -- proof-setup: allow-public-import
 import all Init.Data.Repr
 import all Init.Data.String.Defs
 import DY.Actions.Network
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.SpecLemmas.CliTurnAfterEq
 import Symbolic.Proofs.Tests.Refinement.Cli.StdinGuard
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.Network
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredAsmLevelSecurity -- proof-setup: allow-public-import
 
 /-!
@@ -463,11 +463,8 @@ theorem not_hooksAgree_flipped_decaps :
   injection h2 with heq; exact hne heq
 
 /-! ## Falsifiability and Trace-Level Non-Tautology -/
-theorem not_compRefinesCliBinary_nil : ¬ CompRefinesCliBinary [] := by
+theorem not_compRefinesCliBinary_nil : ¬ CompRefinesCliBinaryLegacy [] := by
   rintro ⟨_, _, h, _⟩; cases h
-theorem not_compRefinesCliBinaryPlacedAt_nil (mpl : Arm64.Obj.MultiPlacement) :
-    ¬ CompRefinesCliBinaryPlacedAt mpl [] := by
-  rintro ⟨_, h, _⟩; cases h
 theorem compRefinesCli_of_compAsmSecurityCli {ω : Type} {Agree : ExternInterpretation → ω → Prop}
     {R : ExternInterpretation → ω → Inputs → Option Outcome → Prop}
     (h : CompAsmSecurityCliMoves Agree R) : CompRefinesCliMoves Agree R :=
@@ -501,7 +498,7 @@ private theorem dec_next_of_msg_none (me : Participant) (s msgIdx pqIdx : Nat) (
   refine CompTrace.bind_getLocalState_tr_at (Inv := (· = tr)) me s tr rfl fun _ _ => ?_
   unfold DY.Libsignal.TripleRatchet.receiveSignalMsg; simp only [CompTrace.run_bind_assoc_snd]
   refine CompTrace.bind_receiveMessage_at (Inv := (· = tr)) msgIdx tr rfl fun msg hnet _ => ?_
-  have hs : tr.getMessageSentAt msgIdx = some msg := by simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; unfold CompTrace.NetMsgAt at hnet; rw [hnet]
+  have hs : tr.getMessageSentAt msgIdx = some msg := by simp only [DY.Trace.getMessageSentAt_eq_1]; unfold CompTrace.NetMsgAt at hnet; rw [hnet]
   rw [hm] at hs; cases hs
 
 private theorem decSkip_next_of_msg_none (me : Participant) (s msgIdx skIdx pqIdx : Nat) (spqrIdx : UInt32)
@@ -512,7 +509,7 @@ private theorem decSkip_next_of_msg_none (me : Participant) (s msgIdx skIdx pqId
   refine CompTrace.bind_getLocalState_tr_at (Inv := (· = tr)) me s tr rfl fun _ _ => ?_
   unfold DY.Libsignal.TripleRatchet.receiveSignalMsg; simp only [CompTrace.run_bind_assoc_snd]
   refine CompTrace.bind_receiveMessage_at (Inv := (· = tr)) msgIdx tr rfl fun msg hnet _ => ?_
-  have hs : tr.getMessageSentAt msgIdx = some msg := by simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; unfold CompTrace.NetMsgAt at hnet; rw [hnet]
+  have hs : tr.getMessageSentAt msgIdx = some msg := by simp only [DY.Trace.getMessageSentAt_eq_1]; unfold CompTrace.NetMsgAt at hnet; rw [hnet]
   rw [hm] at hs; cases hs
 
 private theorem move_accept_has_recv {m : Move} {tr : ExecTrace} {v : VisEntry}
@@ -665,8 +662,6 @@ theorem not_compAsmSecurityCli_rogue : ¬ CompAsmSecurityCliMoves (fun _ (_ : Un
 #print axioms DY.Libsignal.Composed.Refinement.Cli.CompAsmSecurityCliMoves
 #print axioms DY.Libsignal.Composed.Refinement.Cli.HooksMatchInterpretation
 #print axioms DY.Libsignal.Composed.Refinement.Cli.elfRel
-#print axioms DY.Libsignal.Composed.Refinement.Cli.elfRelPlaced
-#print axioms DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinaryPlacedAt
 #print axioms DY.Libsignal.Composed.Refinement.Cli.CompExternsSatisfiableCli
 #print axioms samePath_dot_aliases
 #print axioms scrub_deletes_coins_and_bundle
@@ -699,15 +694,12 @@ theorem not_compAsmSecurityCli_rogue : ¬ CompAsmSecurityCliMoves (fun _ (_ : Un
 #print axioms not_hooksAgree_flipped_pubKey
 #print axioms not_hooksAgree_flipped_decaps
 #print axioms not_compRefinesCliBinary_nil
-#print axioms not_compRefinesCliBinaryPlacedAt_nil
 #print axioms compRefinesCli_of_compAsmSecurityCli
 #print axioms not_compRefinesCli_rogue
 #print axioms not_compAsmSecurityCli_rogue
 #print axioms DY.Libsignal.Composed.Refinement.Cli.CliReachable
-#print axioms DY.Libsignal.Composed.Refinement.Cli.CliElfProgress
-#print axioms DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinary
-#print axioms DY.Libsignal.Composed.Refinement.Cli.CliElfProgressPlaced
-#print axioms DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinaryPlaced
+#print axioms DY.Libsignal.Composed.Refinement.Cli.CliElfProgressLegacy
+#print axioms DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinaryLegacy
 #print axioms live_cliTraces_stop_aborted_only
 #print axioms not_filesVisible_slash_or_dotdot
 #print axioms cliReachable_step_and_clear_satisfiable

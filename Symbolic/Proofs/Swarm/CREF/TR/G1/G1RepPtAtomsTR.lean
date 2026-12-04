@@ -23,19 +23,19 @@ import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import DY.EquationalTheory.Concat
 import Symbolic.Specifications.Model.EquationalTheory.Trunc
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Disjointness of Parsed MACs from Plaintext Atoms
@@ -60,52 +60,27 @@ open DY DY.Comparse DY.Literal DY.Libsignal
 
 /-! ## Plaintext atoms are 32-byte random draws -/
 
-private theorem run_bind_fst_smc_tr32 {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
-      match (x.run tr).1 with
-      | some a => ((f a).run (x.run tr).2.val).1
-      | none => none := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
-
 private theorem run_bind_snd_smc_tr32 {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
-      | none => (x.run tr).2.val := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => (x.run tr).2.val :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd x f tr
 
 private theorem preservesTrace_getLocalState_tr32 (me : Participant) (stH : Nat) (tr : ExecTrace) :
-    ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1,
-    Symbolic.DYBridge.DY.getEntry_eq_1]
-  unfold _root_.guard
-  rw [run_bind_snd_smc_tr32, run_bind_fst_smc_tr32, run_bind_snd_smc_tr32, Traceful.run_mk]
-  rcases (tr.at? stH : Option (PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState))) with _ | ⟨⟨p, st⟩⟩
-  · rfl
-  · simp only [Traceful.run_pure, Traceful.run_bind]
-    by_cases hp : p = me
-    · rw [ite_eq_left_iff.mpr fun h => absurd hp h]; simp only [Traceful.run_pure]
-    · rw [ite_eq_right_iff.mpr fun h => absurd h hp]
-      simp only [Traceful.run_failure]
-      simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.getLocalState_tr_snd me stH tr
 
 private theorem preservesTrace_guard_tr32 (p : Prop) [Decidable p] (tr : ExecTrace) :
     ((_root_.guard p : Traceful Unit).run tr).2.val = tr := by
   unfold _root_.guard
-  split <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  split <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem run_bind_pure_unit_val_tr32 {α : Type} (x : Traceful α) (tr : ExecTrace) :
     (((x >>= fun _ => pure ()) : Traceful Unit).run tr).2.val = (x.run tr).2.val := by
   rw [Traceful.run_bind]
   rcases x.run tr with ⟨o, trMid, _⟩
-  cases o <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  cases o <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private def Draws32First (tr tr' : ExecTrace) : Prop :=
   tr' = tr ∨ ∃ e : DY.Random.ExecEntryT, (tr'.at? tr.length : Option DY.Random.ExecEntryT) = some e ∧
@@ -116,19 +91,19 @@ private theorem genRand_bind_draws32_tr32 {α : Type} (f : DY.Bytes → Traceful
   refine .inr ?_
   rw [run_bind_snd_smc_tr32]
   have h1 : ((Random.genRand 32 : Traceful DY.Bytes).run tr).1 = some (randTerm tr.length 32) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   have h2 : ((Random.genRand 32 : Traceful DY.Bytes).run tr).2.val =
       tr.append ({ length := 32 } : DY.Random.ExecEntryT) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [h1, h2]
   dsimp only
   let tr₁ := tr.append ({ length := 32 } : DY.Random.ExecEntryT)
   have hle : tr₁ ≤ ((f (randTerm tr.length 32)).run tr₁).2.val :=
     ((f (randTerm tr.length 32)).run tr₁).2.property
   have hlt1 : tr.length < tr₁.length := by
-    simp [tr₁, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [tr₁, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt2 : tr.length < ((f (randTerm tr.length 32)).run tr₁).2.val.length :=
     Nat.lt_of_lt_of_le hlt1 (Trace.length_le tr₁ _ hle)
   refine ⟨{ length := 32 }, ?_, rfl⟩
@@ -136,7 +111,7 @@ private theorem genRand_bind_draws32_tr32 {α : Type} (f : DY.Bytes → Traceful
   unfold Trace.at?
   rw [dite_eq_left hlt2, ← Trace.at_le tr₁ _ tr.length hlt1 hle]
   have hat1 : tr₁.at tr.length hlt1 = TraceEntryHas.inj ({ length := 32 } : DY.Random.ExecEntryT) := by
-    simp [tr₁, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2]
+    simp [tr₁, DY.Trace.append_eq_1, DY.Trace.at_eq_2]
   rw [hat1, TraceEntryHas.inj_proj_eq]
 
 private theorem preservesTrace_bind_draws32_tr32 {α β : Type} {x : Traceful α} {f : α → Traceful β}
@@ -334,7 +309,7 @@ theorem ptAtoms_runVis_mem_inv_tr32 (r₀ : ProtocolSetup) (ms : List Move) (ext
 theorem length_randTerm32_tr32 (i : Nat) : (randTerm i 32 : DY.Bytes).length = 32 := by
   unfold randTerm
   rw [DY.Bytes.length.eq]
-  exact Symbolic.DYBridge.DY.Random.Random.length_eq_1 i 32 _
+  exact DY.Random.Random.length_eq_1 i 32 _
 
 theorem not_mem_ptAtoms_of_length_lt_32_tr32 (r₀ : ProtocolSetup) (ms : List Move)
     (extra : List VisEntry) (hextra : ∀ v ∈ extra, v.kind ≠ .pt)

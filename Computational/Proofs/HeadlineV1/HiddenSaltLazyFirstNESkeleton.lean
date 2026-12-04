@@ -16,7 +16,6 @@ import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNELeafDeliverProbe
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNELeafTransmit
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNELeaves1
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit4
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 
 /-!

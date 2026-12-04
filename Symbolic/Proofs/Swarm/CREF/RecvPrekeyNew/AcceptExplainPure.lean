@@ -33,16 +33,16 @@ import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptExplainPureA
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaHead
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaReach
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpqrRkForgedMac
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Symbolic Pre-Key Session Start Execution and Matched-Prefix Extension
@@ -150,8 +150,8 @@ private theorem rpk_runTrace_at?_19 (r : ProtocolSetup) (hne : r.alice ≠ r.bob
   cases r.withOpk <;>
     (simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
      repeat (first
-       | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-       | (refine TR.at?_append_eq _ _ ?_; simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+       | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+       | (refine TR.at?_append_eq _ _ ?_; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
 private theorem rpk_runTrace_at?_1 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) :
     (runTraceMoves r ms).at? 1 =
@@ -164,8 +164,8 @@ private theorem rpk_runTrace_at?_1 (r : ProtocolSetup) (hne : r.alice ≠ r.bob)
   cases r.withOpk <;>
     (simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
      repeat (first
-       | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-       | (refine TR.at?_append_eq _ _ ?_; simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+       | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+       | (refine TR.at?_append_eq _ _ ?_; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
 @[expose] def bobKeyHandlesOf (opk : Option DY.Bytes) : PQXDH.BobKeyHandles :=
   ⟨9, 13, 19, opk.map (fun _ => 24)⟩
@@ -186,7 +186,7 @@ theorem rpk_setupPublic_8 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (hw : r.
   change (f (TR.setupTr5 r.alice r.bob))[8]?.getD (randTerm 0 0) =
     DY.DiffieHellman.dhPk (randTerm 22 32)
   have hnil : f Trace.nil = [] := by
-    simp [f, newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1]
+    simp [f, newIndices, DY.Trace.length_eq_1]
   have happ : ∀ {E : Type} [ExecTraceTypes.Has E] (T : ExecTrace) (e : E),
       f (T.append e) = f T ++
         (match ((T.append e).at? T.length : Option Network.ExecEntryT) with
@@ -194,18 +194,18 @@ theorem rpk_setupPublic_8 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (hw : r.
          | some entry => [entry.msg]) := by
     intro E _ T e
     have hidx : newIndices Trace.nil (T.append e) = newIndices Trace.nil T ++ [T.length] := by
-      simp [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1,
-        Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+      simp [newIndices, DY.Trace.length_eq_1,
+        DY.Trace.append_eq_1, DY.Trace.length_eq_2,
         List.range'_concat]
     have hpre : List.filterMap (fun i => (T.append e).getMessageSentAt i) (newIndices Trace.nil T) =
         f T := by
       apply List.filterMap_congr
       intro i hi
       have hlt : i < T.length := by
-        simp [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1, List.mem_range'] at hi
+        simp [newIndices, DY.Trace.length_eq_1, List.mem_range'] at hi
         omega
-      simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, TR.at?_append_of_lt T e hlt]
-    have hlast := Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1 T.length (T.append e)
+      simp only [DY.Trace.getMessageSentAt_eq_1, TR.at?_append_of_lt T e hlt]
+    have hlast := DY.Trace.getMessageSentAt_eq_1 T.length (T.append e)
     dsimp only [f]
     rw [hidx, List.filterMap_append, hpre]
     cases hproj : ((T.append e).at? T.length : Option Network.ExecEntryT) <;>
@@ -561,7 +561,7 @@ attacker-known. -/
     {keys' : PQXDH.HandshakeKeys} {seed' salt' st'' : DY.Bytes} {c' : TripleRatchet.RecvChain},
     MatchedPrefix interpretation r S who g ms acc →
     parsePreKeyWire b = some p →
-    ¬ KyberMismatch interpretation r p →
+    ¬ KyberMismatchOn interpretation r S g p x' →
     p.kyberCiphertext = some (kyberKey ct_wire) →
     ct_wire.length = 1568 →
     (p.preKeyId = none ∨ (r.withOpk = true ∧ p.preKeyId = some r.opkId)) →
@@ -591,6 +591,7 @@ attacker-known. -/
     gamma interpretation S g msg'.pqRatchet ≠ [] →
     seed'.AttackerKnows (runTraceMoves r ms) →
     ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes),
+      x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g ms b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧

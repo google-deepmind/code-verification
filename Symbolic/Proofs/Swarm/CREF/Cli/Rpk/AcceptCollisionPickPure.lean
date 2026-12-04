@@ -26,15 +26,15 @@ import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.ModelMono
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # `AcceptCollision` Witness Selection and `CBadBridgeHyp` Transport
@@ -219,8 +219,8 @@ theorem acceptsVia_of_rawWitness
   · rw [hmap, runTrace_append_two_attackerSend]
     have hlen : (runTraceMoves r ms).length + 1 =
         ((runTraceMoves r ms).append (⟨pqSalt⟩ : DY.Network.ExecEntryT)).length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
-    rw [hlen, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+    rw [hlen, DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
   · simp
   · rcases hmid with rfl | ⟨d, rfl⟩ <;> rfl
   · have htake : (mid ++ [MachineEvent.accept pt]).take (mid.length + 1) =

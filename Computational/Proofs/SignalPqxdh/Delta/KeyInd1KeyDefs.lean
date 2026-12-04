@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import Computational.Proofs.SignalPqxdh.Delta.KeyIndDefs
 public import Computational.Proofs.SignalPqxdh.Security.RoKemHop1Key -- proof-setup: allow-public-import
 import VCVio.EvalDist.Monad.Basic

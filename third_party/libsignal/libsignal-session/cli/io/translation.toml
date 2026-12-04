@@ -20,7 +20,7 @@ hashed_inputs = [
     "cli/io/Cargo.toml",
     "cli/io/src/lib.rs",
 ]
-rustflags = ["--cfg", 'sha2_backend="soft"']
+rustflags = []
 license_header = [
     "Machine code in this file is compiled from original repository source in",
     "`third_party/libsignal/libsignal-session/cli/io/src/lib.rs` (Copyright 2026 Google LLC;",

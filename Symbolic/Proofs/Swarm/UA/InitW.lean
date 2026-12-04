@@ -41,7 +41,7 @@ theorem init_w : UAInitWSpec := by
   · refine ⟨TR.setupRandoms_length r hwf.1, TR.setupTrace_reachable r, trivial, ?_⟩
     intro i _ _ _ _ _ _ _ hi
     simp at hi
-  · rintro ⟨evs₁, ev, evs₂, _, _, _, _, _, _, _, _, heq, -⟩
+  · rintro ⟨evs₁, ev, evs₂, _, _, _, _, _, heq, -⟩
     simp at heq
 
 end Symbolic.Proofs.Swarm.UA.InitW

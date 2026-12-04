@@ -16,7 +16,7 @@ public import Computational.Specifications.Pqxdh.Game
 
 **Trusted: definitions used by the statement.** The CLI statements use `pqxdhKeyIndImpl1KeyReal`,
 `pqxdhKeyInd1KeyExpForHandshake`, `pqxdhKeyInd1KeyRealExp`, and `KeyInd1KeyRealAdvantage`, and
-Lemma 1 (`Security/HeadlineDelta.lean`) uses `pqxdhKeyIndImpl1KeyReal` and
+Lemma 1 (`Pqxdh/Security/HeadlineAbstract.lean`) uses `pqxdhKeyIndImpl1KeyReal` and
 `pqxdhKeyInd1KeyExpForHandshake` via `KeyInd1KeyRo.lean`. Read with
 `Computational/Specifications/Pqxdh/Game.lean` (`pqxdhKeyIndImpl`). See
 `Computational/docs/TRUSTED_BASE.md` and `Computational/docs/DEVIATIONS.md` (DEV-CLI16).
@@ -25,9 +25,9 @@ Whereas `pqxdhKeyIndImpl1KeyRo` (`KeyInd1KeyRo.lean`, bounded by Lemma 1) ideali
 as a lazily sampled random oracle (`HkdfRO`, DEV-PQ14), this file defines the real one-key
 handshake game `pqxdhKeyInd1KeyRealExp` using concrete `P.hkdfDerive96` and libsignal's
 single-scalar X25519/XEdDSA identities (as in `bhDrvKeyInd` at `useRo = false` in
-`Computational/Specifications/Game/StatementBinaryHarnessCore.lean`). The CLI statements state
+`Computational/Specifications/Game/BinaryHarnessNative.lean`). The CLI statements state
 clause 1 directly against `KeyInd1KeyRealAdvantage` and relate clause 2 to `KeyInd1KeyRoAdvantage`
-via `KeyIndRoGap`.
+via `KeyIndRoSoundMPrimAt` (or `KeyIndRoGap` in the intermediate `HeadlineRAM` statements).
 
 Both one-key games start from `KeyIndState.empty`, disable `.revealDhSecrets` (which belongs to the
 harvest-now-decrypt-later game), and evaluate classical session freshness (`isKeyIndInitStillFresh`

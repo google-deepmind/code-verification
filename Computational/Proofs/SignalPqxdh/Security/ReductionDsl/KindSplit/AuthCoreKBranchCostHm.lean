@@ -27,14 +27,15 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostHm
 
+open _root_.SignalPqxdh (authMaxMsgLen authMaxWireLen authMaxAdLen)
+
 open _root_.ReductionDsl (Ty Var Expr Comp bits)
 open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (sampR64W compLitSize)
 open _root_.SignalPqxdh (Setup)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps B primIfacePrimQueryWeight samplerZeroQueryWeight)
-open _root_.SignalPqxdh.Security.ReductionDsl (authStateTy)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (shcrStTy pauseTy)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
-  (authHybridStateFixedTy prfMkCoreTy prfMkStepPreTy)
+  (authHybridStateFixedTy prfMkCoreTy prfMkStepPreTy authStateTy)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthAead (cpaSlotSendResTy)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac
   (muStTy intPrepTy schedPrepArgsTy schedPrepTy schedArgsTy schedResTy hmRecvDataTy hmResTy hmPreTy)
@@ -102,11 +103,16 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (
   ipSalt ipPqMsg ipAd ipProv ipRoC ipRootC
   hmKeyIdC encPostC hmEncPreIdC hmForgeIdC finishIntC
   sendSidE hmSendTailC hmRecvPrepC forgeRetIdC hmSchedFinC finErasedE
-  cost_bytesTake cost_bytesDrop cost_widenB_32 cost_natLe
+  cost_bytesTake cost_bytesDrop cost_widenB_ct cost_natLe
   etmBodyE_cost etmBodyE_widenB_cost etmBody24E_cost etmTagE_cost macInputE_cost
   pendFilterE_cost pendHitE_cost encPostC_cost finishIntC_cost
   bits_8 bits_24 bits_firstMsgHdrLen
 )
+
+private theorem hm_msg_val : (_root_.SignalPqxdh.authMaxMsgLen : Nat) = 4096 := rfl
+private theorem hm_wire_val : (_root_.SignalPqxdh.authMaxWireLen : Nat) = 8192 := rfl
+private theorem hm_bits_4096 : bits 4096 = 13 := by decide
+private theorem hm_bits_8192 : bits 8192 = 14 := by decide
 
 private abbrev hm_zP : pqPrimIface.Tag → ℕ := fun _ => 0
 private abbrev hm_r64S : pqPrimIface.smp.Samp → ℕ := sampR64W (I := pqPrimIface) rfl
@@ -194,9 +200,9 @@ theorem intSendPrepKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)} (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (intSendPrepKC S K_on K_ro opk (Δ := Δ) fhst x).cost ≤
-      10500 + 3569 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro := by
+      52000 + 3569 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro := by
   cases opk <;>
-  · simp only [intSendPrepKC, AuthCoreKArmsBase.intSendPrepKC,
+  · simp only [hm_msg_val, hm_wire_val, hm_bits_4096, intSendPrepKC, AuthCoreKArmsBase.intSendPrepKC,
       koskBundleOkC_cost, spkHonIdealFromPeerC_cost, checkBundleProvenanceExactC_cost,
       hkdfRoC_cost, rootRoC_cost, firstMsgADE_cost, buildSecretsE_cost, sidEq_cost,
       findHonestC, getDBytes, optSnd,
@@ -208,7 +214,7 @@ theorem intSendPrepKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
       cost_encEC, cost_encKEM, cost_letC, cost_samplePrim, cost_queryPrim,
       cost_bytesLen, cost_bytesBeq, cost_boolOr, cost_litB,
       PSamp.cost, PSamp.ty, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, List.length_nil, bits_32, ite_true, ite_false, Bool.false_eq_true]
+      PNat.val_ofNat, List.length_nil, ite_true, ite_false, Bool.false_eq_true]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -332,25 +338,25 @@ theorem intSendPrepKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
   omega
 
 @[local simp] private theorem hm_hmEncPreIdC_cost (K : ℕ) {Δ : List PT}
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
-    (hmEncPreIdC K a).cost = a.cost + 1968 + K * 1700 := by
-  simp only [hmEncPreIdC, letV, caseOptV, bindV, eFind, hm_muKeyIdEq_cost, natEq, natLt,
-    hm_hmKeyIdC_cost, encPostC_cost, muKeys, muChal, muPend, muBad, muMk,
-    cost_letC, cost_samplePrim, cost_queryPrim, cost_widenB_32,
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy))))) :
+    (hmEncPreIdC K a).cost = a.cost + 37296 + K * 118 := by
+  simp only [hm_msg_val, hmEncPreIdC, letV, caseOptV, bindV, eFind, hm_muKeyIdEq_cost, natEq, natLt,
+    hm_hmKeyIdC_cost, muKeys, muChal, muPend, muBad, muMk,
+    cost_letC, cost_samplePrim, cost_queryPrim, cost_widenB_ct,
     PSamp.cost, PSamp.ty, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost,
     PNat.val_ofNat]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_right, Nat.max_eq_left]
   omega
 
 @[local simp] private theorem hm_hmForgeIdC_cost (K : ℕ) {Δ : List PT}
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
-    (hmForgeIdC K a).cost = a.cost + 3855 + K * 177 := by
-  simp only [hmForgeIdC, letV, bindV, eCaseOpt, eFind, hm_muKeyIdEq_cost, cost_natLe, isSomeE,
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxWireLen) muStTy))))) :
+    (hmForgeIdC K a).cost = a.cost + 291310 + K * 177 := by
+  simp only [hm_wire_val, hm_bits_8192, hmForgeIdC, letV, bindV, eCaseOpt, eFind, hm_muKeyIdEq_cost, cost_natLe, isSomeE,
     hm_hmKeyIdC_cost, macInputE_cost, etmBodyE_cost, etmTagE_cost,
     muKeys, muChal, muPend, muBad, muMk,
     cost_letC, cost_queryPrim, cost_bytesBeq, cost_bytesLen, cost_boolOr,
     _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost, PNat.val_ofNat,
-    bits_24, bits_32]
+    bits_24]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_right, Nat.max_eq_left]
   omega
 
@@ -370,7 +376,7 @@ theorem intSendPrepKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
   simp [encPostC, letV, Comp.queries]
 
 @[local simp] private theorem hm_hmEncPreIdC_r64 (K : ℕ) {Δ : List PT}
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy))))) :
     (hmEncPreIdC K a).queries hm_zP hm_r64S = 0 := by
   simp [hmEncPreIdC, letV, caseOptV, bindV, samplePrim, queryPrim, hm_zP, Comp.queries]
 
@@ -402,9 +408,9 @@ private theorem hm_hmSendTailC_cost_le (S : Setup) (K : ℕ) (opk : Bool)
     (x : Var Γ₄ sendQTy) (p : Var Γ₅ intPrepTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] :
     (hmSendTailC S K opk jt fhst mst x p : Comp pqxdhOps pqPrimIface Δ hmPreTy).cost ≤
-      3500 + K * 1750 := by
+      54500 + K * 1750 := by
   cases opk <;>
-  · simp only [hmSendTailC, sendSidE,
+  · simp only [hm_msg_val, hm_wire_val, hmSendTailC, sendSidE,
       hm_hmEncPreIdC_cost, finishIntC_cost, hm_initKeyIdE_cost,
       getDBytes, defaultMsgKeysE,
       defaultMsgKeys_cipherKey_length, defaultMsgKeys_macKey_length, defaultMsgKeys_iv_length,
@@ -426,7 +432,7 @@ private theorem hm_hmSendTailC_queries_le (S : Setup) (K : ℕ) (opk : Bool)
     (hmSendTailC S K opk jt fhst mst x p : Comp pqxdhOps pqPrimIface Δ hmPreTy).queries
       primW primWS ≤ 2 := by
   cases opk <;>
-  · simp only [hmSendTailC, hmEncPreIdC, hmKeyIdC, encPostC, finishIntC,
+  · simp only [hmSendTailC, hmEncPreIdC, hmKeyIdC, finishIntC,
       bindV, letV, caseOptV, caseSumV,
       queries_letC, samplePrim, queryPrim, primW, primWS, Comp.queries]
     omega
@@ -437,7 +443,7 @@ theorem hmSendKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     (mst : Var Γ₃ muStTy) (x : Var Γ₄ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (hmSendKC S K_on K_ro opk (Δ := Δ) jt fhst mst x).cost ≤
-      14100 + 5319 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro := by
+      106600 + 5319 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro := by
   unfold hmSendKC AuthCoreKArmsBase.hmSendKC
   have hPrep := intSendPrepKC_cost_le S K_on K_ro opk (Δ := Δ) fhst x
   unfold intSendPrepKC at hPrep
@@ -668,9 +674,9 @@ private theorem hm_hmSchedPrepKC_litSize_tight (S : Setup) (K_on K_ro : ℕ) {Δ
 theorem hmSchedPrepKC_cost_le (S : Setup) (K_on K_ro : ℕ) {Δ : List (Ty pqSig)}
     (a : Expr pqxdhOps Δ schedPrepArgsTy) :
     (hmSchedPrepKC S K_on K_ro a).cost ≤
-      a.cost + 1500 + 69 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
+      a.cost + 9200 + 69 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
         531 * K_ro := by
-  simp only [hmSchedPrepKC, AuthCoreKArmsBase.hmSchedPrepKC,
+  simp only [hm_wire_val, hmSchedPrepKC, AuthCoreKArmsBase.hmSchedPrepKC,
     matchIdealAuthHandshakeC_cost, hkdfRoC_cost, rootRoC_cost, findHonestC, iasCk1_0E,
     bindV, letV, caseOptV, findMV, eCaseOpt, isSomeE,
     ahsBase, ahsIdealSessions, asPrincipals, asRoCache, asRootRoCache,
@@ -686,12 +692,12 @@ theorem hmSchedPrepKC_cost_le (S : Setup) (K_on K_ro : ℕ) {Δ : List (Ty pqSig
   omega
 
 @[local simp] private theorem hm_hmForgeIdC_r64 (K : ℕ) {Δ : List PT}
-    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
+    (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxWireLen) muStTy))))) :
     (hmForgeIdC K a).queries hm_zP hm_r64S = 0 := by
   simp [hmForgeIdC, letV, bindV, queryPrim, hm_zP, Comp.queries]
 
 @[local simp] private theorem hm_forgeRetIdC_r64 (K : ℕ) {Γ₁ Δ : List PT}
-    (fc : Var Γ₁ (.prod .nat (.prod (B 158) (.prod (B 32) muStTy)))) [Ext Γ₁ Δ]
+    (fc : Var Γ₁ (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))) [Ext Γ₁ Δ]
     (idx : Expr pqxdhOps Δ muKeyIdTy) (cache' : Expr pqxdhOps Δ authMkSaltCacheTy) :
     (forgeRetIdC K fc idx cache').queries hm_zP hm_r64S = 0 := by
   simp [forgeRetIdC, letV, bindV, Comp.queries]
@@ -706,8 +712,8 @@ theorem hmSchedPrepKC_cost_le (S : Setup) (K_on K_ro : ℕ) {Δ : List (Ty pqSig
   simp [AuthCoreKArmsBase.hmSchedKC, letV, bindV, caseOptV, Comp.queries]
 
 private theorem hm_hmSchedFinC_cost_le (S : Setup) (K : ℕ) {Δ : List PT}
-    (a : Expr pqxdhOps Δ schedFinArgsTy) : (hmSchedFinC S K a).cost ≤ a.cost + 6500 + K * 900 := by
-  simp only [hmSchedFinC, forgeRetIdC, hm_hmForgeIdC_cost, hm_initKeyIdE_cost, firstMsgADE_cost,
+    (a : Expr pqxdhOps Δ schedFinArgsTy) : (hmSchedFinC S K a).cost ≤ a.cost + 351000 + K * 900 := by
+  simp only [hm_wire_val, _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.cost_widenMsgW, hmSchedFinC, forgeRetIdC, hm_hmForgeIdC_cost, hm_initKeyIdE_cost, firstMsgADE_cost,
     sidEq_cost, sameSaltKeyE_cost, iasAdE, iasAeadCtE, iasMsgPlainE, defaultMsgKeysE,
     defaultMsgKeys_cipherKey_length, defaultMsgKeys_macKey_length, defaultMsgKeys_iv_length,
     bindV, letV, caseOptV, eFind, eCaseOpt, peIkAPk, hdrIkAPk, pkmHdr, pkmEphAPk, pkmPqRatchetMsg,
@@ -759,12 +765,12 @@ private theorem hm_hmSchedKC_queries_tight (S : Setup) (K_on K_ro : ℕ) {Δ : L
 theorem hmSchedKC_cost_le (S : Setup) (K_on K_ro : ℕ) {Δ : List (Ty pqSig)}
     (a : Expr pqxdhOps Δ schedArgsTy) :
     (hmSchedKC S K_on K_ro a).cost ≤
-      a.cost + 8100 + 969 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
+      a.cost + 360300 + 969 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
         531 * K_ro := by
   unfold hmSchedKC AuthCoreKArmsBase.hmSchedKC
   have hPrep : ∀ {Δ' : List (Ty pqSig)} (p : Expr pqxdhOps Δ' schedPrepArgsTy),
       (AuthCoreKArmsBase.hmSchedPrepKC S K_on K_ro p).cost ≤
-        p.cost + 1500 + 69 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
+        p.cost + 9200 + 69 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
           531 * K_ro := hmSchedPrepKC_cost_le S K_on K_ro
   refine le_trans
     (letV_cost_le _ _ <| letV_cost_le _ _ <| letV_cost_le _ _ <|
@@ -818,7 +824,7 @@ set_option maxRecDepth 100000 in
 private theorem hm_hmSchedFinC_size_le (S : Setup) (K : ℕ) {Δ : List PT}
     (a : Expr pqxdhOps Δ schedFinArgsTy) :
     (hmSchedFinC S K a).size ≤ a.size + 4500 + 17 * bits K := by
-  simp only [hmSchedFinC, forgeRetIdC, hmForgeIdC, hmKeyIdC, initKeyIdE, muKeyIdEq,
+  simp only [hm_msg_val, hm_wire_val, hm_bits_4096, hm_bits_8192, _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.widenMsgW, widenB, hmSchedFinC, forgeRetIdC, hmForgeIdC, hmKeyIdC, initKeyIdE, muKeyIdEq,
     macInputE, etmBodyE, etmTagE, bytesTake, bytesDrop, natLe, firstMsgADE, encEC,
     sidEq, sameSaltKeyE, saltBytesE, natEq, nat2Eq, nat3Eq, bytes2Eq, defaultMsgKeysE,
     iasAdE, iasAeadCtE, iasMsgPlainE, iasSid, iasSpqrSalt?,
@@ -830,7 +836,7 @@ private theorem hm_hmSchedFinC_size_le (S : Setup) (K : ℕ) {Δ : List PT}
     _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, eLet, eCaseOpt, eCaseSum, eFind,
     litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, bytesVarint, samplePrim, queryPrim,
     Comp.size, Expr.size, bits_0, bits_1, bits_8, bits_24, bits_32, bits_firstMsgHdrLen]
-  dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum,
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthAead.widenMsgW, widenB, _root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum,
     pqBytesOps, pqU32Ops, Sum.elim]
   have hb64 : bits 64 = 7 := by decide
   have hb96 : bits 96 = 7 := by decide
@@ -844,7 +850,7 @@ set_option maxRecDepth 100000 in
 private theorem hm_hmSchedFinC_litSize_le (S : Setup) (K : ℕ) {Δ : List PT}
     (a : Expr pqxdhOps Δ schedFinArgsTy) :
     compLitSize (hmSchedFinC S K a) ≤ exprLitSize a + 500 := by
-  simp only [hmSchedFinC, forgeRetIdC, hmForgeIdC, hmKeyIdC, initKeyIdE, muKeyIdEq,
+  simp only [hm_msg_val, hm_wire_val, hm_bits_4096, hm_bits_8192, _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.widenMsgW, widenB, hmSchedFinC, forgeRetIdC, hmForgeIdC, hmKeyIdC, initKeyIdE, muKeyIdEq,
     macInputE, etmBodyE, etmTagE, bytesTake, bytesDrop, natLe, firstMsgADE, encEC,
     sidEq, sameSaltKeyE, saltBytesE, natEq, nat2Eq, nat3Eq, bytes2Eq, hm_defaultMsgKeysE_litSize,
     iasAdE, iasAeadCtE, iasMsgPlainE, iasSid, iasSpqrSalt?,
@@ -1007,11 +1013,11 @@ theorem hmRecvTailKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     (mst : Var Γ₃ muStTy) (x : Var Γ₄ recvQTy) (d : Var Γ₅ hmRecvDataTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] :
     (hmRecvTailKC S K_on K_ro opk (Δ := Δ) jt fhst mst x d).cost ≤
-      9000 + 1119 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot + 531 * K_ro := by
+      361200 + 1119 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot + 531 * K_ro := by
   unfold hmRecvTailKC AuthCoreKArmsBase.hmRecvTailKC
   have hSched : ∀ {Δ' : List (Ty pqSig)} (p : Expr pqxdhOps Δ' schedArgsTy),
       (AuthCoreKArmsBase.hmSchedKC S K_on K_ro p).cost ≤
-        p.cost + 8100 + 969 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
+        p.cost + 360300 + 969 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot +
           531 * K_ro := hmSchedKC_cost_le S K_on K_ro
   refine le_trans
     (letV_cost_le _ _ <| letV_cost_le _ _ <| letV_cost_le _ _ <|
@@ -1150,12 +1156,12 @@ theorem hmRecvKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     (mst : Var Γ₃ muStTy) (x : Var Γ₄ recvQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (hmRecvKC S K_on K_ro opk (Δ := Δ) jt fhst mst x).cost ≤
-      16200 + 1469 * K_on + 630 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot + 531 * K_ro := by
+      368400 + 1469 * K_on + 630 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot + 531 * K_ro := by
   unfold hmRecvKC AuthCoreKArmsBase.hmRecvKC
   have hTail : ∀ {Δ' : List (Ty pqSig)} [Ext Γ₁ Δ'] [Ext Γ₂ Δ'] [Ext Γ₃ Δ'] [Ext Γ₄ Δ']
       (d : Var Δ' hmRecvDataTy),
       (AuthCoreKArmsBase.hmRecvTailKC S K_on K_ro opk (Δ := Δ') jt fhst mst x d).cost ≤
-        9000 + 1119 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot + 531 * K_ro :=
+        361200 + 1119 * K_on + 210 * min K_on S.N_dh + 7350 * min K_on S.N_sess_tot + 531 * K_ro :=
     fun d => hmRecvTailKC_cost_le S K_on K_ro opk jt fhst mst x d
   refine le_trans
     (bindV_cost_le _ _ (hm_hmRecvPrepC_cost_le S K_on opk fhst x) <|

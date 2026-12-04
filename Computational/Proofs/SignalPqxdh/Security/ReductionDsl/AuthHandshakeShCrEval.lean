@@ -137,21 +137,22 @@ private theorem evalDist_sampleIndexRange_mul_true {M N : ℕ} (hMN : 0 < M * N)
   rw [Nat.cast_mul, ENNReal.mul_inv (.inl (Nat.cast_ne_zero.mpr (Nat.ne_of_gt hM)))
     (.inl (ENNReal.natCast_ne_top M)), mul_assoc, mul_comm (M : ℝ≥0∞)⁻¹]
 
-/-- Equivalence of `KemShCr` advantage between a 1-draw `(S.N_spk_tot * S.N_send_tot)` reduction
-    and a meta-guarded 3-draw `(S.N_id, S.N_recv, S.N_send_tot)` reduction. -/
-theorem kemShCr_eq_of_choosePk_spk_send (P : Primitives) (S : Setup)
+/-- Equivalence of `KemShCr` advantage between a 1-draw `(S.N_spk_tot * Ns)` reduction
+    and a meta-guarded 3-draw `(S.N_id, S.N_recv, Ns)` reduction, for an arbitrary send-slot
+    range `Ns` (e.g. the clamped `min q_total S.N_send_tot`). -/
+theorem kemShCr_eq_of_choosePk_spk_sendN (P : Primitives) (S : Setup) (Ns : ℕ)
     (B₁ B₂ : KemShCrAdv) (F : B₂.State → B₁.State)
     (h1 : ℕ → ℕ → Bytes → Bytes → OracleComp PrimBaseSpec (Bytes × B₂.State))
     (hc1 : ∀ pk sk, B₁.choosePk pk sk = (do
-      let idx ← embedUnif (sampleIndexRange (S.N_spk_tot * S.N_send_tot))
-      Prod.map id F <$> h1 (idx / S.N_send_tot) (idx % S.N_send_tot) pk sk))
+      let idx ← embedUnif (sampleIndexRange (S.N_spk_tot * Ns))
+      Prod.map id F <$> h1 (idx / Ns) (idx % Ns) pk sk))
     (hc2 : ∀ pk sk, B₂.choosePk pk sk =
-      if S.N_spk_tot * S.N_send_tot = 0 then
+      if S.N_spk_tot * Ns = 0 then
         h1 0 0 pk sk
       else (do
         let uIdx ← embedUnif (sampleIndexRange S.N_id)
         let jIdx ← embedUnif (sampleIndexRange S.N_recv)
-        let sIdx ← embedUnif (sampleIndexRange S.N_send_tot)
+        let sIdx ← embedUnif (sampleIndexRange Ns)
         h1 (uIdx * S.N_recv + jIdx) sIdx pk sk))
     (hf : ∀ st ss ct, B₁.findCollision (F st) ss ct = B₂.findCollision st ss ct) :
     KemShCr P B₁ = KemShCr P B₂ := by
@@ -164,8 +165,8 @@ theorem kemShCr_eq_of_choosePk_spk_send (P : Primitives) (S : Setup)
             decide (ct'.length = kyberCtLen ∧ pk'.length = kyberPkLen))
   have hExp1 : kemShCrExp P B₁ = (do
       let x ← sampleKemKeyGen P
-      let idx ← sampleIndexRange (S.N_spk_tot * S.N_send_tot)
-      body (idx / S.N_send_tot) (idx % S.N_send_tot) x) := by
+      let idx ← sampleIndexRange (S.N_spk_tot * Ns)
+      body (idx / Ns) (idx % Ns) x) := by
     unfold kemShCrExp
     refine bind_congr fun ⟨pk, sk⟩ => ?_
     dsimp only [body]
@@ -183,7 +184,7 @@ theorem kemShCr_eq_of_choosePk_spk_send (P : Primitives) (S : Setup)
       dsimp only
       rw [hf st ss ct]
   unfold KemShCr
-  by_cases h0 : S.N_spk_tot * S.N_send_tot = 0
+  by_cases h0 : S.N_spk_tot * Ns = 0
   · have hExp2 : kemShCrExp P B₂ = (sampleKemKeyGen P >>= body 0 0) := by
       unfold kemShCrExp
       refine bind_congr fun ⟨pk, sk⟩ => ?_
@@ -193,8 +194,8 @@ theorem kemShCr_eq_of_choosePk_spk_send (P : Primitives) (S : Setup)
       rfl
     have hEq0 : (do
         let x ← sampleKemKeyGen P
-        let idx ← sampleIndexRange (S.N_spk_tot * S.N_send_tot)
-        body (idx / S.N_send_tot) (idx % S.N_send_tot) x) =
+        let idx ← sampleIndexRange (S.N_spk_tot * Ns)
+        body (idx / Ns) (idx % Ns) x) =
       (sampleKemKeyGen P >>= body 0 0) := by
       refine bind_congr fun x => ?_
       simp [h0, sampleIndexRange]
@@ -202,7 +203,7 @@ theorem kemShCr_eq_of_choosePk_spk_send (P : Primitives) (S : Setup)
   · let sample3 : ProbComp (ℕ × ℕ) := do
       let uIdx ← sampleIndexRange S.N_id
       let jIdx ← sampleIndexRange S.N_recv
-      let sIdx ← sampleIndexRange S.N_send_tot
+      let sIdx ← sampleIndexRange Ns
       pure (uIdx * S.N_recv + jIdx, sIdx)
     have hExp2 : kemShCrExp P B₂ = (do
         let x ← sampleKemKeyGen P
@@ -216,29 +217,49 @@ theorem kemShCr_eq_of_choosePk_spk_send (P : Primitives) (S : Setup)
         bind_assoc, pure_bind]
       rfl
     have hD1 : 𝒟[kemShCrExp P B₁] =
-        𝒟[sampleIndexRange (S.N_spk_tot * S.N_send_tot) >>= fun idx =>
-          sampleKemKeyGen P >>= body (idx / S.N_send_tot) (idx % S.N_send_tot)] := by
+        𝒟[sampleIndexRange (S.N_spk_tot * Ns) >>= fun idx =>
+          sampleKemKeyGen P >>= body (idx / Ns) (idx % Ns)] := by
       rw [hExp1, OracleComp.evalDist_bind_bind_swap]
     have hD2 : 𝒟[kemShCrExp P B₂] =
         𝒟[sample3 >>= fun q => sampleKemKeyGen P >>= body q.1 q.2] := by
       rw [hExp2, OracleComp.evalDist_bind_bind_swap]
     rw [hD1, hD2]
     let f (bIdx sIdx : ℕ) : ProbComp Bool := sampleKemKeyGen P >>= body bIdx sIdx
-    change 𝒟[sampleIndexRange (S.N_spk_tot * S.N_send_tot) >>= fun idx =>
-        f (idx / S.N_send_tot) (idx % S.N_send_tot)] {true} =
+    change 𝒟[sampleIndexRange (S.N_spk_tot * Ns) >>= fun idx =>
+        f (idx / Ns) (idx % Ns)] {true} =
       𝒟[sample3 >>= fun q => f q.1 q.2] {true}
     simp only [sample3, bind_assoc, pure_bind]
-    have hPos : 0 < S.N_spk_tot * S.N_send_tot := Nat.pos_of_ne_zero h0
+    have hPos : 0 < S.N_spk_tot * Ns := Nat.pos_of_ne_zero h0
     have hPosSpk : 0 < S.N_id * S.N_recv := Nat.pos_of_mul_pos_right hPos
     rw [evalDist_sampleIndexRange_mul_true hPos f]
-    have hRew : (fun bIdx => sampleIndexRange S.N_send_tot >>= fun sIdx => f bIdx sIdx) =
-        (fun bIdx => sampleIndexRange S.N_send_tot >>= fun sIdx =>
+    have hRew : (fun bIdx => sampleIndexRange Ns >>= fun sIdx => f bIdx sIdx) =
+        (fun bIdx => sampleIndexRange Ns >>= fun sIdx =>
           f ((bIdx / S.N_recv) * S.N_recv + bIdx % S.N_recv) sIdx) := by
       funext bIdx
       rw [Nat.div_add_mod']
     rw [hRew]
     exact evalDist_sampleIndexRange_mul_true hPosSpk
-      (fun uIdx jIdx => sampleIndexRange S.N_send_tot >>= fun sIdx => f (uIdx * S.N_recv + jIdx) sIdx)
+      (fun uIdx jIdx => sampleIndexRange Ns >>= fun sIdx => f (uIdx * S.N_recv + jIdx) sIdx)
+
+/-- Equivalence of `KemShCr` advantage between a 1-draw `(S.N_spk_tot * S.N_send_tot)` reduction
+    and a meta-guarded 3-draw `(S.N_id, S.N_recv, S.N_send_tot)` reduction. -/
+theorem kemShCr_eq_of_choosePk_spk_send (P : Primitives) (S : Setup)
+    (B₁ B₂ : KemShCrAdv) (F : B₂.State → B₁.State)
+    (h1 : ℕ → ℕ → Bytes → Bytes → OracleComp PrimBaseSpec (Bytes × B₂.State))
+    (hc1 : ∀ pk sk, B₁.choosePk pk sk = (do
+      let idx ← embedUnif (sampleIndexRange (S.N_spk_tot * S.N_send_tot))
+      Prod.map id F <$> h1 (idx / S.N_send_tot) (idx % S.N_send_tot) pk sk))
+    (hc2 : ∀ pk sk, B₂.choosePk pk sk =
+      if S.N_spk_tot * S.N_send_tot = 0 then
+        h1 0 0 pk sk
+      else (do
+        let uIdx ← embedUnif (sampleIndexRange S.N_id)
+        let jIdx ← embedUnif (sampleIndexRange S.N_recv)
+        let sIdx ← embedUnif (sampleIndexRange S.N_send_tot)
+        h1 (uIdx * S.N_recv + jIdx) sIdx pk sk))
+    (hf : ∀ st ss ct, B₁.findCollision (F st) ss ct = B₂.findCollision st ss ct) :
+    KemShCr P B₁ = KemShCr P B₂ :=
+  kemShCr_eq_of_choosePk_spk_sendN P S S.N_send_tot B₁ B₂ F h1 hc1 hc2 hf
 
 theorem stepMid_inv (S : Setup) (pk sk : Bytes) (n sIdx : Nat) (q : AuthQuery S)
     (h : AuthShCrState S) (hI : ShInv pk sk n h) :

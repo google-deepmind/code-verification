@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyGapDh -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeySig -- proof-setup: allow-public-import
@@ -34,6 +34,8 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
+
+open _root_.SignalPqxdh (authMaxMsgLen authMaxWireLen authMaxAdLen)
 
 open _root_.SignalPqxdh (Setup QueryBudget F_X25519 authSpec)
 open _root_.SignalPqxdh.LegacyCosted (
@@ -402,13 +404,13 @@ open _root_.SignalPqxdh.LegacyCosted (B)
       (fsRootL (v sim)) (saRootSess (v saux)) (saRootCtr (v saux))) fun rkOut =>
   bindV (.queryPrimC .chainKdfSeed (.snd (.fst (v rkOut)))) fun mkSeed =>
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
-  bindV (.queryPrimC (.spqrInitSend 32 32)
+  bindV (.queryPrimC (.spqrInitSend 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
   caseOptV (v sp?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>
-  bindV (.queryPrimC (.aeadEnc 158 32 32) (.pair (v mk) (.pair (v ad)
+  bindV (.queryPrimC (.aeadEnc 8318 authMaxMsgLen authMaxWireLen) (.pair (v mk) (.pair (v ad)
       (.ite (v fresh) (.ite (stSecb (v st)) (v m1) (v m0)) (v m0))))) fun ct =>
   letV (.pair (hdMk (peIkAPk (.snd (v uE))) (v ekPk) (buSpkId (v bu)) (optFst (buOpkB (v bu)))
       (buPqspkId (v bu)) (.snd (v sc))) (.pair (v ephPk) (.pair (.snd (.snd (v sp))) (v ct))))
@@ -492,11 +494,11 @@ open _root_.SignalPqxdh.LegacyCosted (B)
       (fsRootL (v sim)) (saRootSess (v saux)) (saRootCtr (v saux))) fun rkOut =>
   bindV (.queryPrimC .chainKdfSeed (.snd (.fst (v rkOut)))) fun mkSeed =>
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
-  bindV (.queryPrimC (.spqrInitRecv 32 32) (.pair (.snd (.snd (.fst (v dkL)))) (pmPqMsg (v msg))))
+  bindV (.queryPrimC (.spqrInitRecv 32 authMaxWireLen) (.pair (.snd (.snd (.fst (v dkL)))) (pmPqMsg (v msg))))
     fun sp? =>
   caseOptV (v sp?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mk =>
-  bindV (.queryPrimC (.aeadDec 158 32 32) (.pair (v mk)
+  bindV (.queryPrimC (.aeadDec 8318 authMaxWireLen authMaxWireLen) (.pair (v mk)
       (.pair (firstMsgADE (hdIkAPk (v hdr)) (peIkAPk (v kE'))
       (pmEphAPk (v msg)) (pmPqMsg (v msg))) (pmAeadCt (v msg))))) fun pt? =>
   caseOptV (v pt?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun pt =>
@@ -527,6 +529,10 @@ open _root_.SignalPqxdh.LegacyCosted (B)
   letV (.fst (v inp)) fun sim =>
   letV (.fst (.snd (v inp))) fun saux =>
   letV (.snd (.snd (v inp))) fun x =>
+  .iteC (.boolNot (.boolAnd
+      (natEq (.bytesLen (hdIkAPk (pmHdr (.snd (.snd (.snd (v x))))))) (.litNat 32))
+      (natEq (.bytesLen (hdEkAPk (pmHdr (.snd (.snd (.snd (v x))))))) (.litNat 32))))
+    (.ret (.pair aNone (.pair (v sim) (v saux)))) <|
   letV (fsUpd (v sim) (resp := .listCons (.pair (.pair (.fst (v x)) (.fst (.snd (v x))))
       (.pair (hdIkAPk (pmHdr (.snd (.snd (.snd (v x))))))
         (hdEkAPk (pmHdr (.snd (.snd (.snd (v x))))))))

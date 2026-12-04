@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyHeadline -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicSizeHonest
@@ -18,6 +18,7 @@ import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindGdhBounds
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrBounds
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaBounds
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfBounds
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSiggdhEq -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrEq -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaEq -- proof-setup: allow-public-import
@@ -84,6 +85,8 @@ theorem pqxdhAuth1KeyKindCostedSims_costedBounds (S : Setup) :
     Auth1KeyCostedReductionBounds S (pqxdhAuth1KeyKindCostedSims S) where
   ops_sizeHonest  := pqAtomicOps_sizeHonest
   samp_sizeHonest := pqAtomicSamplers_sizeHonest
+  sig_ioCapSound  := Computational.Proofs.SignalPqxdh.PqxdhIoFacts.pqAtomicSig_ioCapSound
+  ops_noTbl       := Computational.Proofs.SignalPqxdh.PqxdhIoFacts.pqAtomicOps_noTbl
   sig_cost        := auth1KeyKindSig_totalCost_le_stepCostBudget S
   shcr_cost       := shcrAuth1KeyKindProg_totalCost_le_stepCostBudget S
   gdh_cost        := auth1KeyKindGdh_totalCost_le_stepCostBudget S

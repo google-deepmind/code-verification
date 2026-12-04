@@ -11,14 +11,14 @@ configs = [
   "third_party/libsignal/libsignal-session/cli/io/translation.toml",
   "third_party/libsignal/libsignal-session/cli/rt/translation.toml",
 ]
-engine_commit = "b62b68b034305cd68f0feefe6f128947a8edf6f3"
-engine_stock_link_json_sha256 = "8b9139ce16bd723b81b45e439eec3ede950ace86e57d30bb357e77c4d5a1d428"
+engine_commit = "4d7460eaa322add69677a2b521e7772dbf579bf5"
+engine_stock_link_json_sha256 = "42b663115a24ceff94e791de98d6c8efe854374a42597ccffd798918a34553df"
 rustc_version = "1.98.1"
 zig_version = "0.16.0"
 lld_version = "LLD 22.1.8 (/checkout/src/llvm-project/llvm 52ed14fcd56afc30f9cccd8ca8ce237c2eef7e04) (compatible with GNU linkers)"
 lld_version_prefix = "LLD 22.1.8"
-elf_sha256 = "f35c326d90895b1b52e5daf099bdc5cadff1e34ba3352b807a06a3d94c33e56a"
-elf_size = 1024984
+elf_sha256 = "a56571e5d83c7ee0e97f95f69999deab330ad501866da95adcc42782c1edbc13"
+elf_size = 1025448
 x_count = 159
 x_sha256 = "f50753b8207f85770315488be562cdd6668a7c95e5ab7681731ae317341af2b7"
 hooked_externs_count = 155
@@ -27,6 +27,8 @@ x_minus_hooked_externs = ["close", "open", "read", "write"]
 real_hook_reached = []
 real_proved = [
   "_RINvCsdqpLrhraQXi_6subtle9black_boxhECs2wR8L9wiBdT_16curve25519_dalek",
+  "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedjjEB4_",
+  "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_",
   "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc",
   "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc",
   "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc",
@@ -53,11 +55,20 @@ real_proved = [
   "_RNvMsg_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compress",
   "_RNvMsw_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepoint",
   "_RNvMsx_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_free",
+  "_RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error",
+  "_RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error",
   "_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_decrypt",
   "_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_encrypt",
   "_RNvNtCsbvWyylYiyxg_4sha26sha25611compress256",
   "_RNvNtCsbvWyylYiyxg_4sha26sha51211compress512",
   "_RNvNtCskxtBwYRO61I_4core3fmt5write",
+  "_RNvNtCskxtBwYRO61I_4core6option13expect_failed",
+  "_RNvNtCskxtBwYRO61I_4core6option13unwrap_failed",
+  "_RNvNtCskxtBwYRO61I_4core6result13unwrap_failed",
+  "_RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check",
+  "_RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner",
+  "_RNvNtCskxtBwYRO61I_4core9panicking5panic",
+  "_RNvNtCskxtBwYRO61I_4core9panicking9panic_fmt",
   "_RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap",
   "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate1",
   "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate2",
@@ -68,8 +79,15 @@ real_proved = [
   "_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice14aes256_encrypt",
   "_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice19aes256_key_schedule",
   "_RNvNtNtCskxtBwYRO61I_4core3str8converts9from_utf8",
+  "_RNvNtNtCskxtBwYRO61I_4core5slice5index16slice_index_fail",
   "_RNvNtNtCskxtBwYRO61I_4core5slice6memchr7memrchr",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_add_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_mul_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_shl_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed",
   "_RNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes7STORAGE",
+  "_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed",
   "_RNvNvNtCs69KKACWg7bl_5alloc3fmt6format12format_inner",
   "_RNvNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes8init_get10init_inner",
   "_RNvXNtNtNtCskxtBwYRO61I_4core3fmt3num3imphNtB6_7Display3fmt",
@@ -519,6 +537,8 @@ lld_argv = [
 cli_hook_table_placed = []
 cli_dehooked_syms_placed = [
   "_RINvCsdqpLrhraQXi_6subtle9black_boxhECs2wR8L9wiBdT_16curve25519_dalek",
+  "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedjjEB4_",
+  "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_",
   "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc",
   "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc",
   "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc",
@@ -543,11 +563,20 @@ cli_dehooked_syms_placed = [
   "_RNvMsg_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compress",
   "_RNvMsw_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepoint",
   "_RNvMsx_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_free",
+  "_RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error",
+  "_RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error",
   "_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_decrypt",
   "_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_encrypt",
   "_RNvNtCsbvWyylYiyxg_4sha26sha25611compress256",
   "_RNvNtCsbvWyylYiyxg_4sha26sha51211compress512",
   "_RNvNtCskxtBwYRO61I_4core3fmt5write",
+  "_RNvNtCskxtBwYRO61I_4core6option13expect_failed",
+  "_RNvNtCskxtBwYRO61I_4core6option13unwrap_failed",
+  "_RNvNtCskxtBwYRO61I_4core6result13unwrap_failed",
+  "_RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check",
+  "_RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner",
+  "_RNvNtCskxtBwYRO61I_4core9panicking5panic",
+  "_RNvNtCskxtBwYRO61I_4core9panicking9panic_fmt",
   "_RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap",
   "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate1",
   "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate2",
@@ -556,7 +585,14 @@ cli_dehooked_syms_placed = [
   "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem9mlkem10245kyber11decapsulate",
   "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem9mlkem10245kyber11encapsulate",
   "_RNvNtNtCskxtBwYRO61I_4core3str8converts9from_utf8",
+  "_RNvNtNtCskxtBwYRO61I_4core5slice5index16slice_index_fail",
   "_RNvNtNtCskxtBwYRO61I_4core5slice6memchr7memrchr",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_add_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_mul_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_shl_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow",
+  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed",
+  "_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed",
   "_RNvNvNtCs69KKACWg7bl_5alloc3fmt6format12format_inner",
   "_RNvXNtNtNtCskxtBwYRO61I_4core3fmt3num3imphNtB6_7Display3fmt",
   "_RNvXs6_NtCsfr5T3GFabw_3std4timeNtB5_10SystemTimeINtNtNtCskxtBwYRO61I_4core3ops5arith3AddNtNtBR_4time8DurationE3add",
@@ -574,27 +610,7 @@ cli_dehooked_syms_placed = [
   "memset",
   "strlen",
 ]
-cli_binary_pq_sha256 = "a9547dc6e881d1deedd290793cd0b324c6f303537c57b745e0ab97439eac90a8"
-cli_panic_symbols_placed = [
-  "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedjjEB4_",
-  "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_",
-  "_RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error",
-  "_RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error",
-  "_RNvNtCskxtBwYRO61I_4core6option13expect_failed",
-  "_RNvNtCskxtBwYRO61I_4core6option13unwrap_failed",
-  "_RNvNtCskxtBwYRO61I_4core6result13unwrap_failed",
-  "_RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check",
-  "_RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner",
-  "_RNvNtCskxtBwYRO61I_4core9panicking5panic",
-  "_RNvNtCskxtBwYRO61I_4core9panicking9panic_fmt",
-  "_RNvNtNtCskxtBwYRO61I_4core5slice5index16slice_index_fail",
-  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_add_overflow",
-  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_mul_overflow",
-  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_shl_overflow",
-  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow",
-  "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed",
-  "_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed",
-]
+cli_binary_pq_sha256 = "ae38b1cf5745b56f33ca2b97bf344b556d797ef7d127adaf8147c52cd3d1a24f"
 
 [[sysroot_trims]]
 image_idx = 0
@@ -977,16 +993,21 @@ nonlocal_kept_sections = [
 [[sysroot_trims]]
 image_idx = 2
 object = "lib2_6.o"
-object_sha256 = "a8697c6ce408009c57986d2fac36df55415c3fc7eef7c38f29bf8955275086dc"
+object_sha256 = "9b9d06a25b9a7439ee06a5877d39509c7587ce3e3708d47dbb4a21be1b0d8f1c"
 rlib = "libsha2-0ca3714ad2dcc911.rlib"
 member = "sha2-0ca3714ad2dcc911.sha2.86200304e20ba0a8-cgu.0.rcgu.o"
-member_sha256 = "d411ad8216f416a3cc91f7b7ed5891dd64311e36adbb84bb54e76e6e93ccadc8"
-keep_set_sha256 = "cf2c7330ba2c0ecc8d9046af07ce50c5953c601e546bed167b26f48452f2b270"
+member_sha256 = "5bab343c42a6d515c84c5fbe1b0dd23c315d47eb5a7e8f90fc6a96885074da79"
+keep_set_sha256 = "031ffde9e63fcfcbe1af20ac2a35fbdd0416ece7634aa6dfa29e6d6c16a53113"
 kept_sections = [
+  ".data._RNvNtNtCsbvWyylYiyxg_4sha26sha25610sha2_hwcap7STORAGE.0",
+  ".data._RNvNtNtCsbvWyylYiyxg_4sha26sha51210sha3_hwcap7STORAGE.0",
   ".rodata..Lanon.ee50d778beb355e4b96e6a1be8d6f35b.0",
   ".rodata._RNvNtCsbvWyylYiyxg_4sha26consts3K32",
+  ".rodata.cst16",
   ".text._RNvNtCsbvWyylYiyxg_4sha26sha25611compress256",
   ".text._RNvNtCsbvWyylYiyxg_4sha26sha51211compress512",
+  ".text._RNvNtNtCsbvWyylYiyxg_4sha26sha25612aarch64_sha28compress",
+  ".text._RNvNtNtCsbvWyylYiyxg_4sha26sha51212aarch64_sha38compress",
 ]
 nonlocal_kept_sections = [
   ".text._RNvNtCsbvWyylYiyxg_4sha26sha25611compress256",
@@ -1722,8 +1743,8 @@ roots = [
 [[lib2_objects]]
 name = "lib2_6.o"
 path = "work/lib2_6.o"
-sha256 = "a8697c6ce408009c57986d2fac36df55415c3fc7eef7c38f29bf8955275086dc"
-size = 19648
+sha256 = "9b9d06a25b9a7439ee06a5877d39509c7587ce3e3708d47dbb4a21be1b0d8f1c"
+size = 24504
 config_index = 2
 defined_symbols = [
   "_RNvNtCsbvWyylYiyxg_4sha26sha25611compress256",
@@ -1732,13 +1753,18 @@ defined_symbols = [
 rlib = "libsha2-0ca3714ad2dcc911.rlib"
 rlib_sha256 = ""
 member = "sha2-0ca3714ad2dcc911.sha2.86200304e20ba0a8-cgu.0.rcgu.o"
-member_sha256 = "d411ad8216f416a3cc91f7b7ed5891dd64311e36adbb84bb54e76e6e93ccadc8"
-keep_set_sha256 = "cf2c7330ba2c0ecc8d9046af07ce50c5953c601e546bed167b26f48452f2b270"
+member_sha256 = "5bab343c42a6d515c84c5fbe1b0dd23c315d47eb5a7e8f90fc6a96885074da79"
+keep_set_sha256 = "031ffde9e63fcfcbe1af20ac2a35fbdd0416ece7634aa6dfa29e6d6c16a53113"
 kept_sections = [
+  ".data._RNvNtNtCsbvWyylYiyxg_4sha26sha25610sha2_hwcap7STORAGE.0",
+  ".data._RNvNtNtCsbvWyylYiyxg_4sha26sha51210sha3_hwcap7STORAGE.0",
   ".rodata..Lanon.ee50d778beb355e4b96e6a1be8d6f35b.0",
   ".rodata._RNvNtCsbvWyylYiyxg_4sha26consts3K32",
+  ".rodata.cst16",
   ".text._RNvNtCsbvWyylYiyxg_4sha26sha25611compress256",
   ".text._RNvNtCsbvWyylYiyxg_4sha26sha51211compress512",
+  ".text._RNvNtNtCsbvWyylYiyxg_4sha26sha25612aarch64_sha28compress",
+  ".text._RNvNtNtCsbvWyylYiyxg_4sha26sha51212aarch64_sha38compress",
 ]
 roots = [
   "_RNvNtCsbvWyylYiyxg_4sha26sha25611compress256",
@@ -2515,7 +2541,7 @@ __aarch64_ldadd8_rel = "0x473a40"
 __aarch64_ldadd8_relax = "0x473a44"
 
 [stock_lld_arg_files]
-"third_party/libsignal/libsignal-session/cli-elf/stock/stock_c2.ld" = "db211bd6ce4235345720f4a84722c960c1308e39a6dd506ccc9c2e3ef56f6955"
+"third_party/libsignal/libsignal-session/cli-elf/stock/stock_c2.ld" = "3d4ce49d0f48010d8031546f319f8246588e475eb78973727600aae0e6b6a5ac"
 
 [x_per_image]
 0 = [
@@ -2702,8 +2728,8 @@ __aarch64_ldadd8_relax = "0x473a44"
 
 [w3_pin]
 elf_name = "libsignal-cli.elf"
-elf_sha256 = "f35c326d90895b1b52e5daf099bdc5cadff1e34ba3352b807a06a3d94c33e56a"
-elf_size = 1024984
+elf_sha256 = "a56571e5d83c7ee0e97f95f69999deab330ad501866da95adcc42782c1edbc13"
+elf_size = 1025448
 elf_entry = "0x475000"
 main_elf_addr = "0x472408"
 lean_pin_path = "LibsignalBinary/Specifications/SignalSession/CliElf.lean"
@@ -2724,13 +2750,13 @@ _RNvCs9Xul1Kjr0QF_16libsignal_cli_io12write_stdout = "0x473854"
 _RINvCsdqpLrhraQXi_6subtle9black_boxhECs2wR8L9wiBdT_16curve25519_dalek = "0x47b3fc"
 _RINvNtCskxtBwYRO61I_4core9panicking13assert_failedjjEB4_ = "0x479798"
 _RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_ = "0x4797b4"
-_RNvCs65XVORQObL2_12libcrux_hmac4hmac = "0x4c57d0"
+_RNvCs65XVORQObL2_12libcrux_hmac4hmac = "0x4c5e3c"
 _RNvMNtCs2wR8L9wiBdT_16curve25519_dalek6scalarNtB2_6Scalar20from_bytes_mod_order = "0x47b410"
 _RNvMNtCs2wR8L9wiBdT_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wide = "0x47b41c"
 _RNvMs0_NtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1 = "0x4b7498"
 _RNvMs0_NtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2 = "0x4b74a0"
 _RNvMs0_NtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed = "0x4b74a8"
-_RNvMs0_NtNtNtNtCsfr5T3GFabw_3std3sys4sync4once5futexNtB5_4Once4call = "0x4cb470"
+_RNvMs0_NtNtNtNtCsfr5T3GFabw_3std3sys4sync4once5futexNtB5_4Once4call = "0x4cbadc"
 _RNvMs2_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_18CompressedEdwardsY10decompress = "0x47c438"
 _RNvMs5_NtCs2wR8L9wiBdT_16curve25519_dalek10montgomeryNtB5_15MontgomeryPoint10to_edwards = "0x47cc1c"
 _RNvMs5_NtCs2wR8L9wiBdT_16curve25519_dalek10montgomeryNtB5_15MontgomeryPoint11mul_clamped = "0x47d048"
@@ -2750,28 +2776,28 @@ _RNvMsw_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_d
 _RNvMsx_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint12mul_by_pow_2 = "0x47f2c4"
 _RNvMsx_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_free = "0x47f400"
 _RNvNtCs2wR8L9wiBdT_16curve25519_dalek10montgomery27differential_add_and_double = "0x47f480"
-_RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error = "0x4cb070"
-_RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error = "0x4cb088"
-_RNvNtCs69KKACWg7bl_5alloc7raw_vec17capacity_overflow = "0x4cb09c"
-_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_decrypt = "0x4c97c8"
-_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_encrypt = "0x4ca5d8"
+_RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error = "0x4cb6dc"
+_RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error = "0x4cb6f4"
+_RNvNtCs69KKACWg7bl_5alloc7raw_vec17capacity_overflow = "0x4cb708"
+_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_decrypt = "0x4c9e34"
+_RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_encrypt = "0x4cac44"
 _RNvNtCsbvWyylYiyxg_4sha26sha25611compress256 = "0x4bb7b8"
-_RNvNtCsbvWyylYiyxg_4sha26sha51211compress512 = "0x4bd58c"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl11sha256_init = "0x4bfb40"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl11sha384_init = "0x4bfc78"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl11sha512_init = "0x4bfdf0"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl13sha256_finish = "0x4bff68"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl13sha384_finish = "0x4c210c"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl13sha512_finish = "0x4c2238"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl18sha256_update_last = "0x4c4e70"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl18sha384_update_last = "0x4c4f98"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl18sha512_update_last = "0x4c4f9c"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl21sha256_update_nblocks = "0x4c50e8"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl21sha384_update_nblocks = "0x4c5174"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl21sha512_update_nblocks = "0x4c5200"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl8hash_256 = "0x4c528c"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl8hash_384 = "0x4c5420"
-_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl8hash_512 = "0x4c55f0"
+_RNvNtCsbvWyylYiyxg_4sha26sha51211compress512 = "0x4bd5f0"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl11sha256_init = "0x4c01ac"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl11sha384_init = "0x4c02e4"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl11sha512_init = "0x4c045c"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl13sha256_finish = "0x4c05d4"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl13sha384_finish = "0x4c2778"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl13sha512_finish = "0x4c28a4"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl18sha256_update_last = "0x4c54dc"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl18sha384_update_last = "0x4c5604"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl18sha512_update_last = "0x4c5608"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl21sha256_update_nblocks = "0x4c5754"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl21sha384_update_nblocks = "0x4c57e0"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl21sha512_update_nblocks = "0x4c586c"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl8hash_256 = "0x4c58f8"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl8hash_384 = "0x4c5a8c"
+_RNvNtCsfbAkLoxnnbA_12libcrux_sha24hacl8hash_512 = "0x4c5c5c"
 _RNvNtCskxtBwYRO61I_4core3fmt5write = "0x47a058"
 _RNvNtCskxtBwYRO61I_4core6option13expect_failed = "0x47a20c"
 _RNvNtCskxtBwYRO61I_4core6option13unwrap_failed = "0x47a23c"
@@ -2780,16 +2806,16 @@ _RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check = "0x47a2a4"
 _RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner = "0x47a2dc"
 _RNvNtCskxtBwYRO61I_4core9panicking5panic = "0x47a39c"
 _RNvNtCskxtBwYRO61I_4core9panicking9panic_fmt = "0x47a3b0"
-_RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap = "0x4cb468"
+_RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap = "0x4cbad4"
 _RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate1 = "0x4b801c"
 _RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate2 = "0x4b808c"
 _RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytes = "0x4babd0"
 _RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key = "0x4bb418"
 _RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem9mlkem10245kyber11decapsulate = "0x4bb42c"
 _RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem9mlkem10245kyber11encapsulate = "0x4bb43c"
-_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice14aes256_decrypt = "0x4c7070"
-_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice14aes256_encrypt = "0x4c74a8"
-_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice19aes256_key_schedule = "0x4c7f5c"
+_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice14aes256_decrypt = "0x4c76dc"
+_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice14aes256_encrypt = "0x4c7b14"
+_RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice19aes256_key_schedule = "0x4c85c8"
 _RNvNtNtCskxtBwYRO61I_4core3str5count14do_count_chars = "0x47a3d8"
 _RNvNtNtCskxtBwYRO61I_4core3str8converts9from_utf8 = "0x47b04c"
 _RNvNtNtCskxtBwYRO61I_4core5slice5index16slice_index_fail = "0x47a9c4"
@@ -2800,15 +2826,15 @@ _RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_shl_overflow = "
 _RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow = "0x47abf4"
 _RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed = "0x47ac10"
 _RNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes7STORAGE = "0x4cc020"
-_RNvNtNtNtNtCs2wR8L9wiBdT_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDEN = "0x40c2d8"
-_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed = "0x4cb0bc"
-_RNvNvNtCs69KKACWg7bl_5alloc3fmt6format12format_inner = "0x4cb0e4"
-_RNvNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes8init_get10init_inner = "0x4c8c18"
+_RNvNtNtNtNtCs2wR8L9wiBdT_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDEN = "0x40c458"
+_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed = "0x4cb728"
+_RNvNvNtCs69KKACWg7bl_5alloc3fmt6format12format_inner = "0x4cb750"
+_RNvNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes8init_get10init_inner = "0x4c9284"
 _RNvXNtNtNtCskxtBwYRO61I_4core3fmt3num3imphNtB6_7Display3fmt = "0x47acb4"
 _RNvXs0_NtCs2wR8L9wiBdT_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCskxtBwYRO61I_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4from = "0x47f838"
 _RNvXs4_NtCs2wR8L9wiBdT_16curve25519_dalek10montgomeryNtB5_15MontgomeryPointNtCsjhEzohgaBbG_7zeroize7Zeroize7zeroize = "0x47fd2c"
 _RNvXs5_NtNtNtNtCs2wR8L9wiBdT_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCskxtBwYRO61I_4core3ops5arith3Mul3mul = "0x47fe28"
-_RNvXs6_NtCsfr5T3GFabw_3std4timeNtB5_10SystemTimeINtNtNtCskxtBwYRO61I_4core3ops5arith3AddNtNtBR_4time8DurationE3add = "0x4cb6cc"
+_RNvXs6_NtCsfr5T3GFabw_3std4timeNtB5_10SystemTimeINtNtNtCskxtBwYRO61I_4core3ops5arith3AddNtNtBR_4time8DurationE3add = "0x4cbd38"
 _RNvXs8_NtCscSWoUTnaXmu_12x25519_dalek6x25519NtB5_9PublicKeyINtNtCskxtBwYRO61I_4core7convert4FromRNtB5_12StaticSecretE4from = "0x482428"
 _RNvXs8_NtCskxtBwYRO61I_4core3fmtNtB5_9ArgumentsNtB5_7Display3fmt = "0x47ad80"
 _RNvXs8_NtNtNtCskxtBwYRO61I_4core3fmt3num3impmNtB9_7Display3fmt = "0x47ad90"
@@ -3020,7 +3046,7 @@ gc_dead_demangled = [
 demangled_name = "log::MAX_LOG_LEVEL_FILTER"
 definer_class = "Z"
 definer_kind = "stub_object"
-elf_addr = "0x4cc028"
+elf_addr = "0x4cc030"
 size = 8
 input_section = ".data._RNvCs4Dv7yoBiUx4_3log20MAX_LOG_LEVEL_FILTER"
 source_file = "extern_stubs_clean.o"
@@ -3030,7 +3056,7 @@ sha256 = "e378d1d6f150e7a6fe539109aec42df4cc198d2d65ed6856e2ddefdbbb6a559c"
 demangled_name = "curve25519_dalek::backend::serial::u64::constants::ED25519_BASEPOINT_TABLE"
 definer_class = "Z"
 definer_kind = "stub_object"
-elf_addr = "0x4cc030"
+elf_addr = "0x4cc038"
 size = 8
 input_section = ".data._RNvNtNtNtNtCs2wR8L9wiBdT_16curve25519_dalek7backend6serial3u649constants23ED25519_BASEPOINT_TABLE"
 source_file = "extern_stubs_clean.o"
@@ -3122,7 +3148,7 @@ body_sha256 = "4557c0099268ac0b99ca2929854144fe9a001d6fbb439f86cc7fb2b5f8c775be"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_]
 class = "S"
@@ -3138,7 +3164,7 @@ body_sha256 = "3fc23d28c4f9f0803c63fd2ee6e4b5af6e3540fb41d3e1a28cef6d01a6124101"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvCs1njKG4L9aB3_7___rustc12___rust_alloc]
 class = "N"
@@ -3258,7 +3284,7 @@ demangled = "log::MAX_LOG_LEVEL_FILTER"
 images = [0]
 source_file = "extern_stubs_clean.o"
 sha256 = "e378d1d6f150e7a6fe539109aec42df4cc198d2d65ed6856e2ddefdbbb6a559c"
-elf_addr = "0x4cc028"
+elf_addr = "0x4cc030"
 size = 8
 input_section = ".data._RNvCs4Dv7yoBiUx4_3log20MAX_LOG_LEVEL_FILTER"
 input_binding = "STB_GLOBAL"
@@ -3272,11 +3298,11 @@ demangled = "libcrux_hmac::hmac"
 images = [0]
 source_file = "lib2_8.o"
 sha256 = "59639f1e66799c5fd2517d3468de46c5b70a6ff845773745e55be2ad3febd0b9"
-elf_addr = "0x4c57d0"
+elf_addr = "0x4c5e3c"
 size = 2848
 input_section = ".text._RNvCs65XVORQObL2_12libcrux_hmac4hmac"
 input_binding = "STB_GLOBAL"
-body_sha256 = "1306ccbe4c5af02770c5c6d8c757a56bc6bbb248d113b08e4219371150a4d9ff"
+body_sha256 = "a5f74010d78df39c0546af9ce791232b2764111f5aa71e8da3865f25a69b8ec7"
 reloc_count = 115
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3292,7 +3318,7 @@ elf_addr = "0x474000"
 size = 436
 input_section = ".text._RNvCs9Xul1Kjr0QF_16libsignal_cli_io10read_stdin"
 input_binding = "STB_GLOBAL"
-body_sha256 = "56f231cef22f6378de73c61dae4be8aa31281d25eabef75f718562f8ea32a848"
+body_sha256 = "1501e7aec2f05faf31d16920c101b779ea60c96bccdab8f0359c685c4b5412b9"
 reloc_count = 7
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3340,7 +3366,7 @@ elf_addr = "0x4741b4"
 size = 572
 input_section = ".text._RNvCs9Xul1Kjr0QF_16libsignal_cli_io9read_file"
 input_binding = "STB_GLOBAL"
-body_sha256 = "5187c95cd334db1cda9e0a587333846e9890320acada9bebea26ea2b220f8b42"
+body_sha256 = "d707b5468588a283447d77e699bf8015d77791d302d5745069effd787764c14d"
 reloc_count = 11
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3372,7 +3398,7 @@ elf_addr = "0x47b41c"
 size = 1108
 input_section = ".text._RNvMNtCs2wR8L9wiBdT_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wide"
 input_binding = "STB_GLOBAL"
-body_sha256 = "f5c74b7233e9988f03a350bcfcd115e88dbad3eb7e50952ccbff2257a7f4bcfe"
+body_sha256 = "70ac05497cad993a759fb5b5fb2a35a366f2e5ba7212bffb5a6094b3746067c8"
 reloc_count = 7
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3477,11 +3503,11 @@ demangled = "<std::sys::sync::once::futex::Once>::call"
 images = [0]
 source_file = "lib2_13.o"
 sha256 = "8ea6998300e8cf588f111b90fa432a73402ed849b10f0f53d8241db4005c54ec"
-elf_addr = "0x4cb470"
+elf_addr = "0x4cbadc"
 size = 604
 input_section = ".text.unlikely._RNvMs0_NtNtNtNtCsfr5T3GFabw_3std3sys4sync4once5futexNtB5_4Once4call"
 input_binding = "STB_GLOBAL"
-body_sha256 = "60d20ead6b5261f1684e98a3e88701754adb1102805b33654d3236f89f1295bb"
+body_sha256 = "538b0d728b4d3e3e8baa058c271949196dd585e4d48df5d516671885b5591449"
 reloc_count = 16
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3533,7 +3559,7 @@ elf_addr = "0x47cc1c"
 size = 1068
 input_section = ".text._RNvMs5_NtCs2wR8L9wiBdT_16curve25519_dalek10montgomeryNtB5_15MontgomeryPoint10to_edwards"
 input_binding = "STB_GLOBAL"
-body_sha256 = "f23e265656b30ae65169e015f2d1d3f49ce921cf56a26c3dd3d95251673f76b2"
+body_sha256 = "28556f478cabac622dcc8bd7a47107cc790f0d8d375d4e470f06a28239c331d0"
 reloc_count = 9
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3761,7 +3787,7 @@ elf_addr = "0x47edd4"
 size = 1264
 input_section = ".text._RNvMsw_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepoint"
 input_binding = "STB_GLOBAL"
-body_sha256 = "2ab73ccc3f1576c77b1f1a5333699eb54fd9ed7b41704cb658e871b83d979f17"
+body_sha256 = "31f82b6d94e0dd75c94458fb06ac5db61994f87526e813babb1e9bb6cd58d619"
 reloc_count = 39
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3777,7 +3803,7 @@ elf_addr = "0x47f400"
 size = 128
 input_section = ".text._RNvMsx_NtCs2wR8L9wiBdT_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_free"
 input_binding = "STB_GLOBAL"
-body_sha256 = "b978e62b1cfd4f33c68c1c5de51e18ae180cdb3ad6d7bf75fae0632567d7b512"
+body_sha256 = "9ece7d153dbf5a40044fda6ba8f17ee0ef061f5467c81ccf0b964604ced37e1f"
 reloc_count = 6
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3798,15 +3824,15 @@ demangled = "alloc::alloc::handle_alloc_error"
 images = [0]
 source_file = "lib2_11.o"
 sha256 = "aabf92770307e46f757733ade3c7b08b88dd8b477c5f27435302e41d8e230504"
-elf_addr = "0x4cb070"
+elf_addr = "0x4cb6dc"
 size = 24
 input_section = ".text.unlikely._RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error"
 input_binding = "STB_GLOBAL"
-body_sha256 = "dad1f391dae0f9fe375c2f552d5b77b1f04865404b735c3acaf4d301808ab7c7"
+body_sha256 = "ca4962209a83a4ab1943918ce61401dc9282a5b91b08642f914b905e95cffacf"
 reloc_count = 1
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error]
 class = "S"
@@ -3814,7 +3840,7 @@ demangled = "alloc::raw_vec::handle_error"
 images = [0, 1]
 source_file = "lib2_11.o"
 sha256 = "aabf92770307e46f757733ade3c7b08b88dd8b477c5f27435302e41d8e230504"
-elf_addr = "0x4cb088"
+elf_addr = "0x4cb6f4"
 size = 20
 input_section = ".text.unlikely._RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error"
 input_binding = "STB_GLOBAL"
@@ -3822,7 +3848,7 @@ body_sha256 = "5a4e52cfb49a1c1958052421ecf747dc0035f7efac48594b3f66cf68bcd6f20b"
 reloc_count = 2
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_decrypt]
 class = "S"
@@ -3830,11 +3856,11 @@ demangled = "signal_crypto::aes_cbc::aes_256_cbc_decrypt"
 images = [0]
 source_file = "lib2_10.o"
 sha256 = "9dfcb335170a92d5d773122233f3ec1051cfb34c92f6a96b04733554898412cb"
-elf_addr = "0x4c97c8"
+elf_addr = "0x4c9e34"
 size = 3600
 input_section = ".text._RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_decrypt"
 input_binding = "STB_GLOBAL"
-body_sha256 = "81beaae5d403822bb627918d51e6378fc8af52159e1579bc2bb71d2ce47de3d9"
+body_sha256 = "0cf28084004fa65a347efce7b70d90c412c85807691e9eb836b24b7dea8963cd"
 reloc_count = 44
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3846,11 +3872,11 @@ demangled = "signal_crypto::aes_cbc::aes_256_cbc_encrypt"
 images = [0]
 source_file = "lib2_10.o"
 sha256 = "9dfcb335170a92d5d773122233f3ec1051cfb34c92f6a96b04733554898412cb"
-elf_addr = "0x4ca5d8"
+elf_addr = "0x4cac44"
 size = 2380
 input_section = ".text._RNvNtCsbKnPy0UR4Ui_13signal_crypto7aes_cbc19aes_256_cbc_encrypt"
 input_binding = "STB_GLOBAL"
-body_sha256 = "030e6b1e8a6ef969b957b5183962ca734cc07677b997c4a12ae37fea2f235d2a"
+body_sha256 = "a87827f415ddb7c0b8c83cdb3af17214d55e2d4615dc7428ea03381a008e3405"
 reloc_count = 35
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -3861,13 +3887,13 @@ class = "S"
 demangled = "sha2::sha256::compress256"
 images = [0]
 source_file = "lib2_6.o"
-sha256 = "a8697c6ce408009c57986d2fac36df55415c3fc7eef7c38f29bf8955275086dc"
+sha256 = "9b9d06a25b9a7439ee06a5877d39509c7587ce3e3708d47dbb4a21be1b0d8f1c"
 elf_addr = "0x4bb7b8"
-size = 7636
+size = 7736
 input_section = ".text._RNvNtCsbvWyylYiyxg_4sha26sha25611compress256"
 input_binding = "STB_GLOBAL"
-body_sha256 = "ca9dca5d0a4b54a3491c78a87802308cbcc83716026e54c57fcc3eacfc7d0721"
-reloc_count = 2
+body_sha256 = "f9e5f1dd8037cb5fe0e542bb11ed8d2ff64b2537db514f2d5a1acaa93d818db4"
+reloc_count = 7
 in_engine_hooked_externs = true
 is_hook_key = false
 is_panic_symbol = false
@@ -3877,13 +3903,13 @@ class = "S"
 demangled = "sha2::sha512::compress512"
 images = [0]
 source_file = "lib2_6.o"
-sha256 = "a8697c6ce408009c57986d2fac36df55415c3fc7eef7c38f29bf8955275086dc"
-elf_addr = "0x4bd58c"
-size = 9652
+sha256 = "9b9d06a25b9a7439ee06a5877d39509c7587ce3e3708d47dbb4a21be1b0d8f1c"
+elf_addr = "0x4bd5f0"
+size = 9768
 input_section = ".text._RNvNtCsbvWyylYiyxg_4sha26sha51211compress512"
 input_binding = "STB_GLOBAL"
-body_sha256 = "3832931f71a12895efa7e53a8ec2c2492793e0304faffdf6cd4b34e6676cef47"
-reloc_count = 2
+body_sha256 = "cf6f49d9c7309adcec2c4af76e23634a5790e1c4badfdc38367485b656752656"
+reloc_count = 7
 in_engine_hooked_externs = true
 is_hook_key = false
 is_panic_symbol = false
@@ -3932,11 +3958,11 @@ elf_addr = "0x47a20c"
 size = 48
 input_section = ".text.unlikely._RNvNtCskxtBwYRO61I_4core6option13expect_failed"
 input_binding = "STB_GLOBAL"
-body_sha256 = "e74b1cf328bfa8c9c1581547ef65c56af07dba8f7923fb67f3c6add7fa02bec5"
+body_sha256 = "c9abcc9a93fd225d1529a3e60398c184641ef24bbf943952a6eaa78db5871d5b"
 reloc_count = 5
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCskxtBwYRO61I_4core6option13unwrap_failed]
 class = "S"
@@ -3948,11 +3974,11 @@ elf_addr = "0x47a23c"
 size = 28
 input_section = ".text.unlikely._RNvNtCskxtBwYRO61I_4core6option13unwrap_failed"
 input_binding = "STB_GLOBAL"
-body_sha256 = "e09bceecd2fa112d04533f616a5802737fe7483b9cb7f9aa6e54388db2ad5ad1"
+body_sha256 = "8534bc330c65a2804b93f932a548247e2b9b94934c75e65100acc669a57289d0"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCskxtBwYRO61I_4core6result13unwrap_failed]
 class = "S"
@@ -3964,11 +3990,11 @@ elf_addr = "0x47a258"
 size = 76
 input_section = ".text.unlikely._RNvNtCskxtBwYRO61I_4core6result13unwrap_failed"
 input_binding = "STB_GLOBAL"
-body_sha256 = "d6c2dcafff25ea7e30f4dfc537187abe75b7208472b587820cc60aaf9b24a264"
+body_sha256 = "3908711f9e952adb401552d6eafb16826f3d806085f8fc332ab4b13e239cc3fb"
 reloc_count = 7
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check]
 class = "S"
@@ -3980,11 +4006,11 @@ elf_addr = "0x47a2a4"
 size = 56
 input_section = ".text.unlikely._RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check"
 input_binding = "STB_GLOBAL"
-body_sha256 = "8c6a956c1e5d55ff1cdc9cba68407c1cb5a98dc422752716b5e867471586a47e"
+body_sha256 = "7b80cc4e5e15616d00ae1db4d01a98c380a28734ad8ecd3dadde843af8e4269d"
 reloc_count = 5
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner]
 class = "S"
@@ -3996,11 +4022,11 @@ elf_addr = "0x47a2dc"
 size = 192
 input_section = ".text.unlikely._RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner"
 input_binding = "STB_GLOBAL"
-body_sha256 = "f6acb2e206fb2306d7275b84a1da287863652e448e96fef0683b85b1b96276c0"
+body_sha256 = "92e24013873455ad13a2cea58728de573ca67a973f3d9f4a3935ac13dd5a4480"
 reloc_count = 19
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCskxtBwYRO61I_4core9panicking5panic]
 class = "S"
@@ -4016,7 +4042,7 @@ body_sha256 = "d8d2922d756cb6d742ebb980d6a90276521eb7e9fdbfa88c25d2b3b8a16b0240"
 reloc_count = 1
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCskxtBwYRO61I_4core9panicking9panic_fmt]
 class = "S"
@@ -4032,7 +4058,7 @@ body_sha256 = "270ae082e2182ea448fab22713faa3e001bfefb1b98b8fa2dbaddc6cc2166627"
 reloc_count = 1
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap]
 class = "S"
@@ -4040,11 +4066,11 @@ demangled = "cpufeatures::aarch64::getauxval_hwcap"
 images = [0]
 source_file = "lib2_12.o"
 sha256 = "92a7dd06a729bcf85acf0e7df33f7efd32ed31612a5b244ec1e06001255eb69a"
-elf_addr = "0x4cb468"
+elf_addr = "0x4cbad4"
 size = 8
 input_section = ".text._RNvNtCslWItzXo2NmA_11cpufeatures7aarch6415getauxval_hwcap"
 input_binding = "STB_GLOBAL"
-body_sha256 = "b08256a88f80852ff7a36a6c1bb100caa4d4f68fabbbef4091cdadd30f7dc142"
+body_sha256 = "c7fd1f811d980fc08b9ebca33e5cedf7a38b1802bcfd344b5cfd96b0bbc5125b"
 reloc_count = 1
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4076,7 +4102,7 @@ elf_addr = "0x4b808c"
 size = 11076
 input_section = ".text._RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate2"
 input_binding = "STB_GLOBAL"
-body_sha256 = "a1ea48b1a22dc6bd9dcc5dce37b258932ce41ecd67f7b71fdee67f6c8afe1228"
+body_sha256 = "432a27d5c12fddd1623e209826d4bd65603f8ff92dee45625ef7aa34ce49c828"
 reloc_count = 28
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4092,7 +4118,7 @@ elf_addr = "0x4babd0"
 size = 2120
 input_section = ".text._RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytes"
 input_binding = "STB_GLOBAL"
-body_sha256 = "c9aa2c00e279c070627b20aea42b383354b345105d0c616c1c108a4fc7aec573"
+body_sha256 = "c2db9b4201f0f6dd01bba311f33b89e814689a9de3b95186b16e029adecf2f2f"
 reloc_count = 15
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4202,7 +4228,7 @@ demangled = "aes::soft::fixslice::aes256_encrypt"
 images = [0]
 source_file = "lib2_9.o"
 sha256 = "4f3c419af6323bec7181a2e70074d57249abd9ebef5e01df47efaaa035d1d174"
-elf_addr = "0x4c74a8"
+elf_addr = "0x4c7b14"
 size = 1232
 input_section = ".text._RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice14aes256_encrypt"
 input_binding = "STB_GLOBAL"
@@ -4218,11 +4244,11 @@ demangled = "aes::soft::fixslice::aes256_key_schedule"
 images = [0]
 source_file = "lib2_9.o"
 sha256 = "4f3c419af6323bec7181a2e70074d57249abd9ebef5e01df47efaaa035d1d174"
-elf_addr = "0x4c7f5c"
+elf_addr = "0x4c85c8"
 size = 2040
 input_section = ".text._RNvNtNtCseLFX6RtqVKc_3aes4soft8fixslice19aes256_key_schedule"
 input_binding = "STB_GLOBAL"
-body_sha256 = "6d98ae63763daadb291e09548b68ed7b8642dfdfcf04e239b0bdc5588a4957bb"
+body_sha256 = "d9878565d9e09a74074884b611633e2e4bfd6039ef7665649ee0bc8a6a0bb3fe"
 reloc_count = 11
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4252,7 +4278,7 @@ elf_addr = "0x47b04c"
 size = 624
 input_section = ".text._RNvNtNtCskxtBwYRO61I_4core3str8converts9from_utf8"
 input_binding = "STB_GLOBAL"
-body_sha256 = "d054871e0b3bd4daf3a4ea8423d79bf27011b3db123672b8a6a81794a31cbf65"
+body_sha256 = "c9276404f2e4ab2371697411ef9c10e698e162393afeed0e7651c361ee39d970"
 reloc_count = 2
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4268,11 +4294,11 @@ elf_addr = "0x47a9c4"
 size = 180
 input_section = ".text.unlikely._RNvNtNtCskxtBwYRO61I_4core5slice5index16slice_index_fail"
 input_binding = "STB_GLOBAL"
-body_sha256 = "f71e6f491f70f46c99b78c5223132fb66eea30a9df6a06ffcc016c9b685356ab"
+body_sha256 = "78ddaf4e6c2998cd729ec496ec3a499558ec983db052fb06725dc4c759603906"
 reloc_count = 15
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtNtCskxtBwYRO61I_4core5slice6memchr14memchr_aligned]
 class = "discarded"
@@ -4309,11 +4335,11 @@ elf_addr = "0x47aba0"
 size = 28
 input_section = ".text.unlikely._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_add_overflow"
 input_binding = "STB_GLOBAL"
-body_sha256 = "86165ef8b08c9c162c71a9cd1628e1d1a797a992f814b8fcb3cf9ec81b8e1fd5"
+body_sha256 = "c53ca385726552a111e56265790d661cfbff4761eddc32d6acb0474182204a5a"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_mul_overflow]
 class = "S"
@@ -4325,11 +4351,11 @@ elf_addr = "0x47abbc"
 size = 28
 input_section = ".text.unlikely._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_mul_overflow"
 input_binding = "STB_GLOBAL"
-body_sha256 = "eaf83e2368cdc2344e08b2c40d1cbb377917fb7f7ed5b741a901bd22e9956113"
+body_sha256 = "95b46ea20bef9197d339f884a9723608893402063ba8f287819a08f86a621b6e"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_neg_overflow]
 class = "Z"
@@ -4355,11 +4381,11 @@ elf_addr = "0x47abd8"
 size = 28
 input_section = ".text.unlikely._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_shl_overflow"
 input_binding = "STB_GLOBAL"
-body_sha256 = "9d8e514a4e40863a263eda24cab7deb26aa15cd750613fdc2b90de05d24aa6dd"
+body_sha256 = "01ceb1245168e55c7b6fc9861bbae4d5d5e40ade20395e05102e8cc2b2ca7be2"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow]
 class = "S"
@@ -4371,11 +4397,11 @@ elf_addr = "0x47abf4"
 size = 28
 input_section = ".text.unlikely._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow"
 input_binding = "STB_GLOBAL"
-body_sha256 = "dc522571dc56b9027ff760b3b5b2389864612da1b2d3bcde087be8408774c46e"
+body_sha256 = "bb9f576594734c9a08772a7c528e6ed64f0695cbb084c97ff05f887b3071d797"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed]
 class = "S"
@@ -4387,11 +4413,11 @@ elf_addr = "0x47ac10"
 size = 28
 input_section = ".text.unlikely._RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed"
 input_binding = "STB_GLOBAL"
-body_sha256 = "c97dc2c7927aeacad35e0f143c185a1bb71cc92e2e833728a397173a1448cabe"
+body_sha256 = "8cb12cfd0287a56c5e192a98d2ff97ccd03101d5ffcd2683beb59f2c481d6c2e"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNtNtNtCs40xgxkZUUew_9getrandom8backends8use_file9util_libc13last_os_error]
 class = "discarded"
@@ -4442,7 +4468,7 @@ demangled = "curve25519_dalek::backend::serial::u64::constants::ED25519_BASEPOIN
 images = [0]
 source_file = "extern_stubs_clean.o"
 sha256 = "e378d1d6f150e7a6fe539109aec42df4cc198d2d65ed6856e2ddefdbbb6a559c"
-elf_addr = "0x4cc030"
+elf_addr = "0x4cc038"
 size = 8
 input_section = ".data._RNvNtNtNtNtCs2wR8L9wiBdT_16curve25519_dalek7backend6serial3u649constants23ED25519_BASEPOINT_TABLE"
 input_binding = "STB_GLOBAL"
@@ -4456,15 +4482,15 @@ demangled = "_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_fai
 images = [0]
 source_file = "lib2_11.o"
 sha256 = "aabf92770307e46f757733ade3c7b08b88dd8b477c5f27435302e41d8e230504"
-elf_addr = "0x4cb0bc"
+elf_addr = "0x4cb728"
 size = 40
 input_section = ".text.unlikely._RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed"
 input_binding = "STB_GLOBAL"
-body_sha256 = "d9fd25f83b2e990448e24becb7ecf54ada7f35e5526e384e4ca4e09aeecf9739"
+body_sha256 = "165b2bc86f9acb1080dc48b15d89c51b4b9cb691efd6c7d4082692595457d2cf"
 reloc_count = 5
 in_engine_hooked_externs = true
 is_hook_key = false
-is_panic_symbol = true
+is_panic_symbol = false
 
 [definers._RNvNvNtCs69KKACWg7bl_5alloc3fmt6format12format_inner]
 class = "S"
@@ -4472,11 +4498,11 @@ demangled = "alloc::fmt::format::format_inner"
 images = [0]
 source_file = "lib2_11.o"
 sha256 = "aabf92770307e46f757733ade3c7b08b88dd8b477c5f27435302e41d8e230504"
-elf_addr = "0x4cb0e4"
+elf_addr = "0x4cb750"
 size = 432
 input_section = ".text._RNvNvNtCs69KKACWg7bl_5alloc3fmt6format12format_inner"
 input_binding = "STB_GLOBAL"
-body_sha256 = "fb186a82799bae4fec14164e6764a27c0d0df6546b597eb3be9f00e72872256b"
+body_sha256 = "a8906d085668545f510ff5c79a7407a5cd77c2d0dc5ed74c0004a5c8f83ae98b"
 reloc_count = 15
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4488,11 +4514,11 @@ demangled = "aes::armv8::features::features_aes::init_get::init_inner"
 images = [0]
 source_file = "lib2_9.o"
 sha256 = "4f3c419af6323bec7181a2e70074d57249abd9ebef5e01df47efaaa035d1d174"
-elf_addr = "0x4c8c18"
+elf_addr = "0x4c9284"
 size = 36
 input_section = ".text.unlikely._RNvNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes8init_get10init_inner"
 input_binding = "STB_GLOBAL"
-body_sha256 = "db3bb28eeb31fb8694ff88b86ed1f82748aefc969b4b5f505388f396a750fbcd"
+body_sha256 = "ea7e156677611e7485a97a990d9057b0b2ff54340a3ed7d7064346240d977148"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4508,7 +4534,7 @@ elf_addr = "0x47acb4"
 size = 164
 input_section = ".text._RNvXNtNtNtCskxtBwYRO61I_4core3fmt3num3imphNtB6_7Display3fmt"
 input_binding = "STB_GLOBAL"
-body_sha256 = "62bcea30aab045ff9a03ae98c6f8f0c8bb106be699a87b28836da5ab3ffad7c6"
+body_sha256 = "7fa75bf89729c8ed7636b588288fbc0f43325c184b04aaab4fe3cb1eae67ec40"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4543,11 +4569,11 @@ demangled = "<std::time::SystemTime as core::ops::arith::Add<core::time::Duratio
 images = [0]
 source_file = "lib2_14.o"
 sha256 = "474d59404916bffb58bb4ee5952b9f6cbc422e6922974ad95d79c713a84812ad"
-elf_addr = "0x4cb6cc"
+elf_addr = "0x4cbd38"
 size = 96
 input_section = ".text._RNvXs6_NtCsfr5T3GFabw_3std4timeNtB5_10SystemTimeINtNtNtCskxtBwYRO61I_4core3ops5arith3AddNtNtBR_4time8DurationE3add"
 input_binding = "STB_GLOBAL"
-body_sha256 = "d941cb89825736bfc8d0c8ba6c22c9637770eff41af2a381e4eb1c6129186ea1"
+body_sha256 = "2f00f3c94057240d70fd80aab76ac98e1bb34efe1e99b07f72b7aff15d94f0e6"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false
@@ -4607,7 +4633,7 @@ elf_addr = "0x47ad90"
 size = 300
 input_section = ".text._RNvXs8_NtNtNtCskxtBwYRO61I_4core3fmt3num3impmNtB9_7Display3fmt"
 input_binding = "STB_GLOBAL"
-body_sha256 = "0ffa968de3a0c30045b93ada470558f0e1390aad4cfcbfee80dc7f5495a9df29"
+body_sha256 = "06337b1a41b55c4707ca119e16afc303c40e00ac520d64247382578aac13846c"
 reloc_count = 3
 in_engine_hooked_externs = true
 is_hook_key = false

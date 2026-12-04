@@ -1,0 +1,15 @@
+diff --git a/rust/protocol/src/tahini.rs b/rust/protocol/src/tahini.rs
+index cc67642b6..96080e4c7 100644
+--- a/rust/protocol/src/tahini.rs
++++ b/rust/protocol/src/tahini.rs
+@@ -218,8 +218,8 @@ pub(crate) fn decide_initiation_placement(
+                 "incoming session ID matches active session; dedup should have caught this"
+             );
+             if active.is_known_by_peer()
+-                || active.remote_identity_key()? != Some(*incoming_identity)
+-                || incoming_session_id > active.session_id()
++                || (active.remote_identity_key()? == Some(*incoming_identity)
++                    && incoming_session_id > active.session_id())
+             {
+                 NewSessionLocation::Active
+             } else {

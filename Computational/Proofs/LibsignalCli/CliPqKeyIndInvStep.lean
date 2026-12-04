@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.LibsignalCli.CliPqKeyIndStepCore -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedKeyIndHop
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -321,6 +320,15 @@ theorem cliAdapterDrvRel_of_keyInd_step {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (h_secb : st_cli'.secb = true)
     (h_spk : List.Forall₂ CliSpkBundleRel st_cli'.spkBundles
       (cliUpdateSpkBundlesForQuery kq σ_e2e.st.spkBundles kr st_cli'))
+    (h_opk : List.Forall₂ CliOpkEntryRel st_cli'.opkEntries
+      (cliUpdateOpkEntriesForQuery kq σ_e2e.st.opkEntries kr st_cli'))
+    (h_opk_agree : List.Forall₂ (fun p₁ p₂ =>
+        p₁.2.consumed ≠ p₂.2.consumed →
+          ∃ im ∈ ds_cli'.instMeta, ∃ u j opkId,
+            im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some opkId ∧
+            p₁.1 = (u.val, j.val, opkId.toNat))
+      st_cli'.opkEntries
+      (cliUpdateOpkEntriesForQuery kq σ_e2e.st.opkEntries kr st_cli'))
     (h_tested : ∀ s ∈ st_cli'.sessions, s.tested = true →
       SignalPqxdh.isSpkRevealed (modelPrims X W) st_cli'.spkBundles s.peerSpkPk = true ∧
       SignalPqxdh.isSpkRevealed (modelPrims X W)
@@ -330,6 +338,7 @@ theorem cliAdapterDrvRel_of_keyInd_step {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (h_base : ds_cli'.toModelDriverBase = bhBaseMirror ds_cli.toModelDriverBase kq kr)
     (h_corr : ds_cli'.corrPrins = (bhDrvMirror ds_cli kq kr).corrPrins)
     (h_revSpks : ds_cli'.revealedSpks = (bhDrvMirror ds_cli kq kr).revealedSpks)
+    (h_consOpks : ds_cli'.consumedOpks = (bhDrvMirror ds_cli kq kr).consumedOpks)
     (h_insts : ds_cli'.bhInsts = ds_cli.bhInsts)
     (h_meta : ds_cli'.instMeta = ds_cli.instMeta)
     (h_inst_mono : ∀ {q_rem : ℕ} {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ}
@@ -341,10 +350,11 @@ theorem cliAdapterDrvRel_of_keyInd_step {S : SignalPqxdh.Setup} {ℓ : ℕ}
       (bhE2EMirror
         { σ_e2e with
           st := cliReplaceSpkBundles st_cli'
-            (cliUpdateSpkBundlesForQuery kq σ_e2e.st.spkBundles kr st_cli') }
+            (cliUpdateSpkBundlesForQuery kq σ_e2e.st.spkBundles kr st_cli')
+            (cliUpdateOpkEntriesForQuery kq σ_e2e.st.opkEntries kr st_cli') }
         kq kr) where
   b_eq := hRel.b_eq
-  st_rel := ⟨h_secb, h_secb, rfl, h_spk, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, h_tested, h_resp⟩
+  st_rel := ⟨h_secb, h_secb, rfl, h_spk, h_opk, rfl, rfl, rfl, rfl, rfl, rfl, rfl, h_tested, h_resp⟩
   ki_inv := h_ki_inv
   base_e2e_eq := by
     change ds_cli'.toModelDriverBase = bhBaseMirror σ_e2e.toModelDriverBase kq kr
@@ -358,6 +368,10 @@ theorem cliAdapterDrvRel_of_keyInd_step {S : SignalPqxdh.Setup} {ℓ : ℕ}
   revealedSpks_eq := by
     rw [h_revSpks]
     cases kq <;> cases kr <;> simp [bhDrvMirror, bhE2EMirror, hRel.revealedSpks_eq]
+  consumedOpks_eq := by
+    rw [h_consOpks]
+    cases kq <;> cases kr <;> simp [bhDrvMirror, bhE2EMirror, hRel.consumedOpks_eq]
+  opk_consumed_agree := h_opk_agree
   insts_len_le := by rw [h_insts]; exact hRel.insts_len_le
   insts_len_eq := by
     change ds_cli'.bhInsts.length = σ_e2e.insts.length
@@ -383,17 +397,20 @@ theorem cliAdapterDrvRel_of_keyInd_noneResp {S : SignalPqxdh.Setup} {ℓ : ℕ}
       (bhE2EMirror
         { σ_e2e with
           st := cliReplaceSpkBundles st_cli
-            (cliUpdateSpkBundlesForQuery kq σ_e2e.st.spkBundles .noneResp st_cli) }
+            (cliUpdateSpkBundlesForQuery kq σ_e2e.st.spkBundles .noneResp st_cli)
+            (cliUpdateOpkEntriesForQuery kq σ_e2e.st.opkEntries .noneResp st_cli) }
         kq .noneResp) := by
   exact cliAdapterDrvRel_of_keyInd_step hRel kq .noneResp
     hRel.st_rel.secb_cli
     (by simp [cliUpdateSpkBundlesForQuery_noneResp, hRel.st_rel.spkBundles_rel])
+    (by simp [cliUpdateOpkEntriesForQuery_noneResp, hRel.st_rel.opkEntries_rel])
+    (by rw [cliUpdateOpkEntriesForQuery_noneResp]; exact hRel.opk_consumed_agree)
     (by
       intro s hs ht
       simpa [cliUpdateSpkBundlesForQuery_noneResp] using hRel.st_rel.tested_spkRevealed s hs ht)
     hRel.st_rel.resp_not_tested
     hRel.ki_inv
-    (by simp) (by simp) (by simp) rfl rfl
+    (by simp) (by simp) (by simp) (by simp) rfl rfl
     (fun h => cliAdapterInstRel_of_st_ds_unchanged h (fun _ hx => hx) rfl)
 
 theorem cliAdapterKeyIndInv_of_initPrin {S : SignalPqxdh.Setup} {ℓ : ℕ}
@@ -434,6 +451,7 @@ theorem cliAdapterKeyIndInv_of_initPrin {S : SignalPqxdh.Setup} {ℓ : ℕ}
       spk_uniq := hInv.spk_uniq
       opk_wf := hInv.opk_wf
       opk_uniq := hInv.opk_uniq
+      opk_consumed_tracked := hInv.opk_consumed_tracked
       ds_prins := fun u' ik hmem => by
         rcases List.mem_cons.mp hmem with ⟨rfl, rfl⟩ | htl
         · exact ⟨entry, List.mem_cons_self, rfl⟩
@@ -515,6 +533,7 @@ theorem cliAdapterKeyIndInv_of_genSPK {S : SignalPqxdh.Setup} {ℓ : ℕ}
         · exact hInv.spk_uniq idx₁ idx₁ b₁ b₂ htl1 htl2 rfl
       opk_wf := hInv.opk_wf
       opk_uniq := hInv.opk_uniq
+      opk_consumed_tracked := hInv.opk_consumed_tracked
       ds_prins := hInv.ds_prins
       prins_ds := hInv.prins_ds
       ds_bundles := fun slot spkB pqspkB hmem => by
@@ -567,6 +586,10 @@ theorem cliAdapterKeyIndInv_of_genOPK {S : SignalPqxdh.Setup} {ℓ : ℕ}
         · cases hHead1; exact False.elim (hnot_mem o₂ htl2)
         · cases hHead2; exact False.elim (hnot_mem o₁ htl1)
         · exact hInv.opk_uniq idx₁ idx₁ o₁ o₂ htl1 htl2 rfl
+      opk_consumed_tracked := fun idx oe hoe hcons => by
+        rcases List.mem_cons.mp hoe with ⟨rfl, rfl⟩ | htl
+        · cases hcons
+        · exact hInv.opk_consumed_tracked idx oe htl hcons
       ds_prins := hInv.ds_prins
       prins_ds := hInv.prins_ds
       ds_bundles := hInv.ds_bundles
@@ -609,6 +632,7 @@ theorem cliAdapterKeyIndInv_of_corruptIK {S : SignalPqxdh.Setup} {ℓ : ℕ}
       spk_uniq := hInv.spk_uniq
       opk_wf := hInv.opk_wf
       opk_uniq := hInv.opk_uniq
+      opk_consumed_tracked := hInv.opk_consumed_tracked
       ds_prins := fun u' ik hmem => by
         obtain ⟨e, he, hik⟩ := hInv.ds_prins u' ik hmem
         obtain ⟨e', he', _, hp⟩ := exists_mem_principals_map_corrupt_cli u.val he
@@ -669,6 +693,7 @@ theorem cliAdapterKeyIndInv_of_revealSpkSk {S : SignalPqxdh.Setup} {ℓ : ℕ}
           hsg₁.trans (hsg.trans hsg₂.symm), hpsg₁.trans (hpsg.trans hpsg₂.symm)⟩
       opk_wf := hInv.opk_wf
       opk_uniq := hInv.opk_uniq
+      opk_consumed_tracked := hInv.opk_consumed_tracked
       ds_prins := hInv.ds_prins
       prins_ds := hInv.prins_ds
       ds_bundles := fun slot spkB pqspkB hmem => by
@@ -702,6 +727,7 @@ theorem cliAdapterKeyIndInv_of_revealSessionKey {S : SignalPqxdh.Setup} {ℓ : �
       spk_uniq := hInv.spk_uniq
       opk_wf := hInv.opk_wf
       opk_uniq := hInv.opk_uniq
+      opk_consumed_tracked := hInv.opk_consumed_tracked
       ds_prins := hInv.ds_prins
       prins_ds := hInv.prins_ds
       ds_bundles := hInv.ds_bundles
@@ -755,13 +781,20 @@ theorem cliAdapterKeyIndInv_of_revealRespSessionKey {S : SignalPqxdh.Setup} {ℓ
 
 theorem cliAdapterKeyIndInv_of_accept {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {P : SignalPqxdh.Primitives} {W : PEParams}
-    {st : SignalPqxdh.KeyIndState S} {ds : ModelDriverState S ℓ}
+    {st : SignalPqxdh.KeyIndState S} {ds ds' : ModelDriverState S ℓ}
     (hInv : CliAdapterKeyIndInv S P W st ds)
+    (hds_base : ds'.toModelDriverBase = ds.toModelDriverBase)
+    (hds_tapes : ds'.initTapes = ds.initTapes)
     (opkEntries' : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
     (hopk_back : ∀ idx o', (idx, o') ∈ opkEntries' →
       ∃ o, (idx, o) ∈ st.opkEntries ∧ o'.opkSk = o.opkSk ∧ o'.opkPk = o.opkPk)
     (hopk_fwd : ∀ idx o, (idx, o) ∈ st.opkEntries →
       ∃ o', (idx, o') ∈ opkEntries' ∧ o'.opkPk = o.opkPk)
+    (hopk_tracked : ∀ idx oe, (idx, oe) ∈ opkEntries' → oe.consumed = true →
+      (∃ u j o, idx = (u.val, j.val, o.val) ∧ (u, j, o) ∈ ds'.consumedOpks) ∨
+      (∃ im ∈ ds'.instMeta, ∃ u j opkId,
+        im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some opkId ∧
+        idx = (u.val, j.val, opkId.toNat)))
     (rEntry : SignalPqxdh.KeyIndRespEntry S) (drKeyRand : SignalPqxdh.DRKey)
     (hreal : rEntry.drKeyReal.rootKey.length = 32 ∧ rEntry.drKeyReal.chainKey.length = 32 ∧
       rEntry.drKeyReal.pqrKey.length = 32)
@@ -779,7 +812,7 @@ theorem cliAdapterKeyIndInv_of_accept {S : SignalPqxdh.Setup} {ℓ : ℕ}
         usedRecvNoOPK := usedRecvNoOPK'
         seenKyberBaseKeys := usedKyberTriples'
         roCache := roCache' }
-      ds where
+      ds' where
   prins_wf := hInv.prins_wf
   prins_uniq := hInv.prins_uniq
   spk_wf := hInv.spk_wf
@@ -793,11 +826,15 @@ theorem cliAdapterKeyIndInv_of_accept {S : SignalPqxdh.Setup} {ℓ : ℕ}
     obtain ⟨o₂, ho₂, hs₂, hp₂⟩ := hopk_back idx₂ o₂' h2
     obtain ⟨hs, hp⟩ := hInv.opk_uniq idx₁ idx₂ o₁ o₂ ho₁ ho₂ hidx
     exact ⟨hs₁.trans (hs.trans hs₂.symm), hp₁.trans (hp.trans hp₂.symm)⟩
-  ds_prins := hInv.ds_prins
-  prins_ds := hInv.prins_ds
-  ds_bundles := hInv.ds_bundles
+  opk_consumed_tracked := hopk_tracked
+  ds_prins := fun u ik hmem => hInv.ds_prins u ik (congrArg ModelDriverBase.prins hds_base ▸ hmem)
+  prins_ds := fun idx e hmem =>
+    let ⟨u, hu⟩ := hInv.prins_ds idx e hmem
+    ⟨u, (congrArg ModelDriverBase.prins hds_base).symm ▸ hu⟩
+  ds_bundles := fun slot spkB pqspkB hmem =>
+    hInv.ds_bundles slot spkB pqspkB (congrArg ModelDriverBase.bundles hds_base ▸ hmem)
   ds_opks := fun slot opkPk hmem => by
-    obtain ⟨o, ho, hpk⟩ := hInv.ds_opks slot opkPk hmem
+    obtain ⟨o, ho, hpk⟩ := hInv.ds_opks slot opkPk (congrArg ModelDriverBase.opks hds_base ▸ hmem)
     obtain ⟨o', ho', hpk'⟩ := hopk_fwd _ o ho
     exact ⟨o', ho', hpk.trans hpk'.symm⟩
   sessions_wf := hInv.sessions_wf
@@ -807,9 +844,15 @@ theorem cliAdapterKeyIndInv_of_accept {S : SignalPqxdh.Setup} {ℓ : ℕ}
     rcases List.mem_cons.mp hr with rfl | htl
     · exact ⟨hreal.1, hreal.2.1, hreal.2.2, hrand.1, hrand.2.1, hrand.2.2⟩
     · exact hInv.respSessions_wf r htl
-  initTapes_wf := hInv.initTapes_wf
-  initTapes_uniq := hInv.initTapes_uniq
-  sends_wf := hInv.sends_wf
+  initTapes_wf := fun sid u bnd t hmem => hInv.initTapes_wf sid u bnd t (hds_tapes ▸ hmem)
+  initTapes_uniq := fun sid u₁ b₁ t₁ u₂ b₂ t₂ h1 h2 =>
+    hInv.initTapes_uniq sid u₁ b₁ t₁ u₂ b₂ t₂ (hds_tapes ▸ h1) (hds_tapes ▸ h2)
+  sends_wf := fun sid bnd hdr hmem => by
+    obtain ⟨h1, ⟨u_i, t_i, uE, ht, hu, hik⟩, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ :=
+      hInv.sends_wf sid bnd hdr (congrArg ModelDriverBase.sends hds_base ▸ hmem)
+    exact ⟨h1, ⟨u_i, t_i, uE, hds_tapes.symm ▸ ht, hu, hik⟩,
+      h3, h4, h5, h6, h7, h8, h9, h10, h11, fun sid' u_i' bnd' t_i' sE uIdx uE' ht' =>
+        h12 sid' u_i' bnd' t_i' sE uIdx uE' (hds_tapes ▸ ht')⟩
 
 def bhInitiateMirror_cli {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (ds : ModelDriverState S ℓ) (sid : SignalPqxdh.SessionId S)
@@ -978,6 +1021,8 @@ theorem cliAdapterKeyIndInv_of_initiate {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (hds_bundles : ds'.bundles = ds.bundles)
     (hds_opks : ds'.opks = ds.opks)
     (hds_tapes : ds'.initTapes = (sid, u, bnd, t_init) :: ds.initTapes)
+    (hds_cons : ds'.consumedOpks = ds.consumedOpks)
+    (hds_meta : ds'.instMeta = ds.instMeta)
     (hds_sends : ∀ s b h, (s, b, h) ∈ ds'.sends →
       (s = sid ∧ b = bnd ∧ h = entry.hdr) ∨ (s, b, h) ∈ ds.sends) :
     CliAdapterKeyIndInv S P W
@@ -998,6 +1043,9 @@ theorem cliAdapterKeyIndInv_of_initiate {S : SignalPqxdh.Setup} {ℓ : ℕ}
       spk_uniq := hInv.spk_uniq
       opk_wf := hInv.opk_wf
       opk_uniq := hInv.opk_uniq
+      opk_consumed_tracked := fun idx oe hmem hcons => by
+        rw [hds_cons, hds_meta]
+        exact hInv.opk_consumed_tracked idx oe hmem hcons
       ds_prins := fun u' ik hmem => hInv.ds_prins u' ik (hds_prins ▸ hmem)
       prins_ds := fun idx e he => by
         obtain ⟨u', hu'⟩ := hInv.prins_ds idx e he
@@ -1104,11 +1152,13 @@ theorem bhRunInitiate_false_preserves_inv_cli {S : SignalPqxdh.Setup} {ℓ : ℕ
           modify (fun d => bhInitiateMirror_cli d sid bnd r) >>= fun _ => pure r :
             BHDrvM S ℓ SignalPqxdh.KeyIndResponse).run ds).run st)) :
     (kr = .noneResp ∧ ds' = ds ∧ st' = st) ∨
-    (st'.secb = st.secb ∧ st'.spkBundles = st.spkBundles ∧ st'.respSessions = st.respSessions ∧
+    (st'.secb = st.secb ∧ st'.spkBundles = st.spkBundles ∧ st'.opkEntries = st.opkEntries ∧
+     st'.respSessions = st.respSessions ∧
      (∀ s ∈ st'.sessions, s.tested = true → s ∈ st.sessions) ∧
      (∀ x ∈ ds.initTapes, x ∈ ds'.initTapes) ∧ CliAdapterKeyIndInv S P W st' ds' ∧
      ds'.toModelDriverBase = (bhInitiateMirror_cli ds sid bnd kr).toModelDriverBase ∧
      ds'.corrPrins = ds.corrPrins ∧ ds'.revealedSpks = ds.revealedSpks ∧
+     ds'.consumedOpks = ds.consumedOpks ∧
      ds'.bhInsts = ds.bhInsts ∧ ds'.instMeta = ds.instMeta) := by
   unfold bhRunInitiate at hmem
   rw [bhDrv_run_lift_get_bind_cli] at hmem
@@ -1189,8 +1239,9 @@ theorem bhRunInitiate_false_preserves_inv_cli {S : SignalPqxdh.Setup} {ℓ : ℕ
                   · obtain ⟨rfl, rfl, rfl⟩ := mem_support_bhDrv_set_modify_pure_cli _ st st' _ _ kr ds ds' sid bnd hmem; exact ⟨rfl, rfl, Or.inl rfl⟩
               rcases hStep with ⟨drKeyRand, hrand, rfl, rfl, hkr⟩
               right
-              refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_,
+              refine ⟨rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_,
                 by rcases hkr with rfl | rfl <;> rfl, by rcases hkr with rfl | rfl <;> rfl,
+                by rcases hkr with rfl | rfl <;> rfl,
                 by rcases hkr with rfl | rfl <;> rfl, by rcases hkr with rfl | rfl <;> rfl⟩
               · intro s hs htest
                 rcases List.mem_cons.mp hs with rfl | htl
@@ -1201,6 +1252,7 @@ theorem bhRunInitiate_false_preserves_inv_cli {S : SignalPqxdh.Setup} {ℓ : ℕ
                   hsid_prin h1 hspkSig hpqspkSig hc3 ss kemCt hEnc hkemCt drKeyReal drKeyRand
                   hreal_eq hreal hrand roCache' hro_nil { sessEntry with drKeyRand := drKeyRand }
                   rfl rfl rfl rfl rfl (by rcases hkr with rfl | rfl <;> rfl)
+                  (by rcases hkr with rfl | rfl <;> rfl) (by rcases hkr with rfl | rfl <;> rfl)
                   (by rcases hkr with rfl | rfl <;> rfl) (by rcases hkr with rfl | rfl <;> rfl)
                   (by rcases hkr with rfl | rfl <;> rfl) ?_
                 intro s b h hmem_s; rcases hkr with rfl | rfl

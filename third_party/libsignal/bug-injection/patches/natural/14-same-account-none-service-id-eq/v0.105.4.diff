@@ -1,0 +1,28 @@
+diff --git a/rust/protocol/src/identity_key.rs b/rust/protocol/src/identity_key.rs
+index 6dfc712..7cd6321 100644
+--- a/rust/protocol/src/identity_key.rs
++++ b/rust/protocol/src/identity_key.rs
+@@ -79,20 +79,9 @@ impl IdentityKey {
+         other_key: &IdentityKey,
+         other_protocol_address: &ProtocolAddress,
+     ) -> bool {
+-        if self.public_key() != other_key.public_key() {
+-            return false;
+-        }
+-        let Some(self_service_id) =
+-            ServiceId::parse_from_service_id_string(self_protocol_address.name())
+-        else {
+-            return false;
+-        };
+-        let Some(other_service_id) =
+-            ServiceId::parse_from_service_id_string(other_protocol_address.name())
+-        else {
+-            return false;
+-        };
+-        self_service_id == other_service_id
++        self.public_key() == other_key.public_key()
++            && ServiceId::parse_from_service_id_string(self_protocol_address.name())
++                == ServiceId::parse_from_service_id_string(other_protocol_address.name())
+     }
+ }
+ 

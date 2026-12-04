@@ -9,11 +9,10 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.SM.Game
 public import ToMathlib.MeasureTheory.Measure.Bool
-import ProofLib.Lemmas
 import VCVio.OracleComp.SimSemantics.SimulateQ
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure

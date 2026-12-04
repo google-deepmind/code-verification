@@ -52,12 +52,15 @@ example (tr : ExecTrace) :
     FSQuery tr = FSQuery tr (fun t => t.AttackerKnows tr) :=
   rfl
 
-example (interp : CryptoProofLib.Refinement.ExternInterpretation) (r : ProtocolSetup)
-    (S : OpaqueSymbolSemantics) (evs : List DY.Libsignal.HwEvents.CliEvent)
-    (hAll : AllSecurityQueriesHoldOnHwTrace interp r S evs)
+example {Rel : CryptoVerification.SignalSession.Inputs → Option CryptoVerification.SignalSession.Outcome → Prop}
+    (interp : CryptoProofLib.Refinement.ExternInterpretation)
+    (kemKeyGen : DY.Libsignal.HwBytes → DY.Libsignal.HwBytes × DY.Libsignal.HwBytes)
+    (ks : Keygen.KeygenSetup) (kb : Keygen.KeygenBoot Rel ks)
+    (S : OpaqueSymbolSemantics) (evs : List Keygen.CliEventKg)
+    (hAll : Keygen.AllSecurityQueriesHoldOnHwTraceKeygen interp kemKeyGen ks kb S evs)
     (g : Ghost) (ss : List Step) (vis : List VisEntry)
-    (hExp : Explains interp r S g ss vis evs) :
-    FSQuery (runTrace r ss) (HwAttackerKnows r vis) :=
+    (hExp : Keygen.ExplainsKeygen interp kemKeyGen ks kb S g ss vis evs) :
+    FSQuery (Keygen.runTraceN ks ss) (Keygen.HwAttackerKnowsKeygen ks vis) :=
   (hAll g ss vis hExp).1
 
 example : List (BitVec 8) → Prop := SignalSessionSecure

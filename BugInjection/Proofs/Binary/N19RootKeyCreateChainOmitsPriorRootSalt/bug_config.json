@@ -1,0 +1,74 @@
+{
+  "bug_id": "natural-19-root-key-create-chain-omits-prior-root-salt",
+  "impl_subdir": "N19RootKeyCreateChainOmitsPriorRootSalt",
+  "spec_ident": "n19Spec",
+  "valid_thm": "n19Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural19RootKeyCreateChainOmitsPriorRootSalt.ImplTraceReal",
+  "calls": {
+    "100": {
+      "run_thm": "n19RunK0",
+      "real_inp_expr": "n19FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n19KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n19FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n19KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n19FastKgInpA",
+        "n19KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n19RunK1",
+      "real_inp_expr": "n19FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n19KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n19FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n19KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n19FastKgInpB",
+        "n19KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n19Run0",
+      "real_inp_expr": "n19FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n19Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n19FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n19Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n19FastInp0",
+        "n19Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n19Run1",
+      "real_inp_expr": "n19FastInp1",
+      "real_out_expr": ".exited 0 n19FastOut1 (filesOf n19Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n19FastInp1",
+      "default_fast_stdout": "n19FastOut1",
+      "default_out_files": "n19Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n19FastInp1",
+        "n19FastOut1",
+        "n19Files1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

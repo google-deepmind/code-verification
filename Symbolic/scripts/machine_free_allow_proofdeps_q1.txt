@@ -3,43 +3,48 @@
 # that file later gained `SpqrModel.spqr` (GK row 219au). The `Arm64.*` section below is GK row 219at (B4b test).
 # Loaded alongside `Symbolic/scripts/machine_free_allow_proofdeps.txt` via repeatable `--allow-file`.
 # If any pinned source file changes blob, `machine_free_check.py` fails closed (exit 1) until re-signed.
-# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchetRepr.lean = e1b0ceb39e3a3afd4b546809ac9a729fabf98835
-# blob-pin: LibsignalBinary/Specifications/LibsignalAesCbc.lean = 16ebb1b56f6ddd264615dda79470e9c72e330764
-# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchet.lean = 2956fed482979e23b0b7531e132b1bce6c5a3382
-# Re-pinned after dead-declaration removal; no pinned constant changed.
-# Re-pinned after trust-banner comment edits in LibsignalTripleRatchetRepr.lean and LibsignalAesCbc.lean; no line moved, no pinned constant changed.
+# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchetRepr.lean = 05c603bfc1ad088c1be61bdb51d045c19f14cdf4
+# blob-pin: LibsignalBinary/Specifications/LibsignalAesCbc.lean = 2208be43fa68c84d420f91389f8e3d8a9de9fa84
+# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchet.lean = 8b7ba8baa79d64264e9de3cda636e2098dbd1853
+# Re-pinned after dead-declaration removal; no pinned constant changed; approved by swarat.
+# Re-pinned again after the trust-banner edit of #808: one comment line changed in each of LibsignalTripleRatchetRepr.lean and LibsignalAesCbc.lean; no line moved, no pinned constant changed.
 # Re-pinned after the computational-TCB rename (`scripts/rename_computational_tcb.tsv`): identifier renames in all three files, no line added or removed, no pinned constant renamed or changed.
 # Re-pinned again after the TCB docstring rewrite: comment-only edits to all three files; code lines shifted (l.NNN references below remapped), no pinned constant changed.
-# Re-pinned after the Lean module-system port: `module` / `public import` / `import all` header lines and `@[expose] public section` added; l.NNN references below shifted accordingly; no pinned constant changed.
-# Re-pinned after the `lake shake` import narrowing: header import lines only (LibsignalTripleRatchetRepr: `-- shake: keep` comment on 1 import; LibsignalTripleRatchet: 2 `public import` lines removed, so l.NNN references below shift by −2); no pinned constant changed (statement hashes identical).
-# Re-pinned after moving proof-side definitions to *ProofDefs and removing unused opens (l.NNN references below remapped by declaration); no pinned constant changed.
-# Pinned engine submodule commit for the `Arm64.*` entries (Arm64/Trusted/ISA/State.lean): engine submodule b62b68b034305cd68f0feefe6f128947a8edf6f3
-# Re-pinned after the trust-banner edit of LibsignalTripleRatchet.lean (`zeroizeSecretHook` left the hook table): comment-only, 5 docstring lines rewritten, no line added or removed, l.NNN references unchanged, no pinned constant changed.
-# Re-pinned after the B2→B3 trust-banner edit of LibsignalAesCbc.lean: comment-only docstring edit, code lines shift +3 (toLEBytes remapped to l.61), no pinned constant changed (.olean.hash unchanged).
-# Re-pinned after retiring dead fixed-image tripleRatchetProg / entryOf / fixed-image specs: l.NNN reference below remapped (682->565), no pinned constant changed.
-# Re-pinned after docstring cleanup of LibsignalAesCbc.lean (replaced `cliHookTablePlaced is empty` with `under the panic-only cliExternsPlacedSig`): comment-only, 1 line rewritten in place, l.NNN references unchanged, no pinned constant changed.
-# Re-pinned for the trust-banner docstring of LibsignalTripleRatchet.lean (`pubFromSecretHook`/`diffieHellmanHook`/`readVec32` outside headline closures; `cliHookTablePlaced` in `CliBinaryPqPlaced.lean`): comment-only, 5 lines in place, l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after the Lean module-system port (#831): `module` / `public import` / `import all` header lines and `@[expose] public section` added; l.NNN references below shifted accordingly; no pinned constant changed.
+# Re-pinned after the `lake shake` import narrowing: header import lines only (LibsignalTripleRatchetRepr: `-- shake: keep` comment on 1 import; LibsignalTripleRatchet: 2 `public import` lines removed, so l.NNN references below shift by −2); no pinned constant changed (GK ledger rows 84/85: statement hashes identical).
+# Re-pinned after merging #846 onto the import-narrowed main; proof-side definitions moved to *ProofDefs and unused open removed (l.NNN references below remapped by declaration); no pinned constant changed.
+# Pinned engine submodule commit for the `Arm64.*` entries (Arm64/Trusted/Linux/State.lean): engine submodule a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb
+# Re-pinned after the C2 trust-banner edit of LibsignalTripleRatchet.lean (second stock `ld.lld` cutover: `zeroizeSecretHook` left the hook table): comment-only, 5 docstring lines rewritten, no line added or removed, l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after the Stage B (#1431) B2→B3 trust-banner edit of LibsignalAesCbc.lean: comment-only docstring edit, code lines shift +3 (toLEBytes remapped to l.61), no pinned constant changed (.olean.hash unchanged).
+# Re-pinned after retiring dead fixed-image tripleRatchetProg / entryOf / fixed-image specs in Phase 3 (D1.A): l.NNN reference below remapped (682->565), no pinned constant changed.
+# Re-pinned after Pure Severing + Stage-1 B2 banner edit + engine bump to 43713fab3fe4b300701cb121822006526e01658f: l.NNN references below remapped; no pinned [MODEL] constant changed.
+# Re-pinned after engine bump to 72194df20509ad9781f0d72f6365d34d14d546c2 (D1.A sigMask/sigPending below l.489 of State.lean): l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after engine bump to 76de27acf49ad58c3c15646417cd2eac50842fed (ProofLib-only SafeRunOr adequacy; Arm64/Trusted unchanged): l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after engine bump to e3d0c4b32d16a02c3ad7a3c52e9194193f26eba4 (State.dit below l.489 of State.lean + Process/Types.lean docstrings + #1864/#1869 v0.61.0 parity): l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after engine bump to 4d7460eaa322add69677a2b521e7772dbf579bf5 (engine main v0.70.0, identical tree to 33a76e1488e3; V2 tracks #1879/#1881/#1882 + engine unblocks #1871-#1884; Arm64/Trusted unchanged): l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after engine bump to 9ad1c32ecc0f82a4907cb65dd32556dcdf694046 (engine main v0.74.0, Cross-OS Tracks A/B/C #1971/#1972/#1973/#1976/#1977/#1979): Linux FS/path definitions moved verbatim from Arm64/Trusted/ISA/State.lean to Arm64/Trusted/Linux/State.lean (l.NNN remapped below), no pinned constant changed.
+# Re-pinned after engine bump to ba465efdc7180f62c72ea4868d6820f94ce1e7bc (engine main v0.75.0, VDec lifting/NEON/LICM/frame/stack-probe/lean-sig #1978-#1989; Arm64/Trusted unchanged): l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after engine bump to a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb (arm64-semantics v0.76.4; Arm64/Trusted/Linux/State.lean unchanged): l.NNN references unchanged, no pinned constant changed.
 # require-tag: [MODEL]
 
 # --- Realized lemmas of signed parents (Q1 addendum, GK row 138) ---
 # Lean creates `.eq_<k>` / `.eq_def` / `.eq_unfold` lemmas lazily, in the first module that unfolds the
 # parent, and the checker attributes them to the parent's module. Each entry states only the parent's
 # defining equation, and the parent has its own signed entry in `machine_free_allow_proofdeps.txt`.
-CryptoVerification.LibsignalAesCbc.toLEBytes.eq_1 : [MODEL] Q1 realized equation lemma of toLEBytes (row 109, l.61): toLEBytes n x = List.ofFn fun j => x.extractLsb' (8 * j) 8; pure; realized in LibsignalSpqrV1.Init
-CryptoVerification.LibsignalTripleRatchet.SeedsLen32.eq_1 : [MODEL] Q1 realized equation lemma of SeedsLen32 (row 100, l.565): SeedsLen32 st = forall c in st.receiverChains, forall k in c.messageKeys, k.seed.length = 32; pure; realized in Proofs.TripleRatchet.Seeds.Model
-CryptoVerification.LibsignalTripleRatchetRepr.addrBytes.eq_1 : [MODEL] Q1 realized equation lemma of addrBytes (row 109, l.431): addrBytes sid device = kindByte sid.1 :: (sid.2.toList ++ [device]); pure; realized in Proofs.E2E.Epochs
-CryptoVerification.LibsignalTripleRatchetRepr.decodeHex.eq_def : [MODEL] Q1 realized equation lemma of decodeHex (row 109, l.346): decodeHex x = match hi :: lo :: rest via hexNibble and decodeHex | _ => some []; pure; realized in Proofs.TripleRatchet.InImage.UuidTryParse.DecodeHex32
-CryptoVerification.LibsignalTripleRatchetRepr.kindByte.eq_1 : [MODEL] Q1 realized equation lemma of kindByte (row 109, l.427): kindByte pni = if pni = true then 1#8 else 0#8; pure; realized in Proofs.E2E.Pqxdh.WireEntries.RecvWireSameAccount
-CryptoVerification.LibsignalTripleRatchetRepr.utf8.eq_1 : [MODEL] Q1 realized equation lemma of utf8 (row 109, l.110): utf8 s = List.map (fun b => BitVec.ofNat 8 b.toNat) s.toUTF8.toList; pure; realized in Proofs.SignalSession.Cli.Run.Slots.FilesOk
+CryptoVerification.LibsignalAesCbc.toLEBytes.eq_1 : [MODEL] Q1 realized equation lemma of toLEBytes (row 109, l.46): toLEBytes n x = List.ofFn fun j => x.extractLsb' (8 * j) 8; pure; realized in LibsignalSpqrV1.Init
+CryptoVerification.LibsignalTripleRatchetRepr.addrBytes.eq_1 : [MODEL] Q1 realized equation lemma of addrBytes (row 109, l.272): addrBytes sid device = kindByte sid.1 :: (sid.2.toList ++ [device]); pure; realized in Proofs.E2E.Epochs
+CryptoVerification.LibsignalTripleRatchetRepr.decodeHex.eq_def : [MODEL] Q1 realized equation lemma of decodeHex (row 109, l.201): decodeHex x = match hi :: lo :: rest via hexNibble and decodeHex | _ => some []; pure; realized in Proofs.TripleRatchet.InImage.UuidTryParse.DecodeHex32
+CryptoVerification.LibsignalTripleRatchetRepr.kindByte.eq_1 : [MODEL] Q1 realized equation lemma of kindByte (row 109, l.268): kindByte pni = if pni = true then 1#8 else 0#8; pure; realized in Proofs.E2E.Pqxdh.WireEntries.RecvWireSameAccount
+CryptoVerification.LibsignalTripleRatchetRepr.utf8.eq_1 : [MODEL] Q1 realized equation lemma of utf8 (row 109, l.140): utf8 s = List.map (fun b => BitVec.ofNat 8 b.toNat) s.toUTF8.toList; pure; realized in Proofs.SignalSession.Cli.Run.Slots.FilesOk
 
 # --- Realized equation lemmas of signed `Arm64.*` file-model functions (B4b test, GK row 219at) ---
 # Same rule as above: each `.eq_<k>` is compiler-generated (`Lean.Meta.isEqnThm?` = its parent; no source
 # declaration in the engine), states only the parent's defining equation (proof `Eq.refl`), and the parent
 # is signed `[SIGN]` in `Symbolic/scripts/machine_free_allow.txt` (loaded in every proof-dependency run).
-# Parents are defined in arm64-semantics Arm64/Trusted/ISA/State.lean at the engine pin above.
-Arm64.FsState.files.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.files (State.lean:410; [SIGN] machine_free_allow.txt l.56): fs.files path = fs.getEntry (normalizePath path); pure file-system lookup; type/value use only FsState, FsEntry, files, getEntry, normalizePath (all [SIGN]) and Init
-Arm64.normalizePath.eq_1 : [MODEL] B4b realized equation lemma of Arm64.normalizePath (State.lean:356; [SIGN] machine_free_allow.txt l.45): normalizePath path = (splitSlash path).filter (fun seg => !seg.isEmpty && seg != "."); pure; type/value use only FsPath, normalizePath, splitSlash (all [SIGN]) and Init
-Arm64.splitSlash.go.eq_2 : [MODEL] B4b realized equation lemma of Arm64.splitSlash.go (State.lean:341; [SIGN] machine_free_allow.txt l.47): go cur ('/' :: cs) = String.ofList cur.reverse :: go [] cs; pure; type/value use only splitSlash.go ([SIGN]) and Init
-Arm64.FsState.setEntry.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.setEntry (State.lean:406; [SIGN] machine_free_allow.txt l.55): fs.setEntry p e = { entries := fun q => if (q == p) = true then e else fs.entries q, stdin := fs.stdin, fds := fs.fds }; pure functional update; type/value use only FsState, FsState.mk, entries, stdin, fds, FsPath, FsEntry, setEntry (all [SIGN]) and Init
-Arm64.FsState.getEntry.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.getEntry (State.lean:402; [SIGN] machine_free_allow.txt l.54): fs.getEntry p = if List.isEmpty p = true then some FsEntry.dir else fs.entries p; pure lookup (CWD always dir); type/value use only FsState, FsPath, FsEntry, FsEntry.dir, entries, getEntry (all [SIGN]) and Init
-Arm64.FsState.setFile.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.setFile (State.lean:414; [SIGN] machine_free_allow.txt l.57): fs.setFile path e = fs.setEntry (normalizePath path) e; pure; type/value use only FsState, FsEntry, setFile, setEntry, normalizePath (all [SIGN]) and Init
+# Parents are defined in arm64-semantics Arm64/Trusted/Linux/State.lean at the engine pin above.
+Arm64.FsState.files.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.files (Linux/State.lean:318; [SIGN] machine_free_allow.txt l.55): fs.files path = fs.getEntry (normalizePath path); pure file-system lookup; type/value use only FsState, FsEntry, files, getEntry, normalizePath (all [SIGN]) and Init
+Arm64.normalizePath.eq_1 : [MODEL] B4b realized equation lemma of Arm64.normalizePath (Linux/State.lean:264; [SIGN] machine_free_allow.txt l.44): normalizePath path = (splitSlash path).filter (fun seg => !seg.isEmpty && seg != "."); pure; type/value use only FsPath, normalizePath, splitSlash (all [SIGN]) and Init
+Arm64.splitSlash.go.eq_2 : [MODEL] B4b realized equation lemma of Arm64.splitSlash.go (Linux/State.lean:247; [SIGN] machine_free_allow.txt l.46): go cur ('/' :: cs) = String.ofList cur.reverse :: go [] cs; pure; type/value use only splitSlash.go ([SIGN]) and Init
+Arm64.FsState.setEntry.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.setEntry (Linux/State.lean:314; [SIGN] machine_free_allow.txt l.54): fs.setEntry p e = { entries := fun q => if (q == p) = true then e else fs.entries q, stdin := fs.stdin, fds := fs.fds }; pure functional update; type/value use only FsState, FsState.mk, entries, stdin, fds, FsPath, FsEntry, setEntry (all [SIGN]) and Init
+Arm64.FsState.getEntry.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.getEntry (Linux/State.lean:310; [SIGN] machine_free_allow.txt l.53): fs.getEntry p = if List.isEmpty p = true then some FsEntry.dir else fs.entries p; pure lookup (CWD always dir); type/value use only FsState, FsPath, FsEntry, FsEntry.dir, entries, getEntry (all [SIGN]) and Init
+Arm64.FsState.setFile.eq_1 : [MODEL] B4b realized equation lemma of Arm64.FsState.setFile (Linux/State.lean:322; [SIGN] machine_free_allow.txt l.56): fs.setFile path e = fs.setEntry (normalizePath path) e; pure; type/value use only FsState, FsEntry, setFile, setEntry, normalizePath (all [SIGN]) and Init

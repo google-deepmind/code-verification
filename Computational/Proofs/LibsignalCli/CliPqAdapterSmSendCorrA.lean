@@ -19,7 +19,6 @@ import Computational.Proofs.SpecLemmas.Session.StatementComposed
 import Computational.Proofs.SpqrV1Sync.SendTotalExtras
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.SignalSession.Closure.Version
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.LibsignalCli.Entry.CliPqSessionCap
 
@@ -153,9 +152,16 @@ theorem cliAdapterKeyIndInv_with_insts {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {P : SignalPqxdh.Primitives} {W : PEParams}
     {st : SignalPqxdh.KeyIndState S} {ds : ModelDriverState S ℓ}
     (hInv : CliAdapterKeyIndInv S P W st ds)
-    (bhInsts' : List (ModelDriverInstance S ℓ)) (instMeta' : List (ModelDriverInstanceMeta S)) :
+    (bhInsts' : List (ModelDriverInstance S ℓ)) (instMeta' : List (ModelDriverInstanceMeta S))
+    (hMeta : ∀ im ∈ ds.instMeta, ∃ im₁ ∈ instMeta',
+      im₁.respPrin = im.respPrin ∧ im₁.respSpkIdx = im.respSpkIdx ∧ im₁.instOpkId? = im.instOpkId?) :
     CliAdapterKeyIndInv S P W st { ds with bhInsts := bhInsts', instMeta := instMeta' } :=
-  { hInv with }
+  { hInv with
+    opk_consumed_tracked := fun idx oe hmem hcons => by
+      rcases hInv.opk_consumed_tracked idx oe hmem hcons with hL | ⟨im, him, u, j, opkId, h1, h2, h3, hidx⟩
+      · exact Or.inl hL
+      · obtain ⟨im₁, him₁, r1, r2, r3⟩ := hMeta im him
+        exact Or.inr ⟨im₁, him₁, u, j, opkId, r1.trans h1, r2.trans h2, r3.trans h3, hidx⟩ }
 
 theorem cliAdapterInstRel_with_insts {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {X : UnreachedPqxdhPrimitives} {W : PEParams} {q_rem : ℕ}
@@ -180,14 +186,32 @@ theorem cliAdapterDrvRel_update_inst_ad {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (had2_eq : σ_ad'.2.1 i = ack')
     (had1_ne : ∀ k, k ≠ i → σ_ad'.1 k = σ_ad.1 k)
     (had2_ne : ∀ k, k ≠ i → σ_ad'.2.1 k = σ_ad.2.1 k)
-    (hInst' : CliAdapterInstRel X W (qs_rem i - 1) st_cli ds_cli bi' d' im' im_e2e' inst' ack') :
+    (hInst' : CliAdapterInstRel X W (qs_rem i - 1) st_cli ds_cli bi' d' im' im_e2e' inst' ack')
+    (hImSame : im'.respPrin = (ds_cli.instMeta[i]'(hRel.meta_cli_len_eq.symm ▸ hi_cli)).respPrin ∧
+      im'.respSpkIdx = (ds_cli.instMeta[i]'(hRel.meta_cli_len_eq.symm ▸ hi_cli)).respSpkIdx ∧
+      im'.instOpkId? = (ds_cli.instMeta[i]'(hRel.meta_cli_len_eq.symm ▸ hi_cli)).instOpkId? :=
+      by exact ⟨rfl, rfl, rfl⟩) :
     CliAdapterDrvRel S ℓ X W b qStart (Function.update qs_rem i (qs_rem i - 1))
       st_cli
       { ds_cli with bhInsts := ds_cli.bhInsts.set i bi', instMeta := ds_cli.instMeta.set i im' }
       σ_ad'
       { σ_e2e with insts := σ_e2e.insts.set i d', instMeta := σ_e2e.instMeta.set i im_e2e' } := by
-  refine ⟨hRel.b_eq, hRel.st_rel, cliAdapterKeyIndInv_with_insts hRel.ki_inv _ _,
+  have hMetaSet : ∀ im ∈ ds_cli.instMeta, ∃ im₁ ∈ ds_cli.instMeta.set i im',
+      im₁.respPrin = im.respPrin ∧ im₁.respSpkIdx = im.respSpkIdx ∧ im₁.instOpkId? = im.instOpkId? := by
+    intro im him
+    rcases List.mem_iff_getElem.mp him with ⟨k, hk, rfl⟩
+    by_cases hki : k = i
+    · subst hki
+      exact ⟨im', List.mem_iff_getElem.mpr ⟨k, by simpa using hk, by simp⟩, hImSame⟩
+    · exact ⟨ds_cli.instMeta[k], List.mem_iff_getElem.mpr
+        ⟨k, by simpa using hk, by simp [List.getElem_set_ne (Ne.symm hki)]⟩, rfl, rfl, rfl⟩
+  refine ⟨hRel.b_eq, hRel.st_rel, cliAdapterKeyIndInv_with_insts hRel.ki_inv _ _ hMetaSet,
     hRel.base_e2e_eq, had_base.trans hRel.base_ad_eq, hRel.corrPrins_eq, hRel.revealedSpks_eq,
+    hRel.consumedOpks_eq,
+    hRel.opk_consumed_agree.imp (fun _ _ h hne => by
+      obtain ⟨im, him, u, j, opkId, h1, h2, h3, hidx⟩ := h hne
+      obtain ⟨im₁, him₁, r1, r2, r3⟩ := hMetaSet im him
+      exact ⟨im₁, him₁, u, j, opkId, r1.trans h1, r2.trans h2, r3.trans h3, hidx⟩),
     by simp only [List.length_set]; exact hRel.insts_len_le,
     by simp only [List.length_set]; exact hRel.insts_len_eq,
     by simp only [List.length_set]; exact hRel.meta_cli_len_eq,

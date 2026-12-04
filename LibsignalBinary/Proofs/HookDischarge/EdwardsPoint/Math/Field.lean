@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import VerifiedLibraries.Common.Spec.Curve25519
+public import LibsignalBinary.Specifications.Curve25519
 
 /-!
 # $\mathbb{F}_p$ ($p = 2^{255} - 19$) Field Arithmetic and Primality

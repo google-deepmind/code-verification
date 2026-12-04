@@ -454,6 +454,8 @@ inductive Instr : Type where
   | barrier (crm : BitVec 4) (op2 : BitVec 3)
   /-- System register move (`MRS Xt, <sysreg>` when `isRead = true`, `MSR <sysreg>, Xt` when `isRead = false`). -/
   | sysReg (isRead : Bool) (sysreg : BitVec 15) (rt : Reg)
+  /-- Move immediate to `PSTATE.DIT` (`MSR DIT, #<imm4>`, `FEAT_DIT`). -/
+  | msrDitImm (imm4 : BitVec 4)
   /-- Data cache zero by VA (`DC ZVA, Xt`). -/
   | dcZva (rt : Reg)
   /-- Exception generation: `SVC #imm16` (`isHalt = false`) or `BRK #imm16` (`isHalt = true`). -/
@@ -552,6 +554,8 @@ inductive Instr : Type where
   | simdLdStMulti (isLoad q : Bool) (size : BitVec 2) (selem : Nat) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
   /-- AdvSIMD `LD1R` single structure replicate to all lanes (offset or post-indexed). -/
   | simdLd1r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
+  /-- AdvSIMD `LD4R` single 4-element structure replicate to all lanes of four consecutive registers (offset or post-indexed). -/
+  | simdLd4r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
 
   -- Scalar Floating-Point
   /-- Floating-point conversion/move between GPR and SIMD/FP register (`FMOV`, `SCVTF`, `UCVTF`, `FCVT*`). -/
@@ -594,6 +598,8 @@ inductive Instr : Type where
   | simdAddpScalar (rn rd : VReg)
   /-- AdvSIMD scalar duplicate element (`DUP <V><d>, <Vn>.<T>[<index>]` / `MOV <V><d>, <Vn>.<T>[<index>]`). -/
   | simdDupScalar (imm5 : BitVec 5) (rn rd : VReg)
+  /-- AdvSIMD scalar shift left by immediate (`SHL Dd, Dn, #shift`). -/
+  | simdShlScalar (shift : BitVec 6) (rn rd : VReg)
   /-- AdvSIMD polynomial multiply long (`PMULL`, `PMULL2`). -/
   | simdPmull (q is64 : Bool) (rm rn rd : VReg)
   /-- AdvSIMD three-register different (`SADDL`/`UADDL`, `SADDW`/`UADDW`, `SSUBL`/`USUBL`, `SSUBW`/`USUBW`, `ADDHN`/`RADDHN`, `SABAL`/`UABAL`, `SUBHN`/`RSUBHN`, `SABDL`/`UABDL`, `SMLAL`/`UMLAL`, `SMLSL`/`UMLSL`, `SMULL`/`UMULL`, and `*2` variants). -/
@@ -612,6 +618,16 @@ inductive Instr : Type where
   | cryptoSha3FourReg (isBcax : Bool) (rm ra rn rd : VReg)
   /-- `FEAT_SHA3` Exclusive-OR and Rotate (`XAR`). -/
   | cryptoXar (rm : VReg) (imm6 : BitVec 6) (rn rd : VReg)
+  /-- AdvSIMD scalar floating-point absolute difference (`FABD <Sd>, <Sn>, <Sm>` / `<Dd>, <Dn>, <Dm>`). -/
+  | simdFabdScalar (is64 : Bool) (rm rn rd : VReg)
+  /-- AdvSIMD scalar integer-to-floating-point conversion (`SCVTF` / `UCVTF <Sd>, <Sn>` and `<Dd>, <Dn>`). -/
+  | simdIntToFpScalar (unsigned is64 : Bool) (rn rd : VReg)
+  /-- AdvSIMD scalar floating-point-to-integer conversion toward zero (`FCVTZS` / `FCVTZU <Sd>, <Sn>` and `<Dd>, <Dn>`). -/
+  | simdFpToIntScalar (unsigned is64 : Bool) (rn rd : VReg)
+  /-- AdvSIMD 2-lane single-precision multiply by indexed element (`FMUL <Vd>.2S, <Vn>.2S, <Vm>.S[<idx>]`). -/
+  | simdFmulElem2s (idx : BitVec 2) (rm rn rd : VReg)
+  /-- AdvSIMD scalar floating-point pairwise add (`FADDP <Sd>, <Vn>.2S` / `<Dd>, <Vn>.2D`). -/
+  | simdFaddpScalar (is64 : Bool) (rn rd : VReg)
   deriving DecidableEq, Repr, Inhabited
 
 /-- True when `(opcode, sBit, size)` encodes a valid AdvSIMD `LD1`/`ST1` single-structure

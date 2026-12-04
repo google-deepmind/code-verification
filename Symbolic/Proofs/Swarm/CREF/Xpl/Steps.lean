@@ -22,17 +22,18 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Move Visibility and Session-Effect Lemmas
@@ -155,14 +156,14 @@ theorem xfix_failure {α : Type} : XFix (failure : Traceful α) :=
   fun _ => by simp only [DY.Traceful.run_failure]
 theorem xfix_getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
     XFix (getEntry i : Traceful E) :=
-  fun _ => by simp only [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
+  fun _ => by simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
 theorem xfix_guard (p : Prop) [Decidable p] : XFix (_root_.guard p : Traceful Unit) := by
-  intro tr; unfold _root_.guard; split <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  intro tr; unfold _root_.guard; split <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 theorem xfix_getLocalState {StateT : Type}
     [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT StateT)] (me : Participant) (i : Nat) :
     XFix (PersistentLocalState.getLocalState me i : Traceful StateT) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact xfix_bind (xfix_bind (xfix_getEntry _) fun _ => xfix_pure _) fun _ =>
     xfix_bind (xfix_guard _) fun _ => xfix_pure _
 
@@ -183,8 +184,8 @@ theorem xrandAt_genRand (n : Nat) (tr : ExecTrace) :
     XRandAt tr ((DY.Random.genRand n : Traceful DY.Bytes).run tr).2.val := by
   have h : ((DY.Random.genRand n : Traceful DY.Bytes).run tr).2.val =
       tr.append (⟨n⟩ : DY.Random.ExecEntryT) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   rw [h]
   exact ⟨⟨n⟩, Trace.at?_append tr (⟨n⟩ : DY.Random.ExecEntryT)⟩
 
@@ -214,12 +215,12 @@ theorem xstuck_bind {α β : Type} {x : Traceful α} {f : α → Traceful β} {t
 theorem xstuck_receiveMessage {tr : ExecTrace} {i : Nat}
     (h : tr.getMessageSentAt i = none) : XStuck (Network.receiveMessage i : Traceful DY.Bytes) tr := by
   have h' : (tr.at? i : Option Network.ExecEntryT) = none := by
-    simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at h; split at h
+    simp only [DY.Trace.getMessageSentAt_eq_1] at h; split at h
     · assumption
     · cases h
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact xstuck_bind ⟨by
-    simp only [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
     exact h', xfix_getEntry i tr⟩
 
 theorem xstuck_receiveSignalMsg {tr : ExecTrace} {i : Nat}
@@ -230,7 +231,7 @@ theorem xstuck_receiveSignalMsg {tr : ExecTrace} {i : Nat}
 theorem xpl_messageDecrypt_stuck {me : Participant} {stateIdx msgIdx pqIdx : Nat}
     {spqrMsgIdx : UInt32} {tr : ExecTrace} (h : tr.getMessageSentAt msgIdx = none) :
     ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val = tr := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   exact xbind_fix (· = tr) (xfix_getLocalState _ _ tr) rfl fun _ =>
     (xstuck_bind (xstuck_receiveSignalMsg h)).2
 
@@ -275,7 +276,7 @@ theorem xpl_exposures_ne_nil {tr t : ExecTrace} (h : XLeakAt tr t) : exposures t
     intro i h1 h2; simp only [newIndices, List.mem_range']; exact ⟨i - tr.length, by omega, by omega⟩
   rcases h with ⟨e, he, hl⟩ | ⟨e, he, hl⟩
   · have hev : t.getEventAt PQXDH.PQXDHEvent tr.length = some e.ev := by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [he]
+      simp only [DY.Trace.getEventAt_eq_1]; rw [he]
     obtain ⟨v, hv⟩ : ∃ v, pqExposureAt t tr.length = some v := by
       unfold pqExposureAt; rw [hev]
       revert hl; cases e.ev <;> simp [xplPqLeakEv]
@@ -286,7 +287,7 @@ theorem xpl_exposures_ne_nil {tr t : ExecTrace} (h : XLeakAt tr t) : exposures t
         (List.mem_filterMap.2 ⟨_, hmem (Nat.le_refl _) (xlt_of_at?_some he), hv⟩)
     rw [hnil] at this; cases this
   · have hev : t.getEventAt TripleRatchet.TREvent tr.length = some e.ev := by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [he]
+      simp only [DY.Trace.getEventAt_eq_1]; rw [he]
     obtain ⟨v, hv⟩ : ∃ v, trExposureAt t tr.length = some v := by
       unfold trExposureAt; rw [hev]
       revert hl; cases e.ev <;> simp [xplTrLeakEv]
@@ -301,8 +302,8 @@ theorem xleakAt_logEvent_pq (ev : PQXDH.PQXDHEvent) (hl : xplPqLeakEv ev = true)
     (tr : ExecTrace) : XLeakAt tr ((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val := by
   have h : ((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val =
       tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   rw [h]
   exact Or.inl ⟨⟨ev⟩, Trace.at?_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent), hl⟩
 
@@ -310,8 +311,8 @@ theorem xleakAt_logEvent_tr (ev : TripleRatchet.TREvent) (hl : xplTrLeakEv ev = 
     (tr : ExecTrace) : XLeakAt tr ((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val := by
   have h : ((ProtocolEvent.logEvent ev : Traceful Unit).run tr).2.val =
       tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT TripleRatchet.TREvent) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   rw [h]
   exact Or.inr ⟨⟨ev⟩, Trace.at?_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT TripleRatchet.TREvent), hl⟩
 
@@ -370,7 +371,7 @@ theorem xpl_leak_shape {m : Move} (hk : LeakKind m) (tr : ExecTrace) :
 theorem xtrace_append_at_length {Entry E1 : Type} [DY.TraceEntryHas E1 Entry]
     (tr : DY.Trace Entry) (e : E1) (h : tr.length < (tr.append e).length) :
     (tr.append e).at tr.length h = DY.TraceEntryHas.inj e := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+  simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
 /-! ## Self-run lemmas -/
 
@@ -536,12 +537,12 @@ theorem xpl_noEff_attackerSend (t : DY.Bytes) (tr : ExecTrace) :
   have hn : (Move.attackerSend t).next tr = tr.append (⟨t⟩ : Network.ExecEntryT) := by
     unfold Move.next Move.act
     rw [xrun_bind_unit]
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
   intro i hi
   rw [hn] at hi ⊢
   have hlen : (tr.append (⟨t⟩ : Network.ExecEntryT)).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : tr.length < (tr.append (⟨t⟩ : Network.ExecEntryT)).length := by omega
   have hi' : i = tr.length := by
     simp only [newIndices, List.mem_range'] at hi
@@ -603,13 +604,13 @@ theorem noSessionEffect_of_vis_nil' {m : Move} {tr : ExecTrace} (hs : m.isSetup 
   case attackerSend t => exact xpl_noEff_attackerSend t tr
   case brkDH =>
     unfold NoSessionEffect Move.next Move.act PQXDH.breakDH; dsimp only
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.break_append_noSessionAt tr .BrokenDH rfl
   case brkKEM =>
     unfold NoSessionEffect Move.next Move.act PQXDH.breakKEM; dsimp only
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.break_append_noSessionAt tr .BrokenKEM rfl
   all_goals exact xpl_noEff_leak trivial hex
 

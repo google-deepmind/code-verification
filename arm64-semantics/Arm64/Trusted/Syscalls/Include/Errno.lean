@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.ISA.State
+public import Arm64.Trusted.Linux.State
 
 /-!
 # Linux UAPI Error Numbers

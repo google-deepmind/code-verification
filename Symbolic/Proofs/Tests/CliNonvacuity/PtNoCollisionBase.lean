@@ -19,20 +19,20 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 public import Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionAuxBase
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import Symbolic.Proofs.Swarm.UA.HwKnows
 public import Symbolic.Proofs.Swarm.UA.XlateSteps -- proof-setup: allow-public-import
 import Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionAux
 import Symbolic.Proofs.Tests.CliNonvacuity.Witness -- shake: keep
-import Symbolic.DYBridge.DY.Misc.Fixpoint
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-public import Symbolic.DYBridge.DY.Trace.Manipulation
-public import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Misc.Fixpoint
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+public import DyLeanLemmas.DY.Trace.Manipulation
+public import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 
 /-!
@@ -151,7 +151,7 @@ private theorem at?_append_gt {E F : Type} [ExecTraceTypes.Has E] [ExecTraceType
     ((tr.append e).at? j : Option F) = none := by
   unfold DY.Trace.at?
   have hlen : ¬ j < (tr.append e).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   exact dite_eq_right_iff.mpr fun h => absurd h hlen
 
 private theorem randAt_append_nonRnd {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
@@ -175,7 +175,7 @@ theorem randAt_setupTrace_mem_setupRandomsAt {r : ProtocolSetup} (_hNe : r.alice
     · exact h
     · simp [h] at hrnd
   refine List.mem_filterMap.mpr ⟨ts, ?_, by simp [hrnd]⟩
-  simp [Symbolic.DYBridge.DY.Trace.length_eq_1, hlt]
+  simp [DY.Trace.length_eq_1, hlt]
 
 /-! ## Plaintext Entries and `prefixTerms_termRandAt` -/
 
@@ -322,7 +322,7 @@ theorem prefixTerms_termRandAt
         have hk : v.kind = .send := beq_iff_eq.mp hv_kind
         have hhw : HwAttackerKnows r vis t := by
           unfold HwAttackerKnows
-          rw [Symbolic.DYBridge.DY.Fixpoint.mkLeastFixpoint_eq_1]
+          rw [DY.Fixpoint.mkLeastFixpoint_eq_1]
           exact fun _ hstep => hstep t (Or.inr (Or.inr ⟨v, hv_vis, ht_v, by rw [hk]; trivial⟩))
         exact traceEntriesRand_knows htr
           (hwAttackerKnows_implies_attackerKnows_of_explains' hex hhw)
@@ -354,7 +354,7 @@ private theorem newIndices_append_ge {E : Type} [ExecTraceTypes.Has E]
     newIndices tr₀ (tr.append e) = newIndices tr₀ tr ++ [tr.length] := by
   unfold newIndices
   have hlen : (tr.append e).length - tr₀.length = (tr.length - tr₀.length) + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   rw [hlen, List.range'_concat]
   simp only [Nat.one_mul, Nat.add_sub_of_le hle]
 
@@ -439,17 +439,17 @@ private theorem Preserves.monadLiftOpt {P : ExecTrace → Prop} {α : Type} (x :
     exact ⟨fun _ h => by dsimp only [MonadLift.monadLift]; erw [DY.Traceful.run_mk]; exact h⟩
 private theorem Preserves.getEntry {P : ExecTrace → Prop} {E : Type} [ExecTraceTypes.Has E]
     (j : Nat) : Preserves P (DY.getEntry j : Traceful E) :=
-  ⟨fun _ h => by rw [Symbolic.DYBridge.DY.getEntry_eq_1]; erw [DY.Traceful.run_mk]; exact h⟩
+  ⟨fun _ h => by rw [DY.getEntry_eq_1]; erw [DY.Traceful.run_mk]; exact h⟩
 theorem Preserves.receiveMessage {P : ExecTrace → Prop} (j : Nat) :
     Preserves P (Network.receiveMessage j) := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  rw [DY.Network.receiveMessage_eq_1]
   exact Preserves.bind (Preserves.getEntry j) fun _ => Preserves.pure
 private theorem Preserves.getLocalState {P : ExecTrace → Prop} {St : Type}
     [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT St)]
     (me : Participant) (j : Nat) :
     Preserves P (PersistentLocalState.getLocalState me j : Traceful St) := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  rw [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1]
   exact Preserves.bind (Preserves.bind (Preserves.getEntry j) fun _ => Preserves.pure) fun _ =>
     Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure
 theorem Preserves.getKey {P : ExecTrace → Prop} (p : Participant) (j : Nat)
@@ -479,13 +479,13 @@ theorem noRandAt_compromise {ts sz : Nat} (p : Participant) (stateIdx : Nat)
           DY.Network.sendMessage sk) := by
   apply Preserves.bind (Preserves.getKey p stateIdx kind); intro sk
   apply Preserves.bind ⟨fun _ h => by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
     exact noRandAt_append_nonRnd (⟨mkEv sk⟩ : PQEvEntry) rfl h⟩; intro _
   exact ⟨fun _ h => by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (⟨sk⟩ : Network.ExecEntryT) rfl h⟩
 
@@ -496,13 +496,13 @@ theorem noRandAt_compromiseOPK {ts sz : Nat} (b : Participant) (stateIdx : Nat) 
   apply Preserves.bind (Preserves.getKey b stateIdx .oneTimePrekey); intro sk
   apply Preserves.bind (Preserves.requireTracePredicate _); intro _
   apply Preserves.bind ⟨fun _ h => by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
     exact noRandAt_append_nonRnd (⟨PQXDHEvent.CompromisedOPK b (DY.DiffieHellman.CanDH.dhPk sk)⟩ : PQEvEntry) rfl h⟩; intro _
   exact ⟨fun _ h => by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (⟨sk⟩ : Network.ExecEntryT) rfl h⟩
 
@@ -512,14 +512,14 @@ theorem noRandAt_exposeKey {ts sz : Nat} (me : Participant) (stateIdx : Nat)
       (DY.Libsignal.TripleRatchet.exposeKey me stateIdx k) := by
   have hlog : ∀ ev : TREvent, Preserves (fun tr => ¬ RandAt tr ts sz) (DY.ProtocolEvent.logEvent ev) :=
     fun ev => ⟨fun _ h => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-        Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+        DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
       exact noRandAt_append_nonRnd (⟨ev⟩ : TREntry) rfl h⟩
   have hsend : ∀ m : DY.Bytes, Preserves (fun tr => ¬ RandAt tr ts sz) (DY.Network.sendMessage m) :=
     fun m => ⟨fun _ h => by
-      simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1,
+        DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
       exact noRandAt_append_nonRnd (⟨m⟩ : Network.ExecEntryT) rfl h⟩
   unfold DY.Libsignal.TripleRatchet.exposeKey
@@ -540,13 +540,13 @@ theorem noRandAt_exposeSpqr {ts sz : Nat} (me : Participant) (stateIdx : Nat) :
   unfold DY.Libsignal.TripleRatchet.exposeSpqr
   apply Preserves.bind (Preserves.getLocalState me stateIdx); intro _
   apply Preserves.bind ⟨fun _ h => by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+      DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
     exact noRandAt_append_nonRnd (_ : TREntry) rfl h⟩; intro _
   exact ⟨fun _ h => by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
 
@@ -558,13 +558,13 @@ theorem noRandAt_exposeSkipped {ts sz : Nat} (skippedKeyEventIdx : Nat) :
   split
   · apply Preserves.bind (Preserves.guardTrace _); intro _
     apply Preserves.bind ⟨fun _ h => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-        Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+        DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
       exact noRandAt_append_nonRnd (_ : TREntry) rfl h⟩; intro _
     exact ⟨fun _ h => by
-      simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1,
+        DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
       exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
   · exact Preserves.failure
@@ -576,8 +576,8 @@ theorem noRandAt_invertDH {ts sz : Nat} (msgIdx : Nat) :
   apply Preserves.bind (Preserves.receiveMessage msgIdx); intro _
   split
   · exact ⟨fun _ h => by
-      simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1,
+        DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
       exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
   · exact Preserves.failure
@@ -589,8 +589,8 @@ theorem noRandAt_invertKEM {ts sz : Nat} (msgIdx : Nat) :
   apply Preserves.bind (Preserves.receiveMessage msgIdx); intro _
   apply Preserves.bind (Preserves.monadLiftOpt _); intro _
   exact ⟨fun _ h => by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
 
@@ -606,8 +606,8 @@ theorem randAt_invisible :
       dsimp only [Step.next, Step.toInput]
       erw [stepIn_next DY.Network.reachability msg tr]
       dsimp only [DY.Network.reachability]
-      simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1,
+        DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
     rw [hnext] at hrnd'
     exact randAt_append_nonRnd tr (⟨msg⟩ : Network.ExecEntryT) rfl hrnd'

@@ -14,7 +14,6 @@ public import Computational.Specifications.Assumptions.KeyInd1KeyReal
 import Computational.Proofs.E2E.BhKindCouplingV1
 import Computational.Proofs.GameHop.Rnd
 import Computational.Proofs.ReductionDsl.SM.GameCosted
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.E2E.ComposedKeyIndHop
 
@@ -260,12 +259,11 @@ theorem cliAdapterStepCoupled_of_proj {S : SignalPqxdh.Setup} {ℓ : ℕ} {α : 
     rcases Prod.mk.inj hxy with ⟨rfl, rfl⟩
     exact hInv x hx'
 
-/-- True when `kq` is `.corruptIK u` and `u` is a promoted no-OPK responder in `instMeta`. -/
+/-- True when `kq` is refused by promoted-instance metadata (`bhKiRefusedByInstMeta`): either
+`.corruptIK u` on a promoted no-OPK responder or `.acceptOPK u j o _` on a promoted OPK. -/
 @[expose] def cliKiNoOpkCorrupt {S : SignalPqxdh.Setup}
     (instMeta : List (ModelDriverInstanceMeta S)) (kq : SignalPqxdh.KeyIndQuery S) : Bool :=
-  match kq with
-  | .corruptIK u => bhNoOpkRespPromoted instMeta u
-  | _ => false
+  bhKiRefusedByInstMeta instMeta kq
 
 theorem cliComposedAdapterImplWith_keyInd_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (P : SignalPqxdh.Primitives)
@@ -289,35 +287,35 @@ theorem cliComposedAdapterImplWith_keyInd_run {S : SignalPqxdh.Setup} {ℓ : ℕ
     id_map, pure_bind, bind_assoc, StateT.run_bind, StateT.run_pure,
     map_eq_bind_pure_comp, Function.comp_def]
   unfold cliE2EDrvImplWith
-  cases kq <;>
-    cases h : bhDrvKiQueryOk P σ_e2e.toModelDriverBase _ <;>
-    simp [cliKiNoOpkCorrupt, h, StateT.run_bind, StateT.run_get, StateT.run_pure, StateT.run_set,
-      StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc];
-  cases hProm : bhNoOpkRespPromoted σ_e2e.instMeta _ <;>
-    simp [hProm, StateT.run_bind, StateT.run_pure, StateT.run_set,
-      StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc]
+  cases h : bhDrvKiQueryOk P σ_e2e.toModelDriverBase kq
+  · simp [cliKiNoOpkCorrupt, h, StateT.run_bind, StateT.run_get, StateT.run_pure,
+      pure_bind, bind_assoc]
+  · cases hProm : bhKiRefusedByInstMeta σ_e2e.instMeta kq <;>
+      simp [cliKiNoOpkCorrupt, h, hProm, StateT.run_bind, StateT.run_get, StateT.run_pure,
+        StateT.run_set, StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc]
 
 abbrev cliReplaceSpkBundles {S : SignalPqxdh.Setup} (st : SignalPqxdh.KeyIndState S)
-    (spks : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry)) : SignalPqxdh.KeyIndState S :=
-  { st with spkBundles := spks }
+    (spks : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry))
+    (opks : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)) : SignalPqxdh.KeyIndState S :=
+  { st with spkBundles := spks, opkEntries := opks }
 
 @[simp] theorem isFreshKeyIndSession_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
     (st₁ : SignalPqxdh.KeyIndState S)
     (spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry))
+    (opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
     (sid : SignalPqxdh.SessionId S) :
-    SignalPqxdh.isKeyIndSessionTestable (cliReplaceSpkBundles st₁ spks₂) sid =
+    SignalPqxdh.isKeyIndSessionTestable (cliReplaceSpkBundles st₁ spks₂ opks₂) sid =
       SignalPqxdh.isKeyIndSessionTestable st₁ sid := rfl
 
 theorem eq_cliReplaceSpkBundles_of_cliKeyIndStateRel {S : SignalPqxdh.Setup}
     {P : SignalPqxdh.Primitives} {st₁ st₂ : SignalPqxdh.KeyIndState S}
     (hRel : CliKeyIndStateRel P st₁ st₂) :
-    st₂ = cliReplaceSpkBundles st₁ st₂.spkBundles := by
+    st₂ = cliReplaceSpkBundles st₁ st₂.spkBundles st₂.opkEntries := by
   cases st₁; cases st₂
   dsimp [cliReplaceSpkBundles]
   congr 1
   · exact hRel.secb_e2e.trans hRel.secb_cli.symm
   · exact hRel.principals_eq.symm
-  · exact hRel.opkEntries_eq.symm
   · exact hRel.sessions_eq.symm
   · exact hRel.respSessions_eq.symm
   · exact hRel.usedRecvOPK_eq.symm
@@ -335,44 +333,76 @@ theorem forall2_cliSpkBundles_any {spks₁ spks₂ : List ((ℕ × ℕ) × Signa
   | nil => rfl
   | cons hhead _ ih => simp [List.any_cons, hf _ _ hhead, ih]
 
+theorem forall2_cliOpkEntries_any {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (h : List.Forall₂ CliOpkEntryRel opks₁ opks₂)
+    (f : (ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry → Bool)
+    (hf : ∀ x₁ x₂, CliOpkEntryRel x₁ x₂ → f x₁ = f x₂) :
+    opks₁.any f = opks₂.any f := by
+  induction h with
+  | nil => rfl
+  | cons hhead _ ih => simp [List.any_cons, hf _ _ hhead, ih]
+
 private theorem forall2_cliSpkBundles_koskBundleOk (P : SignalPqxdh.Primitives)
     (principals : List (ℕ × SignalPqxdh.PrincipalEntry))
     {spks₁ spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry)}
     (h : List.Forall₂ CliSpkBundleRel spks₁ spks₂)
-    (opkEntries : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (hOpk : List.Forall₂ CliOpkEntryRel opks₁ opks₂)
     (advKeys : List (SignalPqxdh.Bytes × SignalPqxdh.Bytes))
     (bundle : SignalPqxdh.PreKeyBundleInput) :
-    SignalPqxdh.koskBundleOk P principals spks₁ opkEntries advKeys bundle =
-      SignalPqxdh.koskBundleOk P principals spks₂ opkEntries advKeys bundle := by
-  unfold SignalPqxdh.koskBundleOk SignalPqxdh.isGameSpk
+    SignalPqxdh.koskBundleOk P principals spks₁ opks₁ advKeys bundle =
+      SignalPqxdh.koskBundleOk P principals spks₂ opks₂ advKeys bundle := by
+  unfold SignalPqxdh.koskBundleOk SignalPqxdh.isGameSpk SignalPqxdh.isGameOpk
   have hg :
       (spks₁.any fun (_, b) => P.pow8 b.spkPk == P.pow8 bundle.spkB) =
       (spks₂.any fun (_, b) => P.pow8 b.spkPk == P.pow8 bundle.spkB) := by
     refine forall2_cliSpkBundles_any h _ fun ⟨_, _⟩ ⟨_, _⟩ hx => ?_
     dsimp only; rw [hx.2.2.1]
   rw [hg]
+  cases bundle.opkB? with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨_, opkPk⟩
+    dsimp only
+    have ho :
+        (opks₁.any fun (_, e) => P.pow8 e.opkPk == P.pow8 opkPk) =
+        (opks₂.any fun (_, e) => P.pow8 e.opkPk == P.pow8 opkPk) := by
+      refine forall2_cliOpkEntries_any hOpk _ fun ⟨_, _⟩ ⟨_, _⟩ hx => ?_
+      dsimp only; rw [hx.2.2]
+    rw [ho]
 
 private theorem forall2_cliSpkBundles_checkBundleProvenance (P : SignalPqxdh.Primitives)
     (principals : List (ℕ × SignalPqxdh.PrincipalEntry))
     {spks₁ spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry)}
     (h : List.Forall₂ CliSpkBundleRel spks₁ spks₂)
-    (opkEntries : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (hOpk : List.Forall₂ CliOpkEntryRel opks₁ opks₂)
     (bundle : SignalPqxdh.PreKeyBundleInput) :
-    SignalPqxdh.checkBundleProvenance P principals spks₁ opkEntries bundle =
-      SignalPqxdh.checkBundleProvenance P principals spks₂ opkEntries bundle := by
+    SignalPqxdh.checkBundleProvenance P principals spks₁ opks₁ bundle =
+      SignalPqxdh.checkBundleProvenance P principals spks₂ opks₂ bundle := by
   unfold SignalPqxdh.checkBundleProvenance
   rcases SignalPqxdh.findHonestPrincipal P principals bundle.ikB with _ | ⟨k, _⟩
   · rfl
   · dsimp only
-    have h1 : (spks₁.any fun ((u, _), b) => u == k && P.pow8 b.spkPk == P.pow8 bundle.spkB) =
-        (spks₂.any fun ((u, _), b) => u == k && P.pow8 b.spkPk == P.pow8 bundle.spkB) := by
+    have h1 : (spks₁.any fun x => x.1.1 == k && P.pow8 x.2.spkPk == P.pow8 bundle.spkB) =
+        (spks₂.any fun x => x.1.1 == k && P.pow8 x.2.spkPk == P.pow8 bundle.spkB) := by
       refine forall2_cliSpkBundles_any h _ fun ⟨⟨_, _⟩, _⟩ ⟨⟨_, _⟩, _⟩ hx => ?_
       rcases hx with ⟨hidx, _, hspk, _⟩; cases hidx; dsimp only; rw [hspk]
-    have h2 : (spks₁.any fun ((u, _), b) => u == k && b.pqspkPk == bundle.pqspkB) =
-        (spks₂.any fun ((u, _), b) => u == k && b.pqspkPk == bundle.pqspkB) := by
+    have h2 : (spks₁.any fun x => x.1.1 == k && x.2.pqspkPk == bundle.pqspkB) =
+        (spks₂.any fun x => x.1.1 == k && x.2.pqspkPk == bundle.pqspkB) := by
       refine forall2_cliSpkBundles_any h _ fun ⟨⟨_, _⟩, _⟩ ⟨⟨_, _⟩, _⟩ hx => ?_
       rcases hx with ⟨hidx, _, _, _, _, hpq, _⟩; cases hidx; dsimp only; rw [hpq]
     rw [h1, h2]
+    cases bundle.opkB? with
+    | none => rfl
+    | some p =>
+      rcases p with ⟨_, opkPk⟩
+      dsimp only
+      have h3 : (opks₁.any fun x => x.1.1 == k && P.pow8 x.2.opkPk == P.pow8 opkPk) =
+          (opks₂.any fun x => x.1.1 == k && P.pow8 x.2.opkPk == P.pow8 opkPk) := by
+        refine forall2_cliOpkEntries_any hOpk _ fun ⟨⟨_, _, _⟩, _⟩ ⟨⟨_, _, _⟩, _⟩ hx => ?_
+        rcases hx with ⟨hidx, _, hpk⟩; cases hidx; dsimp only; rw [hpk]
+      rw [h3]
 
 theorem find_cliSpkBundles_rel_of_forall2
     {spks₁ spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry)}
@@ -409,6 +439,172 @@ theorem find_cliSpkBundles_rel_of_forall2
     cases o2 with
     | none => exact False.elim hf
     | some x₂ => exact Or.inr ⟨x₁, x₂, rfl, rfl, hf⟩
+
+theorem find_cliOpkEntries_rel_of_forall2
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (h : List.Forall₂ CliOpkEntryRel opks₁ opks₂) (target : ℕ × ℕ × ℕ) :
+    (opks₁.find? (fun x => x.1 == target) = none ∧
+     opks₂.find? (fun x => x.1 == target) = none) ∨
+    ∃ x₁ x₂,
+      opks₁.find? (fun x => x.1 == target) = some x₁ ∧
+      opks₂.find? (fun x => x.1 == target) = some x₂ ∧
+      CliOpkEntryRel x₁ x₂ := by
+  have hf :
+      match opks₁.find? (fun (idx, _) => idx == target),
+            opks₂.find? (fun (idx, _) => idx == target) with
+      | none, none => True
+      | some x₁, some x₂ => CliOpkEntryRel x₁ x₂
+      | _, _ => False := by
+    induction h with
+    | nil => trivial
+    | cons hhead _ ih =>
+      rcases hhead with ⟨hidx, hrest⟩
+      simp only [List.find?_cons]
+      rw [hidx]
+      cases (_ == target)
+      · exact ih
+      · exact ⟨hidx, hrest⟩
+  generalize h1 : opks₁.find? (fun (idx, _) => idx == target) = o1 at hf
+  generalize h2 : opks₂.find? (fun (idx, _) => idx == target) = o2 at hf
+  cases o1 with
+  | none =>
+    cases o2 with
+    | none => exact Or.inl ⟨rfl, rfl⟩
+    | some _ => exact False.elim hf
+  | some x₁ =>
+    cases o2 with
+    | none => exact False.elim hf
+    | some x₂ => exact Or.inr ⟨x₁, x₂, rfl, rfl, hf⟩
+
+theorem opk_consumed_eq_of_not_promoted_cli {S : SignalPqxdh.Setup}
+    {instMeta : List (ModelDriverInstanceMeta S)}
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (hRel : List.Forall₂ CliOpkEntryRel opks₁ opks₂)
+    (hAgree : List.Forall₂ (fun p₁ p₂ =>
+        p₁.2.consumed ≠ p₂.2.consumed →
+          ∃ im ∈ instMeta, ∃ u j opkId,
+            im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some opkId ∧
+            p₁.1 = (u.val, j.val, opkId.toNat))
+      opks₁ opks₂)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
+    (hNoProm : bhOpkRespPromoted instMeta k j o = false)
+    {x₁ x₂ : (ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry}
+    (hf₁ : opks₁.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₁)
+    (hf₂ : opks₂.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₂) :
+    x₁.2.consumed = x₂.2.consumed := by
+  have hAux :
+      ∀ (l₁ l₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)),
+        List.Forall₂ CliOpkEntryRel l₁ l₂ →
+        List.Forall₂ (fun p₁ p₂ =>
+          p₁.2.consumed ≠ p₂.2.consumed →
+            ∃ im ∈ instMeta, ∃ u j' opkId,
+              im.respPrin = some u ∧ im.respSpkIdx = some j' ∧ im.instOpkId? = some opkId ∧
+              p₁.1 = (u.val, j'.val, opkId.toNat)) l₁ l₂ →
+        ∀ a₁ a₂,
+          l₁.find? (fun x => x.1 == (k.val, j.val, o.val)) = some a₁ →
+          l₂.find? (fun x => x.1 == (k.val, j.val, o.val)) = some a₂ →
+          a₁.2.consumed = a₂.2.consumed := by
+    intro l₁ l₂ hR hA
+    induction hR with
+    | nil => intro _ _ h1 _; simp at h1
+    | @cons p₁ p₂ t₁ t₂ hhead hR' ih =>
+      cases hA with
+      | cons hAhead hA' =>
+        intro a₁ a₂ h1 h2
+        simp only [List.find?_cons] at h1 h2
+        rw [hhead.1] at h1
+        cases hc : (p₂.1 == (k.val, j.val, o.val))
+        · simp only [hc] at h1 h2
+          exact ih hA' a₁ a₂ h1 h2
+        · simp only [hc, Option.some.injEq] at h1 h2
+          subst h1 h2
+          by_contra hne
+          obtain ⟨im, him, u, j', opkId, h1', h2', h3', hidx⟩ := hAhead hne
+          have hp1 : p₁.1 = (k.val, j.val, o.val) := hhead.1.trans (beq_iff_eq.mp hc)
+          have heq : (k.val, j.val, o.val) = (u.val, j'.val, opkId.toNat) := hp1.symm.trans hidx
+          rcases Prod.mk.inj heq with ⟨hu, hj_o⟩
+          rcases Prod.mk.inj hj_o with ⟨hj', ho'⟩
+          have hu_eq : u = k := Fin.ext hu.symm
+          have hj_eq : j' = j := Fin.ext hj'.symm
+          subst hu_eq hj_eq
+          unfold bhOpkRespPromoted at hNoProm
+          rw [List.any_eq_false] at hNoProm
+          have hbad := hNoProm im him
+          simp [h1', h2', h3', ho'] at hbad
+  exact hAux opks₁ opks₂ hRel hAgree x₁ x₂ hf₁ hf₂
+
+@[expose] def cliUpdateOpkEntriesForQuery {S : SignalPqxdh.Setup} (kq : SignalPqxdh.KeyIndQuery S)
+    (opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
+    (r : SignalPqxdh.KeyIndResponse)
+    (st₁' : SignalPqxdh.KeyIndState S) : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry) :=
+  match kq, r with
+  | .genOPK _ _ _, .pkResp _ =>
+    match st₁'.opkEntries with
+    | head :: _ => head :: opks₂
+    | [] => opks₂
+  | .acceptOPK k j o _, .acceptFreshResp =>
+    opks₂.map (fun (idx, e) =>
+      if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
+  | .acceptOPK k j o _, .drKeyResp _ =>
+    opks₂.map (fun (idx, e) =>
+      if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
+  | _, _ => opks₂
+
+@[simp]
+theorem cliUpdateOpkEntriesForQuery_noneResp {S : SignalPqxdh.Setup}
+    (kq : SignalPqxdh.KeyIndQuery S)
+    (opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
+    (st₁' : SignalPqxdh.KeyIndState S) :
+    cliUpdateOpkEntriesForQuery kq opks₂ .noneResp st₁' = opks₂ := by
+  cases kq <;> rfl
+
+theorem forall2_cliOpkEntries_map_consumed
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (h : List.Forall₂ CliOpkEntryRel opks₁ opks₂) (target : ℕ × ℕ × ℕ) :
+    List.Forall₂ CliOpkEntryRel
+      (opks₁.map (fun (idx, e) => if idx == target then (idx, { e with consumed := true }) else (idx, e)))
+      (opks₂.map (fun (idx, e) => if idx == target then (idx, { e with consumed := true }) else (idx, e))) := by
+  induction h with
+  | nil => exact List.Forall₂.nil
+  | cons hhead _ ih =>
+    refine List.Forall₂.cons ?_ ih
+    rcases hhead with ⟨hidx, h1, h2⟩
+    dsimp only; rw [hidx]
+    split_ifs <;> exact ⟨rfl, h1, h2⟩
+
+theorem forall2_cliOpkEntries_consumed_agree_map_consumed {S : SignalPqxdh.Setup}
+    {instMeta : List (ModelDriverInstanceMeta S)}
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (hRel : List.Forall₂ CliOpkEntryRel opks₁ opks₂)
+    (hAgree : List.Forall₂ (fun p₁ p₂ =>
+        p₁.2.consumed ≠ p₂.2.consumed →
+          ∃ im ∈ instMeta, ∃ u j opkId,
+            im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some opkId ∧
+            p₁.1 = (u.val, j.val, opkId.toNat))
+      opks₁ opks₂)
+    (target : ℕ × ℕ × ℕ) :
+    List.Forall₂ (fun p₁ p₂ =>
+        p₁.2.consumed ≠ p₂.2.consumed →
+          ∃ im ∈ instMeta, ∃ u j opkId,
+            im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some opkId ∧
+            p₁.1 = (u.val, j.val, opkId.toNat))
+      (opks₁.map (fun (idx, e) => if idx == target then (idx, { e with consumed := true }) else (idx, e)))
+      (opks₂.map (fun (idx, e) => if idx == target then (idx, { e with consumed := true }) else (idx, e))) := by
+  induction hRel with
+  | nil => cases hAgree; exact List.Forall₂.nil
+  | @cons p₁ p₂ t₁ t₂ hhead _ ih =>
+    cases hAgree with
+    | cons hAhead hA' =>
+      refine List.Forall₂.cons ?_ (ih hA')
+      dsimp only
+      have h1 := hhead.1
+      by_cases ht : (p₁.1 == target) = true
+      · have ht2 : (p₂.1 == target) = true := h1 ▸ ht
+        simp only [ht, ht2, ↓reduceIte]
+        intro hne; exact False.elim (hne rfl)
+      · have ht2 : ¬ ((p₂.1 == target) = true) := h1 ▸ ht
+        simp only [ht, ht2, ↓reduceIte]
+        exact hAhead
 
 @[expose] def cliUpdateSpkBundlesForQuery {S : SignalPqxdh.Setup} (kq : SignalPqxdh.KeyIndQuery S)
     (spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry))
@@ -471,10 +667,11 @@ theorem isSpkRevealed_map_reveal_of_true_cli (P : SignalPqxdh.Primitives)
 private theorem recordKeyIndResp_run_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
     (P : SignalPqxdh.Primitives) (rEntry : SignalPqxdh.KeyIndRespEntry S)
     (st₁ : SignalPqxdh.KeyIndState S)
-    (spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry)) :
-    (SignalPqxdh.recordKeyIndResp S P rEntry).run (cliReplaceSpkBundles st₁ spks₂) =
+    (spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry))
+    (opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)) :
+    (SignalPqxdh.recordKeyIndResp S P rEntry).run (cliReplaceSpkBundles st₁ spks₂ opks₂) =
       ((SignalPqxdh.recordKeyIndResp S P rEntry).run st₁ >>= fun (u, st₁') =>
-        pure (u, cliReplaceSpkBundles st₁' spks₂)) := by
+        pure (u, cliReplaceSpkBundles st₁' spks₂ opks₂)) := by
   unfold SignalPqxdh.recordKeyIndResp
   rw [stateT_run_get_bind_cli, stateT_run_get_bind_cli]
   rcases st₁.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s rEntry) with _ | s <;>
@@ -486,15 +683,17 @@ private theorem runKeyIndInitiate_run_cliReplaceSpkBundles {S : SignalPqxdh.Setu
     (u : Fin S.N_id) (bundle : SignalPqxdh.PreKeyBundleInput)
     (st₁ : SignalPqxdh.KeyIndState S)
     (spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry))
-    (hForall : List.Forall₂ CliSpkBundleRel st₁.spkBundles spks₂) :
-    (SignalPqxdh.runKeyIndInitiate useRo S P sid u bundle).run (cliReplaceSpkBundles st₁ spks₂) =
+    (opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
+    (hForall : List.Forall₂ CliSpkBundleRel st₁.spkBundles spks₂)
+    (hOpkForall : List.Forall₂ CliOpkEntryRel st₁.opkEntries opks₂) :
+    (SignalPqxdh.runKeyIndInitiate useRo S P sid u bundle).run (cliReplaceSpkBundles st₁ spks₂ opks₂) =
       ((SignalPqxdh.runKeyIndInitiate useRo S P sid u bundle).run st₁ >>= fun (r, st₁') =>
-        pure (r, cliReplaceSpkBundles st₁' spks₂)) := by
+        pure (r, cliReplaceSpkBundles st₁' spks₂ opks₂)) := by
   unfold SignalPqxdh.runKeyIndInitiate
   rw [stateT_run_get_bind_cli, stateT_run_get_bind_cli]
   dsimp only [cliReplaceSpkBundles]
-  rw [← forall2_cliSpkBundles_koskBundleOk P st₁.principals hForall,
-      ← forall2_cliSpkBundles_checkBundleProvenance P st₁.principals hForall]
+  rw [← forall2_cliSpkBundles_koskBundleOk P st₁.principals hForall hOpkForall,
+      ← forall2_cliSpkBundles_checkBundleProvenance P st₁.principals hForall hOpkForall]
   rcases h1 : st₁.sessions.any (fun e => e.sid == sid) with _ | _
   · rcases h2 : st₁.principals.find? (fun x => x.1 == u.val) with _ | ⟨_, uEntry⟩
     · simp only [h1, h2]; simp
@@ -523,13 +722,22 @@ theorem pqxdhKeyIndImpl_false_run_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
     (P : SignalPqxdh.Primitives) (kq : SignalPqxdh.KeyIndQuery S)
     (st₁ : SignalPqxdh.KeyIndState S)
     (spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry))
-    (hForall : List.Forall₂ CliSpkBundleRel st₁.spkBundles spks₂) :
-    (SignalPqxdh.pqxdhKeyIndImpl false S P kq).run (cliReplaceSpkBundles st₁ spks₂) =
+    (opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
+    (hForall : List.Forall₂ CliSpkBundleRel st₁.spkBundles spks₂)
+    (hOpkForall : List.Forall₂ CliOpkEntryRel st₁.opkEntries opks₂)
+    (hOpkCons : ∀ k j o hdr, kq = .acceptOPK k j o hdr →
+      ∀ x₁ x₂,
+        st₁.opkEntries.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₁ →
+        opks₂.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₂ →
+        x₁.2.consumed = x₂.2.consumed) :
+    (SignalPqxdh.pqxdhKeyIndImpl false S P kq).run (cliReplaceSpkBundles st₁ spks₂ opks₂) =
       ((SignalPqxdh.pqxdhKeyIndImpl false S P kq).run st₁ >>= fun (r, st₁') =>
-        pure (r, cliReplaceSpkBundles st₁' (cliUpdateSpkBundlesForQuery kq spks₂ r st₁'))) := by
+        pure (r, cliReplaceSpkBundles st₁'
+          (cliUpdateSpkBundlesForQuery kq spks₂ r st₁')
+          (cliUpdateOpkEntriesForQuery kq opks₂ r st₁'))) := by
   unfold SignalPqxdh.pqxdhKeyIndImpl
   rw [stateT_run_get_bind_cli, stateT_run_get_bind_cli]
-  cases kq <;> dsimp only [cliUpdateSpkBundlesForQuery, cliReplaceSpkBundles]
+  cases kq <;> dsimp only [cliUpdateSpkBundlesForQuery, cliUpdateOpkEntriesForQuery, cliReplaceSpkBundles]
   case initPrin u =>
     rcases st₁.principals.any (fun x => x.1 == u.val) with _ | _ <;>
       simp [StateT.run_bind, StateT.run_get, StateT.run_pure, StateT.run_set,
@@ -549,45 +757,59 @@ theorem pqxdhKeyIndImpl_false_run_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
           pure_bind, bind_assoc])
     · simp only [hany, h1]; simp [cliUpdateSpkBundlesForQuery]
   case genOPK u j o =>
-    rcases st₁.opkEntries.any (fun x => x.1 == (u.val, j.val, o.val)) with _ | _ <;>
-      simp [StateT.run_bind, StateT.run_get, StateT.run_pure, StateT.run_set,
-        StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc]
+    have hany : (opks₂.any fun x => x.1 == (u.val, j.val, o.val)) =
+        (st₁.opkEntries.any fun x => x.1 == (u.val, j.val, o.val)) :=
+      (forall2_cliOpkEntries_any hOpkForall _ fun _ _ hx => by rw [hx.1]).symm
+    rcases h1 : st₁.opkEntries.any (fun x => x.1 == (u.val, j.val, o.val)) with _ | _ <;>
+      (simp only [hany, h1]; simp [cliUpdateOpkEntriesForQuery, StateT.run_bind, StateT.run_get,
+        StateT.run_pure, StateT.run_set, StateT.run_monadLift, monadLift_self,
+        pure_bind, bind_assoc])
   case initiateOPK u i bundle =>
     rcases h1 : bundle.opkB?.isNone with _ | _
     · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-      exact runKeyIndInitiate_run_cliReplaceSpkBundles false P (.sendOPK u i) u bundle st₁ spks₂ hForall
+      exact runKeyIndInitiate_run_cliReplaceSpkBundles false P (.sendOPK u i) u bundle
+        st₁ spks₂ opks₂ hForall hOpkForall
     · simp [h1]
   case initiateNoOPK u i bundle =>
     rcases h1 : bundle.opkB?.isSome with _ | _
     · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-      exact runKeyIndInitiate_run_cliReplaceSpkBundles false P (.sendNoOPK u i) u bundle st₁ spks₂ hForall
+      exact runKeyIndInitiate_run_cliReplaceSpkBundles false P (.sendNoOPK u i) u bundle
+        st₁ spks₂ opks₂ hForall hOpkForall
     · simp [h1]
   case acceptOPK k j o hdr =>
     split_ifs
-    · simp
-    · simp
-    · simp
+    · simp [cliUpdateOpkEntriesForQuery]
+    · simp [cliUpdateOpkEntriesForQuery]
+    · simp [cliUpdateOpkEntriesForQuery]
     · rcases hkp : st₁.principals.find? (fun x => x.1 == k.val) with _ | ⟨_, kEntry⟩
-      · simp only [hkp]; simp
+      · simp only [hkp]; simp [cliUpdateOpkEntriesForQuery]
       · rcases find_cliSpkBundles_rel_of_forall2 hForall (k.val, j.val) with
           ⟨hnone1, hnone2⟩ | ⟨⟨idx₁, b₁⟩, ⟨idx₂, b₂⟩, hsome1, hsome2, ⟨_, h1, h2, _, h4, h5, _⟩⟩
-        · simp only [hkp, hnone1, hnone2]; simp
+        · simp only [hkp, hnone1, hnone2]; simp [cliUpdateOpkEntriesForQuery]
         · dsimp only at h1 h2 h4 h5
-          rcases hopk : st₁.opkEntries.find? (fun x => x.1 == (k.val, j.val, o.val)) with _ | ⟨_, oEntry⟩
-          · simp only [hkp, hsome1, hsome2, hopk]; simp
-          · rcases hcons : oEntry.consumed with _ | _
-            · simp only [hkp, hsome1, hsome2, hopk, hcons, Bool.false_eq_true, ↓reduceIte]
-              rw [← h1, ← h2, ← h4, ← h5]
+          rcases find_cliOpkEntries_rel_of_forall2 hOpkForall (k.val, j.val, o.val) with
+            ⟨honone1, honone2⟩ | ⟨⟨oidx₁, oe₁⟩, ⟨oidx₂, oe₂⟩, hosome1, hosome2, ⟨_, ho1, ho2⟩⟩
+          · simp only [hkp, hsome1, hsome2, honone1, honone2]; simp [cliUpdateOpkEntriesForQuery]
+          · dsimp only at ho1 ho2
+            have hcons_eq : oe₁.consumed = oe₂.consumed :=
+              hOpkCons k j o hdr rfl (oidx₁, oe₁) (oidx₂, oe₂) hosome1 hosome2
+            simp only [hkp, hsome1, hsome2, hosome1, hosome2]
+            rw [← hcons_eq]
+            rcases hcons : oe₁.consumed with _ | _
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              rw [← h1, ← h2, ← h4, ← h5, ← ho1, ← ho2]
               rcases SignalPqxdh.Model.acceptKeys P _ with _ | _
-              · simp
+              · simp [cliUpdateOpkEntriesForQuery]
               · rcases P.kemDecaps b₁.pqspkSk hdr.kemCt with _ | ss
-                · simp
+                · simp [cliUpdateOpkEntriesForQuery]
                 · simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self,
                     StateT.run_set, bind_assoc, pure_bind]
                   congr 1; funext ⟨drKey, roCache'⟩
+                  let opks₂' := opks₂.map (fun (idx, e) =>
+                    if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
                   have hrec := recordKeyIndResp_run_cliReplaceSpkBundles P
                     { sid := .recvOPK k j o, respIkPk := kEntry.ikAPk, spkPk := b₁.spkPk,
-                      opkPk? := some oEntry.opkPk, pqspkPk := b₁.pqspkPk, hdr := hdr,
+                      opkPk? := some oe₁.opkPk, pqspkPk := b₁.pqspkPk, hdr := hdr,
                       senderHonest := (SignalPqxdh.findHonestPrincipal P st₁.principals hdr.ikAPk).isSome,
                       drKeyReal := drKey, drKeyRand := drKey }
                     { st₁ with
@@ -595,11 +817,11 @@ theorem pqxdhKeyIndImpl_false_run_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
                         if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
                       usedRecvOPK := (k.val, j.val, o.val) :: st₁.usedRecvOPK
                       seenKyberBaseKeys := (SignalPqxdh.checkAndMarkKyberBaseKeySeen st₁.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk).2
-                      roCache := roCache' } spks₂
+                      roCache := roCache' } spks₂ opks₂'
                   rw [hrec]
                   rcases SignalPqxdh.findHonestPrincipal P st₁.principals hdr.ikAPk with _ | _ <;>
-                    simp [bind_assoc, pure_bind]
-            · simp only [hkp, hsome1, hsome2, hopk, hcons]; simp
+                    simp [cliUpdateOpkEntriesForQuery, opks₂', bind_assoc, pure_bind]
+            · simp [cliUpdateOpkEntriesForQuery]
   case acceptNoOPK k j l hdr =>
     split_ifs
     · simp
@@ -628,7 +850,7 @@ theorem pqxdhKeyIndImpl_false_run_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
                 { st₁ with
                   usedRecvNoOPK := (k.val, j.val, l.val) :: st₁.usedRecvNoOPK
                   seenKyberBaseKeys := (SignalPqxdh.checkAndMarkKyberBaseKeySeen st₁.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk).2
-                  roCache := roCache' } spks₂
+                  roCache := roCache' } spks₂ opks₂
               rw [hrec]
               rcases SignalPqxdh.findHonestPrincipal P st₁.principals hdr.ikAPk with _ | _ <;>
                 simp [bind_assoc, pure_bind]
@@ -666,42 +888,62 @@ theorem pqxdhKeyIndImpl_false_run_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
       induction hForall with
       | nil => rfl
       | cons hhead _ ih => rcases hhead with ⟨_, h1, _⟩; simp [h1, ih]
-    simp [hmap]
+    have homap : (opks₂.map fun x => x.2.opkSk) = (st₁.opkEntries.map fun x => x.2.opkSk) :=
+      (opkEntries_map_opkSk_eq_of_rel hOpkForall).symm
+    simp [hmap, homap]
 
 theorem pqxdhKeyIndImpl1KeyReal_run_cliReplaceSpkBundles {S : SignalPqxdh.Setup}
     (P : SignalPqxdh.Primitives) (kq : SignalPqxdh.KeyIndQuery S)
     (st₁ : SignalPqxdh.KeyIndState S)
     (spks₂ : List ((ℕ × ℕ) × SignalPqxdh.SpkBundleEntry))
-    (hForall : List.Forall₂ CliSpkBundleRel st₁.spkBundles spks₂) :
-    (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P kq).run (cliReplaceSpkBundles st₁ spks₂) =
+    (opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry))
+    (hForall : List.Forall₂ CliSpkBundleRel st₁.spkBundles spks₂)
+    (hOpkForall : List.Forall₂ CliOpkEntryRel st₁.opkEntries opks₂)
+    (hOpkCons : ∀ k j o hdr, kq = .acceptOPK k j o hdr →
+      ∀ x₁ x₂,
+        st₁.opkEntries.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₁ →
+        opks₂.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₂ →
+        x₁.2.consumed = x₂.2.consumed) :
+    (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P kq).run (cliReplaceSpkBundles st₁ spks₂ opks₂) =
       ((SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P kq).run st₁ >>= fun (r, st₁') =>
-        pure (r, cliReplaceSpkBundles st₁' (cliUpdateSpkBundlesForQuery kq spks₂ r st₁'))) := by
+        pure (r, cliReplaceSpkBundles st₁'
+          (cliUpdateSpkBundlesForQuery kq spks₂ r st₁')
+          (cliUpdateOpkEntriesForQuery kq opks₂ r st₁'))) := by
   have hOther (q : SignalPqxdh.KeyIndQuery S)
-      (h_eq : SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P q = SignalPqxdh.pqxdhKeyIndImpl false S P q) :
-      (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P q).run (cliReplaceSpkBundles st₁ spks₂) =
+      (h_eq : SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P q = SignalPqxdh.pqxdhKeyIndImpl false S P q)
+      (hC : ∀ k j o hdr, q = .acceptOPK k j o hdr →
+        ∀ x₁ x₂,
+          st₁.opkEntries.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₁ →
+          opks₂.find? (fun x => x.1 == (k.val, j.val, o.val)) = some x₂ →
+          x₁.2.consumed = x₂.2.consumed) :
+      (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P q).run (cliReplaceSpkBundles st₁ spks₂ opks₂) =
         ((SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P q).run st₁ >>= fun (r, st₁') =>
-          pure (r, cliReplaceSpkBundles st₁' (cliUpdateSpkBundlesForQuery q spks₂ r st₁'))) := by
+          pure (r, cliReplaceSpkBundles st₁'
+            (cliUpdateSpkBundlesForQuery q spks₂ r st₁')
+            (cliUpdateOpkEntriesForQuery q opks₂ r st₁'))) := by
     rw [h_eq]
-    exact pqxdhKeyIndImpl_false_run_cliReplaceSpkBundles P q st₁ spks₂ hForall
+    exact pqxdhKeyIndImpl_false_run_cliReplaceSpkBundles P q st₁ spks₂ opks₂ hForall hOpkForall hC
   cases kq with
   | initPrin u =>
     unfold SignalPqxdh.pqxdhKeyIndImpl1KeyReal
     rw [stateT_run_get_bind_cli, stateT_run_get_bind_cli]
     rcases st₁.principals.any (fun (idx, _) => idx == u.val) with _ | _ <;>
-      simp [cliUpdateSpkBundlesForQuery, StateT.run_bind, StateT.run_get, StateT.run_pure,
-        StateT.run_set, StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc]
+      simp [cliUpdateSpkBundlesForQuery, cliUpdateOpkEntriesForQuery, StateT.run_bind,
+        StateT.run_get, StateT.run_pure, StateT.run_set, StateT.run_monadLift, monadLift_self,
+        pure_bind, bind_assoc]
   | roQuery secrets =>
     unfold SignalPqxdh.pqxdhKeyIndImpl1KeyReal
     rw [stateT_run_get_bind_cli, stateT_run_get_bind_cli]
-    simp [cliUpdateSpkBundlesForQuery, StateT.run_bind, StateT.run_get, StateT.run_pure,
-      StateT.run_set, StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc]
+    simp [cliUpdateSpkBundlesForQuery, cliUpdateOpkEntriesForQuery, StateT.run_bind,
+      StateT.run_get, StateT.run_pure, StateT.run_set, StateT.run_monadLift, monadLift_self,
+      pure_bind, bind_assoc]
   | revealDhSecrets =>
     unfold SignalPqxdh.pqxdhKeyIndImpl1KeyReal
-    simp [cliUpdateSpkBundlesForQuery]
+    simp [cliUpdateSpkBundlesForQuery, cliUpdateOpkEntriesForQuery]
   | corruptIK _ | genSPK _ _ | genOPK _ _ _ | initiateOPK _ _ _ | initiateNoOPK _ _ _
   | acceptOPK _ _ _ _ | acceptNoOPK _ _ _ _ | testSession _ | revealSessionKey _
   | registerKey _ | revealSpkSk _ _ =>
-    exact hOther _ rfl
+    exact hOther _ rfl hOpkCons
 
 private theorem deq_of_eq_cli {α : Type} {c₁ c₂ : ProbComp α} (h : c₁ = c₂) :
     CryptoGames.Lazy.DEq c₁ c₂ := by
@@ -958,15 +1200,17 @@ theorem cliDrvKeyInd_proj_deq {S : SignalPqxdh.Setup} {ℓ : ℕ}
       (honIk_of_bhDrvInitiateIkOk_cli hInv bnd hik)
   | acceptOPK k j o hdr =>
     simp only [bhDrvKiQueryOk] at hOk
+    dsimp only [cliKiNoOpkCorrupt, bhKiRefusedByInstMeta] at hNoProm
     have hk : SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P (.acceptOPK k j o hdr) =
         SignalPqxdh.pqxdhKeyIndImpl false S P (.acceptOPK k j o hdr) := rfl
     have h_cli : bhDrvKeyInd S ℓ P false (.acceptOPK k j o hdr) = (do
         let ds ← get
-        if !bhDrvAcceptIkOk ds.toModelDriverBase hdr then return .noneResp
+        if !bhDrvAcceptIkOk ds.toModelDriverBase hdr || bhOpkRespPromoted ds.instMeta k j o then
+          return .noneResp
         let r ← StateT.lift (SignalPqxdh.pqxdhKeyIndImpl false S P (.acceptOPK k j o hdr))
         modify (fun ds => bhDrvMirror ds (.acceptOPK k j o hdr) r); return r) := rfl
     rw [hk, h_cli, stateT_run_get_bind_cli]
-    simp only [hOk, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    simp only [hOk, hNoProm, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     rw [bhDrvM_bind_modify_proj]
     simp [stateT_lift_run_cli, bind_assoc, pure_bind, CryptoGames.Lazy.DEq]
   | acceptNoOPK k j l hdr =>
@@ -989,7 +1233,7 @@ theorem cliDrvKeyInd_proj_deq {S : SignalPqxdh.Setup} {ℓ : ℕ}
       StateT.run_monadLift, monadLift_self, stateT_lift_run_cli, bind_assoc, pure_bind,
       CryptoGames.Lazy.DEq]
   | corruptIK u =>
-    dsimp only [cliKiNoOpkCorrupt] at hNoProm
+    dsimp only [cliKiNoOpkCorrupt, bhKiRefusedByInstMeta] at hNoProm
     have hk : SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P (.corruptIK u) =
         SignalPqxdh.pqxdhKeyIndImpl false S P (.corruptIK u) := rfl
     have h_cli : bhDrvKeyInd S ℓ P false (.corruptIK u) = (do

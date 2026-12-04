@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 /-!
 # `Ops` Homomorphisms and `simulateQ` Commutation for `ReductionDsl`

@@ -58,7 +58,8 @@ open SignalPqxdh.Security.ReductionDsl.KeyInd (PT Ext v letV letV_eval bindV bin
   s1Prim_eval qSigDdhSign sig1KeyStToVal encSig1KeyRS sig1KeyTargetGenSpkB delegateFgC
   AllOut_embedGdhSigDdh grow_refl renamePair pa2Mk gdhHandle2
   simulateQ_handlerImpl_bind_eq_runWithSigDdhStep_bind sIndex_eval smBase smFgL smRaw smLog smPows
-  smMk smUpd emptySimE simStateToVal gdhHandle stPrin stSpks)
+  smMk smUpd emptySimE simStateToVal gdhHandle stPrin stSpks
+  lenB lenB_eval buIkB buSpkB buPqspkB buSpkSig buPqspkSig)
 open SignalPqxdh.Security.ReductionDsl.KeyIndGapDh (FgSimListsBounded AllOut Grow Inv emptySimE_eval
   fgKeyIndStep_grow)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs (activeSigBudget optNatMatchesE
@@ -399,22 +400,29 @@ theorem extract1KeyActiveC_eval (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
   rcases st with ⟨tp?, ⟨fgSt, tp, tpk, bud, fg⟩⟩
   unfold extract1KeyActiveC extractBundleForgeryActivePrim
   simp only [bindV, letV_eval, Comp.eval, s1Prim_eval]
-  rw [honestPeerC_eval]
   core_simp [hst, hbu, saTP, saInner, optNatMatchesE_eval, s1Base, s1Fg, s1Forgery, s1Target,
     s1Pk, smBase, sig1KeyActiveStToVal, sig1KeyStToVal, simStateToVal, decPrin_enc,
-    preKeyBundleToVal, List.take_of_length_le, hB.spkBundles_le, widenEC_eval]
-  simp only [embedPrim_bind, embedPrim_pure, Prod.map, id]
-  rw [decPrin_enc, List.take_of_length_le hB.principals_le]
-  refine bind_congr2 rfl fun peer => bind_congr2 ?_ fun v1 => bind_congr2 ?_ fun v2 => ?_
-  · rw [hbu]; rfl
-  · rw [hbu]; rfl
-  · congr 1
-    rcases fg with _ | fg
-    · rcases peer with _ | k
+    preKeyBundleToVal, bundleV, List.take_of_length_le, hB.spkBundles_le, widenEC_eval, lenB_eval,
+    buIkB, buSpkB, buPqspkB, buSpkSig, buPqspkSig]
+  split_ifs with hLen
+  · rw [honestPeerC_eval]
+    core_simp [hst, hbu, saTP, saInner, optNatMatchesE_eval, s1Base, s1Fg, s1Forgery, s1Target,
+      s1Pk, smBase, sig1KeyActiveStToVal, sig1KeyStToVal, simStateToVal, decPrin_enc,
+      preKeyBundleToVal, List.take_of_length_le, hB.spkBundles_le, widenEC_eval]
+    simp only [embedPrim_bind, embedPrim_pure, Prod.map, id]
+    rw [decPrin_enc, List.take_of_length_le hB.principals_le]
+    refine bind_congr2 rfl fun peer => bind_congr2 ?_ fun v1 => bind_congr2 ?_ fun v2 => ?_
+    · rw [hbu]; rfl
+    · rw [hbu]; rfl
+    · congr 1
+      rcases fg with _ | fg
+      · rcases peer with _ | k
+        · rfl
+        · simp only [encodeEC, encodeKEM]
+          cases optNatMatches tp? k <;> rfl
       · rfl
-      · simp only [encodeEC, encodeKEM]
-        cases optNatMatches tp? k <;> rfl
-    · rfl
+  · simp only [embedPrim_pure]
+    cases fg <;> rfl
 
 theorem sig1KeyActiveInitPrinB_eval (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (stV : Var Γ₁ sig1KeyActiveStTy) (uV : Var Γ₂ .nat) (env : Env Δ)

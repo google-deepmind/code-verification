@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedFS -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFS
 import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma9
-import ProofLib.SepLogic.WP.StateNorm
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePRNG -- proof-setup: allow-public-import
 
 /-!

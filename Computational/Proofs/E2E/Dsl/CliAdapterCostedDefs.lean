@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.E2E.Dsl.TablesHonest -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.CliPqAdapterDefs
 public import Computational.Specifications.Assumptions.KeyInd1KeyRo
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession  -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 
 /-!

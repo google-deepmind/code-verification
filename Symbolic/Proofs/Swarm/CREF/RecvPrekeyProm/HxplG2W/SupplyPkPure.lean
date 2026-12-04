@@ -35,18 +35,19 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineLink
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkK
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk
 import Symbolic.Proofs.Swarm.CREF.TROpen
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 import Symbolic.Proofs.Swarm.CREF.Stage1Kyber
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Attacker-Built Seed Exclusion at Matched Prefixes
@@ -86,8 +87,8 @@ attribute [local instance 2000]
   DY.Libsignal.Composed.instHasExecTrace
 
 private theorem doneOpkEkAk_nil_sppd0a : spk_DoneOpkEkAk Trace.nil :=
-  ⟨fun _ _ _ _ _ _ _ _ _ _ _ h => by simp [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, Trace.at?, Symbolic.DYBridge.DY.Trace.length_eq_1] at h,
-   fun _ _ _ _ _ _ _ _ _ _ _ h => by simp [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, Trace.at?, Symbolic.DYBridge.DY.Trace.length_eq_1] at h⟩
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ h => by simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?, DY.Trace.length_eq_1] at h,
+   fun _ _ _ _ _ _ _ _ _ _ _ h => by simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?, DY.Trace.length_eq_1] at h⟩
 
 private theorem spk_DoneOpkEkAk.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace}
     (hd : spk_DoneOpkEkAk tr) (e : E)
@@ -140,9 +141,9 @@ private theorem preservesBobEk_logBobDone_sppd0a (b a : Participant)
       (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys)).run tr).2.val =
       tr.append ({ ev := PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys } :
         DY.ProtocolEvent.ExecEntryT PQXDHEvent) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1,
+      DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
     rfl
   refine ⟨fun a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev o ho => ?_,
           fun b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev => ?_⟩
@@ -162,7 +163,7 @@ private theorem preservesBobEk_logBobDone_sppd0a (b a : Participant)
 private theorem doneOpkEkAk_preserves_aliceStart_sppd0a (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) (tr : ExecTrace) (hd : spk_DoneOpkEkAk tr) :
     spk_DoneOpkEkAk ((DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hd
     (hd.append_other (CompInv.RndE 32) rfl)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ _ _ hopk _ _ => ?_
@@ -182,14 +183,14 @@ private theorem doneOpkEkAk_preserves_aliceStart_sppd0a (a b : Participant) (idS
   let evA := PQXDHEvent.AliceDone a b hs.ikA hs.ikB hs.spk hs.pqpk hs.opk hs.ek hs.ct hs.keys
   let tr6 := tr5.append (CompInv.EvE evA)
   let tr7 := tr6.append (CompInv.TREvE (TREvent.InitSession a b (DiffieHellman.dhPk dhsA) hs.spk))
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
+  simp only [DY.Random.genRand_eq_1,
+    DY.Network.sendMessage_eq_1,
     DY.Libsignal.TripleRatchet.traceLength,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
   change spk_DoneOpkEkAk ((tr7.append (CompInv.CEvE
     (DY.Libsignal.Composed.ComposedEvent.HandshakeSession (stA.sessionInfo a) tr5.length))).append
     (CompInv.TRStE a stA))
@@ -225,7 +226,7 @@ private theorem doneOpkEkAk_preserves_bobStart_sppd0a (b a : Participant)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32)
     (tr : ExecTrace) (hd : spk_DoneOpkEkAk tr) :
     spk_DoneOpkEkAk ((DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hd
     fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ hekNet _ _ _ => ?_
   have hekAk : ek.AttackerKnows tr :=

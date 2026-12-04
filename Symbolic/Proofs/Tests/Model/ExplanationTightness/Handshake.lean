@@ -37,18 +37,18 @@ import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Tests.Shared.ExplanationTightness.HandshakeDead
 import Symbolic.Proofs.Tests.Shared.ExplanationTightness.HandshakeTraces
 import Symbolic.Proofs.Tests.Shared.ExplanationTightness.CompromisedTraces
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 public section
 
@@ -255,8 +255,8 @@ private theorem trExpSpqrA_not_sse_withoutPqr :
       tr.EventLogged ev → (tr.append e).EventLogged ev := by
     rintro tr E _ e ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
   have hpeel : ∀ {ev : TREvent}, isNonSpqrExposure ev = true → ¬ trExpSpqrA.EventLogged ev := by
     intro ev hp hlog
@@ -285,8 +285,8 @@ private theorem trExpCkrA_not_sse_withoutCkr :
       tr.EventLogged ev → (tr.append e).EventLogged ev := by
     rintro tr E _ e ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
   have hpeel : ∀ {ev : TREvent}, isNonCkrExposure ev = true → ¬ trExpCkrA.EventLogged ev := by
     intro ev hp hlog
@@ -459,12 +459,12 @@ private theorem trExpSpqrB_noExposureNotBob :
     rintro tr entry ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
     have hlt' : i < (DY.Trace.snoc tr entry).length := by
-      rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+      rw [DY.Trace.length_eq_2]; omega
     have hne : i ≠ tr.length := Nat.ne_of_lt hlt
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     simp only [DY.Trace.at?, hlt, ↓reduceDIte] at hi
-    simp only [DY.Trace.at?, hlt', ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2, hne]
+    simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2, hne]
     exact hi
   have hmem_ev : ∀ {tr : ExecTrace} {ev : TREvent},
       ev ∈ eventsOn TREvent tr → tr.EventLogged ev := by
@@ -482,18 +482,18 @@ private theorem trExpSpqrB_noExposureNotBob :
         rw [hproj] at h
         cases e0 with | mk e0 =>
         rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨tr.length, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+        · refine ⟨tr.length, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
           have hlt' : tr.length < (DY.Trace.snoc tr entry).length := by
-            rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-          simp only [DY.Trace.at?, hlt', ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+            rw [DY.Trace.length_eq_2]; omega
+          simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2]
           exact hproj
         · exact h_snoc entry (ih h)
   have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
       tr.EventLogged ev → (tr.append e).EventLogged ev := by
     rintro tr E _ e ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
   refine List.filter_eq_nil_iff.mpr fun ev hmem hp => ?_
   have hlog := hmem_ev hmem
@@ -515,12 +515,12 @@ private theorem trExpSpqrA_noExposureNotAlice :
     rintro tr entry ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
     have hlt' : i < (DY.Trace.snoc tr entry).length := by
-      rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+      rw [DY.Trace.length_eq_2]; omega
     have hne : i ≠ tr.length := Nat.ne_of_lt hlt
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     simp only [DY.Trace.at?, hlt, ↓reduceDIte] at hi
-    simp only [DY.Trace.at?, hlt', ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2, hne]
+    simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2, hne]
     exact hi
   have hmem_ev : ∀ {tr : ExecTrace} {ev : TREvent},
       ev ∈ eventsOn TREvent tr → tr.EventLogged ev := by
@@ -538,18 +538,18 @@ private theorem trExpSpqrA_noExposureNotAlice :
         rw [hproj] at h
         cases e0 with | mk e0 =>
         rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨tr.length, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+        · refine ⟨tr.length, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
           have hlt' : tr.length < (DY.Trace.snoc tr entry).length := by
-            rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-          simp only [DY.Trace.at?, hlt', ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+            rw [DY.Trace.length_eq_2]; omega
+          simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2]
           exact hproj
         · exact h_snoc entry (ih h)
   have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
       tr.EventLogged ev → (tr.append e).EventLogged ev := by
     rintro tr E _ e ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
   refine List.filter_eq_nil_iff.mpr fun ev hmem hp => ?_
   have hlog := hmem_ev hmem
@@ -571,12 +571,12 @@ private theorem trExpCkrA_noExposureNotAlice :
     rintro tr entry ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
     have hlt' : i < (DY.Trace.snoc tr entry).length := by
-      rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+      rw [DY.Trace.length_eq_2]; omega
     have hne : i ≠ tr.length := Nat.ne_of_lt hlt
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     simp only [DY.Trace.at?, hlt, ↓reduceDIte] at hi
-    simp only [DY.Trace.at?, hlt', ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2, hne]
+    simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2, hne]
     exact hi
   have hmem_ev : ∀ {tr : ExecTrace} {ev : TREvent},
       ev ∈ eventsOn TREvent tr → tr.EventLogged ev := by
@@ -594,18 +594,18 @@ private theorem trExpCkrA_noExposureNotAlice :
         rw [hproj] at h
         cases e0 with | mk e0 =>
         rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨tr.length, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+        · refine ⟨tr.length, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
           have hlt' : tr.length < (DY.Trace.snoc tr entry).length := by
-            rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-          simp only [DY.Trace.at?, hlt', ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+            rw [DY.Trace.length_eq_2]; omega
+          simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2]
           exact hproj
         · exact h_snoc entry (ih h)
   have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
       tr.EventLogged ev → (tr.append e).EventLogged ev := by
     rintro tr E _ e ev ⟨i, hi⟩
     have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+    rw [DY.Trace.EventLoggedAt_eq_1] at hi
+    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
     rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
   refine List.filter_eq_nil_iff.mpr fun ev hmem hp => ?_
   have hlog := hmem_ev hmem
@@ -626,9 +626,9 @@ private theorem trExpSpqrB_not_sse_noBobDoneKeys (k : Bytes) :
   have hmem := hs_mem trExpSpqrB_sessions hhs
   simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hmem
   rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hAD
+  · rw [DY.Trace.EventLoggedAt_eq_1] at hAD
     have hbob := trExpSpqrB_bobDone_at
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hbob
+    rw [DY.Trace.EventLoggedAt_eq_1] at hbob
     nomatch hAD.symm.trans hbob
   · rcases hexp with ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, hx⟩ <;>
       exact no_ev trExpSpqrB_noExposureNotBob hx rfl
@@ -641,9 +641,9 @@ private theorem trExpSpqrA_not_sse_noAliceDoneKeys (k : Bytes) :
   rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · rcases hexp with ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, hx⟩ <;>
       exact no_ev trExpSpqrA_noExposureNotAlice hx rfl
-  · rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hBD
+  · rw [DY.Trace.EventLoggedAt_eq_1] at hBD
     have halice := trExpSpqrA_aliceDone_at
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at halice
+    rw [DY.Trace.EventLoggedAt_eq_1] at halice
     nomatch hBD.symm.trans halice
 
 /-- Omitting the `BobDone` branch of `HandshakeKeysAt` in `SessionStateExposed` falsifies

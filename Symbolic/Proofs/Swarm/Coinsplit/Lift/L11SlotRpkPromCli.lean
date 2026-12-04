@@ -47,6 +47,8 @@ public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allo
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
 import Symbolic.Proofs.Swarm.CREF.Initiate.InitRej
+import Symbolic.Proofs.Swarm.SharedHelpers
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.PromXplAssemblyPure
 
 /-!
 # Cut-Polymorphic Session-Promote Pre-Key `recv` Slot Refinement
@@ -105,22 +107,14 @@ private theorem coinSplit_append_recv_inv {σ_pre σ₂ τ' : List MachineEvent}
 
 private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool} {ms₁ ms₂ : List Move}
     (hof : OutcomeFaithfulCli r ok (ms₁ ++ ms₂)) (hof₁ : OutcomeFaithful r ok ms₁) :
-    OutcomeFaithfulCli r ok ms₁ := by
-  refine ⟨hof₁, fun i m hget => ?_⟩
-  have hi : i < ms₁.length := (List.getElem?_eq_some_iff.mp hget).1
-  have h := hof.2 i m (by rw [List.getElem?_append_left hi]; exact hget)
-  dsimp only at h ⊢
-  rwa [List.take_append_of_le_length (Nat.le_of_lt hi)] at h
+    OutcomeFaithfulCli r ok ms₁ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.outcomeFaithfulCli_prefix hof hof₁
 
 private theorem rngLengthsFaithfulCli_prefix {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₁ ms₂ : List Move}
     (hrng : RngLengthsFaithfulCli interp r S g (ms₁ ++ ms₂)) :
-    RngLengthsFaithfulCli interp r S g ms₁ := by
-  intro i m hget
-  have hi : i < ms₁.length := (List.getElem?_eq_some_iff.mp hget).1
-  have h := hrng i m (by rw [List.getElem?_append_left hi]; exact hget)
-  dsimp only at h ⊢
-  rwa [List.take_append_of_le_length (Nat.le_of_lt hi)] at h
+    RngLengthsFaithfulCli interp r S g ms₁ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.rngLengthsFaithfulCli_prefix hrng
 
 private theorem explainsCli_prefix_of_recv_split {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
@@ -297,36 +291,8 @@ private theorem prom_explains_pin_ok_end
     {ms : List Move} {acc : List MachineEvent}
     (hf : ExplainsMoves interpretation r S who ok g ms acc) :
     ExplainsMoves interpretation r S who
-      (fun k => if k = (callStarts acc).length then true else ok k) g ms acc := by
-  refine ⟨hf.1, fun i m hi => ?_⟩
-  have hlt : i < ms.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hcc_ms : callCount (runVis r ms) = (callStarts acc).length :=
-    prom_callCount_of_forall₂ hf.1.2.2.2.2.2
-  by_cases hk : callCount (runVis r (ms.take i)) = (callStarts acc).length
-  · refine ⟨fun ds hrej => ?_, fun _ => by simp only [hk, ↓reduceIte]⟩
-    subst hrej
-    have hsplit : ms = ms.take i ++ Move.reject ds :: ms.drop (i + 1) := by
-      conv_lhs => rw [← List.take_append_drop i ms, ← List.cons_getElem_drop_succ (h := hlt)]
-      rw [List.getElem?_eq_getElem hlt, Option.some.injEq] at hi
-      rw [hi]
-    have hvis : runVis r ms =
-        runVis r (ms.take i) ++
-          (runMoves (Move.reject ds :: ms.drop (i + 1)) (runTraceMoves r (ms.take i))).2 := by
-      conv_lhs => rw [hsplit]
-      exact Symbolic.Swarm.CREF.TR.runVis_append r (ms.take i) _
-    have hcc_pos : 1 ≤
-        callCount (runMoves (Move.reject ds :: ms.drop (i + 1)) (runTraceMoves r (ms.take i))).2 := by
-      rw [runMoves_cons_snd, Symbolic.Swarm.CREF.callCount_append]
-      have h1 : 1 ≤ callCount ((Move.reject ds).vis (runTraceMoves r (ms.take i))) := by
-        simp [Move.vis, callCount]
-      omega
-    have htot := congrArg callCount hvis
-    rw [Symbolic.Swarm.CREF.callCount_append, hcc_ms, hk] at htot
-    omega
-  · obtain ⟨h1, h2⟩ := hf.2 i m hi
-    refine ⟨fun ds hrej => ?_, fun hal => ?_⟩
-    · simp only [hk, ↓reduceIte]; exact h1 ds hrej
-    · simp only [hk, ↓reduceIte]; exact h2 hal
+      (fun k => if k = (callStarts acc).length then true else ok k) g ms acc :=
+  _root_.Symbolic.Swarm.CREF.CliPure.promXpl_explains_pin_ok_end hf
 
 private theorem cBad_promCli_reselect_full {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}

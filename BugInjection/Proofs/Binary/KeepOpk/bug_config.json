@@ -1,0 +1,141 @@
+{
+  "bug_id": "synthetic-keep-opk",
+  "impl_subdir": "KeepOpk",
+  "spec_ident": "koSpec",
+  "valid_thm": "koSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "koRunK0",
+      "real_inp_expr": "koFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf koKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "koKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastKgInpA",
+        "koKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "koRunK1",
+      "real_inp_expr": "koFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf koKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "koKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastKgInpB",
+        "koKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "koRun0",
+      "real_inp_expr": "koFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf koFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "koFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastInp0",
+        "koFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "koRun1",
+      "real_inp_expr": "koFastInp1",
+      "real_out_expr": ".exited 0 koFastOut1 (filesOf koFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastInp1",
+      "default_fast_stdout": "koFastOut1",
+      "default_out_files": "koFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastInp1",
+        "koFastOut1",
+        "koFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "koRun2",
+      "real_inp_expr": "koFastInp2",
+      "real_out_expr": ".exited 0 koFastOut2 (filesOf koFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastInp2",
+      "default_fast_stdout": "koFastOut2",
+      "default_out_files": "koFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastInp2",
+        "koFastOut2",
+        "koFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "koRun3",
+      "real_inp_expr": "koFastInp3",
+      "real_out_expr": ".exited 0 [] (filesOf koFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastInp3",
+      "default_fast_stdout": "[]",
+      "default_out_files": "koFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastInp3",
+        "koFiles3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "koRun4",
+      "real_inp_expr": "koFastInp4",
+      "real_out_expr": ".exited 0 koFastOut4 (filesOf koFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastInp4",
+      "default_fast_stdout": "koFastOut4",
+      "default_out_files": "koFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastInp4",
+        "koFastOut4",
+        "koFiles4"
+      ],
+      "exit_code": 0
+    },
+    "5": {
+      "run_thm": "koRun5",
+      "real_inp_expr": "koFastInp5",
+      "real_out_expr": ".exited 0 koFastOut5 (filesOf koFiles5)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "koFastInp5",
+      "default_fast_stdout": "koFastOut5",
+      "default_out_files": "koFiles5",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "koFastInp5",
+        "koFastOut5",
+        "koFiles5"
+      ],
+      "exit_code": 0
+    }
+  }
+}

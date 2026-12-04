@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.UA.Defs
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 import DY.Trace.Basic
 import DY.Trace.Monad
 import DY.Trace.Manipulation
@@ -19,37 +19,41 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 public import Symbolic.Proofs.Swarm.COMPOSED.CompTrace -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.CBadG2.Stamps
 public import Symbolic.Proofs.Swarm.CREF.CBadReadableBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.CBadG2Pure
-import Symbolic.Proofs.Swarm.CREF.StateFaithfulMoves
+import Symbolic.Proofs.Swarm.CREF.Stage1Kyber
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
+import Symbolic.Proofs.Swarm.CREF.StateFaithfulMoves
 import Symbolic.Proofs.Swarm.UA.Base
 import Symbolic.Proofs.Swarm.UA.PendingPreKey
 import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredClassical -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Xpl.Faithful -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.UA.Defs
 import Symbolic.Proofs.Swarm.CREF.RelPure
 import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
 import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials
 import Symbolic.Proofs.Swarm.CREF.Stage1Trials
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
-# Auxiliary Lemmas for Bob's Session-Promotion `recv` Slot
+# Session-Promotion Pre-Key Receive Auxiliary Lemmas
 
-Provides `¬ ReadCollisionCliClassical` preservation on rejected and accepting `recv` runs,
-`MatchesEventsClassical` non-invisible cut uniqueness, and `ValidLoadStep`, `StepsStateFaithful`,
-and quiet-failure bridges for Bob's matching-session pre-key `recv` slot.
+Auxiliary lemmas for Bob's session-promotion pre-key `recv` slot: `ReadCollisionCli` preservation
+on rejected and accepting `recv` runs, `MatchesEvents` non-invisible cut uniqueness across
+environment steps, single-step `ValidLoadStep` bridges, and quiet-failure helpers.
 -/
 
 public section
@@ -61,30 +65,38 @@ namespace Symbolic.Proofs.Swarm.UA.SlotRpkPromAux
 open CryptoProofLib.Refinement (ExternInterpretation)
 open _root_.DY (Participant ExecTrace Traceful)
 open _root_.DY.Libsignal (HwBytes)
-open _root_.DY.Libsignal.HwEvents (MachineEvent RunEvent CliEvent)
+open _root_.DY.Libsignal.HwEvents (MachineEvent RunEvent EnvEvent CliEvent)
 open scoped _root_.DY.Libsignal.Composed _root_.DY.Libsignal.Composed.Refinement
 open _root_.DY.Libsignal.Composed (reachability)
-open _root_.DY.Libsignal.Composed.Refinement (ProtocolSetup Ghost OpaqueSymbolSemantics Step VisEntry
-  ProtocolSetupWF ExplainsClassical MatchesEventsClassical MatchesEventsClassicalAt BundlePreKeyIds activeBundleIds RunRejected
+open _root_.DY.Libsignal.Composed.Refinement (ProtocolSetup Ghost OpaqueSymbolSemantics Step VisEntry EnvMatches invertEntry
+  ProtocolSetupWF Explains ExplainsClassical MatchesEvents MatchesEventsAt
+  MatchesEventsClassical MatchesEventsClassicalAt BundlePreKeyIds activeBundleIds RunRejected
   runSteps runTrace setupTrace PreKeyFields
   KnownBaseKeyOn recvRepresentationsOn RecvCollisionOn ReselectCollisionOn honestSaltsOf
   honestKeysOf principalTerms plaintextTerms
   prefixTerms MemoCollisionOn whisperTrials stepView runWrapped)
-open _root_.DY.Libsignal.Composed.Refinement.Cli (ReadCollisionCliClassical)
+open _root_.DY.Libsignal.Composed.Refinement.Cli (ReadCollisionCli ReadCollisionCliClassical)
 open _root_.DY.Libsignal.TripleRatchet (TRState isCurrentSnapshot)
 open Symbolic.Swarm.COMPOSED.CompTrace (NetEntry NetE at?_append_cases proj_inj_eq)
 open Symbolic.Swarm.CREF (SemReady)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs (UAMode MatchesEventsAtM MatchesEventsM ExplainsM
+  ReadCollisionCliM XlateInvSpecM envVis matchesEventsAtM_nil matchesEventsAtM_run1
+  matchesEventsAtM_run0 matchesEventsAtM_env matchesEventsAtM_rec matchesEventsAtM_cases
+  envMatchesM_cls envMatchesM_vis explainsM_iff readCollisionCliM_iff xlateInvSpecM_iff
+  readCollisionCliM_append matchesEventsAtM_append_invisible)
 open Symbolic.Proofs.Swarm.UA.Defs (XlateInvSpec SchedFits callsOf)
 open Symbolic.Proofs.Swarm.UA.Base (callsOf_append schedFits_of_append runSteps_append)
 
-/-! ## `ReadCollisionCliClassical` on Rejected Runs -/
+/-! ## Rejected Runs and Cut Uniqueness -/
 
-theorem not_readCollisionCli_snoc_rejected {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {evs : List CliEvent} {ev : RunEvent}
-    (hrej : RunRejected ev) (hnrc : ¬ ReadCollisionCliClassical interp r S g ss evs) :
-    ¬ ReadCollisionCliClassical interp r S g ss (evs ++ [.run ev]) := by
-  rintro ⟨evs₁, ev₀, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out₀, b₀, t,
-    heq, hss, hcmd₀, hexit₀, hbody₀, hme₁, hm, hmsg, hcol⟩
+theorem not_readCollisionCliM_snoc_rejected {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step}
+    {evs : List CliEvent} {ev : RunEvent}
+    (hrej : RunRejected ev) (hnrc : ¬ ReadCollisionCliM mode interp r S g ss evs) :
+    ¬ ReadCollisionCliM mode interp r S g ss (evs ++ [.run ev]) := by
+  intro hrc
+  obtain ⟨evs₁, ev₀, evs₂, ss₁, ss₂, m, vis₁, out₀,
+    heq, hss, hcmd₀, hexit₀, hme₁, hcol⟩ := (readCollisionCliM_iff (m := mode)).mp hrc
   rcases List.eq_nil_or_concat evs₂ with rfl | ⟨evs₂', last, rfl⟩
   · have hlast : [CliEvent.run ev] = [CliEvent.run ev₀] := List.append_inj_right' heq rfl
     injection hlast with hrun_eq
@@ -93,19 +105,24 @@ theorem not_readCollisionCli_snoc_rejected {interp : ExternInterpretation} {r : 
     exact hrej out₀ hexit₀
   · rw [List.concat_eq_append, ← List.cons_append, ← List.append_assoc] at heq
     have hpre : evs = evs₁ ++ .run ev₀ :: evs₂' := List.append_inj_left' heq rfl
-    exact hnrc ⟨evs₁, ev₀, evs₂', ss₁, ss₂, m, vis₁, msgIdx, out₀, b₀, t,
-      hpre, hss, hcmd₀, hexit₀, hbody₀, hme₁, hm, hmsg, hcol⟩
+    exact hnrc ((readCollisionCliM_iff (m := mode)).mpr ⟨evs₁, ev₀, evs₂', ss₁, ss₂, m, vis₁, out₀,
+      hpre, hss, hcmd₀, hexit₀, hme₁, hcol⟩)
 
-/-! ## `MatchesEventsClassical` Cut Uniqueness and `ReadCollisionCliClassical` on Accepting `recv` -/
+theorem not_readCollisionCli_snoc_rejected {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {evs : List CliEvent} {ev : RunEvent}
+    (hrej : RunRejected ev) (hnrc : ¬ ReadCollisionCliClassical interp r S g ss evs) :
+    ¬ ReadCollisionCliClassical interp r S g ss (evs ++ [.run ev]) :=
+  not_readCollisionCliM_snoc_rejected (mode := .classical) hrej hnrc
 
-private theorem matchesEvents_restrict_tail {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+private theorem matchesEventsM_restrict_tail {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} (more : List CliEvent) (evs : List CliEvent)
     {tr : ExecTrace} {ss : List Step} {vis : List VisEntry}
-    (h : MatchesEventsClassical interp r S g tr ss (evs ++ more) vis) :
+    (h : MatchesEventsM mode interp r S g tr ss (evs ++ more) vis) :
     ∃ ss₁ ss₂ vis₁ vis₂, ss = ss₁ ++ ss₂ ∧ vis = vis₁ ++ vis₂ ∧
-      MatchesEventsClassical interp r S g tr ss₁ evs vis₁ ∧
-      MatchesEventsClassicalAt interp r S g (activeBundleIds evs) (runSteps ss₁ tr) ss₂ more vis₂ :=
-  Symbolic.Proofs.Swarm.UA.PendingPreKey.matchesEvents_split more evs h
+      MatchesEventsM mode interp r S g tr ss₁ evs vis₁ ∧
+      MatchesEventsAtM mode interp r S g (activeBundleIds evs) (runSteps ss₁ tr) ss₂ more vis₂ :=
+  _root_.Symbolic.Proofs.Swarm.UA.PendingPreKey.matchesEventsM_split more evs h
 
 private def isActiveEvent : CliEvent → Bool
   | .env _ => true
@@ -126,14 +143,24 @@ private theorem filter_nonInvisible_eq_nil {ss : List Step}
   rw [hinv x hx]
   decide
 
-private theorem matchesEvents_filter_nonInvisible_length {interp : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
-    {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (hme : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis) :
+private theorem matchesEventsM_filter_nonInvisible_length {mode : UAMode}
+    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
+    {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step}
+    {evs : List CliEvent} {vis : List VisEntry}
+    (hme : MatchesEventsAtM mode interp r S g initIds tr ss evs vis) :
     (ss.filter isNonInvisible).length = (evs.filter isActiveEvent).length := by
-  induction hme with
-  | nil hinv => rw [filter_nonInvisible_eq_nil hinv]; rfl
-  | @run0 _ _ pre _ ev _ _ hpre hrej _ ih =>
+  refine matchesEventsAtM_rec
+    (P := fun _ _ ss evs _ => (ss.filter isNonInvisible).length = (evs.filter isActiveEvent).length)
+    ?_ ?_ ?_ ?_ hme
+  · intro _ _ _ hinv; rw [filter_nonInvisible_eq_nil hinv]; rfl
+  · intro _ _ pre s _ ev _ _ _ hpre hrm _ ih
+    obtain ⟨out, hex⟩ := hrm.2.2.2.2.2.1
+    have hact : isActiveEvent (.run ev) = true := by simp [isActiveEvent, hex]
+    have hs : isNonInvisible s = true := by unfold isNonInvisible; rw [hrm.1]; decide
+    rw [List.filter_append, filter_nonInvisible_eq_nil hpre, List.nil_append,
+      List.filter_cons_of_pos hs, List.filter_cons_of_pos hact, List.length_cons,
+      List.length_cons, ih]
+  · intro _ _ pre _ ev _ _ hpre hrej _ ih
     have hact : isActiveEvent (.run ev) = false := by
       unfold isActiveEvent
       cases hex : ev.exit with
@@ -145,96 +172,67 @@ private theorem matchesEvents_filter_nonInvisible_length {interp : ExternInterpr
         | succ _ => simp [hex]
     rw [List.filter_append, filter_nonInvisible_eq_nil hpre, List.nil_append,
       List.filter_cons_of_neg (by simp [hact]), ih]
-  | @run1 _ _ pre s _ ev _ _ _ hpre hrm _ ih =>
-    obtain ⟨out, hex⟩ := hrm.2.2.2.2.2.1
-    have hact : isActiveEvent (.run ev) = true := by simp [isActiveEvent, hex]
-    have hs : isNonInvisible s = true := by unfold isNonInvisible; rw [hrm.1]; decide
-    rw [List.filter_append, filter_nonInvisible_eq_nil hpre, List.nil_append,
-      List.filter_cons_of_pos hs, List.filter_cons_of_pos hact, List.length_cons,
-      List.length_cons, ih]
-  | @env _ _ pre s _ ev _ _ _ hpre hem _ ih =>
+  · intro _ _ pre s _ ev _ _ _ hpre hem _ ih
     have hs : isNonInvisible s = true := by
-      cases ev with
-      | leak _ _ => unfold isNonInvisible; rw [hem.1]; decide
-      | breakDH | breakKEM | invertDH _ | invertKEM _ | registerCorrupt _ _ => cases hem
+      unfold isNonInvisible; rw [envMatchesM_cls hem]; decide
     rw [List.filter_append, filter_nonInvisible_eq_nil hpre, List.nil_append,
       List.filter_cons_of_pos hs, List.filter_cons_of_pos rfl, List.length_cons,
       List.length_cons, ih]
 
-private theorem matchesEvents_append_invisible {interp : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
-    {tr : ExecTrace} {ss extra : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (hme : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis)
-    (hextra : ∀ x ∈ extra, x.cls = .invisible) :
-    MatchesEventsClassicalAt interp r S g initIds tr (ss ++ extra) evs vis := by
-  induction hme with
-  | @nil _ _ _ hinv =>
-    exact .nil (fun x hx => (List.mem_append.mp hx).elim (hinv x) (hextra x))
-  | @run0 _ _ _ _ _ _ _ hpre hrej _ ih => rw [List.append_assoc]; exact .run0 hpre hrej ih
-  | @run1 _ _ _ _ _ _ _ _ _ hpre hrm _ ih =>
-    rw [List.append_assoc, List.cons_append]; exact .run1 hpre hrm ih
-  | @env _ _ _ _ _ _ _ _ _ hpre hem _ ih =>
-    rw [List.append_assoc, List.cons_append]; exact .env hpre hem ih
-
-private theorem matchesEvents_cons_invisible {interp : ExternInterpretation}
+private theorem matchesEventsM_cons_invisible {mode : UAMode} {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
     {tr : ExecTrace} {x : Step} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (hx : x.cls = .invisible) (hme : MatchesEventsClassicalAt interp r S g initIds tr (x :: ss) evs vis) :
-    MatchesEventsClassicalAt interp r S g initIds (x.next tr) ss evs vis := by
-  generalize hxs : x :: ss = xs at hme
-  induction hme generalizing x ss with
-  | nil hinv => subst hxs; exact .nil (fun y hy => hinv y (List.mem_cons_of_mem x hy))
-  | @run0 _ _ pre _ _ _ _ hpre hrej hrest ih =>
-    cases pre with
-    | nil =>
-      simp only [List.nil_append] at hxs
-      dsimp only [runSteps] at ih
-      exact .run0 (pre := []) (fun _ h => nomatch h) hrej (ih hx hxs)
-    | cons p₀ _ =>
-      simp only [List.cons_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, rfl⟩
-      exact .run0 (fun y hy => hpre y (List.mem_cons_of_mem _ hy)) hrej hrest
-  | @run1 _ _ pre _ _ _ _ _ _ hpre hrm hrest _ =>
+    (hx : x.cls = .invisible) (hme : MatchesEventsAtM mode interp r S g initIds tr (x :: ss) evs vis) :
+    MatchesEventsAtM mode interp r S g initIds (x.next tr) ss evs vis := by
+  refine matchesEventsAtM_rec
+    (P := fun initIds tr xs evs vis =>
+      ∀ {x ss}, xs = x :: ss → x.cls = .invisible →
+        MatchesEventsAtM mode interp r S g initIds (x.next tr) ss evs vis)
+    ?_ ?_ ?_ ?_ hme rfl hx
+  · intro _ _ _ hinv x ss hxs _; subst hxs
+    exact matchesEventsAtM_nil (fun y hy => hinv y (List.mem_cons_of_mem x hy))
+  · intro _ _ pre _ _ _ _ _ _ hpre hrm hrest _ x ss hxs hx
     cases pre with
     | nil =>
       simp only [List.nil_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, _⟩
       rw [hrm.1] at hx; cases hx
     | cons p₀ _ =>
       simp only [List.cons_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, rfl⟩
-      exact .run1 (fun y hy => hpre y (List.mem_cons_of_mem _ hy)) hrm hrest
-  | @env _ _ pre _ _ ev _ _ _ hpre hem hrest _ =>
+      exact matchesEventsAtM_run1 (fun y hy => hpre y (List.mem_cons_of_mem _ hy)) hrm hrest
+  · intro _ _ pre _ _ _ _ hpre hrej hrest ih x ss hxs hx
+    cases pre with
+    | nil =>
+      simp only [List.nil_append] at hxs
+      dsimp only [runSteps] at ih
+      exact matchesEventsAtM_run0 (pre := []) (fun _ h => nomatch h) hrej (ih hxs hx)
+    | cons p₀ _ =>
+      simp only [List.cons_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, rfl⟩
+      exact matchesEventsAtM_run0 (fun y hy => hpre y (List.mem_cons_of_mem _ hy)) hrej hrest
+  · intro _ _ pre _ _ _ _ _ _ hpre hem hrest _ x ss hxs hx
     cases pre with
     | nil =>
       simp only [List.nil_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, _⟩
-      cases ev with
-      | leak _ _ => rw [hem.1] at hx; cases hx
-      | breakDH | breakKEM | invertDH _ | invertKEM _ | registerCorrupt _ _ => cases hem
+      rw [envMatchesM_cls hem] at hx; cases hx
     | cons p₀ _ =>
       simp only [List.cons_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, rfl⟩
-      exact .env (fun y hy => hpre y (List.mem_cons_of_mem _ hy)) hem hrest
+      exact matchesEventsAtM_env (fun y hy => hpre y (List.mem_cons_of_mem _ hy)) hem hrest
 
-private theorem matchesEvents_vis_nonInvisible {interp : ExternInterpretation}
+private theorem matchesEventsM_vis_nonInvisible {mode : UAMode} {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
     {tr : ExecTrace} {x : Step} {ss : List Step}
     {ev₀ : CliEvent} {evs' : List CliEvent} {vis : List VisEntry}
-    (hx : x.cls ≠ .invisible) (hme : MatchesEventsClassicalAt interp r S g initIds tr (x :: ss) (ev₀ :: evs') vis) :
-    (∃ ev, ev₀ = .run ev ∧ RunRejected ev ∧ MatchesEventsClassicalAt interp r S g initIds tr (x :: ss) evs' vis) ∨
+    (hx : x.cls ≠ .invisible)
+    (hme : MatchesEventsAtM mode interp r S g initIds tr (x :: ss) (ev₀ :: evs') vis) :
+    (∃ ev, ev₀ = .run ev ∧ RunRejected ev ∧ MatchesEventsAtM mode interp r S g initIds tr (x :: ss) evs' vis) ∨
     (∃ ev vs initIds', ev₀ = .run ev ∧ (∃ out, ev.exit = some (0, out)) ∧
-      vis = stepView x tr (runWrapped ev) ++ vs ∧ MatchesEventsClassicalAt interp r S g initIds' (x.next tr) ss evs' vs) ∨
-    (∃ ev vs, ev₀ = .env ev ∧ vis = stepView x tr false ++ vs ∧
-      MatchesEventsClassicalAt interp r S g initIds (x.next tr) ss evs' vs) := by
-  generalize hxs : x :: ss = xs at hme
-  generalize hevs : ev₀ :: evs' = evs at hme
-  cases hme with
-  | nil _ => cases hevs
-  | @run0 _ _ pre _ ev _ _ hpre hrej hrest =>
-    injection hevs with hev₀ hevs₁; subst hev₀ hevs₁
-    cases pre with
-    | cons p₀ _ =>
-      simp only [List.cons_append, List.cons.injEq] at hxs
-      exact absurd (hpre p₀ List.mem_cons_self) (hxs.1 ▸ hx)
-    | nil => simp only [List.nil_append] at hxs; subst hxs; exact Or.inl ⟨ev, rfl, hrej, hrest⟩
-  | @run1 _ _ pre _ _ ev _ _ vs hpre hrm hrest =>
-    injection hevs with hev₀ hevs₁; subst hev₀ hevs₁
+      vis = stepView x tr (runWrapped ev) ++ vs ∧ MatchesEventsAtM mode interp r S g initIds' (x.next tr) ss evs' vs) ∨
+    (∃ ev vs, ev₀ = .env ev ∧ vis = envVis x tr ev ++ vs ∧
+      MatchesEventsAtM mode interp r S g initIds (x.next tr) ss evs' vs) := by
+  rcases matchesEventsAtM_cases hme with
+    ⟨hevs, _, _⟩ | ⟨pre, _, _, ev, _, _, vs, hxs, hevs, rfl, hpre, hrm, hrest⟩ |
+    ⟨pre, _, ev, _, hxs, hevs, hpre, hrej, hrest⟩ | ⟨pre, _, _, ev, _, _, vs, hxs, hevs, rfl, hpre, hem, hrest⟩
+  · cases hevs
+  · injection hevs with hev₀ hevs₁; subst hev₀ hevs₁
     cases pre with
     | cons p₀ _ =>
       simp only [List.cons_append, List.cons.injEq] at hxs
@@ -243,69 +241,74 @@ private theorem matchesEvents_vis_nonInvisible {interp : ExternInterpretation}
       simp only [List.nil_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, rfl⟩
       exact Or.inr (Or.inl ⟨ev, vs, _, rfl, hrm.2.2.2.2.2.1,
         congrArg (· ++ vs) hrm.2.2.2.2.2.2.1, hrest⟩)
-  | @env _ _ pre s _ ev _ v vs hpre hem hrest =>
-    injection hevs with hev₀ hevs₁; subst hev₀ hevs₁
+  · injection hevs with hev₀ hevs₁; subst hev₀ hevs₁
+    cases pre with
+    | cons p₀ _ =>
+      simp only [List.cons_append, List.cons.injEq] at hxs
+      exact absurd (hpre p₀ List.mem_cons_self) (hxs.1 ▸ hx)
+    | nil => simp only [List.nil_append] at hxs; subst hxs; exact Or.inl ⟨ev, rfl, hrej, hrest⟩
+  · injection hevs with hev₀ hevs₁; subst hev₀ hevs₁
     cases pre with
     | cons p₀ _ =>
       simp only [List.cons_append, List.cons.injEq] at hxs
       exact absurd (hpre p₀ List.mem_cons_self) (hxs.1 ▸ hx)
     | nil =>
       simp only [List.nil_append, List.cons.injEq] at hxs; rcases hxs with ⟨rfl, rfl⟩
-      have hv : v = stepView x tr false := by
-        cases ev with
-        | leak _ _ => exact hem.2.2.2.1
-        | breakDH | breakKEM | invertDH _ | invertKEM _ | registerCorrupt _ _ => cases hem
-      exact Or.inr (Or.inr ⟨ev, vs, rfl, congrArg (· ++ vs) hv, hrest⟩)
+      exact Or.inr (Or.inr ⟨ev, vs, rfl, congrArg (· ++ vs) (envMatchesM_vis hem), hrest⟩)
 
-private theorem matchesEvents_nil_steps_inv {interp : ExternInterpretation}
+private theorem matchesEventsM_nil_steps_inv {mode : UAMode} {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
     {tr : ExecTrace} {ev₀ : CliEvent} {evs' : List CliEvent} {vis : List VisEntry}
-    (hme : MatchesEventsClassicalAt interp r S g initIds tr [] (ev₀ :: evs') vis) :
-    MatchesEventsClassicalAt interp r S g initIds tr [] evs' vis := by
-  generalize hxs : ([] : List Step) = xs at hme
-  generalize hevs : ev₀ :: evs' = evs at hme
-  cases hme with
-  | nil _ => cases hevs
-  | @run1 _ _ pre _ _ _ _ _ _ _ _ _ => cases pre <;> simp at hxs
-  | @env _ _ pre _ _ _ _ _ _ _ _ _ => cases pre <;> simp at hxs
-  | @run0 _ _ pre _ _ _ _ _ _ hrest =>
-    injection hevs with _ hevs₁; subst hevs₁
+    (hme : MatchesEventsAtM mode interp r S g initIds tr [] (ev₀ :: evs') vis) :
+    MatchesEventsAtM mode interp r S g initIds tr [] evs' vis := by
+  rcases matchesEventsAtM_cases hme with
+    ⟨hevs, _, _⟩ | ⟨pre, _, _, _, _, _, _, hxs, _, _, _, _, _⟩ |
+    ⟨pre, _, _, _, hxs, hevs, _, _, hrest⟩ | ⟨pre, _, _, _, _, _, _, hxs, _, _, _, _, _⟩
+  · cases hevs
+  · cases pre <;> simp at hxs
+  · injection hevs with _ hevs₁; subst hevs₁
     rcases List.append_eq_nil_iff.mp hxs.symm with ⟨rfl, rfl⟩; exact hrest
+  · cases pre <;> simp at hxs
 
-private theorem matchesEvents_vis_unique {interp : ExternInterpretation}
+private theorem matchesEventsM_vis_unique {mode : UAMode} {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g₁ g₂ : Ghost} :
     ∀ {evs : List CliEvent} {ss : List Step} {initIds₁ initIds₂ : Option BundlePreKeyIds}
       {tr : ExecTrace} {vis₁ vis₂ : List VisEntry},
-      MatchesEventsClassicalAt interp r S g₁ initIds₁ tr ss evs vis₁ →
-      MatchesEventsClassicalAt interp r S g₂ initIds₂ tr ss evs vis₂ →
+      MatchesEventsAtM mode interp r S g₁ initIds₁ tr ss evs vis₁ →
+      MatchesEventsAtM mode interp r S g₂ initIds₂ tr ss evs vis₂ →
       vis₁ = vis₂
-  | [], _, _, _, _, _, _, h₁, h₂ => by cases h₁; cases h₂; rfl
+  | [], _, _, _, _, _, _, h₁, h₂ => by
+    rcases matchesEventsAtM_cases h₁ with ⟨_, rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, h, _⟩ |
+      ⟨_, _, _, _, _, h, _⟩ | ⟨_, _, _, _, _, _, _, _, h, _⟩ <;> try cases h
+    rcases matchesEventsAtM_cases h₂ with ⟨_, rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, h, _⟩ |
+      ⟨_, _, _, _, _, h, _⟩ | ⟨_, _, _, _, _, _, _, _, h, _⟩ <;> try cases h
+    rfl
   | ev₀ :: evs', ss, initIds₁, initIds₂, tr, vis₁, vis₂, h₁, h₂ => by
     induction ss generalizing initIds₁ initIds₂ tr vis₁ vis₂ with
     | nil =>
-      exact matchesEvents_vis_unique (matchesEvents_nil_steps_inv h₁) (matchesEvents_nil_steps_inv h₂)
+      exact matchesEventsM_vis_unique (matchesEventsM_nil_steps_inv h₁) (matchesEventsM_nil_steps_inv h₂)
     | cons x ss' ih_ss =>
       by_cases hx : x.cls = .invisible
       · exact @ih_ss initIds₁ initIds₂ (x.next tr) vis₁ vis₂
-          (matchesEvents_cons_invisible hx h₁) (matchesEvents_cons_invisible hx h₂)
-      · rcases matchesEvents_vis_nonInvisible hx h₁ with
+          (matchesEventsM_cons_invisible hx h₁) (matchesEventsM_cons_invisible hx h₂)
+      · rcases matchesEventsM_vis_nonInvisible hx h₁ with
             ⟨ev₁, rfl, hrej₁, hrest₁⟩ | ⟨ev₁, vs₁, _, rfl, ⟨out₁, hex₁⟩, rfl, hrest₁⟩ |
             ⟨ev₁, vs₁, rfl, rfl, hrest₁⟩
-        · rcases matchesEvents_vis_nonInvisible hx h₂ with
+        · rcases matchesEventsM_vis_nonInvisible hx h₂ with
               ⟨_, heq, _, hrest₂⟩ | ⟨_, _, _, heq, ⟨out₂, hex₂⟩, _, _⟩ | ⟨_, _, heq, _⟩
-          · injection heq; exact matchesEvents_vis_unique hrest₁ hrest₂
+          · injection heq; exact matchesEventsM_vis_unique hrest₁ hrest₂
           · injection heq with hev; subst hev; exact absurd hex₂ (hrej₁ out₂)
           · cases heq
-        · rcases matchesEvents_vis_nonInvisible hx h₂ with
+        · rcases matchesEventsM_vis_nonInvisible hx h₂ with
               ⟨_, heq, hrej₂, _⟩ | ⟨_, vs₂, _, heq, _, rfl, hrest₂⟩ | ⟨_, _, heq, _⟩
           · injection heq with hev; subst hev; exact absurd hex₁ (hrej₂ out₁)
-          · injection heq with hev; subst hev; rw [matchesEvents_vis_unique hrest₁ hrest₂]
+          · injection heq with hev; subst hev; rw [matchesEventsM_vis_unique hrest₁ hrest₂]
           · cases heq
-        · rcases matchesEvents_vis_nonInvisible hx h₂ with
+        · rcases matchesEventsM_vis_nonInvisible hx h₂ with
               ⟨_, heq, _⟩ | ⟨_, _, _, heq, _⟩ | ⟨_, vs₂, heq, rfl, hrest₂⟩
           · cases heq
           · cases heq
-          · injection heq with hev; subst hev; rw [matchesEvents_vis_unique hrest₁ hrest₂]
+          · injection heq with hev; subst hev; rw [matchesEventsM_vis_unique hrest₁ hrest₂]
 
 private theorem honestKeysOf_append :
     ∀ (ss₁ ss₂ : List Step) (tr : ExecTrace),
@@ -333,8 +336,8 @@ private theorem network_next_eq_append (tr : ExecTrace) (x : _root_.DY.Bytes) :
   rw [← (_root_.DY.ReachabilityConfig.HasStep.pf_step
     (config1 := _root_.DY.Network.reachability) (config2 := reachability) x)]
   dsimp only [_root_.DY.Network.reachability]
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
 
 private theorem step_le_next (s : Step) (tr : ExecTrace) : tr ≤ s.next tr :=
   ((reachability.step s.toInput).2.run tr).2.property
@@ -404,13 +407,13 @@ private theorem recvCollisionOn_of_append_network {interp : ExternInterpretation
 private theorem getMessageSentAt_append_net {tr : ExecTrace} {x u : _root_.DY.Bytes} {idx : Nat}
     (h : (tr.append (NetE x)).getMessageSentAt idx = some u) :
     (∃ k, tr.getMessageSentAt k = some u) ∨ u = x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at h
+  simp only [DY.Trace.getMessageSentAt_eq_1] at h
   rcases hat : ((tr.append (NetE x)).at? idx : Option NetEntry) with _ | ⟨y⟩
   · simp [hat] at h
   · simp [hat] at h; subst h
     rcases at?_append_cases hat with ⟨_, heq⟩ | ⟨_, hproj⟩
     · refine Or.inl ⟨idx, ?_⟩
-      simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+      simp only [DY.Trace.getMessageSentAt_eq_1]
       simp [heq]
     · rw [proj_inj_eq] at hproj
       injection hproj with h1
@@ -447,21 +450,22 @@ theorem recvCollision_iff_of_terms {interp : ExternInterpretation} {r : Protocol
   | none => simp only [MemoCollisionOn, hpre, hpt]
   | some msg => exact or_congr_left (by simp only [MemoCollisionOn, hpre, hpt])
 
-private theorem recvCollisionOn_transfer_via_xlate {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+private theorem recvCollisionOn_transfer_via_xlateM {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {evs : List CliEvent} {g g₁ : Ghost} {ss : List Step} {vis : List VisEntry}
     {n : Nat} {t : _root_.DY.Bytes}
-    (hInv : XlateInvSpec) (hr : ProtocolSetupWF r) (hS : SemReady interp r S)
+    (hInv : XlateInvSpecM mode) (hr : ProtocolSetupWF r) (hS : SemReady interp r S)
     (hfit : SchedFits (callsOf evs) who ok)
-    (hex : ExplainsClassical interp r S g ss vis evs)
-    (hnrc : ¬ ReadCollisionCliClassical interp r S g ss evs)
+    (hex : ExplainsM mode interp r S g ss vis evs)
+    (hnrc : ¬ ReadCollisionCliM mode interp r S g ss evs)
     (haddr : g₁.addr = g.addr)
     (hσ : ∀ i, i < n → g₁.σ i = g.σ i)
     (hlen : (runTrace r ss).length ≤ n)
     (ht_src : (∃ k, (runTrace r ss).getMessageSentAt k = some t) ∨ t.AttackerKnows (runTrace r ss))
     (hcol₁ : RecvCollisionOn interp r S g₁ (runTrace r ss) vis (honestSaltsOf r ss) t) :
     RecvCollisionOn interp r S g (runTrace r ss) vis (honestSaltsOf r ss) t := by
-  obtain ⟨τ, ms, hex_cli, hnrc_cli, gtr, gsalts, gpfx, gpt⟩ := hInv hr hS hfit hex hnrc
+  obtain ⟨τ, ms, hex_cli, hnrc_cli, gtr, gsalts, gpfx, gpt⟩ :=
+    (xlateInvSpecM_iff (m := mode)).mp hInv hr hS hfit hex hnrc
   have hc := Symbolic.Swarm.Coinsplit.Lift.explainsCli_toClean hex_cli hnrc_cli
   have hfr : Symbolic.Swarm.CREF.CBadSigmaFrame g g₁ n :=
     ⟨fun ts hts len => congrFun (hσ ts hts) len, haddr⟩
@@ -512,6 +516,167 @@ private theorem isNonInvisible_of_decryptMsgIdx {m : Step} {idx : Nat}
     (h : m.decryptMsgIdx? = some idx) : isNonInvisible m = true := by
   cases m <;> simp [Step.decryptMsgIdx?, isNonInvisible, Step.cls] at h ⊢
 
+private theorem stepReadsCollisionOn_of_decryptMsgIdx {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace}
+    {vis : List VisEntry} {salts : List _root_.DY.Bytes} {input : HwBytes}
+    {m : Step} {msgIdx : Nat} (hdec : m.decryptMsgIdx? = some msgIdx)
+    (hcol : _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp r S g
+      tr vis salts input m) :
+    ∃ t, tr.getMessageSentAt msgIdx = some t ∧ RecvCollisionOn interp r S g tr vis salts t := by
+  cases m <;> simp only [Step.decryptMsgIdx?,
+    _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn,
+    Option.some.injEq, reduceCtorEq] at hdec hcol
+  all_goals subst hdec; obtain ⟨_, t, _, hsent, hrc⟩ := hcol; exact ⟨t, hsent, hrc⟩
+
+private theorem stepReadsCollisionOn_transfer_via_xlateM {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {evs : List CliEvent} {g g₁ : Ghost} {ss : List Step} {vis : List VisEntry}
+    {n : Nat} {input : HwBytes} {s₀ : Step}
+    (hInv : XlateInvSpecM mode) (hr : ProtocolSetupWF r) (hS : SemReady interp r S)
+    (hfit : SchedFits (callsOf evs) who ok)
+    (hex : ExplainsM mode interp r S g ss vis evs)
+    (hnrc : ¬ ReadCollisionCliM mode interp r S g ss evs)
+    (haddr : g₁.addr = g.addr)
+    (hσ : ∀ i, i < n → g₁.σ i = g.σ i)
+    (hlen : (runTrace r ss).length ≤ n)
+    (hcol₁ : _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp r S g₁
+      (runTrace r ss) vis (honestSaltsOf r ss) input s₀) :
+    _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp r S g
+      (runTrace r ss) vis (honestSaltsOf r ss) input s₀ := by
+  cases s₀ <;>
+    simp only [_root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn] at hcol₁ ⊢
+  case messageDecrypt _ _ msgIdx₀ _ _ =>
+    obtain ⟨b₀, t₀, hbody₀, hget₀, hrcol₁⟩ := hcol₁
+    exact ⟨b₀, t₀, hbody₀, hget₀, recvCollisionOn_transfer_via_xlateM hInv hr hS hfit hex hnrc
+      haddr hσ hlen (Or.inl ⟨msgIdx₀, hget₀⟩) hrcol₁⟩
+  case messageDecryptSkipped _ _ msgIdx₀ _ _ _ =>
+    obtain ⟨b₀, t₀, hbody₀, hget₀, hrcol₁⟩ := hcol₁
+    exact ⟨b₀, t₀, hbody₀, hget₀, recvCollisionOn_transfer_via_xlateM hInv hr hS hfit hex hnrc
+      haddr hσ hlen (Or.inl ⟨msgIdx₀, hget₀⟩) hrcol₁⟩
+  case bobStart _ _ _ _ mh₀ _ _ =>
+    obtain ⟨p₀, ek₀, ct₀, msg₀, hp₀, hek₀, hct₀, hmsg₀, hkm₁⟩ := hcol₁
+    obtain ⟨_, ms, hex_cli, hnrc_cli, gtr, _, _, _⟩ :=
+      (xlateInvSpecM_iff (m := mode)).mp hInv hr hS hfit hex hnrc
+    have hc := Symbolic.Swarm.Coinsplit.Lift.explainsCli_toClean hex_cli hnrc_cli
+    have hfr : Symbolic.Swarm.CREF.CBadSigmaFrame g g₁ n :=
+      ⟨fun ts hts len => congrFun (hσ ts hts) len, haddr⟩
+    have hga := Symbolic.Swarm.CREF.cbadG2_gammaAgree_of_sigmaFrame interp S hfr
+    have hst := Symbolic.Swarm.CREF.cbadG2_stamps_of_matched hc.matched (gtr ▸ hlen)
+    have hct_st := Symbolic.Swarm.CREF.cbadG2_stampsLt_getMessageSentAt hst (gtr.symm ▸ hct₀)
+    obtain ⟨eTerm, ct_b, ss_b, hct_eq, he_len, hct_p, henc, hdec⟩ := hkm₁
+    dsimp only at hct_eq
+    rw [hct_eq, Symbolic.Swarm.CREF.Stage1Kyber.kemEncap_fst_eq_pack] at hct_st
+    have he_st := ((Symbolic.Swarm.CREF.TR.FreshSigma.stampsLt_kemEncap_pack interp S g n
+      ⟨r.pqpkPubTerm, eTerm⟩).mp hct_st).2
+    have hγe := Symbolic.Swarm.CREF.cbadG2_gamma_eq hga he_st
+    rw [hγe] at he_len henc
+    exact ⟨p₀, ek₀, ct₀, msg₀, hp₀, hek₀, hct₀, hmsg₀,
+      eTerm, ct_b, ss_b, hct_eq, he_len, hct_p, henc, hdec⟩
+
+theorem not_readCollisionCliM_of_acceptsViaCli {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {evs_pre : List CliEvent} {ev : RunEvent} {g g₁ : Ghost}
+    {ss : List Step} {vis : List VisEntry} {ext : List _root_.DY.Bytes}
+    {m : Step} {msgIdx : Nat} {t_acc : _root_.DY.Bytes}
+    (hInv : XlateInvSpecM mode) (hr : ProtocolSetupWF r) (hS : SemReady interp r S)
+    (hfit : SchedFits (callsOf evs_pre) who ok)
+    (hex_pre : ExplainsM mode interp r S g ss vis evs_pre)
+    (hnrc_pre : ¬ ReadCollisionCliM mode interp r S g ss evs_pre)
+    (hext_kn : ∀ x ∈ ext, x.AttackerKnows (runTrace r ss))
+    (hm_dec : m.decryptMsgIdx? = some msgIdx)
+    (haddr : g₁.addr = g.addr)
+    (hσ : ∀ i, i < (runTrace r ss).length → g₁.σ i = g.σ i)
+    (hget_acc : (runTrace r (ss ++ ext.map Step.network)).getMessageSentAt msgIdx = some t_acc)
+    (hncol_acc : ¬ RecvCollisionOn interp r S g (runTrace r ss) vis (honestSaltsOf r ss) t_acc) :
+    ¬ ReadCollisionCliM mode interp r S g₁ (ss ++ ext.map Step.network ++ [m]) (evs_pre ++ [.run ev]) := by
+  have hex_pre' := (explainsM_iff (m := mode)).mp hex_pre
+  intro hrc
+  obtain ⟨evs₁, ev₀, evs₂, ss₁, ss₂, m₀, vis_a, out₀,
+    hevs_eq, hss_eq, hcmd₀, hexit₀, hme_a, hcol₀⟩ := (readCollisionCliM_iff (m := mode)).mp hrc
+  have hm_ni : isNonInvisible m = true := isNonInvisible_of_decryptMsgIdx hm_dec
+  have hm₀_ni : isNonInvisible m₀ = true := by
+    unfold isNonInvisible
+    rw [Symbolic.Proofs.Swarm.UA.Base.stepReadsCollisionOn_cls_party hcol₀]
+    decide
+  have hext_inv : ∀ x ∈ ext.map Step.network, x.cls = .invisible := by
+    intro x hx; obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx; rfl
+  rcases List.eq_nil_or_concat evs₂ with rfl | ⟨evs₂', last, hlast⟩
+  · obtain ⟨rfl, hev_eq⟩ := snoc_inj hevs_eq
+    have hlen_filter : ((ss ++ ext.map Step.network).filter isNonInvisible).length =
+        (ss₁.filter isNonInvisible).length := by
+      rw [List.filter_append, filter_nonInvisible_eq_nil hext_inv, List.append_nil,
+        matchesEventsM_filter_nonInvisible_length hex_pre'.2.2.2,
+        matchesEventsM_filter_nonInvisible_length hme_a]
+    obtain ⟨hss₁_eq, rfl, _⟩ := eq_of_append_cons_filter hss_eq hm_ni hm₀_ni hlen_filter
+    subst hss₁_eq
+    obtain ⟨t₀, hget₀, hrcol₀⟩ := stepReadsCollisionOn_of_decryptMsgIdx hm_dec hcol₀
+    cases Option.some.inj (hget_acc.symm.trans hget₀)
+    have hme_ext : MatchesEventsM mode interp r S g (setupTrace r) (ss ++ ext.map Step.network)
+        evs_pre vis := matchesEventsAtM_append_invisible hext_inv hex_pre'.2.2.2
+    have hvis_eq : vis_a = vis := matchesEventsM_vis_unique hme_a hme_ext
+    rw [hvis_eq] at hrcol₀
+    have hcol_ss := recvCollisionOn_of_append_network hrcol₀
+    rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append] at hget_acc
+    have ht_src : (∃ k, (runTrace r ss).getMessageSentAt k = some t_acc) ∨
+        t_acc.AttackerKnows (runTrace r ss) :=
+      (getMessageSentAt_runSteps_network ext hget_acc).imp id (hext_kn t_acc)
+    exact hncol_acc (recvCollisionOn_transfer_via_xlateM hInv hr hS hfit hex_pre hnrc_pre
+      haddr hσ (Nat.le_refl _) ht_src hcol_ss)
+  · rw [List.concat_eq_append] at hlast
+    subst hlast
+    have hevs_assoc : evs₁ ++ .run ev₀ :: (evs₂' ++ [last]) =
+        (evs₁ ++ .run ev₀ :: evs₂') ++ [last] := by simp [List.append_assoc]
+    rw [hevs_assoc] at hevs_eq
+    obtain ⟨hevs_pre, _⟩ := snoc_inj hevs_eq
+    subst hevs_pre
+    obtain ⟨ss_a, ss_b, vis₁', vis₂', rfl, rfl, hme₁', hme₂'⟩ :=
+      matchesEventsM_restrict_tail (.run ev₀ :: evs₂') evs₁ hex_pre'.2.2.2
+    rcases matchesEventsAtM_cases hme₂' with
+      ⟨hE, _, _⟩ | ⟨pre₀, s₀, ss_c, _, _, v₀, vs₀, rfl, hE, _, hpre₀, hrm₀, _⟩ |
+      ⟨_, _, _, _, _, hE, _, hrej, _⟩ | ⟨_, _, _, _, _, _, _, _, hE, _, _, _⟩
+    · cases hE
+    · injection hE with hev _
+      injection hev with hev'
+      subst hev'
+      have hs₀_ni : isNonInvisible s₀ = true := by
+        simp [isNonInvisible, hrm₀.1]
+      let ss_cut := ss_a ++ pre₀
+      have hss_split : ss_a ++ (pre₀ ++ s₀ :: ss_c) = ss_cut ++ s₀ :: ss_c := by
+        simp [ss_cut, List.append_assoc]
+      have hme_cut : MatchesEventsM mode interp r S g (setupTrace r) ss_cut evs₁ vis₁' :=
+        matchesEventsAtM_append_invisible hpre₀ hme₁'
+      have hss_eq' : ss_cut ++ s₀ :: (ss_c ++ ext.map Step.network ++ [m]) = ss₁ ++ m₀ :: ss₂ := by
+        simpa [ss_cut, List.append_assoc] using hss_eq
+      have hlen_filter : (ss_cut.filter isNonInvisible).length =
+          (ss₁.filter isNonInvisible).length := by
+        rw [matchesEventsM_filter_nonInvisible_length hme_cut,
+          matchesEventsM_filter_nonInvisible_length hme_a]
+      obtain ⟨hcut_eq, rfl, _⟩ := eq_of_append_cons_filter hss_eq' hs₀_ni hm₀_ni hlen_filter
+      subst hcut_eq
+      have hvis_eq : vis_a = vis₁' := matchesEventsM_vis_unique hme_a hme_cut
+      rw [hvis_eq] at hcol₀
+      have hex_cut : ExplainsM mode interp r S g ss_cut vis₁' evs₁ :=
+        (explainsM_iff (m := mode)).mpr
+          ⟨hex_pre'.1, Symbolic.Proofs.Swarm.UA.Base.ghostWF_of_append hex_pre'.2.1,
+            Symbolic.Proofs.Swarm.UA.Base.modelRunWF_of_append (hss_split ▸ hex_pre'.2.2.1),
+            hme_cut⟩
+      have hnrc_cut : ¬ ReadCollisionCliM mode interp r S g ss_cut evs₁ := fun hrc_cut =>
+        hnrc_pre (hss_split ▸ readCollisionCliM_append (s₀ :: ss_c) (.run ev₀ :: evs₂') hrc_cut)
+      have hfit_cut : SchedFits (callsOf evs₁) who ok := by
+        rw [callsOf_append] at hfit; exact schedFits_of_append hfit
+      have hlen_cut : (runTrace r ss_cut).length ≤ (runTrace r (ss_a ++ (pre₀ ++ s₀ :: ss_c))).length := by
+        rw [hss_split, Symbolic.Proofs.Swarm.UA.Base.runTrace_append r ss_cut (s₀ :: ss_c)]
+        exact _root_.DY.Trace.length_le _ _ (runSteps_le (s₀ :: ss_c) (runTrace r ss_cut))
+      have hcol_g := stepReadsCollisionOn_transfer_via_xlateM hInv hr hS hfit_cut hex_cut hnrc_cut
+        haddr hσ hlen_cut hcol₀
+      exact hnrc_pre ((readCollisionCliM_iff (m := mode)).mpr ⟨evs₁, ev₀, evs₂', ss_cut, ss_c, s₀,
+        vis₁', out₀, rfl, hss_split, hcmd₀, hexit₀, hme_cut, hcol_g⟩)
+    · injection hE with hev _
+      injection hev with hev'
+      subst hev'
+      exact hrej out₀ hexit₀
+    · cases hE
+
 theorem not_readCollisionCli_of_acceptsViaCli {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {evs_pre : List CliEvent} {ev : RunEvent} {g g₁ : Ghost}
@@ -527,92 +692,11 @@ theorem not_readCollisionCli_of_acceptsViaCli {interp : ExternInterpretation}
     (hσ : ∀ i, i < (runTrace r ss).length → g₁.σ i = g.σ i)
     (hget_acc : (runTrace r (ss ++ ext.map Step.network)).getMessageSentAt msgIdx = some t_acc)
     (hncol_acc : ¬ RecvCollisionOn interp r S g (runTrace r ss) vis (honestSaltsOf r ss) t_acc) :
-    ¬ ReadCollisionCliClassical interp r S g₁ (ss ++ ext.map Step.network ++ [m]) (evs_pre ++ [.run ev]) := by
-  rintro ⟨evs₁, ev₀, evs₂, ss₁, ss₂, m₀, vis_a, msgIdx₀, out₀, b₀, t₀,
-    hevs_eq, hss_eq, hcmd₀, hexit₀, hbody₀, hme_a, hm₀_dec, hget₀, hcol₀⟩
-  have hm_ni : isNonInvisible m = true := isNonInvisible_of_decryptMsgIdx hm_dec
-  have hm₀_ni : isNonInvisible m₀ = true := isNonInvisible_of_decryptMsgIdx hm₀_dec
-  have hext_inv : ∀ x ∈ ext.map Step.network, x.cls = .invisible := by
-    intro x hx; obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx; rfl
-  rcases List.eq_nil_or_concat evs₂ with rfl | ⟨evs₂', last, hlast⟩
-  · obtain ⟨rfl, hev_eq⟩ := snoc_inj hevs_eq
-    have hlen_filter : ((ss ++ ext.map Step.network).filter isNonInvisible).length =
-        (ss₁.filter isNonInvisible).length := by
-      rw [List.filter_append, filter_nonInvisible_eq_nil hext_inv, List.append_nil,
-        matchesEvents_filter_nonInvisible_length hex_pre.2.2.2,
-        matchesEvents_filter_nonInvisible_length hme_a]
-    obtain ⟨hss₁_eq, rfl, _⟩ := eq_of_append_cons_filter hss_eq hm_ni hm₀_ni hlen_filter
-    subst hss₁_eq
-    cases Option.some.inj (hm_dec.symm.trans hm₀_dec)
-    cases Option.some.inj (hget_acc.symm.trans hget₀)
-    have hme_ext : MatchesEventsClassical interp r S g (setupTrace r) (ss ++ ext.map Step.network)
-        evs_pre vis := matchesEvents_append_invisible hex_pre.2.2.2 hext_inv
-    have hvis_eq : vis_a = vis := matchesEvents_vis_unique hme_a hme_ext
-    rw [hvis_eq] at hcol₀
-    have hcol_ss := recvCollisionOn_of_append_network hcol₀
-    rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append] at hget_acc
-    have ht_src : (∃ k, (runTrace r ss).getMessageSentAt k = some t_acc) ∨
-        t_acc.AttackerKnows (runTrace r ss) :=
-      (getMessageSentAt_runSteps_network ext hget_acc).imp id (hext_kn t_acc)
-    exact hncol_acc (recvCollisionOn_transfer_via_xlate hInv hr hS hfit hex_pre hnrc_pre
-      haddr hσ (Nat.le_refl _) ht_src hcol_ss)
-  · rw [List.concat_eq_append] at hlast
-    subst hlast
-    have hevs_assoc : evs₁ ++ .run ev₀ :: (evs₂' ++ [last]) =
-        (evs₁ ++ .run ev₀ :: evs₂') ++ [last] := by simp [List.append_assoc]
-    rw [hevs_assoc] at hevs_eq
-    obtain ⟨hevs_pre, _⟩ := snoc_inj hevs_eq
-    subst hevs_pre
-    obtain ⟨ss_a, ss_b, vis₁', vis₂', rfl, rfl, hme₁', hme₂'⟩ :=
-      matchesEvents_restrict_tail (.run ev₀ :: evs₂') evs₁ hex_pre.2.2.2
-    generalize hE : CliEvent.run ev₀ :: evs₂' = E at hme₂'
-    cases hme₂' with
-    | nil _ => cases hE
-    | env _ _ _ => cases hE
-    | run0 _ hrej _ =>
-      injection hE with hev _
-      injection hev with hev'
-      subst hev'
-      exact hrej out₀ hexit₀
-    | @run1 _ _ pre₀ s₀ ss_c _ _ v₀ vs₀ hpre₀ hrm₀ _ =>
-      injection hE with hev _
-      injection hev with hev'
-      subst hev'
-      have hs₀_ni : isNonInvisible s₀ = true := by
-        simp [isNonInvisible, hrm₀.1]
-      let ss_cut := ss_a ++ pre₀
-      have hss_split : ss_a ++ (pre₀ ++ s₀ :: ss_c) = ss_cut ++ s₀ :: ss_c := by
-        simp [ss_cut, List.append_assoc]
-      have hme_cut : MatchesEventsClassical interp r S g (setupTrace r) ss_cut evs₁ vis₁' :=
-        matchesEvents_append_invisible hme₁' hpre₀
-      have hss_eq' : ss_cut ++ s₀ :: (ss_c ++ ext.map Step.network ++ [m]) = ss₁ ++ m₀ :: ss₂ := by
-        simpa [ss_cut, List.append_assoc] using hss_eq
-      have hlen_filter : (ss_cut.filter isNonInvisible).length =
-          (ss₁.filter isNonInvisible).length := by
-        rw [matchesEvents_filter_nonInvisible_length hme_cut,
-          matchesEvents_filter_nonInvisible_length hme_a]
-      obtain ⟨hcut_eq, rfl, _⟩ := eq_of_append_cons_filter hss_eq' hs₀_ni hm₀_ni hlen_filter
-      subst hcut_eq
-      have hvis_eq : vis_a = vis₁' := matchesEvents_vis_unique hme_a hme_cut
-      rw [hvis_eq] at hcol₀
-      have hex_cut : ExplainsClassical interp r S g ss_cut vis₁' evs₁ :=
-        ⟨hex_pre.1, Symbolic.Proofs.Swarm.UA.Base.ghostWF_of_append hex_pre.2.1,
-          Symbolic.Proofs.Swarm.UA.Base.modelRunWF_of_append (hss_split ▸ hex_pre.2.2.1),
-          hme_cut⟩
-      have hnrc_cut : ¬ ReadCollisionCliClassical interp r S g ss_cut evs₁ := fun hrc_cut =>
-        hnrc_pre (hss_split ▸ Symbolic.Proofs.Swarm.UA.Base.readCollisionCli_append
-          (s₀ :: ss_c) (.run ev₀ :: evs₂') hrc_cut)
-      have hfit_cut : SchedFits (callsOf evs₁) who ok := by
-        rw [callsOf_append] at hfit; exact schedFits_of_append hfit
-      have hlen_cut : (runTrace r ss_cut).length ≤ (runTrace r (ss_a ++ (pre₀ ++ s₀ :: ss_c))).length := by
-        rw [hss_split, Symbolic.Proofs.Swarm.UA.Base.runTrace_append r ss_cut (s₀ :: ss_c)]
-        exact _root_.DY.Trace.length_le _ _ (runSteps_le (s₀ :: ss_c) (runTrace r ss_cut))
-      have hcol_g := recvCollisionOn_transfer_via_xlate hInv hr hS hfit_cut hex_cut hnrc_cut
-        haddr hσ hlen_cut (Or.inl ⟨msgIdx₀, hget₀⟩) hcol₀
-      exact hnrc_pre ⟨evs₁, ev₀, evs₂', ss_cut, ss_c, s₀, vis₁', msgIdx₀, out₀, b₀, t₀,
-        rfl, hss_split, hcmd₀, hexit₀, hbody₀, hme_cut, hm₀_dec, hget₀, hcol_g⟩
+    ¬ ReadCollisionCliClassical interp r S g₁ (ss ++ ext.map Step.network ++ [m]) (evs_pre ++ [.run ev]) :=
+  not_readCollisionCliM_of_acceptsViaCli (mode := .classical) hInv hr hS hfit hex_pre hnrc_pre
+    hext_kn hm_dec haddr hσ hget_acc hncol_acc
 
-/-! ## `ValidLoadStep`, `StepsStateFaithful`, and Quiet-Failure Bridges -/
+/-! ## Step-to-Move and Quiet-Failure Bridges -/
 
 @[expose] def ValidLoadStep : Step → Prop
   | .network .. | .aliceStart .. | .bobStart ..
@@ -638,6 +722,25 @@ theorem not_readCollisionCli_of_acceptsViaCli {interp : ExternInterpretation}
   | .compromisePQSPK b st => .compromisePQSPK b st
   | .compromiseOPK b st => .compromiseOPK b st
   | _ => .reject []
+
+theorem run_bind_pure_unit_isSome {α : Type} (m : Traceful α) (tr : ExecTrace) :
+    ((m >>= fun _ => pure () : Traceful Unit).run tr).1.isSome = (m.run tr).1.isSome := by
+  rw [_root_.DY.Traceful.run_bind]
+  rcases m.run tr with ⟨_ | a, _⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
+
+theorem run_bind_pure_unit_snd {α : Type} (m : Traceful α) (tr : ExecTrace) :
+    ((m >>= fun _ => pure () : Traceful Unit).run tr).2.val = (m.run tr).2.val := by
+  rw [_root_.DY.Traceful.run_bind]
+  rcases m.run tr with ⟨_ | a, _⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
+
+theorem stepToLoadMove_next {s : Step} (hv : ValidLoadStep s) (tr : ExecTrace) :
+    (stepToLoadMove s).next tr = s.next tr := by
+  cases s <;> try exact False.elim hv
+  all_goals
+    simp only [stepToLoadMove, _root_.DY.Libsignal.Composed.Refinement.Move.next,
+      _root_.DY.Libsignal.Composed.Refinement.Move.act, Step.next, Step.toInput,
+      _root_.DY.Libsignal.Composed.Refinement.stepIn]
+    try exact run_bind_pure_unit_snd _ tr
 
 private theorem validLoadStep_of_invisible {s : Step} (h : s.cls = .invisible) : ValidLoadStep s := by
   cases s <;> simp [Step.cls, ValidLoadStep] at h ⊢
@@ -669,29 +772,6 @@ theorem validLoadStep_of_matchesEvents {interp : ExternInterpretation} {r : Prot
       cases x <;> simp [Step.IsLeak, ValidLoadStep] at hlk ⊢
     · exact ih x hx
 
-theorem run_bind_pure_unit_isSome {α : Type} (m : Traceful α) (tr : ExecTrace) :
-    ((m >>= fun _ => pure () : Traceful Unit).run tr).1.isSome = (m.run tr).1.isSome := by
-  rw [_root_.DY.Traceful.run_bind]
-  rcases m.run tr with ⟨_ | a, _⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
-
-theorem run_bind_pure_unit_snd {α : Type} (m : Traceful α) (tr : ExecTrace) :
-    ((m >>= fun _ => pure () : Traceful Unit).run tr).2.val = (m.run tr).2.val := by
-  rw [_root_.DY.Traceful.run_bind]
-  rcases m.run tr with ⟨_ | a, _⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
-
-theorem stepToLoadMove_next {s : Step} (hv : ValidLoadStep s) (tr : ExecTrace) :
-    (stepToLoadMove s).next tr = s.next tr := by
-  cases s <;> try exact False.elim hv
-  all_goals
-    simp only [stepToLoadMove, _root_.DY.Libsignal.Composed.Refinement.Move.next,
-      _root_.DY.Libsignal.Composed.Refinement.Move.act, Step.next, Step.toInput,
-      _root_.DY.Libsignal.Composed.Refinement.stepIn]
-    try exact run_bind_pure_unit_snd _ tr
-
-private theorem stepToLoadMove_stateLoad {s : Step} :
-    (stepToLoadMove s).stateLoad? = s.stateLoad? := by
-  cases s <;> rfl
-
 theorem stepToLoadMove_ok {s : Step} {p : Participant} {k : Nat} {b : Bool}
     (hload : s.stateLoad? = some (p, k, b)) (tr : ExecTrace) :
     (((stepToLoadMove s).act.run tr).1.isSome = true) ↔ (s.ok tr = true) := by
@@ -702,77 +782,15 @@ theorem stepToLoadMove_ok {s : Step} {p : Participant} {k : Nat} {b : Bool}
     rw [run_bind_pure_unit_isSome]
     rfl
 
-private theorem runTraceMoves_map_stepToLoadMove :
-    ∀ {ss : List Step} {tr : ExecTrace},
-      (∀ s ∈ ss, ValidLoadStep s) →
-      (_root_.DY.Libsignal.Composed.Refinement.runMoves (ss.map stepToLoadMove) tr).1 =
-        runSteps ss tr
-  | [], _, _ => rfl
-  | s :: ss, tr, hv => by
-    simp only [List.map_cons, _root_.DY.Libsignal.Composed.Refinement.runMoves, runSteps,
-      stepToLoadMove_next (hv s (.head _))]
-    exact runTraceMoves_map_stepToLoadMove (fun x hx => hv x (.tail _ hx))
-
-private theorem stepsStateFaithful_iff_map {r : ProtocolSetup} {ss : List Step}
-    (hv : ∀ s ∈ ss, ValidLoadStep s) :
-    _root_.DY.Libsignal.Composed.Refinement.StepsStateFaithful r ss ↔
-      _root_.DY.Libsignal.Composed.Refinement.StateFaithful r (ss.map stepToLoadMove) := by
-  have htr_take : ∀ i,
-      _root_.DY.Libsignal.Composed.Refinement.runTraceMoves r ((ss.map stepToLoadMove).take i) =
-        runTrace r (ss.take i) := by
-    intro i
-    rw [← List.map_take]
-    unfold _root_.DY.Libsignal.Composed.Refinement.runTraceMoves runTrace
-    simp only [_root_.DY.Libsignal.Composed.Refinement.runMoves,
-      _root_.DY.Libsignal.Composed.Refinement.setupMove_next_nil r]
-    exact runTraceMoves_map_stepToLoadMove (fun x hx => hv x (List.mem_of_mem_take hx))
-  constructor
-  · intro hsf i j mi mj p k b hij hmi hmj hli hoki hlj
-    rw [List.getElem?_map] at hmi hmj
-    rcases hsi : ss[i]? with _ | si <;> rw [hsi] at hmi <;> simp at hmi
-    rcases hsj : ss[j]? with _ | sj <;> rw [hsj] at hmj <;> simp at hmj
-    subst hmi hmj
-    rw [stepToLoadMove_stateLoad] at hli hlj
-    rw [htr_take i, stepToLoadMove_ok hli] at hoki
-    exact hsf i j si sj p k b hij hsi hsj hli hoki hlj
-  · intro hsf i j si sj p k b hij hsi hsj hli hoki hlj
-    have hmi : (ss.map stepToLoadMove)[i]? = some (stepToLoadMove si) := by
-      rw [List.getElem?_map, hsi]; rfl
-    have hmj : (ss.map stepToLoadMove)[j]? = some (stepToLoadMove sj) := by
-      rw [List.getElem?_map, hsj]; rfl
-    have hli' : (stepToLoadMove si).stateLoad? = some (p, k, true) := by
-      rw [stepToLoadMove_stateLoad]; exact hli
-    have hlj' : (stepToLoadMove sj).stateLoad? = some (p, k, b) := by
-      rw [stepToLoadMove_stateLoad]; exact hlj
-    have hoki' : (((stepToLoadMove si).act.run
-        (_root_.DY.Libsignal.Composed.Refinement.runTraceMoves r
-          ((ss.map stepToLoadMove).take i))).1.isSome = true) := by
-      rw [htr_take i]; exact (stepToLoadMove_ok hli _).mpr hoki
-    exact hsf i j _ _ p k b hij hmi hmj hli' hoki' hlj'
-
 theorem stepsStateFaithful_snoc_of_isCurrentSnapshot {r : ProtocolSetup} {ss : List Step}
     {s : Step}
-    (hv_ss : ∀ x ∈ ss, ValidLoadStep x) (hv_s : ValidLoadStep s)
+    (_hv_ss : ∀ x ∈ ss, ValidLoadStep x) (_hv_s : ValidLoadStep s)
     (hsf : _root_.DY.Libsignal.Composed.Refinement.StepsStateFaithful r ss)
     (hcur : ∀ p k b, s.stateLoad? = some (p, k, b) →
       isCurrentSnapshot (runTrace r ss) k = true) :
-    _root_.DY.Libsignal.Composed.Refinement.StepsStateFaithful r (ss ++ [s]) := by
-  have hv_all : ∀ x ∈ ss ++ [s], ValidLoadStep x := by
-    intro x hx; rw [List.mem_append, List.mem_singleton] at hx
-    exact hx.elim (hv_ss x) (fun h => h ▸ hv_s)
-  rw [stepsStateFaithful_iff_map hv_all, List.map_append, List.map_singleton]
-  refine Symbolic.Swarm.CREF.stateFaithful_snoc_of_isCurrentSnapshot
-    ((stepsStateFaithful_iff_map hv_ss).mp hsf) ?_
-  intro p k b hload
-  rw [stepToLoadMove_stateLoad] at hload
-  have htr : _root_.DY.Libsignal.Composed.Refinement.runTraceMoves r (ss.map stepToLoadMove) =
-      runTrace r ss := by
-    unfold _root_.DY.Libsignal.Composed.Refinement.runTraceMoves runTrace
-    simp only [_root_.DY.Libsignal.Composed.Refinement.runMoves,
-      _root_.DY.Libsignal.Composed.Refinement.setupMove_next_nil r]
-    exact runTraceMoves_map_stepToLoadMove hv_ss
-  rw [htr]
-  exact hcur p k b hload
+    _root_.DY.Libsignal.Composed.Refinement.StepsStateFaithful r (ss ++ [s]) :=
+  Symbolic.Swarm.CREF.stepsStateFaithful_snoc_of_isCurrentSnapshot_gen
+    hsf hcur
 
 theorem recvRepresentations_eq_of_trace {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List _root_.DY.Libsignal.Composed.Refinement.Move}
@@ -919,15 +937,15 @@ private theorem logMessageKeyAndStore_isSome (me : Participant)
     ((_root_.DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt cnt
       rIdx parentIdx st).run tr).1.isSome = true := by
   unfold _root_.DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-  rw [_root_.DY.Traceful.run_bind, Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
+  rw [_root_.DY.Traceful.run_bind, DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
     _root_.DY.Traceful.run_mk]
   dsimp only
   rw [_root_.DY.Traceful.run_pure]
   dsimp only
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
   rfl
 
 private theorem quietOnNone_of_always_some {α : Type} {x : Traceful α}
@@ -951,7 +969,7 @@ private theorem quietOnNone_bind_some {α β : Type} {x : Traceful α} {f : α �
 theorem quietOnNone_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) :
     QuietOnNone (_root_.DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine quietOnNone_bind_xquiet
     (Symbolic.Swarm.CREF.XplSteps.xquiet_of_fix
       (Symbolic.Swarm.CREF.XplSteps.xfix_getLocalState me stateIdx)) fun st => ?_
@@ -975,8 +993,8 @@ theorem quietOnNone_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : N
         (Symbolic.Swarm.CREF.XplSteps.xquiet_verifyMacAndDecrypt st₁ msg pqSalt seed) fun m => ?_
       have hlog : ∀ (ev : _root_.DY.Libsignal.TripleRatchet.TREvent) (tr : ExecTrace),
           ((_root_.DY.ProtocolEvent.logEvent ev).run tr).1.isSome = true := fun ev tr => by
-        rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-          Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
+        rw [DY.ProtocolEvent.logEvent_eq_1,
+          DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
           _root_.DY.Traceful.run_mk]
         dsimp only
         rw [_root_.DY.Traceful.run_pure]
@@ -1024,8 +1042,8 @@ theorem quietOnNone_messageDecryptSkipped (me : Participant)
         (Symbolic.Swarm.CREF.XplSteps.xquiet_verifyMacAndDecrypt st msg pqSalt seed) fun m => ?_
       have hlog : ∀ (ev : _root_.DY.Libsignal.TripleRatchet.TREvent) (tr : ExecTrace),
           ((_root_.DY.ProtocolEvent.logEvent ev).run tr).1.isSome = true := fun ev tr => by
-        rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-          Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
+        rw [DY.ProtocolEvent.logEvent_eq_1,
+          DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
           _root_.DY.Traceful.run_mk]
         dsimp only
         rw [_root_.DY.Traceful.run_pure]
@@ -1043,7 +1061,7 @@ theorem receivedPlaintext_eq_none_of_xquietFrom {tr t : ExecTrace}
   rw [List.findSome?_eq_none_iff]
   intro i hi
   obtain ⟨hlo, _⟩ := List.mem_range'_1.mp hi
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [hq i hlo]
 
 theorem bobDoneBaseKeys_runSteps_network :

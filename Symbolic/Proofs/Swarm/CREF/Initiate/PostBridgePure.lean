@@ -14,7 +14,7 @@ public import Symbolic.Proofs.Swarm.CREF.Initiate.PostTrace -- proof-setup: allo
 import DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.CREF.Initiate.InitOk35CliPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.CREF.TR.PureCanon -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.RecordBytesBridge
 
@@ -253,7 +253,7 @@ theorem initiate_post_bridge (interpretation : ExternInterpretation)
       rw [at?_4_of_le r hNe hle_tr] at hstA
       injection hstA with h1; injection h1 with h2; injection h2 with _ h3; injection h3 with _ h4; exact h4.symm
     have hikB_eq : ikB = setupPublic r 2 := by
-      simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hregB
+      simp only [DY.Trace.EventLoggedAt_eq_1] at hregB
       rw [at?_6_of_le r hNe hle_tr] at hregB
       injection hregB with h1; injection h1 with h2; injection h2 with _ h3 _ _; exact h3.symm
     subst hikA_eq hikB_eq

@@ -11,12 +11,11 @@ module
 
 import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1
 public import Computational.Proofs.SpecLemmas.Game.StatementPq -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 public import LibsignalBinary.Proofs.SignalSession.PqStep -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.FSAEAD.Lazy -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.CryptoGames.Ratchet.LibsignalSessionSMProofDefs
 import Computational.Proofs.ReductionDsl.SM.GameCosted
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import
 
@@ -61,7 +60,7 @@ parameterized over a `KeyInd` handler `ki`. -/
     let σ ← get
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)
@@ -211,15 +210,25 @@ theorem simulateQ_cliE2EDrvImplWith_L_bh_run {S : SignalPqxdh.Setup} {ℓ : ℕ}
 theorem CliSpkBundleRel.refl (p : (ℕ × ℕ) × SignalPqxdh.SpkBundleEntry) :
     CliSpkBundleRel p p := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- Entry-by-entry relation on `opkEntries` ignoring the `consumed : Bool` flag. -/
+@[expose] def CliOpkEntryRel (p₁ p₂ : (ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry) : Prop :=
+  p₁.1 = p₂.1 ∧
+  p₁.2.opkSk = p₂.2.opkSk ∧
+  p₁.2.opkPk = p₂.2.opkPk
+
+@[refl]
+theorem CliOpkEntryRel.refl (p : (ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry) :
+    CliOpkEntryRel p p := ⟨rfl, rfl, rfl⟩
+
 /-- Coupling relation between `KeyIndState` in `cliPqExp` and in `cliE2EExpWithKi`: all fields
-agree except `revealed` on `spkBundles`. -/
+agree except `revealed` on `spkBundles` and `consumed` on `opkEntries`. -/
 structure CliKeyIndStateRel {S : SignalPqxdh.Setup} (P : SignalPqxdh.Primitives)
     (st_cli st_e2e : SignalPqxdh.KeyIndState S) : Prop where
   secb_cli : st_cli.secb = true
   secb_e2e : st_e2e.secb = true
   principals_eq : st_cli.principals = st_e2e.principals
   spkBundles_rel : List.Forall₂ CliSpkBundleRel st_cli.spkBundles st_e2e.spkBundles
-  opkEntries_eq : st_cli.opkEntries = st_e2e.opkEntries
+  opkEntries_rel : List.Forall₂ CliOpkEntryRel st_cli.opkEntries st_e2e.opkEntries
   sessions_eq : st_cli.sessions = st_e2e.sessions
   respSessions_eq : st_cli.respSessions = st_e2e.respSessions
   usedRecvOPK_eq : st_cli.usedRecvOPK = st_e2e.usedRecvOPK
@@ -239,7 +248,7 @@ theorem cliKeyIndStateRel_empty (S : SignalPqxdh.Setup) (P : SignalPqxdh.Primiti
   secb_e2e := rfl
   principals_eq := rfl
   spkBundles_rel := List.Forall₂.nil
-  opkEntries_eq := rfl
+  opkEntries_rel := List.Forall₂.nil
   sessions_eq := rfl
   respSessions_eq := rfl
   usedRecvOPK_eq := rfl
@@ -342,6 +351,11 @@ structure CliAdapterKeyIndInv (S : SignalPqxdh.Setup) {ℓ : ℕ}
   opk_uniq : ∀ idx₁ idx₂ o₁ o₂,
     (idx₁, o₁) ∈ st.opkEntries → (idx₂, o₂) ∈ st.opkEntries → idx₁ = idx₂ →
     o₁.opkSk = o₂.opkSk ∧ o₁.opkPk = o₂.opkPk
+  opk_consumed_tracked : ∀ idx oe, (idx, oe) ∈ st.opkEntries → oe.consumed = true →
+    (∃ u j o, idx = (u.val, j.val, o.val) ∧ (u, j, o) ∈ ds.consumedOpks) ∨
+    (∃ im ∈ ds.instMeta, ∃ u j opkId,
+      im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some opkId ∧
+      idx = (u.val, j.val, opkId.toNat))
   ds_prins : ∀ u ik, (u, ik) ∈ ds.prins →
     ∃ e, (u.val, e) ∈ st.principals ∧ ik = e.ikAPk
   prins_ds : ∀ idx e, (idx, e) ∈ st.principals →
@@ -414,6 +428,7 @@ theorem cliAdapterKeyIndInv_empty (S : SignalPqxdh.Setup) {ℓ : ℕ}
   spk_uniq := fun _ _ _ _ h => False.elim (List.not_mem_nil h)
   opk_wf := fun _ _ h => False.elim (List.not_mem_nil h)
   opk_uniq := fun _ _ _ _ h => False.elim (List.not_mem_nil h)
+  opk_consumed_tracked := fun _ _ h => False.elim (List.not_mem_nil h)
   ds_prins := fun _ _ h => False.elim (List.not_mem_nil h)
   prins_ds := fun _ _ h => False.elim (List.not_mem_nil h)
   ds_bundles := fun _ _ _ h => False.elim (List.not_mem_nil h)
@@ -563,6 +578,13 @@ structure CliAdapterDrvRel (S : SignalPqxdh.Setup) (ℓ : ℕ)
   base_ad_eq : σ_ad.2.2 = ds_cli.toModelDriverBase
   corrPrins_eq : ds_cli.corrPrins = σ_e2e.corrPrins
   revealedSpks_eq : ds_cli.revealedSpks = σ_e2e.revealedSpks
+  consumedOpks_eq : ds_cli.consumedOpks = σ_e2e.consumedOpks
+  opk_consumed_agree : List.Forall₂ (fun p₁ p₂ =>
+      p₁.2.consumed ≠ p₂.2.consumed →
+        ∃ im ∈ ds_cli.instMeta, ∃ u j opkId,
+          im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some opkId ∧
+          p₁.1 = (u.val, j.val, opkId.toNat))
+    st_cli.opkEntries σ_e2e.st.opkEntries
   insts_len_le : ds_cli.bhInsts.length ≤ qStart
   insts_len_eq : ds_cli.bhInsts.length = σ_e2e.insts.length
   meta_cli_len_eq : ds_cli.instMeta.length = ds_cli.bhInsts.length
@@ -590,6 +612,8 @@ theorem cliAdapterDrvRel_init (S : SignalPqxdh.Setup) (ℓ : ℕ)
   base_ad_eq := rfl
   corrPrins_eq := rfl
   revealedSpks_eq := rfl
+  consumedOpks_eq := rfl
+  opk_consumed_agree := List.Forall₂.nil
   insts_len_le := Nat.zero_le qStart
   insts_len_eq := rfl
   meta_cli_len_eq := rfl
@@ -610,6 +634,32 @@ theorem CliAdapterDrvRel.instMeta_eq {S : SignalPqxdh.Setup} {ℓ : ℕ}
   have hi_cli : i < ds_cli.bhInsts.length := hRel.meta_cli_len_eq ▸ hi_mb
   have hi_e2e : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
   exact (hRel.insts_rel i hi_cli hi_e2e hi_mb hi_me).choose_spec.2.im_eq
+
+theorem cli_instMeta_set_preserves_opk_wit {S : SignalPqxdh.Setup}
+    (ims : List (ModelDriverInstanceMeta S)) (i : ℕ) (im' : ModelDriverInstanceMeta S)
+    (hSame : ∀ im, ims[i]? = some im →
+      im'.respPrin = im.respPrin ∧ im'.respSpkIdx = im.respSpkIdx ∧ im'.instOpkId? = im.instOpkId?)
+    {im : ModelDriverInstanceMeta S} (him : im ∈ ims)
+    {u : Fin S.N_id} {j : Fin S.N_recv} {opkId : SignalPqxdh.KeyId}
+    (h1 : im.respPrin = some u) (h2 : im.respSpkIdx = some j) (h3 : im.instOpkId? = some opkId) :
+    ∃ im₁ ∈ ims.set i im',
+      im₁.respPrin = some u ∧ im₁.respSpkIdx = some j ∧ im₁.instOpkId? = some opkId := by
+  rcases List.mem_iff_getElem.mp him with ⟨k, hk, rfl⟩
+  by_cases hki : k = i
+  · subst hki
+    obtain ⟨r1, r2, r3⟩ := hSame ims[k] (List.getElem?_eq_getElem hk)
+    refine ⟨im', List.mem_iff_getElem.mpr ⟨k, by simpa using hk, by simp⟩,
+      r1.trans h1, r2.trans h2, r3.trans h3⟩
+  · refine ⟨ims[k], List.mem_iff_getElem.mpr
+      ⟨k, by simpa using hk, by simp [List.getElem_set_ne (Ne.symm hki)]⟩, h1, h2, h3⟩
+
+theorem opkEntries_map_opkSk_eq_of_rel
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (h : List.Forall₂ CliOpkEntryRel opks₁ opks₂) :
+    (opks₁.map fun x => x.2.opkSk) = (opks₂.map fun x => x.2.opkSk) := by
+  induction h with
+  | nil => rfl
+  | cons hhead _ ih => simp [hhead.2.1, ih]
 
 theorem bhDrvWon_eq_bhE2EDrvWon_of_cliRel {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {X : UnreachedPqxdhPrimitives} {W : PEParams}

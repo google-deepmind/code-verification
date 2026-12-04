@@ -12,65 +12,20 @@ module
 public import LibsignalBinary.Proofs.SpqrV1.ProtoRepr.Layout -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
-import ProofLib.BV.WidthNorm
-import ProofLib.VCGen
 
 /-!
-# Representation Predicates, Pure `encodedLen` Models, and Specs for Core SPQR V1 Protobuf Structs
+# Pure `encodedLen` Models and Bridge Theorems for Core SPQR V1 Protobuf Structs
 
-Separation-logic representation predicates (`SepProp`), pure `prost` 0.14.4 `encoded_len` models,
-equivalence bridges to `LibsignalSpqrV1.Proto`, and Hoare specifications for `ChainParams`,
-`EpochDirection`, `Epoch`, `Chain`, `Authenticator`, and `VersionNegotiation`.
+Pure `prost` 0.14.4 `encoded_len` models and equivalence bridges to `LibsignalSpqrV1.Proto` for
+`ChainParams`, `EpochDirection`, `Epoch`, `Chain`, `Authenticator`, and `VersionNegotiation`.
 -/
 
 public section
 
 namespace CryptoVerification.SpqrV1.ProtoRepr
 
-open Arm64 ProofLib
-open CryptoVerification.RustHeap
-open CryptoVerification.LibsignalSessionRepr
 open CryptoVerification.LibsignalTripleRatchetRepr
 open CryptoVerification.LibsignalSpqrV1
-
-/-- Alias for `CryptoVerification.RustHeap.vecU8` (`∃∗ cap ptr, vecU8At A v cap ptr bs`). -/
-abbrev rustBytesVecAt := vecU8
-
-/-! ## Symbol Names in `libsignalSessionCode` -/
-
-/-- `<spqr::proto::pq_ratchet::chain::Epoch as prost::message::Message>::encoded_len [local#1]`
-    (`0x38abc`, 121 instructions). -/
-abbrev epochEncodedLenLocal1Name : String :=
-  "<spqr::proto::pq_ratchet::chain::Epoch as prost::message::Message>::encoded_len [local#1]"
-
-/-- `<spqr::proto::pq_ratchet::chain::Epoch as prost::message::Message>::encoded_len [local#2]`
-    (`0x664fc`, 121 instructions). -/
-abbrev epochEncodedLenLocal2Name : String :=
-  "<spqr::proto::pq_ratchet::chain::Epoch as prost::message::Message>::encoded_len [local#2]"
-
-/-- `<spqr::proto::pq_ratchet::Chain as prost::message::Message>::encoded_len [local#1]`
-    (`0x39698`, 126 instructions). -/
-abbrev chainEncodedLenLocal1Name : String :=
-  "<spqr::proto::pq_ratchet::Chain as prost::message::Message>::encoded_len [local#1]"
-
-/-- `<spqr::proto::pq_ratchet::Chain as prost::message::Message>::encoded_len [local#2]`
-    (`0x68790`, 126 instructions). -/
-abbrev chainEncodedLenLocal2Name : String :=
-  "<spqr::proto::pq_ratchet::Chain as prost::message::Message>::encoded_len [local#2]"
-
-/-! ## Stack Budgets -/
-
-/-- Stack budget for `<Epoch as Message>::encoded_len` (`0x38abc` and `0x664fc`):
-    `0x10` bytes (`+0x000: stp x29, x30, [sp, #-0x10]!`, leaf on non-overflow path). -/
-abbrev epochEncodedLenStack : Nat := 0x10
-
-/-- Own stack frame of `<Chain as Message>::encoded_len` (`0x39698` and `0x68790`):
-    `0x50` bytes (`+0x000: stp x29, x30, [sp, #-0x50]!`). -/
-abbrev chainEncodedLenFrame : Nat := 0x50
-
-/-- Total stack budget for `<Chain as Message>::encoded_len` (`0x39698` and `0x68790`):
-    own `0x50`-byte frame plus `0x10` bytes for callee `<Epoch as Message>::encoded_len` (`0x60` bytes). -/
-abbrev chainEncodedLenStack : Nat := chainEncodedLenFrame + epochEncodedLenStack
 
 /-! ## Varint Length Formula (`prost::encoding::encoded_len_varint`) -/
 
@@ -79,289 +34,54 @@ abbrev chainEncodedLenStack : Nat := chainEncodedLenFrame + epochEncodedLenStack
 @[expose] def varintLen (v : BitVec 64) : Nat :=
   (((v ||| 1#64).clz ^^^ 0x3f#64).toNat * 9 + 73) / 64
 
-/-! ## 1. `ChainParamsPB` (`8` bytes) and `Option<ChainParamsPB>` (`12` bytes) -/
-
-/-- `spqr::proto::pq_ratchet::ChainParams` at `a` (`8` bytes, align `4`):
-    * `a + 0x00`: `max_jump: u32` (tag 1)
-    * `a + 0x04`: `max_ooo_keys: u32` (tag 2) -/
-@[expose] def chainParamsPBAt (a : BitVec 64) (p : ChainParamsPB) : SepProp :=
-  (a ↦₃₂ p.maxJump) ∗ ((a + 4#64) ↦₃₂ p.maxOooKeys)
-
-/-- `Option<spqr::proto::pq_ratchet::ChainParams>` at `a` (`12` bytes, align `4`):
-    * `none`: `(a ↦₃₂ 0#32) ∗ memRegion (a + 4#64) 8`
-    * `some p`: `(a ↦₃₂ 1#32) ∗ chainParamsPBAt (a + 4#64) p` -/
-@[expose] def optChainParamsPBAt (a : BitVec 64) : Option ChainParamsPB → SepProp
-  | none => (a ↦₃₂ 0#32) ∗ memRegion (a + 4#64) 8
-  | some p => (a ↦₃₂ 1#32) ∗ chainParamsPBAt (a + 4#64) p
-
-/-! ## 2. `EpochDirectionPB` (`56` bytes) and `Option<EpochDirectionPB>` (`56` bytes) -/
-
-/-- Ghost `(cap, ptr)` pins for the two `Vec<u8>` fields of an `EpochDirectionPB` (`56` bytes). -/
-structure EpochDirectionPBGhost where
-  /-- Pin for `next: Vec<u8>` at `+0x00` (tag 2). -/
-  next : VecPin
-  /-- Pin for `prev: Vec<u8>` at `+0x18` (tag 3). -/
-  prev : VecPin
-
-/-- Pinned `spqr::proto::pq_ratchet::chain::epoch::EpochDirection` at `a` (`56` bytes = `0x38`, align `8`):
-    * `a + 0x00`: `next: Vec<u8>` (tag 2, 24B)
-    * `a + 0x18`: `prev: Vec<u8>` (tag 3, 24B)
-    * `a + 0x30`: `ctr: u32` (tag 1, 4B)
-    * `a + 0x34`: 4 bytes trailing padding (`memRegion (a + 0x34#64) 4`) -/
-@[expose] def epochDirectionPBPinnedAt (A : RustAlloc) (g : EpochDirectionPBGhost) (a : BitVec 64)
-    (d : EpochDirectionPB) : SepProp :=
-  vecU8At A a g.next.cap g.next.ptr d.next ∗
-    vecU8At A (a + 0x18#64) g.prev.cap g.prev.ptr d.prev ∗
-    ((a + 0x30#64) ↦₃₂ d.ctr) ∗
-    memRegion (a + 0x34#64) 4
-
-/-- Unpinned `spqr::proto::pq_ratchet::chain::epoch::EpochDirection` at `a` (`56` bytes = `0x38`, align `8`),
-    using `rustBytesVecAt` (`∃∗ cap ptr, vecU8At ...`). -/
-@[expose] def epochDirectionPBAt (A : RustAlloc) (a : BitVec 64) (d : EpochDirectionPB) : SepProp :=
-  rustBytesVecAt A a d.next ∗
-    rustBytesVecAt A (a + 0x18#64) d.prev ∗
-    ((a + 0x30#64) ↦₃₂ d.ctr) ∗
-    memRegion (a + 0x34#64) 4
-
-/-- Pinned `Option<EpochDirection>` at `a` (`56` bytes = `0x38`, align `8`):
-    * `none`: `(a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 48` (`next.cap = 0xFFFFFFFFFFFFFFFF#64` niche)
-    * `some d`: `epochDirectionPBPinnedAt A g a d` -/
-@[expose] def optEpochDirectionPBPinnedAt (A : RustAlloc) (g : EpochDirectionPBGhost) (a : BitVec 64) :
-    Option EpochDirectionPB → SepProp
-  | none => (a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 48
-  | some d => epochDirectionPBPinnedAt A g a d
-
-/-- Unpinned `Option<EpochDirection>` at `a` (`56` bytes = `0x38`, align `8`). -/
-@[expose] def optEpochDirectionPBAt (A : RustAlloc) (a : BitVec 64) : Option EpochDirectionPB → SepProp
-  | none => (a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 48
-  | some d => epochDirectionPBAt A a d
-
-/-! ## 3. `ChainEpochPB` (`112` bytes) -/
-
-/-- Ghost `(cap, ptr)` pins for the `send` and `recv` `Option<EpochDirection>` fields of a `ChainEpochPB`. -/
-structure ChainEpochPBGhost where
-  /-- Pins for `send: Option<EpochDirection>` at `+0x00` (tag 1, unused when `none`). -/
-  send : EpochDirectionPBGhost
-  /-- Pins for `recv: Option<EpochDirection>` at `+0x38` (tag 2, unused when `none`). -/
-  recv : EpochDirectionPBGhost
-
-/-- Pinned `spqr::proto::pq_ratchet::chain::Epoch` at `a` (`112` bytes = `0x70`, align `8`):
-    * `a + 0x00`: `send: Option<EpochDirection>` (tag 1, 56B)
-    * `a + 0x38`: `recv: Option<EpochDirection>` (tag 2, 56B) -/
-@[expose] def chainEpochPBPinnedAt (A : RustAlloc) (g : ChainEpochPBGhost) (a : BitVec 64)
-    (ep : ChainEpochPB) : SepProp :=
-  optEpochDirectionPBPinnedAt A g.send a ep.send ∗
-    optEpochDirectionPBPinnedAt A g.recv (a + 0x38#64) ep.recv
-
-/-- Unpinned `spqr::proto::pq_ratchet::chain::Epoch` at `a` (`112` bytes = `0x70`, align `8`). -/
-@[expose] def chainEpochPBAt (A : RustAlloc) (a : BitVec 64) (ep : ChainEpochPB) : SepProp :=
-  optEpochDirectionPBAt A a ep.send ∗
-    optEpochDirectionPBAt A (a + 0x38#64) ep.recv
-
-/-! ## 4. `ChainPB` (`80` bytes) and `Option<ChainPB>` (`80` bytes) -/
-
-/-- Contiguous array of `ChainEpochPB` elements at `base` with stride `112` (`0x70`) bytes. -/
-@[expose] def chainEpochPBArrayAt (A : RustAlloc) : BitVec 64 → List ChainEpochPB → SepProp :=
-  arrayAt (fun ep addr => chainEpochPBAt A addr ep) chainEpochPBSize
-
-/-- Pinned `Vec<ChainEpochPB>` at `v` (24-byte header `{cap, ptr, len}`, stride `112`, align `8`). -/
-@[expose] def chainLinksVecPinnedAt (A : RustAlloc) (pin : VecPin) (v : BitVec 64)
-    (links : List ChainEpochPB) : SepProp :=
-  vecAt A chainEpochPBSize 8 (fun ep addr => chainEpochPBAt A addr ep) v pin.cap pin.ptr links
-
-/-- Unpinned `Vec<ChainEpochPB>` at `v` (24-byte header `{cap, ptr, len}`, stride `112`, align `8`). -/
-@[expose] def chainLinksVecAt (A : RustAlloc) (v : BitVec 64) (links : List ChainEpochPB) : SepProp :=
-  vecOf A chainEpochPBSize 8 (fun ep addr => chainEpochPBAt A addr ep) v links
-
-/-- Ghost `(cap, ptr)` pins for the top-level `Vec` fields of a `ChainPB` (`80` bytes). -/
-structure ChainPBGhost where
-  /-- Pin for `links: Vec<Epoch>` at `+0x00` (tag 3). -/
-  links : VecPin
-  /-- Pin for `next_root: Vec<u8>` at `+0x18` (tag 4). -/
-  nextRoot : VecPin
-
-/-- Pinned `spqr::proto::pq_ratchet::Chain` at `a` (`80` bytes = `0x50`, align `8`):
-    * `a + 0x00`: `links: Vec<Epoch>` (tag 3, 24B, element stride `112`, align `8`)
-    * `a + 0x18`: `next_root: Vec<u8>` (tag 4, 24B)
-    * `a + 0x30`: `current_epoch: u64` (tag 2, 8B)
-    * `a + 0x38`: `send_epoch: u64` (tag 5, 8B)
-    * `a + 0x40`: `params: Option<ChainParams>` (tag 6, 12B)
-    * `a + 0x4c`: `direction: i32` (tag 1, 4B) -/
-@[expose] def chainPBPinnedAt (A : RustAlloc) (g : ChainPBGhost) (a : BitVec 64) (ch : ChainPB) : SepProp :=
-  chainLinksVecPinnedAt A g.links a ch.links ∗
-    vecU8At A (a + 0x18#64) g.nextRoot.cap g.nextRoot.ptr ch.nextRoot ∗
-    ((a + 0x30#64) ↦₆₄ ch.currentEpoch) ∗
-    ((a + 0x38#64) ↦₆₄ ch.sendEpoch) ∗
-    optChainParamsPBAt (a + 0x40#64) ch.params ∗
-    ((a + 0x4c#64) ↦₃₂ ch.direction)
-
-/-- Unpinned `spqr::proto::pq_ratchet::Chain` at `a` (`80` bytes = `0x50`, align `8`). -/
-@[expose] def chainPBAt (A : RustAlloc) (a : BitVec 64) (ch : ChainPB) : SepProp :=
-  chainLinksVecAt A a ch.links ∗
-    rustBytesVecAt A (a + 0x18#64) ch.nextRoot ∗
-    ((a + 0x30#64) ↦₆₄ ch.currentEpoch) ∗
-    ((a + 0x38#64) ↦₆₄ ch.sendEpoch) ∗
-    optChainParamsPBAt (a + 0x40#64) ch.params ∗
-    ((a + 0x4c#64) ↦₃₂ ch.direction)
-
-/-- Pinned `Option<spqr::proto::pq_ratchet::Chain>` at `a` (`80` bytes = `0x50`, align `8`):
-    * `none`: `(a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 72` (`links.cap = 0xFFFFFFFFFFFFFFFF#64` niche)
-    * `some ch`: `chainPBPinnedAt A g a ch` -/
-@[expose] def optChainPBPinnedAt (A : RustAlloc) (g : ChainPBGhost) (a : BitVec 64) :
-    Option ChainPB → SepProp
-  | none => (a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 72
-  | some ch => chainPBPinnedAt A g a ch
-
-/-- Unpinned `Option<spqr::proto::pq_ratchet::Chain>` at `a` (`80` bytes = `0x50`, align `8`). -/
-@[expose] def optChainPBAt (A : RustAlloc) (a : BitVec 64) : Option ChainPB → SepProp
-  | none => (a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 72
-  | some ch => chainPBAt A a ch
-
-/-! ## 5. `AuthenticatorPB` (`48` bytes) -/
-
-/-- Ghost `(cap, ptr)` pins for the two `Vec<u8>` fields of an `AuthenticatorPB` (`48` bytes). -/
-structure AuthenticatorPBGhost where
-  /-- Pin for `root_key: Vec<u8>` at `+0x00` (tag 1). -/
-  rootKey : VecPin
-  /-- Pin for `mac_key: Vec<u8>` at `+0x18` (tag 2). -/
-  macKey : VecPin
-
-/-- Pinned `spqr::proto::pq_ratchet::Authenticator` at `a` (`48` bytes = `0x30`, align `8`):
-    * `a + 0x00`: `root_key: Vec<u8>` (tag 1, 24B)
-    * `a + 0x18`: `mac_key: Vec<u8>` (tag 2, 24B) -/
-@[expose] def authenticatorPBPinnedAt (A : RustAlloc) (g : AuthenticatorPBGhost) (a : BitVec 64)
-    (auth : AuthenticatorPB) : SepProp :=
-  vecU8At A a g.rootKey.cap g.rootKey.ptr auth.rootKey ∗
-    vecU8At A (a + 0x18#64) g.macKey.cap g.macKey.ptr auth.macKey
-
-/-- Unpinned `spqr::proto::pq_ratchet::Authenticator` at `a` (`48` bytes = `0x30`, align `8`). -/
-@[expose] def authenticatorPBAt (A : RustAlloc) (a : BitVec 64) (auth : AuthenticatorPB) : SepProp :=
-  rustBytesVecAt A a auth.rootKey ∗
-    rustBytesVecAt A (a + 0x18#64) auth.macKey
-
-/-! ## 6. `VersionNegotiationPB` (`48` bytes) and `Option<VersionNegotiationPB>` (`48` bytes) -/
-
-/-- Ghost `(cap, ptr)` pin for `auth_key: Vec<u8>` of a `VersionNegotiationPB` (`48` bytes). -/
-structure VersionNegotiationPBGhost where
-  /-- Pin for `auth_key: Vec<u8>` at `+0x00` (tag 1). -/
-  authKey : VecPin
-
-/-- Pinned `spqr::proto::pq_ratchet::pq_ratchet_state::VersionNegotiation` at `a` (`48` bytes = `0x30`, align `8`):
-    * `a + 0x00`: `auth_key: Vec<u8>` (tag 1, 24B)
-    * `a + 0x18`: `chain_params: Option<ChainParams>` (tag 4, 12B)
-    * `a + 0x24`: `direction: i32` (tag 2, 4B)
-    * `a + 0x28`: `min_version: i32` (tag 3, 4B)
-    * `a + 0x2c`: 4 bytes trailing padding (`memRegion (a + 0x2c#64) 4`) -/
-@[expose] def versionNegotiationPBPinnedAt (A : RustAlloc) (g : VersionNegotiationPBGhost) (a : BitVec 64)
-    (vn : VersionNegotiationPB) : SepProp :=
-  vecU8At A a g.authKey.cap g.authKey.ptr vn.authKey ∗
-    optChainParamsPBAt (a + 0x18#64) vn.chainParams ∗
-    ((a + 0x24#64) ↦₃₂ vn.direction) ∗
-    ((a + 0x28#64) ↦₃₂ vn.minVersion) ∗
-    memRegion (a + 0x2c#64) 4
-
-/-- Unpinned `spqr::proto::pq_ratchet::pq_ratchet_state::VersionNegotiation` at `a` (`48` bytes = `0x30`, align `8`). -/
-@[expose] def versionNegotiationPBAt (A : RustAlloc) (a : BitVec 64) (vn : VersionNegotiationPB) : SepProp :=
-  rustBytesVecAt A a vn.authKey ∗
-    optChainParamsPBAt (a + 0x18#64) vn.chainParams ∗
-    ((a + 0x24#64) ↦₃₂ vn.direction) ∗
-    ((a + 0x28#64) ↦₃₂ vn.minVersion) ∗
-    memRegion (a + 0x2c#64) 4
-
-/-- Pinned `Option<VersionNegotiation>` at `a` (`48` bytes = `0x30`, align `8`):
-    * `none`: `(a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 40` (`auth_key.cap = 0xFFFFFFFFFFFFFFFF#64` niche)
-    * `some vn`: `versionNegotiationPBPinnedAt A g a vn` -/
-@[expose] def optVersionNegotiationPBPinnedAt (A : RustAlloc) (g : VersionNegotiationPBGhost) (a : BitVec 64) :
-    Option VersionNegotiationPB → SepProp
-  | none => (a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 40
-  | some vn => versionNegotiationPBPinnedAt A g a vn
-
-/-- Unpinned `Option<VersionNegotiation>` at `a` (`48` bytes = `0x30`, align `8`). -/
-@[expose] def optVersionNegotiationPBAt (A : RustAlloc) (a : BitVec 64) : Option VersionNegotiationPB → SepProp
-  | none => (a ↦₆₄ noneCap) ∗ memRegion (a + 8#64) 40
-  | some vn => versionNegotiationPBAt A a vn
-
 /-! ## Pure `encodedLen` Models (`prost` 0.14.4 Proto3 `Message::encoded_len`) -/
 
-/-- Proto3 encoded length of a `uint32` field with a 1-byte tag (`tag ∈ 1..15`):
-    `0` when `v = 0#32`, else `1 + varintLen (v.zeroExtend 64)`. -/
 @[expose] def u32VarintFieldEncodedLen (v : BitVec 32) : Nat :=
   if v = 0#32 then 0 else 1 + varintLen (v.zeroExtend 64)
 
-/-- Proto3 encoded length of a `uint64` field with a 1-byte tag (`tag ∈ 1..15`):
-    `0` when `v = 0#64`, else `1 + varintLen v`. -/
 @[expose] def u64VarintFieldEncodedLen (v : BitVec 64) : Nat :=
   if v = 0#64 then 0 else 1 + varintLen v
 
-/-- Proto3 encoded length of an `int32` or `enum` field with a 1-byte tag (`tag ∈ 1..15`),
-    matching `prost::encoding::int32::encoded_len` (`value as i64 as u64`, i.e. `ldrsw`):
-    `0` when `v = 0#32`, else `1 + varintLen (v.signExtend 64)`. -/
 @[expose] def i32VarintFieldEncodedLen (v : BitVec 32) : Nat :=
   if v = 0#32 then 0 else 1 + varintLen (v.signExtend 64)
 
-/-- Proto3 encoded length of a `bytes` (`Vec<u8>`) field with a 1-byte tag (`tag ∈ 1..15`):
-    `0` when `bs` is empty, else `1 + varintLen (BitVec.ofNat 64 bs.length) + bs.length`. -/
 @[expose] def bytesFieldEncodedLen (bs : List (BitVec 8)) : Nat :=
   if bs.isEmpty then 0 else 1 + varintLen (BitVec.ofNat 64 bs.length) + bs.length
 
-/-- Encoded length of `spqr::proto::pq_ratchet::chain::epoch::EpochDirection`:
-    tag 1 `ctr: u32` + tag 2 `next: Vec<u8>` + tag 3 `prev: Vec<u8>`. -/
 @[expose] def epochDirectionPBEncodedLen (d : EpochDirectionPB) : Nat :=
   u32VarintFieldEncodedLen d.ctr +
     bytesFieldEncodedLen d.next +
     bytesFieldEncodedLen d.prev
 
-/-- Encoded length of an optional nested `EpochDirection` message field with a 1-byte tag:
-    `0` when `none`, else `1 + varintLen (BitVec.ofNat 64 inner) + inner` where
-    `inner = epochDirectionPBEncodedLen d`. -/
 @[expose] def optEpochDirectionPBFieldEncodedLen : Option EpochDirectionPB → Nat
   | none => 0
   | some d =>
     let inner := epochDirectionPBEncodedLen d
     1 + varintLen (BitVec.ofNat 64 inner) + inner
 
-/-- Encoded length of `spqr::proto::pq_ratchet::chain::Epoch`
-    (`<Epoch as prost::message::Message>::encoded_len`):
-    tag 1 `send: Option<EpochDirection>` + tag 2 `recv: Option<EpochDirection>`. -/
 @[expose] def chainEpochPBEncodedLen (ep : ChainEpochPB) : Nat :=
   optEpochDirectionPBFieldEncodedLen ep.send +
     optEpochDirectionPBFieldEncodedLen ep.recv
 
-/-- Length-delimited payload size (`varintLen len + len`, excluding the 1-byte field tag) of a
-    single `Epoch` element inside `Chain.links` (`Chain::encoded_len+0x080..+0x094`). -/
 @[expose] def chainEpochPBBodyEncodedLen (ep : ChainEpochPB) : Nat :=
   let inner := chainEpochPBEncodedLen ep
   varintLen (BitVec.ofNat 64 inner) + inner
 
-/-- Sum of `chainEpochPBBodyEncodedLen` across a list of `Epoch` elements
-    (`prost::encoding::message::encoded_len_repeated` loop accumulator `x24` in
-    `Chain::encoded_len+0x070..+0x0ac`). -/
 @[expose] def chainLinksBodiesEncodedLen (links : List ChainEpochPB) : Nat :=
   links.foldl (fun acc ep => acc + chainEpochPBBodyEncodedLen ep) 0
 
-/-- Total encoded length of `links: Vec<Epoch>` (tag 3, 1-byte tag per element):
-    `chainLinksBodiesEncodedLen links + links.length` (`Chain::encoded_len+0x0b0`). -/
 @[expose] def chainLinksFieldEncodedLen (links : List ChainEpochPB) : Nat :=
   chainLinksBodiesEncodedLen links + links.length
 
-/-- Encoded length of `spqr::proto::pq_ratchet::ChainParams`:
-    tag 1 `max_jump: u32` + tag 2 `max_ooo_keys: u32`. -/
 @[expose] def chainParamsPBEncodedLen (p : ChainParamsPB) : Nat :=
   u32VarintFieldEncodedLen p.maxJump + u32VarintFieldEncodedLen p.maxOooKeys
 
-/-- Encoded length of `params: Option<ChainParams>` (tag 6, 1-byte tag):
-    `0` when `none`, else `1 + varintLen (BitVec.ofNat 64 inner) + inner` where
-    `inner = chainParamsPBEncodedLen p`. -/
 @[expose] def optChainParamsPBFieldEncodedLen : Option ChainParamsPB → Nat
   | none => 0
   | some p =>
     let inner := chainParamsPBEncodedLen p
     1 + varintLen (BitVec.ofNat 64 inner) + inner
 
-/-- Encoded length of `spqr::proto::pq_ratchet::Chain`
-    (`<Chain as prost::message::Message>::encoded_len`):
-    tag 1 `direction: i32` + tag 2 `current_epoch: u64` + tag 3 `links: Vec<Epoch>` +
-    tag 4 `next_root: Vec<u8>` + tag 5 `send_epoch: u64` + tag 6 `params: Option<ChainParams>`. -/
 @[expose] def chainPBEncodedLen (ch : ChainPB) : Nat :=
   i32VarintFieldEncodedLen ch.direction +
     u64VarintFieldEncodedLen ch.currentEpoch +
@@ -370,109 +90,23 @@ structure VersionNegotiationPBGhost where
     u64VarintFieldEncodedLen ch.sendEpoch +
     optChainParamsPBFieldEncodedLen ch.params
 
-/-- Encoded length of `spqr::proto::pq_ratchet::Authenticator`:
-    tag 1 `root_key: Vec<u8>` + tag 2 `mac_key: Vec<u8>`. -/
 @[expose] def authenticatorPBEncodedLen (auth : AuthenticatorPB) : Nat :=
   bytesFieldEncodedLen auth.rootKey + bytesFieldEncodedLen auth.macKey
 
-/-- Encoded length of `spqr::proto::pq_ratchet::pq_ratchet_state::VersionNegotiation`:
-    tag 1 `auth_key: Vec<u8>` + tag 2 `direction: i32` + tag 3 `min_version: i32` +
-    tag 4 `chain_params: Option<ChainParams>`. -/
 @[expose] def versionNegotiationPBEncodedLen (vn : VersionNegotiationPB) : Nat :=
   bytesFieldEncodedLen vn.authKey +
     i32VarintFieldEncodedLen vn.direction +
     i32VarintFieldEncodedLen vn.minVersion +
     optChainParamsPBFieldEncodedLen vn.chainParams
 
-/-! ## Non-Overflow Predicates (`usize` Bounds) -/
-
-/-- Size bound on a `ChainEpochPB` for `<Epoch as Message>::encoded_len`:
-    the total encoded length fits in a 64-bit `usize` (`< 2 ^ 64`). -/
 @[expose] def EpochEncodedLenFits (ep : ChainEpochPB) : Prop :=
   chainEpochPBEncodedLen ep < 2 ^ 64
 
-/-- Size bound on a `ChainPB` for `<Chain as Message>::encoded_len`:
-    the total encoded length fits in a 64-bit `usize` (`< 2 ^ 64`). -/
 @[expose] def ChainEncodedLenFits (ch : ChainPB) : Prop :=
   chainPBEncodedLen ch < 2 ^ 64
 
-/-! ## Hoare Specifications (`Spec`) for `Epoch::encoded_len` and `Chain::encoded_len` -/
-
-/-- Ghost arguments of `<Epoch as Message>::encoded_len` (pinned version). -/
-structure EpochEncodedLenPinnedGhost where
-  /-- Pointer to `&Epoch` (`x0`, 112 bytes). -/
-  a : BitVec 64
-  /-- `Vec` pins of the `send` and `recv` `Option<EpochDirection>` fields. -/
-  g : ChainEpochPBGhost
-  /-- The pure `ChainEpochPB` value. -/
-  ep : ChainEpochPB
-
-/-- Ghost arguments of `<Epoch as Message>::encoded_len` (unpinned version). -/
-structure EpochEncodedLenGhost where
-  /-- Pointer to `&Epoch` (`x0`, 112 bytes). -/
-  a : BitVec 64
-  /-- The pure `ChainEpochPB` value. -/
-  ep : ChainEpochPB
-
-/-- Contract of `<spqr::proto::pq_ratchet::chain::Epoch as prost::message::Message>::encoded_len`
-    (`0x38abc` `[local#1]` and `0x664fc` `[local#2]`) with pinned `ChainEpochPBGhost`. -/
-@[expose] def epochEncodedLenPinnedSpec (A : RustAlloc) : Spec EpochEncodedLenPinnedGhost where
-  pre := fun x s =>
-    ⌜s.readReg64 .x0 = x.a ∧ EpochEncodedLenFits x.ep⌝ ∗
-      chainEpochPBPinnedAt A x.g x.a x.ep ∗ stackAt s.sp epochEncodedLenStack
-  post := fun x s0 sf =>
-    ⌜sf.readReg64 .x0 = BitVec.ofNat 64 (chainEpochPBEncodedLen x.ep) ∧ sf.trace = s0.trace⌝ ∗
-      chainEpochPBPinnedAt A x.g x.a x.ep ∗ stackAt s0.sp epochEncodedLenStack
-
-/-- Contract of `<spqr::proto::pq_ratchet::chain::Epoch as prost::message::Message>::encoded_len`
-    (`0x38abc` `[local#1]` and `0x664fc` `[local#2]`) with unpinned `chainEpochPBAt`. -/
-@[expose] def epochEncodedLenSpec (A : RustAlloc) : Spec EpochEncodedLenGhost where
-  pre := fun x s =>
-    ⌜s.readReg64 .x0 = x.a ∧ EpochEncodedLenFits x.ep⌝ ∗
-      chainEpochPBAt A x.a x.ep ∗ stackAt s.sp epochEncodedLenStack
-  post := fun x s0 sf =>
-    ⌜sf.readReg64 .x0 = BitVec.ofNat 64 (chainEpochPBEncodedLen x.ep) ∧ sf.trace = s0.trace⌝ ∗
-      chainEpochPBAt A x.a x.ep ∗ stackAt s0.sp epochEncodedLenStack
-
-/-- Ghost arguments of `<Chain as Message>::encoded_len` (pinned version). -/
-structure ChainEncodedLenPinnedGhost where
-  /-- Pointer to `&Chain` (`x0`, 80 bytes). -/
-  a : BitVec 64
-  /-- `Vec` pins of `links` and `next_root`. -/
-  g : ChainPBGhost
-  /-- The pure `ChainPB` value. -/
-  ch : ChainPB
-
-/-- Ghost arguments of `<Chain as Message>::encoded_len` (unpinned version). -/
-structure ChainEncodedLenGhost where
-  /-- Pointer to `&Chain` (`x0`, 80 bytes). -/
-  a : BitVec 64
-  /-- The pure `ChainPB` value. -/
-  ch : ChainPB
-
-/-- Contract of `<spqr::proto::pq_ratchet::Chain as prost::message::Message>::encoded_len`
-    (`0x39698` `[local#1]` and `0x68790` `[local#2]`) with pinned `ChainPBGhost`. -/
-@[expose] def chainEncodedLenPinnedSpec (A : RustAlloc) : Spec ChainEncodedLenPinnedGhost where
-  pre := fun x s =>
-    ⌜s.readReg64 .x0 = x.a ∧ ChainEncodedLenFits x.ch⌝ ∗
-      chainPBPinnedAt A x.g x.a x.ch ∗ stackAt s.sp chainEncodedLenStack
-  post := fun x s0 sf =>
-    ⌜sf.readReg64 .x0 = BitVec.ofNat 64 (chainPBEncodedLen x.ch) ∧ sf.trace = s0.trace⌝ ∗
-      chainPBPinnedAt A x.g x.a x.ch ∗ stackAt s0.sp chainEncodedLenStack
-
-/-- Contract of `<spqr::proto::pq_ratchet::Chain as prost::message::Message>::encoded_len`
-    (`0x39698` `[local#1]` and `0x68790` `[local#2]`) with unpinned `chainPBAt`. -/
-@[expose] def chainEncodedLenSpec (A : RustAlloc) : Spec ChainEncodedLenGhost where
-  pre := fun x s =>
-    ⌜s.readReg64 .x0 = x.a ∧ ChainEncodedLenFits x.ch⌝ ∗
-      chainPBAt A x.a x.ch ∗ stackAt s.sp chainEncodedLenStack
-  post := fun x s0 sf =>
-    ⌜sf.readReg64 .x0 = BitVec.ofNat 64 (chainPBEncodedLen x.ch) ∧ sf.trace = s0.trace⌝ ∗
-      chainPBAt A x.a x.ch ∗ stackAt s0.sp chainEncodedLenStack
-
 /-! ## Varint Length & `LibsignalSpqrV1.Proto` Bridge Theorems -/
 
-/-- Threshold decision tree equivalent to `varintLen v` and `(Proto.encodeVarint v).length`. -/
 @[expose] def varintLenBV (v : BitVec 64) : BitVec 64 :=
   if v < 0x80#64 then 1#64
   else if v >>> 7 < 0x80#64 then 2#64
@@ -486,17 +120,32 @@ structure ChainEncodedLenGhost where
   else 10#64
 
 private theorem or_one_ne_zero (x : BitVec 64) : (x ||| 1#64) ≠ 0#64 := by
-  bv_bits
+  intro h
+  have := congrArg (·.getLsbD 0) h
+  simp at this
 
 private theorem or_one_div_two (x : BitVec 64) :
     (x ||| 1#64).toNat / 2 = x.toNat / 2 := by
-  have h : (x ||| 1#64) >>> 1 = x >>> 1 := by bv_bits
+  have h : (x ||| 1#64) >>> 1 = x >>> 1 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i
+    simp
   have h1 : ((x ||| 1#64) >>> 1).toNat = (x >>> 1).toNat := congrArg BitVec.toNat h
   simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] using h1
 
+private theorem clz_or_one_toNat_le (x : BitVec 64) : (x ||| 1#64).clz.toNat ≤ 63 := by
+  have hlt : (x ||| 1#64).clz < 64#64 := BitVec.clz_lt_iff_ne_zero.mpr (or_one_ne_zero x)
+  rw [BitVec.lt_def] at hlt
+  change (x ||| 1#64).clz.toNat < 64 at hlt
+  omega
+
+private theorem clz_or_one_le (x : BitVec 64) : (x ||| 1#64).clz ≤ 63#64 := by
+  rw [BitVec.le_def]
+  exact clz_or_one_toNat_le x
+
 private theorem shr_lt_128_iff_clz_gt (v : BitVec 64) (s : Nat) (hs : s ≤ 56) :
     (v >>> s < 0x80#64) ↔ BitVec.ofNat 64 (56 - s) < (v ||| 1#64).clz := by
-  have hc_le : (v ||| 1#64).clz.toNat ≤ 63 := ProofLib.clz_or_one_toNat_le v
+  have hc_le : (v ||| 1#64).clz.toNat ≤ 63 := clz_or_one_toNat_le v
   have hlo : 2 ^ (64 - 1 - (v ||| 1#64).clz.toNat) ≤ (v ||| 1#64).toNat :=
     BitVec.two_pow_sub_clz_le_toNat_of_ne_zero (by decide : 0 < 64) (or_one_ne_zero v)
   have hhi : (v ||| 1#64).toNat < 2 ^ (64 - (v ||| 1#64).clz.toNat) :=
@@ -541,10 +190,10 @@ theorem hwVarintLen_eq_varintLenBV (v : BitVec 64) :
       shr_lt_128_iff_clz_gt v 42 (by decide),
       shr_lt_128_iff_clz_gt v 49 (by decide),
       shr_lt_128_iff_clz_gt v 56 (by decide)]
-  have hle : (v ||| 1#64).clz ≤ 63#64 := ProofLib.clz_or_one_le v
+  have hle : (v ||| 1#64).clz ≤ 63#64 := clz_or_one_le v
   generalize (v ||| 1#64).clz = c at hle ⊢
-  have hc : c = (c.truncate 8).zeroExtend 64 := by bv_bits
-  have hc8 : c.truncate 8 ≤ 63#8 := by bv_bits
+  have hc : c = (c.truncate 8).zeroExtend 64 := by bv_omega
+  have hc8 : c.truncate 8 ≤ 63#8 := by bv_omega
   rw [hc]
   generalize c.truncate 8 = b at hc8 ⊢
   revert b hc8; decide
@@ -569,16 +218,17 @@ theorem varintLenBV_eq_protoEncodeVarint_length (v : BitVec 64) :
   by_cases h6 : v >>> 42 < 0x80#64 <;> simp only [h6, ↓reduceIte, List.length_cons, List.length_nil, Nat.reduceAdd]
   by_cases h7 : v >>> 49 < 0x80#64 <;> simp only [h7, ↓reduceIte, List.length_cons, List.length_nil, Nat.reduceAdd]
   by_cases h8 : v >>> 56 < 0x80#64 <;> simp only [h8, ↓reduceIte, List.length_cons, List.length_nil, Nat.reduceAdd]
-  have h9 : v >>> 63 < 0x80#64 := by bv_bits
+  have h9 : v >>> 63 < 0x80#64 := by bv_omega
   simp only [h9, ↓reduceIte, List.length_cons, List.length_nil, Nat.reduceAdd]
 
 theorem varintLen_bounds (v : BitVec 64) :
     1 ≤ varintLen v ∧ varintLen v ≤ 10 := by
   unfold varintLen
-  have hle : (v ||| 1#64).clz ≤ 63#64 := ProofLib.clz_or_one_le v
-  have hlt : ((v ||| 1#64).clz ^^^ 0x3f#64).toNat ≤ 63 := by
-    have : ((v ||| 1#64).clz ^^^ 0x3f#64) ≤ 63#64 := by bv_bits
-    exact this
+  have hle : (v ||| 1#64).clz.toNat < 2 ^ 6 := by
+    have := clz_or_one_toNat_le v; omega
+  have hlt64 : ((v ||| 1#64).clz ^^^ 0x3f#64).toNat < 2 ^ 6 := by
+    rw [BitVec.toNat_xor]
+    exact Nat.xor_lt_two_pow hle (by decide)
   omega
 
 theorem hwVarintLen_eq_ofNat_varintLen (v : BitVec 64) :
@@ -586,10 +236,10 @@ theorem hwVarintLen_eq_ofNat_varintLen (v : BitVec 64) :
       BitVec.ofNat 64 (varintLen v) := by
   have hbv : ((((v ||| 1#64).clz ^^^ 0x3f#64) + (((v ||| 1#64).clz ^^^ 0x3f#64) <<< 3)) + 0x49#64) >>> 6 =
       (((v ||| 1#64).clz ^^^ 0x3f#64) * 9#64 + 73#64) >>> 6 := by
-    have hle : (v ||| 1#64).clz ≤ 63#64 := ProofLib.clz_or_one_le v
+    have hle : (v ||| 1#64).clz ≤ 63#64 := clz_or_one_le v
     generalize (v ||| 1#64).clz = c at hle ⊢
-    have hc : c = (c.truncate 8).zeroExtend 64 := by bv_bits
-    have hc8 : c.truncate 8 ≤ 63#8 := by bv_bits
+    have hc : c = (c.truncate 8).zeroExtend 64 := by bv_omega
+    have hc8 : c.truncate 8 ≤ 63#8 := by bv_omega
     rw [hc]
     generalize c.truncate 8 = b at hc8 ⊢
     revert b hc8; decide
@@ -599,9 +249,10 @@ theorem hwVarintLen_eq_ofNat_varintLen (v : BitVec 64) :
     unfold varintLen
     rw [hbv, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     have hlt : ((v ||| 1#64).clz ^^^ 0x3f#64).toNat < 64 := by
-      have hle : (v ||| 1#64).clz ≤ 63#64 := ProofLib.clz_or_one_le v
-      have : ((v ||| 1#64).clz ^^^ 0x3f#64) < 64#64 := by bv_bits
-      exact this
+      have hle : (v ||| 1#64).clz.toNat < 2 ^ 6 := by
+        have := clz_or_one_toNat_le v; omega
+      rw [BitVec.toNat_xor]
+      exact Nat.xor_lt_two_pow hle (by decide)
     simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
     have hm1 : ((v ||| 1#64).clz ^^^ 0x3f#64).toNat * 9 % 2 ^ 64 =
         ((v ||| 1#64).clz ^^^ 0x3f#64).toNat * 9 := Nat.mod_eq_of_lt (by omega)
@@ -643,8 +294,8 @@ theorem varintLen_zext32_le_five (v : BitVec 32) :
   unfold varintLen
   have hclz : 32#64 ≤ (v.zeroExtend 64 ||| 1#64).clz := by
     have hhi : (v.zeroExtend 64 ||| 1#64).toNat < 2 ^ 32 := by
-      change (v.zeroExtend 64 ||| 1#64) < 0x100000000#64
-      bv_bits
+      rw [BitVec.toNat_or, BitVec.toNat_setWidth_of_le (by decide)]
+      exact Nat.or_lt_two_pow v.isLt (by decide)
     have hlo := BitVec.two_pow_sub_clz_le_toNat_of_ne_zero (by decide : 0 < 64)
       (or_one_ne_zero (v.zeroExtend 64))
     have hlt : 2 ^ (64 - 1 - (v.zeroExtend 64 ||| 1#64).clz.toNat) < 2 ^ 32 :=
@@ -655,9 +306,14 @@ theorem varintLen_zext32_le_five (v : BitVec 32) :
     change 32 ≤ (v.zeroExtend 64 ||| 1#64).clz.toNat
     omega
   have hx : ((v.zeroExtend 64 ||| 1#64).clz ^^^ 0x3f#64) ≤ 31#64 := by
-    have hle : (v.zeroExtend 64 ||| 1#64).clz ≤ 63#64 := ProofLib.clz_or_one_le _
+    have hle : (v.zeroExtend 64 ||| 1#64).clz ≤ 63#64 := clz_or_one_le _
     generalize (v.zeroExtend 64 ||| 1#64).clz = c at hclz hle ⊢
-    bv_bits
+    have hc : c = (c.truncate 8).zeroExtend 64 := by bv_omega
+    have hc8_lo : 32#8 ≤ c.truncate 8 := by bv_omega
+    have hc8_hi : c.truncate 8 ≤ 63#8 := by bv_omega
+    rw [hc]
+    generalize c.truncate 8 = b at hc8_lo hc8_hi ⊢
+    revert b hc8_lo hc8_hi; decide
   have hxt : ((v.zeroExtend 64 ||| 1#64).clz ^^^ 0x3f#64).toNat ≤ 31 := hx
   omega
 
@@ -698,7 +354,13 @@ private theorem protoEncodeKey_len_one (tag : BitVec 32) (wt : Proto.WireType)
     (Proto.encodeKey tag wt).length = 1 := by
   have hlt : ((tag <<< 3) ||| wt.toU32).zeroExtend 64 < 0x80#64 := by
     rcases htag with ⟨_, h2⟩
-    cases wt <;> dsimp [Proto.WireType.toU32] <;> bv_bits
+    rw [BitVec.le_def] at h2
+    change tag.toNat ≤ 15 at h2
+    rw [BitVec.lt_def, BitVec.toNat_setWidth_of_le (by decide), BitVec.toNat_or]
+    have hsh : (tag <<< 3).toNat < 2 ^ 7 := by
+      rw [BitVec.toNat_shiftLeft]; simp only [Nat.shiftLeft_eq]; omega
+    have hwt : wt.toU32.toNat < 2 ^ 7 := by cases wt <;> decide
+    exact Nat.or_lt_two_pow hsh hwt
   dsimp only [Proto.encodeKey, Proto.encodeVarint, Proto.encodeVarintAux]
   split
   · rfl
@@ -854,95 +516,5 @@ theorem versionNegotiationPBEncodedLen_eq_proto (vn : VersionNegotiationPB) :
     i32VarintFieldEncodedLen_eq_proto 2#32 vn.direction ⟨by decide, by decide⟩,
     i32VarintFieldEncodedLen_eq_proto 3#32 vn.minVersion ⟨by decide, by decide⟩,
     optChainParamsPBFieldEncodedLen_eq_proto 4#32 vn.chainParams ⟨by decide, by decide⟩]
-
-/-! ### Unpinned (`*PBAt`) ↔ Pinned (`*PBPinnedAt`) Existential Bridges -/
-
-private theorem sepExists_const {α : Sort _} (a₀ : α) (P : SepProp) :
-    (∃∗ _ : α, P) = P := by
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun _ => Entails.refl _
-  · exact Entails.sepExists_right a₀ (Entails.refl _)
-
-theorem vecU8_eq_exists_pin (A : RustAlloc) (v : BitVec 64) (bs : List (BitVec 8)) :
-    vecU8 A v bs = ∃∗ pin : VecPin, vecU8At A v pin.cap pin.ptr bs := by
-  unfold vecU8
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun c => Entails.sepExists_elim fun p =>
-      Entails.sepExists_right ⟨c, p⟩ (Entails.refl _)
-  · exact Entails.sepExists_elim fun ⟨c, p⟩ =>
-      Entails.sepExists_right c (Entails.sepExists_right p (Entails.refl _))
-
-theorem epochDirectionPBAt_eq_exists_pinned (A : RustAlloc) (a : BitVec 64) (d : EpochDirectionPB) :
-    epochDirectionPBAt A a d = ∃∗ g : EpochDirectionPBGhost, epochDirectionPBPinnedAt A g a d := by
-  simp only [epochDirectionPBAt, epochDirectionPBPinnedAt, rustBytesVecAt, vecU8_eq_exists_pin,
-    sepExists_sepConj_left, sepExists_sepConj_right]
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun p2 => Entails.sepExists_elim fun p1 =>
-      Entails.sepExists_right ⟨p1, p2⟩ (Entails.refl _)
-  · exact Entails.sepExists_elim fun ⟨p1, p2⟩ =>
-      Entails.sepExists_right p2 (Entails.sepExists_right p1 (Entails.refl _))
-
-theorem optEpochDirectionPBAt_eq_exists_pinned (A : RustAlloc) (a : BitVec 64)
-    (opt : Option EpochDirectionPB) :
-    optEpochDirectionPBAt A a opt =
-      ∃∗ g : EpochDirectionPBGhost, optEpochDirectionPBPinnedAt A g a opt := by
-  cases opt with
-  | none =>
-    simp only [optEpochDirectionPBAt, optEpochDirectionPBPinnedAt]
-    exact (sepExists_const ⟨⟨0, 0⟩, ⟨0, 0⟩⟩ _).symm
-  | some d =>
-    exact epochDirectionPBAt_eq_exists_pinned A a d
-
-theorem chainEpochPBAt_eq_exists_pinned (A : RustAlloc) (a : BitVec 64) (ep : ChainEpochPB) :
-    chainEpochPBAt A a ep = ∃∗ g : ChainEpochPBGhost, chainEpochPBPinnedAt A g a ep := by
-  simp only [chainEpochPBAt, chainEpochPBPinnedAt, optEpochDirectionPBAt_eq_exists_pinned,
-    sepExists_sepConj_left, sepExists_sepConj_right]
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun gr => Entails.sepExists_elim fun gs =>
-      Entails.sepExists_right ⟨gs, gr⟩ (Entails.refl _)
-  · exact Entails.sepExists_elim fun ⟨gs, gr⟩ =>
-      Entails.sepExists_right gr (Entails.sepExists_right gs (Entails.refl _))
-
-theorem chainLinksVecAt_eq_exists_pin (A : RustAlloc) (v : BitVec 64) (links : List ChainEpochPB) :
-    chainLinksVecAt A v links = ∃∗ pin : VecPin, chainLinksVecPinnedAt A pin v links := by
-  unfold chainLinksVecAt chainLinksVecPinnedAt vecOf
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun c => Entails.sepExists_elim fun p =>
-      Entails.sepExists_right ⟨c, p⟩ (Entails.refl _)
-  · exact Entails.sepExists_elim fun ⟨c, p⟩ =>
-      Entails.sepExists_right c (Entails.sepExists_right p (Entails.refl _))
-
-theorem chainPBAt_eq_exists_pinned (A : RustAlloc) (a : BitVec 64) (ch : ChainPB) :
-    chainPBAt A a ch = ∃∗ g : ChainPBGhost, chainPBPinnedAt A g a ch := by
-  simp only [chainPBAt, chainPBPinnedAt, chainLinksVecAt_eq_exists_pin,
-    rustBytesVecAt, vecU8_eq_exists_pin,
-    sepExists_sepConj_left, sepExists_sepConj_right]
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun p2 => Entails.sepExists_elim fun p1 =>
-      Entails.sepExists_right ⟨p1, p2⟩ (Entails.refl _)
-  · exact Entails.sepExists_elim fun ⟨p1, p2⟩ =>
-      Entails.sepExists_right p2 (Entails.sepExists_right p1 (Entails.refl _))
-
-theorem authenticatorPBAt_eq_exists_pinned (A : RustAlloc) (a : BitVec 64) (auth : AuthenticatorPB) :
-    authenticatorPBAt A a auth = ∃∗ g : AuthenticatorPBGhost, authenticatorPBPinnedAt A g a auth := by
-  simp only [authenticatorPBAt, authenticatorPBPinnedAt, rustBytesVecAt, vecU8_eq_exists_pin,
-    sepExists_sepConj_left, sepExists_sepConj_right]
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun p2 => Entails.sepExists_elim fun p1 =>
-      Entails.sepExists_right ⟨p1, p2⟩ (Entails.refl _)
-  · exact Entails.sepExists_elim fun ⟨p1, p2⟩ =>
-      Entails.sepExists_right p2 (Entails.sepExists_right p1 (Entails.refl _))
-
-theorem versionNegotiationPBAt_eq_exists_pinned (A : RustAlloc) (a : BitVec 64)
-    (vn : VersionNegotiationPB) :
-    versionNegotiationPBAt A a vn =
-      ∃∗ g : VersionNegotiationPBGhost, versionNegotiationPBPinnedAt A g a vn := by
-  simp only [versionNegotiationPBAt, versionNegotiationPBPinnedAt, rustBytesVecAt, vecU8_eq_exists_pin,
-    sepExists_sepConj_left]
-  apply sepProp_eq_of_entails
-  · exact Entails.sepExists_elim fun p1 =>
-      Entails.sepExists_right ⟨p1⟩ (Entails.refl _)
-  · exact Entails.sepExists_elim fun ⟨p1⟩ =>
-      Entails.sepExists_right p1 (Entails.refl _)
 
 end CryptoVerification.SpqrV1.ProtoRepr

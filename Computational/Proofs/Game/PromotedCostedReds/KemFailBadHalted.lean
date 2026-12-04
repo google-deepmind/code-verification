@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.KemFailFind
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
@@ -320,7 +320,7 @@ private theorem hb2048 : bits 2048 = 12 := by decide
 
 private theorem issue1275ScanStepPolyE_cost {Γ : List (Ty ASig)} :
     (issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost = 1080 := by
+      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost = 1096 := by
   have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
   have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   simp only [issue1275ScanStepPolyE, bytes2EqLitE, boolOrE, cost_sessPureE,
@@ -330,7 +330,7 @@ private theorem issue1275ScanStepPolyE_cost {Γ : List (Ty ASig)} :
 
 private theorem swapPairsStep64E_cost {Γ : List (Ty ASig)} :
     (swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost = 487 := by
+      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost = 489 := by
   have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
   have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
   have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
@@ -345,7 +345,7 @@ private theorem swapPairsStep64E_cost {Γ : List (Ty ASig)} :
 private theorem swapChunk64StepC_cost {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} :
     (swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 26200 := by
+      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 26320 := by
   have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
   have hp2112 : ((2112 : ℕ+) : ℕ) = 2112 := rfl
@@ -360,7 +360,7 @@ private theorem swapChunk64StepC_cost {ι : Type} {T : OracleSpec ι} {I : Iface
 theorem issue1275FixEsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) esE).cost ≤ esE.cost + 1140000 := by
+      (encT := encT) (decT := decT) (lam := lam) esE).cost ≤ esE.cost + 1148000 := by
   have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
   have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
@@ -389,7 +389,7 @@ theorem honestExchangeFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : If
     {Γ : List (Ty ASig)} (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) :
     (honestExchangeFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) seedE randE).cost ≤
-      seedE.cost + randE.cost + 1141000 := by
+      seedE.cost + randE.cost + 1149000 := by
   let Γ1 := Ty.prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
   let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
   have hfix := issue1275FixEsPolyC_cost_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -412,7 +412,7 @@ theorem tapePairFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface AS
     {Γ : List (Ty ASig)} (r1E r2E : Expr AOps Γ BV512) :
     (tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) r1E r2E).cost ≤
-      r1E.cost + r2E.cost + 1141200 := by
+      r1E.cost + r2E.cost + 1149200 := by
   have h := honestExchangeFailsPolyC_cost_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) r1E
     (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)

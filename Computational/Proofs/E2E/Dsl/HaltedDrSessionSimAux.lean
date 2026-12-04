@@ -16,8 +16,8 @@ import Computational.Proofs.E2E.Dsl.LocalSessionStep
 import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 public import Computational.Proofs.E2E.Dsl.M3Interfaces -- proof-setup: allow-public-import
 
 /-!

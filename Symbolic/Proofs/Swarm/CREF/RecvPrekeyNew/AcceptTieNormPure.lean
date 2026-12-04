@@ -113,7 +113,7 @@ theorem rpkN_stateRel_norm {interpretation : ExternInterpretation}
     {b : HwBytes} {p : PreKeyFields}
     (hp : parsePreKeyWire b = some p)
     {ms : List Move} {x : PreKeyRep} (hx : x ∈ preKeyRepresentations interpretation r S g ms b)
-    (hnk : ¬ KyberMismatch interpretation r p)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
     {keys : PQXDH.HandshakeKeys} (hkeys : TR.bobKeys r p x = some keys)
     {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
     (hinv : AcceptSt0ModelInvs interpretation r p s.state)

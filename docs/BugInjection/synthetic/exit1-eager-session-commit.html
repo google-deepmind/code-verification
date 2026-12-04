@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #16: Persisting Unauthenticated Session State on Rejected recv (exit1-eager-session-commit) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How non-zero exit state retention in CliTraces and Computational PqDir catch synthetic-exit1-eager-session-commit.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Eager Pre-MAC Session Commit</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link active" href="exit1-eager-session-commit.html" aria-current="page"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link active" href="exit1-eager-session-commit.html" aria-current="page"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #16: exit1-eager-session-commit</div>
+        <h1>Mutant #16: Persisting Unauthenticated Session State on Rejected <code>recv</code> (<code>exit1-eager-session-commit</code>)</h1>
+        <p class="lead">
+          What if a buggy binary returns the right error exit code (<code>exit 1</code>) when MAC verification fails, yet silently mutates its session directory on disk before exiting? Unlike <a href="implicit-reject-mac.html">Mutant #07 (<code>implicit-reject-mac</code>)</a>—which swallowed the error and exited <code>0</code>—this multi-crate mutant (<code>v0.105.4.diff</code> + <code>cli.diff</code>) still exits <code>1</code> on a corrupted packet, but writes an unauthenticated <code>SessionRecord</code> eagerly to disk so Bob&rsquo;s <em>next</em> <code>send</code> succeeds! Both <code>Symbolic</code> and <code>Computational</code> specifications catch it cleanly.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-exit1-eager-session-commit</code><br><span class="tag tag-accent">Caught &amp; Refuted</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust + CLI Targets</span>
+            <span class="meta-value"><code>session_management.rs:251</code><br>+ <code>cli/src/stores.rs:141</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug16/witness.json</code><br>(4 CLI calls, <code>exit 1</code> state leak)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Disproof Status</span>
+            <span class="meta-value"><span class="tag tag-verified">Refuted (0 sorry)</span><br>Symbolic &amp; Direct-ELF</span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          Clean <code>libsignal-cli</code> has two transactional defenses against partial state updates on failed calls: first, <code>message_decrypt_prekey</code> calls <code>session_store.store_session</code> only <em>after</em> <code>try_decrypt_from_record</code> verifies the inner 8-byte MAC; second, <code>cli/src/stores.rs</code> buffers store mutations in memory and calls <code>Stores::commit()</code> only when <code>run()</code> returns <code>Ok</code>.
+        </p>
+        <p>
+          This mutant breaks both layers simultaneously (<code>v0.105.4.diff</code> + <code>cli_patch</code> <code>cli.diff</code>), storing the candidate session before MAC verification and flushing <code>Dir::put</code> directly to disk:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>session_management.rs + cli/src/stores.rs</strong><span>synthetic-exit1-eager-session-commit: eager pre-MAC store_session + write-through Dir::put</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">--- a/rust/protocol/src/session_management.rs (v0.105.4.diff)</span><span class="code-line">+++ b/rust/protocol/src/session_management.rs</span><span class="code-line diff-add">+    session_store</span><span class="code-line diff-add">+        .store_session(remote_address, &amp;session_record)</span><span class="code-line diff-add">+        .await?;</span><span class="code-line">     let ptext = try_decrypt_from_record(&amp;mut session_record, ...)?;</span><span class="code-line">--- a/cli/src/stores.rs (cli.diff)</span><span class="code-line">+++ b/cli/src/stores.rs</span><span class="code-line">     pub(crate) fn put(&amp;mut self, name: impl Into&lt;String&gt;, bytes: Vec&lt;u8&gt;) {</span><span class="code-line">         let name = name.into();</span><span class="code-line diff-add">+        let _ = io::write_file(&amp;self.path_of(&amp;name), &amp;bytes);</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Unauthenticated Session Injection Despite Error Exit</div>
+          <div class="callout-body">
+            <p>
+              Even though the caller sees <code>exit 1</code> and discards Call 2 as a rejected packet, an unprivileged network attacker has silently planted an unauthenticated session record into Bob&rsquo;s persistent store—hijacking or desynchronizing subsequent outgoing messages from Bob!
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          In 4 CLI calls, an active attacker corrupts the trailing 8-byte MAC on Alice&rsquo;s opening packet (<code>e92926fbc7cfaa39</code> &rarr; <code>ffffffffffffffff</code>). Both binaries reject Call 2 with <code>exit 1</code>, and Call 3 (<code>bob send</code>) exposes the persisted state corruption:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>4-Call CLI Witness Trace (BugInjection/Mutants/Synthetic/Bug16/witness.json)</strong><span>Call 2 exits 1 on both binaries · Call 3 (bob send) exits 1 on clean v0.105.4 vs. exit 0 on mutant!</span></div>
+          <pre><code><span class="code-line"># Calls 0–1: Alice initializes from Bob&#x27;s honest bundle and sends &#x27;hello bob&#x27;</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello bob&quot; &gt; m0.bin  # exit 0</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 2: Active attacker overwrites trailing 8-byte MAC with ffffffffffffffff; Bob runs recv:</span>
+<span class="code-line">$ libsignal-cli recv --party bob &lt; m0_badmac.bin</span>
+<span class="code-line">#   Both clean &amp; mutant return exit 1! BUT mutant eagerly wrote bob/sessions/&lt;alice&gt; to disk!</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 3: Bob runs send (&#x27;hello bob&#x27;) to test whether Call 2 mutated Bob&#x27;s persistent state:</span>
+<span class="code-line">$ libsignal-cli send --party bob &lt;&lt;&lt; &quot;hello bob&quot;</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (NoSessionForUser — failed Call 2 left disk untouched)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (encrypts under the unauthenticated session from Call 2!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>CLI Command</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev2</code></td>
+                <td><code>bob recv m0_badmac</code></td>
+                <td><code>exit 1</code>; <code>bob/sessions/</code> remains empty</td>
+                <td><code>exit 1</code>; <strong>writes <code>bob/sessions/&lt;alice&gt;</code>!</strong></td>
+              </tr>
+              <tr>
+                <td><strong><code>ev3</code></strong></td>
+                <td><strong><code>bob send "hello bob"</code></strong></td>
+                <td><span class="tag tag-verified">exit 1</span> No session for Alice</td>
+                <td><span class="tag tag-universal">exit 0</span> Sends under uncommitted session!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why Both Formal Specifications Catch It</h2>
+        <p>
+          If a trace model discarded filesystem changes or halted trace observation on <code>exit 1</code>, an eager write on a rejected packet could go unnoticed. Both <code>Symbolic</code> and <code>Computational</code> specifications seal non-zero exits from both directions:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 242" role="img" aria-label="Diagram showing Call 2 exiting 1 while writing sessions/Alice to disk, caught on Call 2 by Computational PqDir fsView equality and caught on Call 3 by Symbolic MatchesEventsAt.run0 leaving Bob with no session">
+            <title>How Symbolic and Computational Catch exit1-eager-session-commit</title>
+            <defs>
+              <marker id="e1c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="222" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <rect x="22" y="34" width="248" height="174" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="146" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">Mutant Call 2 &rarr; Call 3</text>
+            <rect x="36" y="70" width="220" height="52" rx="5" fill="#fffbeb" stroke="#fde68a"/>
+            <text x="146" y="89" text-anchor="middle" font-family="monospace" font-size="9.4" font-weight="700" fill="#92400e">Call 2: bob recv &rarr; exit 1</text>
+            <text x="146" y="106" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#b45309">Disk mutated: sessions/&lt;Alice&gt;!</text>
+            <rect x="36" y="132" width="220" height="58" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="146" y="151" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#9f1239">Call 3: bob send &rarr; exit 0</text>
+            <text x="146" y="169" text-anchor="middle" font-family="sans-serif" font-size="9.2" fill="#be123c">Uses eager session from Call 2</text>
+
+            <path d="M 270 94 L 324 66" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#e1c-red)"/>
+            <path d="M 270 158 L 324 170" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#e1c-red)"/>
+
+            <rect x="330" y="26" width="466" height="84" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="563" y="48" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Symbolic: CliTraces Continues &amp; run0 Is State No-Op</text>
+            <text x="563" y="67" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#1e3a8a"><tspan font-family="monospace">exit = some 1</tspan> permits 0 symbolic transitions (<tspan font-family="monospace">NoTRStateFor &quot;bob&quot;</tspan> preserved),</text>
+            <text x="563" y="84" text-anchor="middle" font-family="monospace" font-size="9.4" font-weight="700" fill="#1d4ed8">so Call 3&rsquo;s exit 0 bob send has NO symbolic session (&not; Explains &amp; &not; Collision)!</text>
+
+            <rect x="330" y="124" width="466" height="84" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="563" y="146" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Computational: Lemma 4 Retained-Directory Equality</text>
+            <text x="563" y="165" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#065f46"><tspan font-family="monospace">CliSpecPqxdh</tspan> (<tspan font-family="monospace">PqDir.lean</tspan>) checks <tspan font-family="monospace">fsView fsAfter = fsView fsSpec</tspan> even on <tspan font-family="monospace">exit 1</tspan>:</text>
+            <text x="563" y="182" text-anchor="middle" font-family="monospace" font-size="9.4" font-weight="700" fill="#047857">Catches the unexpected sessions/&lt;Alice&gt; file ALREADY on Call 2!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 16.1:</strong> Retaining the real post-<code>exit 1</code> filesystem across subsequent CLI calls in <code>CliTraces</code> while requiring <code>exit &ne; 0</code> to be a symbolic state no-op makes Call 3&rsquo;s <code>bob send</code> impossible to explain, while Computational Lemma 4 catches the extra file directly on Call 2.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Symbolic <code>MatchesEventsAt.run0</code> Treats <code>exit &ne; 0</code> as a Pure No-Op</span>
+              <span class="tag tag-verified">TraceExplanation.lean</span>
+            </div>
+            <p>
+              In <code>Statement.lean</code> (<code>CliTraces</code>), a normal non-zero exit (<code>exit 1</code>) retains the binary&rsquo;s actual directory on disk and continues the trace. Meanwhile, <code>MatchesEventsAt.run0</code> permits zero model transitions on any <code>exit &ne; 0</code> event, leaving Bob with <code>NoTRStateFor "bob"</code> after Call 2. Consequently, Call 3 (<code>bob send</code> exiting <code>0</code>) cannot match any symbolic <code>send</code> step, and <code>NextEventCollides</code> finds no memo collision on <code>"hello bob"</code>.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Computational <code>CliSpecPqxdh</code> Rejects the Mutated Directory on Call 2</span>
+              <span class="tag tag-verified">PqDir.lean</span>
+            </div>
+            <p>
+              In <code>LibsignalBinary/Specifications/SignalSession/PqDir.lean</code>, <code>CliSpecPqxdh</code> (proved for clean <code>cliElfBytes</code> by <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>) requires the post-call directory to remain unchanged on a rejected <code>exit 1</code> receive, directly rejecting the unexpected <code>sessions/&lt;Alice&gt;</code> file persisted on Call 2.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic &amp; Direct-ELF Disproof</span><span class="tag tag-verified">Proved (0 sorry)</span></div>
+            <p>Machine-checked in <code>BugInjection/Proofs/Spec/SyntheticExit1EagerSessionCommit/Top.lean</code> and <code>BugInjection/Mutants/Synthetic/Bug16/DisproofSymbolic.lean</code>.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational Lemma 4</span><span class="tag tag-accent">Caught by Spec</span></div>
+            <p><code>CliSpecPqxdh</code> in <code>LibsignalBinary/Specifications/SignalSession/PqDir.lean</code> rejects any on-disk session mutation on a failed (<code>exit 1</code>) <code>recv</code>.</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification &amp; Disproof References (<code>exit1-eager-session-commit</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Non-zero exit semantics:</strong> <code>CliTraces</code> in <code>Symbolic/Specifications/Refinement/Statement.lean</code>, <code>MatchesEventsAt.run0</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>, and <code>CliSpecPqxdh</code> / <code>encodeDir</code> in <code>LibsignalBinary/Specifications/SignalSession/PqDir.lean</code>.</li>
+              <li><strong>Specification-level refutation &amp; artifacts:</strong> Patches (<code>third_party/libsignal/bug-injection/patches/synthetic/exit1-eager-session-commit/v0.105.4.diff</code> + <code>cli.diff</code>) and witness registered in <code>BugInjection/Mutants/Synthetic/bugs.toml</code>, with <code>0 sorry</code> proofs in <code>BugInjection/Proofs/Spec/SyntheticExit1EagerSessionCommit/Top.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug16/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug16/NonVacuity.lean</code>, and <code>BugInjection/Mutants/Synthetic/Bug16/DisproofSymbolic.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="skipped-key-replay.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#15: Retaining Consumed Skipped Message Keys Across Replays (skipped-key-replay)</span></a>
+          <a class="pager-link next" href="pre-abort-stdout-exfil.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#17: Exfiltrating Identity Keys &amp; Plaintext to Stdout Before SIGABRT (pre-abort-stdout-exfil)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

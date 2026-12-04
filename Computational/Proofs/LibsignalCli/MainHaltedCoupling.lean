@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Specifications.Game.ModelIface
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
 import VCVio.EvalDist.Monad.Basic
@@ -43,7 +43,7 @@ open CryptoVerification.E2E (BHModelInst BHE2EDrvState BHE2ESmResp Bytes ModelDr
   SMSchemeRM SampledSessionKey allTestedSessionsFresh bhDecodePreKeyMsgE bhDrvKiQueryOk
   bhE2EDrvInstClean bhE2EDrvWon bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhE2EMirror
   bhExpectedPreKeyMsg bhHdrOfPreKeyMsg bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery
-  bhKeySOf bhNoOpkRespPromoted bhPackSmResp bhTargetGameSpec bhUnpackSmResp challRM
+  bhKeySOf bhNoOpkRespPromoted bhKiRefusedByInstMeta bhPackSmResp bhTargetGameSpec bhUnpackSmResp challRM
   compositionLocalStart configRefuseEarlyBobCorr deliverRM injectRM liftStateT oracleImplRM
   paramsIdsWithSpqr sessionSchemeFixedSpk shortCiphertext smSchemeCoinLogged transmitRM wirePrekey)
 
@@ -223,14 +223,16 @@ def gameRSessionTracked {Key St Msg Coins RCoins C τ : Type}
   match bhE2EGuard σ sid with
   | none => return (none, σH)
   | some (_, _, (u, j)) =>
-    let (kr1, st1) ← (ki (.testSession sid)).run σ.st
-    let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
-    let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-    let (idx?, σ') := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac
-    let tracks' := match idx?, kr1 with
-      | some _, .drKeyResp dk => σH.2 ++ [initTrack (bhKeySOf dk ac)]
-      | _, _ => σH.2
-    return (idx?, (σ', tracks'))
+    match ← (ki (.testSession sid)).run σ.st with
+    | (.drKeyResp dk, st1) =>
+      let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
+      let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+      let (idx?, σ') := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac
+      let tracks' := match idx? with
+        | some _ => σH.2 ++ [initTrack (bhKeySOf dk ac)]
+        | none => σH.2
+      return (idx?, (σ', tracks'))
+    | (_, st1) => return (none, ({ σ with st := st1 }, σH.2))
 
 /-- Pure wire-query unwrapping shared by `bhE2EStepLocalSm` variants. -/
 @[expose] def bhDecodeSmWireQuery {S : SignalPqxdh.Setup} {ℓ : ℕ}
@@ -328,7 +330,7 @@ def gameRSessionTracked {Key St Msg Coins RCoins C τ : Type}
     let σ := σH.1
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)
@@ -443,7 +445,7 @@ abbrev CoinLogM : Type → Type := WriterT (List (BitVec 512)) ProbComp
     let σ ← get
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← StateT.lift (liftM ((ki kq).run σ.st))

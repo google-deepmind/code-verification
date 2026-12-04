@@ -16,8 +16,8 @@ import DY.Actions.ProtocolEvent
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.EvalDist.ProbabilityNotation
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Existing-Chain Preservation of Receiver Freshness
@@ -47,12 +47,12 @@ open Symbolic.Swarm.CREF.TR.RecvDec (StEntry TREntry logSkippedKeysTr decTailTr 
 
 theorem eventLoggedAt_append_stEntry (tr : ExecTrace) (e : StEntry) (ev : TREvent) (i : Nat) :
     (tr.append e).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_append_non_entry tr e rfl i]
 
 theorem eventLoggedAt_append_trEntry_iff (tr : ExecTrace) (e : TREntry) (ev : TREvent) (i : Nat) :
     (tr.append e).EventLoggedAt ev i ↔ (tr.EventLoggedAt ev i ∨ (i = tr.length ∧ e.ev = ev)) := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   by_cases hlt : i < tr.length
   · rw [at?_append_of_lt tr e hlt]
     have hne : i ≠ tr.length := Nat.ne_of_lt hlt
@@ -64,7 +64,7 @@ theorem eventLoggedAt_append_trEntry_iff (tr : ExecTrace) (e : TREntry) (ev : TR
       | mk ev0 =>
         simp [eq_comm]
     · have hgt : (tr.append e).length ≤ i := by
-        rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         omega
       rw [at?_eq_none_of_le (tr.append e) hgt, at?_eq_none_of_le tr (by omega)]
       simp [heq]
@@ -77,7 +77,7 @@ theorem eventLoggedAt_logSkippedKeysTr_iff
         ∃ j < count,
           i = tr.length + j ∧
           ev = TREvent.SkippedKeyStored s pk (base + UInt32.ofNat j) (kdfCk (chainKeyAt ck j)).2 rIdx stateIdx) := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   by_cases hlt : i < tr.length
   · rw [at?_trEntry_logSkippedKeysTr_lt s pk rIdx stateIdx ck base count tr hlt]
     constructor

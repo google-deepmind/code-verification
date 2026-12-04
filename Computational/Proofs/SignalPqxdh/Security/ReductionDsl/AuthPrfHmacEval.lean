@@ -157,15 +157,23 @@ theorem hmHandleC_eval (n jt : Nat) (q : AuthQuery S) (hst : AuthHybridStateFixe
     fun p hp => ?_
   rcases p with r | c
   · rfl
-  · simp only [hmPreToVal, hmResume, queryHmacEval_eval]
-    have hcB : c.Bounded n := hp
-    rw [hmContX0E_eval _ _ c rfl]
-    simp only [prfHmacEvalQ, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
-    refine bind_congr fun t => ?_
-    rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
-    simp only [embedPrim_pure]
-    erw [pure_bind]
-    rfl
+  · have hcB : c.Bounded n := hp
+    rcases hT : c.enc.tag with _ | t
+    · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
+        HmEncCont.tagQ_of_none _ hT, queryHmacEval_eval]
+      rw [hmContX0E_eval _ _ c rfl]
+      simp only [prfHmacEvalQ, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+      refine bind_congr fun t => ?_
+      rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
+      simp only [embedPrim_pure]
+      erw [pure_bind]
+      rfl
+    · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
+        HmEncCont.tagQ_of_some _ _ hT, map_pure, pure_bind]
+      rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
+      simp only [embedPrim_pure]
+      erw [pure_bind]
+      rfl
 
 end Handle
 
@@ -341,6 +349,15 @@ theorem hmInitC_eval (u : (Ty.unit : PT).denote) :
         prfHmacUnif ($ᵗ Bool) >>= fun secb =>
           pure ((), hmStToVal jt (AuthHybridStateFixed.empty S secb) {})) := by
   simp only [hmInitC, bindV_eval, sampleChal_prfHmac_index_eval, sampleChal_prfHmac_bool_eval,
+    Comp.eval, Expr.eval]
+  rfl
+
+theorem hmInitCK_eval (u : (Ty.unit : PT).denote) :
+    (hmInitCK S K).eval (.cons u .nil) =
+      (prfHmacUnif (RoKem.sampleIndexRange (min K S.N_send_tot + min K S.N_recv_tot)) >>= fun jt =>
+        prfHmacUnif ($ᵗ Bool) >>= fun secb =>
+          pure ((), hmStToVal jt (AuthHybridStateFixed.empty S secb) {})) := by
+  simp only [hmInitCK, bindV_eval, sampleChal_prfHmac_index_eval, sampleChal_prfHmac_bool_eval,
     Comp.eval, Expr.eval]
   rfl
 

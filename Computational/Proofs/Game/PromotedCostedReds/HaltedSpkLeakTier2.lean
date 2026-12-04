@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.HaltedSpkDefs
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Bookkeeping
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2BookkeepingProofs
@@ -229,6 +230,9 @@ theorem spkLeakRedHaltedTier2_gRedBounded_of_le (ℓ q qep : ℕ) {qep' : ℕ}
     ?_ ?_ (spkLeakRedHaltedTier2_totalQueries_le C K Dh encPt encT decT lam idA idB ℓ q qep)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   · unfold spkLeakRedHaltedTier2; split_ifs with hℓ
     · have hi := spkInitHaltedTier2C_cost (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam idA idB
       have hs := spkStepHaltedTier2C_cost (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam hℓ qep

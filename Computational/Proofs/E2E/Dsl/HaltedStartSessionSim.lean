@@ -22,8 +22,8 @@ public import Computational.Proofs.E2E.Dsl.StartAndExtSmAux -- proof-setup: allo
 import Computational.Proofs.E2E.Dsl.StartAndExtSm
 import Computational.Proofs.E2E.Dsl.M3Subprograms
 import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync
 
 /-!
@@ -51,7 +51,7 @@ open CryptoGames.LibsignalSession (Crypto PublicKey GhostState ShaCompress)
 open CryptoGames.Ratchet.LibsignalSim (simInitKemFailTrack)
 open CryptoVerification.LibsignalSpqrV1 (MlKem V1State)
 open CryptoVerification.E2E (Bytes BinState BHE2EDrvState SampledSessionKey bhE2EGuard
-  bhE2EFinishStartSpk bhKeySOf bhBytesWord bhDrvKiQueryOk bhNoOpkRespPromoted
+  bhE2EFinishStartSpk bhKeySOf bhBytesWord bhDrvKiQueryOk bhNoOpkRespPromoted bhKiRefusedByInstMeta
   bhE2EMirror bhE2EDrvWon)
 open CryptoVerification.E2E.Costed (e2eSig e2eOps e2ePureOps e2eCurveCheckOps
   E2EPureOp E2ECurveCheckOp E2ECryptoOp)
@@ -775,7 +775,7 @@ private theorem liftVal_keyIndRenc_eq (kr : SignalPqxdh.KeyIndResponse) :
 @[expose] def emptyDrvStateAtomicE {O : Ops (atomicSig ℓ Pt)} {Γ : List (Ty (atomicSig ℓ Pt))}
     (bE : Expr O Γ .bool) : Expr O Γ (drvTy S ℓ Pt) :=
   .pair (.pair .nil (.pair .nil (.pair .nil .nil)))
-    (.pair .nil (.pair .nil (.pair .nil (.pair .nil
+    (.pair .nil (.pair (.pair .nil .nil) (.pair .nil (.pair .nil
       (.pair (.pair (.bool false) (.pair .nil (.pair .nil (.pair .nil (.pair .nil
           (.pair .nil (.pair .nil (.pair .nil (.pair .nil (.pair .nil .nil))))))))))
         (.pair bE (.bool false)))))))
@@ -826,8 +826,8 @@ theorem drvBitE_eval {Γ : List (Ty (atomicSig ℓ Pt))} (σE : AExpr Γ (drvTy 
     (ρ : Env Γ) (σ : BHE2EDrvState S ℓ) (hσ : σE.eval ρ = drvEnc σ) :
     (drvBitE σE).eval ρ = σ.b := by simp only [drvBitE, Expr.eval, hσ]; rfl
 
-@[expose] def kiQueryOkCost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 168 * b.q_total + 24 * qStart + 570
-@[expose] def kiQueryOkSize (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 3 * bits b.q_total + bits qStart + 730
+@[expose] def kiQueryOkCost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 168 * b.q_total + 80 * qStart + 690
+@[expose] def kiQueryOkSize (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 3 * bits b.q_total + 2 * bits qStart + 930
 
 @[expose] def kiQueryOkE (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
     (σE : AExpr Γ (drvTy S ℓ Pt)) (kqE : AExpr Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S)) : AExpr Γ .bool :=
@@ -857,7 +857,7 @@ theorem kiQueryOkE_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
     (hσ : σE.eval ρ = drvEnc σ) (hkq : kqE.eval ρ = keyIndQenc kq) (hbnd : DrvQueryBounded b.q_total qStart σ) :
     (kiQueryOkE b qStart σE kqE).eval ρ =
       (bhDrvKiQueryOk P σ.toModelDriverBase kq &&
-        !(match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false)) := by
+        !bhKiRefusedByInstMeta σ.instMeta kq) := by
   have harg : (Expr.pair σE kqE).eval ρ =
       liftVal (Pt := Pt) (t := .prod (e2eDrvStateTy S ℓ) (CryptoVerification.E2E.Costed.keyIndQT S))
         (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) kq) := by
@@ -865,10 +865,10 @@ theorem kiQueryOkE_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
   rw [kiQueryOkE, liftLet1E_eval _ _ ρ _ harg,
     E2EStateRepr.eval_kiQueryOkE b.q_total qStart hP _ _ _ (σ := σ) (kq := kq)
       rfl rfl hbnd.prins_le hbnd.instMeta_le]
-  cases kq <;> rfl
+  rfl
 
-@[expose] def mirrorCost : ℕ := 820
-@[expose] def mirrorSize : ℕ := 1020
+@[expose] def mirrorCost : ℕ := 1120
+@[expose] def mirrorSize : ℕ := 1420
 
 @[expose] def mirrorE {Γ : List (Ty (atomicSig ℓ Pt))} (σE : AExpr Γ (drvTy S ℓ Pt))
     (kqE : AExpr Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S)) (krE : AExpr Γ (keyIndRT (ℓ := ℓ) (Pt := Pt))) :
@@ -907,8 +907,8 @@ theorem mirrorE_eval {Γ : List (Ty (atomicSig ℓ Pt))} (σE : AExpr Γ (drvTy 
   rw [mirrorE, liftLet1E_eval _ _ ρ _ harg, E2EStateRepr.eval_bhE2EMirrorE_enc _ _ _ _ σ kq kr rfl rfl rfl]
   exact eq_of_heq (liftVal_heq (t := e2eDrvStateTy S ℓ) _)
 
-@[expose] def prepStartSpkCost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 361 * qStart + 3872 * b.q_total + 240
-@[expose] def prepStartSpkSize (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 2 * bits qStart + 5 * bits b.q_total + 2120
+@[expose] def prepStartSpkCost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 440 * qStart + 3960 * b.q_total + 320
+@[expose] def prepStartSpkSize (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 3 * bits qStart + 6 * bits b.q_total + 2420
 
 @[expose] def prepStartSpkE (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
     (σE : AExpr Γ (drvTy S ℓ Pt)) (sidE : AExpr Γ (sidT (ℓ := ℓ) (Pt := Pt) S)) :
@@ -944,7 +944,7 @@ theorem prepStartSpkE_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : Li
         (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.sidV (ℓ := ℓ) sid) := by
     dsimp only [Expr.eval]; rw [hσ, hsid, ← liftVal_e2eDrvStateEnc_eq, ← liftVal_sidV_eq]; rfl
   have hbndE : E2EStateRepr.DrvMirrorBounded b.q_total b.q_total b.q_total b.q_total b.q_total qStart σ :=
-    ⟨hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le, hbnd.insts_le, hbnd.instMeta_le⟩
+    ⟨hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le, hbnd.consumedOpks_le, hbnd.insts_le, hbnd.instMeta_le⟩
   rw [prepStartSpkE, liftLet1E_eval _ _ ρ _ harg,
     E2EStateRepr.eval_prepStartSpkE_mirrorBounded qStart b.q_total b.q_total b.q_total b.q_total b.q_total
       _ _ _ σ sid rfl rfl hbndE (Nat.le_refl _)]
@@ -972,8 +972,8 @@ private theorem size_extractDrKey32_v0 :
     PqxdhSimTypes.Ext.wk, TablesHonest.size_e2ePureOp, E2EPureOp.opSize, Expr.size, bits,
     show Nat.log 2 32 = 5 from rfl]; omega
 
-@[expose] def finishStartSpkHaltedCost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 181 * qStart + 3640 * b.q_total + 98700
-@[expose] def finishStartSpkHaltedSize (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 5 * bits qStart + 5 * bits b.q_total + 1900
+@[expose] def finishStartSpkHaltedCost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 261 * qStart + 3720 * b.q_total + 98800
+@[expose] def finishStartSpkHaltedSize (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ := 6 * bits qStart + 6 * bits b.q_total + 2150
 
 @[expose] def finishStartSpkHaltedE (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
     (bmE : AExpr Γ (.opt .bool)) (σHE : AExpr Γ (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))))
@@ -1071,8 +1071,9 @@ private theorem eval_finishSpkWithPqrBodyE (b : SignalPqxdh.QueryBudget) (qStart
      | _ => none) := by
   have hbnd0 : DrvMirrorBounded b.q_total b.q_total b.q_total b.q_total 0 qStart σ ∨
       (σ.insts.length ≤ qStart ∧ σ.instMeta.length ≤ qStart ∧ σ.prins.length ≤ b.q_total ∧
-       σ.bundles.length ≤ b.q_total ∧ σ.opks.length ≤ b.q_total ∧ σ.sends.length ≤ b.q_total ∧ σ.corrPrins.length ≤ b.q_total) :=
-    Or.inr ⟨hbnd.insts_le, hbnd.instMeta_le, hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le⟩
+       σ.bundles.length ≤ b.q_total ∧ σ.opks.length ≤ b.q_total ∧ σ.sends.length ≤ b.q_total ∧
+       σ.corrPrins.length ≤ b.q_total ∧ σ.consumedOpks.length ≤ b.q_total) :=
+    Or.inr ⟨hbnd.insts_le, hbnd.instMeta_le, hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le, hbnd.consumedOpks_le⟩
   unfold finishSpkWithPqrBodyE; dsimp only [Expr.eval]
   rw [StartAndExtSmAux.eval_finishStartSpkGenE qStart b.q_total b.q_total b.q_total b.q_total
     _ _ _ _ rfl hbnd0, StartAndExtSmAux.eval_extractDrKey32E]
@@ -1227,7 +1228,7 @@ theorem drvMirrorBounded_bhE2EMirrorClamped {S : SignalPqxdh.Setup} {ℓ : ℕ}
     DrvMirrorBounded nP' nSpk nOpk nSend' nC' nI
       (bhE2EMirrorClamped nSpk nOpk σ kq kr) := by
   have hm := DrvMirrorBounded.mirror h kq kr
-  refine ⟨?_, ?_, ?_, ?_, ?_, h.insts_le, h.instMeta_le, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, h.insts_le, h.instMeta_le, ?_, ?_⟩
   · dsimp only [bhE2EMirrorClamped, bhE2EMirror]
     unfold CryptoVerification.E2E.bhBaseMirror
     split
@@ -1241,14 +1242,14 @@ theorem drvMirrorBounded_bhE2EMirrorClamped {S : SignalPqxdh.Setup} {ℓ : ℕ}
     by_cases hlt : σ.bundles.length < nSpk
     · simp only [hlt, ↓reduceIte]
       have hb0 := (E2EStateRepr.DrvMirrorBounded.bhE2EMirror
-        ⟨h.prins_le, Nat.le_refl _, h.opks_le, h.sends_le, h.corrPrins_le, h.insts_le, h.instMeta_le⟩ kq kr).bundles_le
+        ⟨h.prins_le, Nat.le_refl _, h.opks_le, h.sends_le, h.corrPrins_le, h.consumedOpks_le, h.insts_le, h.instMeta_le⟩ kq kr).bundles_le
       omega
     · simp only [hlt, ↓reduceIte]; exact h.bundles_le
   · dsimp only [bhE2EMirrorClamped]
     by_cases hlt : σ.opks.length < nOpk
     · simp only [hlt, ↓reduceIte]
       have ho0 := (E2EStateRepr.DrvMirrorBounded.bhE2EMirror
-        ⟨h.prins_le, h.bundles_le, Nat.le_refl _, h.sends_le, h.corrPrins_le, h.insts_le, h.instMeta_le⟩ kq kr).opks_le
+        ⟨h.prins_le, h.bundles_le, Nat.le_refl _, h.sends_le, h.corrPrins_le, h.consumedOpks_le, h.insts_le, h.instMeta_le⟩ kq kr).opks_le
       omega
     · simp only [hlt, ↓reduceIte]; exact h.opks_le
   · dsimp only [bhE2EMirrorClamped, bhE2EMirror]
@@ -1262,9 +1263,10 @@ theorem drvMirrorBounded_bhE2EMirrorClamped {S : SignalPqxdh.Setup} {ℓ : ℕ}
     · exact Nat.le_trans h.sends_le hS0
   · dsimp only [bhE2EMirrorClamped]; have := hm.corrPrins_le; omega
   · dsimp only [bhE2EMirrorClamped]; have := hm.revSpks_le; omega
+  · dsimp only [bhE2EMirrorClamped]; have := hm.consumedOpks_le; omega
 
-@[expose] def mirrorClampedCost (b : SignalPqxdh.QueryBudget) : ℕ := 2 * b.q_total + 880
-@[expose] def mirrorClampedSize (b : SignalPqxdh.QueryBudget) : ℕ := 2 * bits b.q_total + 1080
+@[expose] def mirrorClampedCost (b : SignalPqxdh.QueryBudget) : ℕ := 2 * b.q_total + 1180
+@[expose] def mirrorClampedSize (b : SignalPqxdh.QueryBudget) : ℕ := 2 * bits b.q_total + 1480
 
 @[expose] def mirrorClampedBodyE (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     Expr (e2eOps ℓ P C K decT encT)
@@ -1359,10 +1361,10 @@ theorem mirrorClampedE_eval (b : SignalPqxdh.QueryBudget) {Γ : List (Ty (atomic
   rw [hbody, liftVal_e2eDrvStateEnc_eq]
 
 @[expose] def kiQueryOkClampedCost (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ :=
-  168 * b.q_total + 24 * min qStart (min b.q_total S.N_send_tot) + 570
+  168 * b.q_total + 80 * min qStart (min b.q_total S.N_send_tot) + 690
 
 @[expose] def kiQueryOkClampedSize (b : SignalPqxdh.QueryBudget) : ℕ :=
-  4 * bits b.q_total + 730
+  5 * bits b.q_total + 930
 
 @[expose] def kiQueryOkClampedE (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
     (σE : AExpr Γ (drvTy S ℓ Pt)) (kqE : AExpr Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S)) : AExpr Γ .bool :=
@@ -1396,7 +1398,7 @@ theorem kiQueryOkClampedE_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
     (hMeta : σ.instMeta.length ≤ min qStart (min b.q_total S.N_send_tot)) :
     (kiQueryOkClampedE b qStart σE kqE).eval ρ =
       (bhDrvKiQueryOk P σ.toModelDriverBase kq &&
-        !(match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false)) := by
+        !bhKiRefusedByInstMeta σ.instMeta kq) := by
   have harg : (Expr.pair σE kqE).eval ρ =
       liftVal (Pt := Pt) (t := .prod (e2eDrvStateTy S ℓ) (CryptoVerification.E2E.Costed.keyIndQT S))
         (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) kq) := by
@@ -1404,15 +1406,15 @@ theorem kiQueryOkClampedE_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
   rw [kiQueryOkClampedE, kiQueryOkE, liftLet1E_eval _ _ ρ _ harg,
     E2EStateRepr.eval_kiQueryOkE b.q_total (min qStart (min b.q_total S.N_send_tot)) hP _ _ _ (σ := σ) (kq := kq)
       rfl rfl hPrins hMeta]
-  cases kq <;> rfl
+  rfl
 
 @[expose] def prepStartSpkClampedCost (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ :=
-  361 * min qStart (min b.q_total S.N_send_tot) + 120 * b.q_total +
+  440 * min qStart (min b.q_total S.N_send_tot) + 205 * b.q_total +
     3300 * min b.q_total S.N_spk_tot + 165 * min b.q_total S.N_opk_tot +
-    310 * min b.q_total S.N_send_tot + 240
+    310 * min b.q_total S.N_send_tot + 320
 
 @[expose] def prepStartSpkClampedSize (b : SignalPqxdh.QueryBudget) : ℕ :=
-  7 * bits b.q_total + 2120
+  9 * bits b.q_total + 2420
 
 @[expose] def prepStartSpkClampedE (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
     (σE : AExpr Γ (drvTy S ℓ Pt)) (sidE : AExpr Γ (sidT (ℓ := ℓ) (Pt := Pt) S)) :
@@ -1474,7 +1476,7 @@ theorem prepStartSpkClampedE_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {
   have hbndE : E2EStateRepr.DrvMirrorBounded b.q_total (min b.q_total S.N_spk_tot)
       (min b.q_total S.N_opk_tot) (min b.q_total S.N_send_tot) b.q_total
       (min qStart (min b.q_total S.N_send_tot)) σ :=
-    ⟨hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le, hbnd.insts_le, hbnd.instMeta_le⟩
+    ⟨hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le, hbnd.consumedOpks_le, hbnd.insts_le, hbnd.instMeta_le⟩
   rw [prepStartSpkClampedE, liftLet1E_eval _ _ ρ _ harg,
     E2EStateRepr.eval_prepStartSpkE_mirrorBounded (min qStart (min b.q_total S.N_send_tot))
       b.q_total (min b.q_total S.N_spk_tot) (min b.q_total S.N_opk_tot) (min b.q_total S.N_send_tot) b.q_total
@@ -1496,12 +1498,12 @@ theorem prepStartSpkClampedE_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {
     (.caseOpt (StartAndExtSmAux.extractDrKey32E (.fst (.snd (.snd (.snd v0))))) .none (.some (.snd (.var .zero))))
 
 @[expose] def finishStartSpkHaltedClampedCost (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ :=
-  181 * min qStart (min b.q_total S.N_send_tot) + 110 * b.q_total +
+  261 * min qStart (min b.q_total S.N_send_tot) + 185 * b.q_total +
     3300 * min b.q_total S.N_spk_tot + 150 * min b.q_total S.N_opk_tot +
-    110 * min b.q_total S.N_send_tot + 98700
+    110 * min b.q_total S.N_send_tot + 98800
 
 @[expose] def finishStartSpkHaltedClampedSize (b : SignalPqxdh.QueryBudget) : ℕ :=
-  10 * bits b.q_total + 1900
+  12 * bits b.q_total + 2150
 
 @[expose] def finishStartSpkHaltedClampedE (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
     (bmE : AExpr Γ (.opt .bool)) (σHE : AExpr Γ (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))))
@@ -1617,7 +1619,7 @@ private theorem eval_finishSpkWithPqrClampedBodyE (b : SignalPqxdh.QueryBudget) 
   rw [StartAndExtSmAux.eval_finishStartSpkGenE (min qStart (min b.q_total S.N_send_tot))
     b.q_total (min b.q_total S.N_spk_tot) (min b.q_total S.N_opk_tot) (min b.q_total S.N_send_tot)
     _ _ _ _ rfl (Or.inr ⟨hbnd.insts_le, hbnd.instMeta_le, hbnd.prins_le,
-      hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le⟩),
+      hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le, hbnd.consumedOpks_le⟩),
     StartAndExtSmAux.eval_extractDrKey32E]
   simp only [Expr.eval, env_get_zero, TablesHonest.sidOfV_sidV, TablesHonest.keyIndRdec_keyIndRenc]
   cases kr1 with

@@ -13,7 +13,6 @@ public meta import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto -- shake
 public import Mathlib.Algebra.Group.Nat.Defs
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Varint
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import ProofLib.BV.WidthNorm
 import VCVio.Prelude.Core
 import LibsignalBinary.Proofs.SpqrV1.Prost.MessageMerge.Append
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKem

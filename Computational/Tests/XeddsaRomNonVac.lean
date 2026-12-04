@@ -503,13 +503,10 @@ def pZModPre : Primitives :=
     sigSign   := xeddsaSignRef pZModStep1
     sigVerify := xeddsaVerifyRef pZModStep1 }
 
-/-- Closed-form `O(1)` DDH check over `ZMod l25519` using `recoverClampedScalar`. -/
+/-- Closed-form `O(1)` unclamped prime-order-`ℓ` DDH check over `ZMod l25519`. -/
 def isValidDhTripleZMod (X Y Z : Bytes) : Bool :=
   isCanonMont32 X && isCanonMont32 Y &&
-    ((let a := recoverClampedScalar (decodeMont32 X)
-      X == x25519BaseZMod a && pow8ZMod Z == pow8ZMod (x25519ZMod a Y)) ||
-     (let b := recoverClampedScalar (decodeMont32 Y)
-      Y == x25519BaseZMod b && pow8ZMod Z == pow8ZMod (x25519ZMod b X)))
+    pow8ZMod Z == encodeMontZMod (decodeMont32 X * decodeMont32 Y)
 
 /-- Computable extension of `pZModPre` with the closed-form `isValidDhTripleZMod` DDH oracle;
     agrees definitionally with `pZModPre` on `sigSign` and `sigVerify`. -/
@@ -600,7 +597,8 @@ private theorem isValidDhTripleRef_congr {P Q : Primitives}
     (hbase : P.x25519Base = Q.x25519Base) (hpow : P.pow8 = Q.pow8)
     (hx : P.x25519 = Q.x25519) (X Y Z : Bytes) :
     isValidDhTripleRef P X Y Z ↔ isValidDhTripleRef Q X Y Z := by
-  unfold isValidDhTripleRef onCurveKey; rw [hcan, hbase, hpow, hx]
+  unfold isValidDhTripleRef onPrimeSubgroupKey onCurveKey dhTripleBranch
+  rw [hcan, hbase, hpow, hx]
 
 private theorem sampleKemKeyGen_congr {P Q : Primitives}
     (hkem : P.kemKeyGen = Q.kemKeyGen) :
@@ -740,36 +738,284 @@ private theorem onCurveKey_pZModPre_iff (pk : Bytes) :
       rw [hp0, x25519BaseZMod, pow8ZMod_encodeMontZMod] at hpow
       exact False.elim (clampedScalarZMod_ne_zero e ((encodeMontZMod_eq_zero_iff _).mp hpow.symm))
 
-private theorem dhBranchZMod_iff (U V Z : Bytes) :
-    ((let a := recoverClampedScalar (decodeMont32 U)
-      U == x25519BaseZMod a && pow8ZMod Z == pow8ZMod (x25519ZMod a V)) = true) ↔
-      (∃ a', U = x25519BaseZMod a' ∧ pow8ZMod Z = pow8ZMod (x25519ZMod a' V)) := by
-  simp only [Bool.and_eq_true, beq_iff_eq]
-  refine ⟨fun ⟨h1, h2⟩ => ⟨recoverClampedScalar (decodeMont32 U), h1, h2⟩, ?_⟩
-  rintro ⟨a', rfl, hZ⟩
-  set a := recoverClampedScalar (decodeMont32 (x25519BaseZMod a'))
-  have hpm := decodeMont32_encodeMontZMod_pm (clampedScalarZMod a')
-  have hspec := (recoverClampedScalar_spec (aExt := decodeMont32 (x25519BaseZMod a')) hpm).2
-  have hbase : x25519BaseZMod a' = x25519BaseZMod a := by
-    unfold x25519BaseZMod
-    exact (encodeMontZMod_eq_iff _ _).mpr (hspec.elim (fun h => Or.inl h.symm)
-      (fun h => Or.inr (by rw [h, neg_neg])))
-  exact ⟨hbase, hZ.trans (congrArg pow8ZMod (x25519ZMod_congr_of_base_eq_any a' a V hbase))⟩
+private theorem onPrimeSubgroupKey_pZModPre_iff (pk : Bytes) :
+    onPrimeSubgroupKey pZModPre pk ↔ isCanonMont32 pk = true := by
+  unfold onPrimeSubgroupKey
+  rw [onCurveKey_pZModPre_iff]
+  refine ⟨?_, Or.inl⟩
+  rintro (hc | ⟨_, hcan⟩)
+  · exact hc
+  · cases h : isCanonMont32 pk with
+    | true => rfl
+    | false =>
+      change isCanonMont32 (pow8ZMod pk) = true at hcan
+      have hp0 : pow8ZMod pk = encodeMontZMod 0 := by
+        unfold pow8ZMod
+        split_ifs
+        · unfold decodeMont32; simp [h]
+        · exact encodeMontZMod_zero.symm
+      rw [hp0, isCanonMont32_encodeMontZMod_iff] at hcan
+      exact False.elim (hcan rfl)
+
+/-- Any multiple `8 * k` with `2^251 ≤ k < 2^252` is already RFC 7748 clamped. -/
+theorem clampScalar25519_bytesOfNatLE_eight_mul {k : ℕ}
+    (hk_lo : 2 ^ 251 ≤ k) (hk_hi : k < 2 ^ 252) :
+    clampScalar25519 (bytesOfNatLE 32 (8 * k)) = bytesOfNatLE 32 (8 * k) := by
+  set bs := bytesOfNatLE 32 (8 * k)
+  have hbs_len : bs.length = 32 := bytesOfNatLE_length 32 (8 * k)
+  have hbs_nat : natOfBytesLE bs = 8 * k := by
+    dsimp only [bs]
+    rw [natOfBytesLE_bytesOfNatLE]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hfit : fitBytesRef 32 bs = bs := by
+    unfold fitBytesRef
+    rw [List.take_of_length_le (by rw [hbs_len]), hbs_len, Nat.sub_self, List.replicate_zero,
+        List.append_nil]
+  have hb0_nat : (bs.getD 0 0).toNat = (8 * k) % 256 := by
+    rw [getD_toNat_eq_div_mod, hbs_nat]; simp
+  have hb31_nat : (bs.getD 31 0).toNat = (8 * k) / 256 ^ 31 := by
+    rw [getD_toNat_eq_div_mod, hbs_nat]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hb0_fix : bs.getD 0 0 &&& 0xF8 = bs.getD 0 0 := by
+    have hmod8 : (bs.getD 0 0).toNat % 8 = 0 := by omega
+    have hcheck : ∀ b : UInt8, b.toNat % 8 = 0 → b &&& 0xF8 = b := by decide
+    exact hcheck _ hmod8
+  have hb31_fix : ((bs.getD 31 0 &&& 0x7F) ||| 0x40) = bs.getD 31 0 := by
+    have hlo : 64 ≤ (bs.getD 31 0).toNat := by omega
+    have hhi : (bs.getD 31 0).toNat < 128 := by omega
+    have hcheck : ∀ b : UInt8, 64 ≤ b.toNat → b.toNat < 128 → ((b &&& 0x7F) ||| 0x40) = b := by
+      decide
+    exact hcheck _ hlo hhi
+  unfold clampScalar25519
+  rw [hfit]
+  apply List.ext_getElem
+  · simp [hbs_len]
+  · intro idx hi1 hi2
+    have hi32 : idx < 32 := by omega
+    have htake1 : bs.take 1 = [bs.getD 0 0] := by
+      cases hbs : bs with
+      | nil => simp [hbs] at hbs_len
+      | cons hd tl => simp
+    have hdrop31 : (bs.drop 31).take 1 = [bs.getD 31 0] := by
+      have hlt : 31 < bs.length := by omega
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some,
+          List.drop_eq_getElem_cons hlt, List.drop_eq_nil_of_le (by omega)]
+      rfl
+    have hre : (bs.take 1).map (fun b => b &&& 0xF8) ++ (bs.drop 1).take 30 ++
+        ((bs.drop 31).take 1).map (fun b => (b &&& 0x7F) ||| 0x40) = bs := by
+      rw [htake1, hdrop31]
+      simp only [List.map_cons, List.map_nil, hb0_fix, hb31_fix]
+      rw [← htake1, ← hdrop31]
+      have h1 : bs.take 1 ++ (bs.drop 1).take 30 = bs.take 31 := by
+        simpa using (List.take_add (i := 1) (j := 30) (l := bs)).symm
+      have h2 : bs.take 31 ++ (bs.drop 31).take 1 = bs.take 32 := by
+        simpa using (List.take_add (i := 31) (j := 1) (l := bs)).symm
+      rw [h1, h2, List.take_of_length_le (by rw [hbs_len])]
+    simp only [hre]
+
+private theorem exists_clampedScalarZMod_ratio {x : ZMod l25519} (hx : x ≠ 0) :
+    ∃ a b : Bytes, a.length = 32 ∧ b.length = 32 ∧
+      (clampedScalarZMod a * x = clampedScalarZMod b ∨
+       clampedScalarZMod a * x = -clampedScalarZMod b) := by
+  let f : ℕ → ZMod l25519 := fun i => ((8 * (2 ^ 251 + i) : ℕ) : ZMod l25519)
+  let S : Finset (ZMod l25519) := (Finset.range (2 ^ 251)).image f
+  have h8 : (8 : ZMod l25519) ≠ 0 := eight_ne_zero_zmod_l25519
+  have hf_inj : Set.InjOn f (Finset.range (2 ^ 251) : Set ℕ) := by
+    intro i hi j hj hij
+    simp only [Finset.coe_range, Set.mem_Iio] at hi hj
+    dsimp only [f] at hij
+    rw [Nat.cast_mul, Nat.cast_mul] at hij
+    have hEq : ((2 ^ 251 + i : ℕ) : ZMod l25519) = ((2 ^ 251 + j : ℕ) : ZMod l25519) :=
+      mul_left_cancel₀ h8 hij
+    have hv := congrArg ZMod.val hEq
+    have hlt1 : 2 ^ 251 + i < l25519 := lt_trans (by omega) two_pow_252_lt_l25519
+    have hlt2 : 2 ^ 251 + j < l25519 := lt_trans (by omega) two_pow_252_lt_l25519
+    rw [ZMod.val_natCast_of_lt hlt1, ZMod.val_natCast_of_lt hlt2] at hv
+    omega
+  have hS_card : S.card = 2 ^ 251 := by
+    rw [Finset.card_image_of_injOn hf_inj, Finset.card_range]
+  let Sneg : Finset (ZMod l25519) := S.image (fun z => -z)
+  have hSneg_card : Sneg.card = 2 ^ 251 := by
+    rw [Finset.card_image_of_injective S neg_injective, hS_card]
+  let δ : ℕ := l25519 - 2 ^ 252
+  have hInter_sub : S ∩ Sneg ⊆ (Finset.range (δ + 1)).image f := by
+    intro z hz
+    rw [Finset.mem_inter] at hz
+    obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp hz.1
+    obtain ⟨w, hw, hneg⟩ := Finset.mem_image.mp hz.2
+    obtain ⟨j, hj, rfl⟩ := Finset.mem_image.mp hw
+    rw [Finset.mem_range] at hi hj
+    have hsum0 : f i + f j = 0 := by rw [← hneg, neg_add_cancel]
+    dsimp only [f] at hsum0
+    rw [← Nat.cast_add, ← Nat.mul_add, Nat.cast_mul] at hsum0
+    have hsum0' : ((2 ^ 251 + i + (2 ^ 251 + j) : ℕ) : ZMod l25519) = 0 :=
+      (mul_eq_zero.mp hsum0).resolve_left h8
+    have hdvd : l25519 ∣ (2 ^ 251 + i + (2 ^ 251 + j)) :=
+      (ZMod.natCast_eq_zero_iff _ _).mp hsum0'
+    obtain ⟨q, hq⟩ := hdvd
+    have hq_eq : q = 1 := by
+      have h1 : 2 ^ 252 ≤ l25519 * q := by omega
+      have h2 : l25519 * q < 2 * 2 ^ 252 := by omega
+      have h3 : 2 ^ 252 < l25519 := two_pow_252_lt_l25519
+      nlinarith
+    have hi_le : i ≤ δ := by
+      have h3 : 2 ^ 252 < l25519 := two_pow_252_lt_l25519
+      rw [hq_eq, mul_one] at hq
+      dsimp only [δ]
+      omega
+    exact Finset.mem_image.mpr ⟨i, Finset.mem_range.mpr (Nat.lt_succ_of_le hi_le), rfl⟩
+  have hInter_card : (S ∩ Sneg).card ≤ δ + 1 :=
+    le_trans (Finset.card_le_card hInter_sub)
+      (le_trans Finset.card_image_le (by rw [Finset.card_range]))
+  let Spm : Finset (ZMod l25519) := S ∪ Sneg
+  have hSpm_card : 2 ^ 252 ≤ Spm.card + (δ + 1) := by
+    have hu := Finset.card_union_add_card_inter S Sneg
+    rw [hS_card, hSneg_card] at hu
+    change 2 ^ 252 ≤ (S ∪ Sneg).card + (δ + 1)
+    omega
+  let Sx : Finset (ZMod l25519) := S.image (fun z => z * x)
+  have hSx_card : Sx.card = 2 ^ 251 := by
+    rw [Finset.card_image_of_injective S (mul_left_injective₀ hx), hS_card]
+  have hUnion_le : (Sx ∪ Spm).card ≤ l25519 := by
+    calc (Sx ∪ Spm).card ≤ Fintype.card (ZMod l25519) := Finset.card_le_univ _
+      _ = l25519 := ZMod.card l25519
+  have hNonempty : (Sx ∩ Spm).Nonempty := by
+    rw [Finset.nonempty_iff_ne_empty]
+    intro hemp
+    have hu := Finset.card_union_add_card_inter Sx Spm
+    rw [hemp, Finset.card_empty, add_zero, hSx_card] at hu
+    have hδ_small : 2 * δ + 1 < 2 ^ 251 := by
+      dsimp only [δ, l25519]; decide +kernel
+    have hlt : 2 ^ 252 < l25519 := two_pow_252_lt_l25519
+    omega
+  obtain ⟨y, hy⟩ := hNonempty
+  rw [Finset.mem_inter] at hy
+  obtain ⟨za, hza, hy_eq⟩ := Finset.mem_image.mp hy.1
+  obtain ⟨ia, hia, rfl⟩ := Finset.mem_image.mp hza
+  rw [Finset.mem_range] at hia
+  have hcl : ∀ i : ℕ, i < 2 ^ 251 →
+      (bytesOfNatLE 32 (8 * (2 ^ 251 + i))).length = 32 ∧
+      clampedScalarZMod (bytesOfNatLE 32 (8 * (2 ^ 251 + i))) = f i := by
+    intro i hi
+    refine ⟨bytesOfNatLE_length 32 _, ?_⟩
+    have hc := clampScalar25519_bytesOfNatLE_eight_mul (k := 2 ^ 251 + i) (by omega) (by omega)
+    unfold clampedScalarZMod decodeScalarBytes
+    rw [hc, natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega)]
+  obtain ⟨hlen_a, ha_eq⟩ := hcl ia hia
+  rcases Finset.mem_union.mp hy.2 with hpos | hneg
+  · obtain ⟨ib, hib, hfb⟩ := Finset.mem_image.mp hpos
+    rw [Finset.mem_range] at hib
+    obtain ⟨hlen_b, hb_eq⟩ := hcl ib hib
+    exact ⟨bytesOfNatLE 32 (8 * (2 ^ 251 + ia)), bytesOfNatLE 32 (8 * (2 ^ 251 + ib)),
+      hlen_a, hlen_b, Or.inl (by rw [ha_eq, hb_eq, hy_eq, hfb])⟩
+  · obtain ⟨zb, hzb, hneg_eq⟩ := Finset.mem_image.mp hneg
+    obtain ⟨ib, hib, rfl⟩ := Finset.mem_image.mp hzb
+    rw [Finset.mem_range] at hib
+    obtain ⟨hlen_b, hb_eq⟩ := hcl ib hib
+    exact ⟨bytesOfNatLE 32 (8 * (2 ^ 251 + ia)), bytesOfNatLE 32 (8 * (2 ^ 251 + ib)),
+      hlen_a, hlen_b, Or.inr (by rw [ha_eq, hb_eq, hy_eq, ← hneg_eq])⟩
+
+private theorem fitBytesRef_32_of_isCanonMont32 {pk : Bytes} (hc : isCanonMont32 pk = true) :
+    fitBytesRef 32 pk = pk := by
+  have hlen : pk.length = 32 := (isCanonMont32_spec.mp hc).1
+  unfold fitBytesRef
+  rw [List.take_of_length_le (by rw [hlen]), hlen, Nat.sub_self, List.replicate_zero,
+      List.append_nil]
+
+private theorem decodeMont32_ne_zero_of_isCanonMont32 {pk : Bytes} (hc : isCanonMont32 pk = true) :
+    decodeMont32 pk ≠ 0 := by
+  obtain ⟨_, hpos, hle⟩ := isCanonMont32_spec.mp hc
+  have hlt : natOfBytesLE pk < l25519 :=
+    lt_trans (lt_of_le_of_lt hle halfL25519_lt_two_pow_252) two_pow_252_lt_l25519
+  unfold decodeMont32
+  simp only [hc, ↓reduceIte]
+  intro h0
+  have hv := congrArg ZMod.val h0
+  rw [ZMod.val_natCast_of_lt hlt, ZMod.val_zero] at hv
+  omega
+
+private theorem dhBranchZMod_iff {U V Z : Bytes}
+    (hU : isCanonMont32 U = true) (hV : isCanonMont32 V = true) :
+    dhTripleBranch pZModPre U V Z ↔
+      pow8ZMod Z = encodeMontZMod (decodeMont32 U * decodeMont32 V) := by
+  unfold dhTripleBranch
+  have hp_eq : pZModPre.pow8 = pow8ZMod := rfl
+  have hb_eq : pZModPre.x25519Base = x25519BaseZMod := rfl
+  have hx_eq : pZModPre.x25519 = x25519ZMod := rfl
+  rw [hp_eq, hb_eq, hx_eq]
+  have hfitU : fitBytesRef 32 U = U := fitBytesRef_32_of_isCanonMont32 hU
+  have hfitV : fitBytesRef 32 V = V := fitBytesRef_32_of_isCanonMont32 hV
+  have hpow8Z_len : (pow8ZMod Z).length = 32 := by
+    unfold pow8ZMod; split_ifs <;> simp [encodeMontZMod_len]
+  have hpow8Z : pow8ZMod Z = encodeMontZMod (decodeMont32 (pow8ZMod Z)) := by
+    have h1 := pow8ZMod_idemp Z
+    conv_lhs => rw [← h1]
+    show (if (pow8ZMod Z).length == 32 then encodeMontZMod (decodeMont32 (pow8ZMod Z))
+          else List.replicate 32 0) = encodeMontZMod (decodeMont32 (pow8ZMod Z))
+    simp [hpow8Z_len]
+  constructor
+  · rintro (⟨a, hbase, hZ⟩ | ⟨a, b, _, _, h1, h2⟩)
+    · rw [hbase] at hU ⊢
+      have hpm := decodeMont32_encodeMontZMod_pm (clampedScalarZMod a)
+      rw [hZ, x25519ZMod, hfitV, pow8ZMod_encodeMontZMod]
+      rcases hpm with hd | hd
+      · rw [x25519BaseZMod, hd]
+      · rw [x25519BaseZMod, hd, neg_mul, encodeMontZMod_neg]
+    · unfold x25519ZMod x25519BaseZMod at h1
+      rw [hfitU] at h1
+      have hpm1 := (encodeMontZMod_eq_iff _ _).mp h1
+      have hfitZ : fitBytesRef 32 (pow8ZMod Z) = pow8ZMod Z := by
+        unfold fitBytesRef
+        rw [List.take_of_length_le (by rw [hpow8Z_len]), hpow8Z_len, Nat.sub_self,
+            List.replicate_zero, List.append_nil]
+      unfold x25519ZMod at h2
+      rw [hfitZ, hfitV] at h2
+      have hpm2 := (encodeMontZMod_eq_iff _ _).mp h2
+      have ha_ne : clampedScalarZMod a ≠ 0 := clampedScalarZMod_ne_zero a
+      have hdz : decodeMont32 (pow8ZMod Z) = decodeMont32 U * decodeMont32 V ∨
+          decodeMont32 (pow8ZMod Z) = -(decodeMont32 U * decodeMont32 V) := by
+        rcases hpm1 with h1' | h1' <;> rcases hpm2 with h2' | h2'
+        · rw [← h1', mul_assoc] at h2'
+          exact Or.inl (mul_left_cancel₀ ha_ne h2')
+        · rw [← h1', mul_assoc, ← mul_neg] at h2'
+          exact Or.inr (mul_left_cancel₀ ha_ne h2')
+        · have hb' : clampedScalarZMod b = -(clampedScalarZMod a * decodeMont32 U) := by
+            rw [h1', neg_neg]
+          rw [hb', neg_mul, mul_assoc, ← mul_neg] at h2'
+          exact Or.inr (mul_left_cancel₀ ha_ne h2')
+        · have hb' : clampedScalarZMod b = -(clampedScalarZMod a * decodeMont32 U) := by
+            rw [h1', neg_neg]
+          rw [hb', neg_mul, neg_neg, mul_assoc] at h2'
+          exact Or.inl (mul_left_cancel₀ ha_ne h2')
+      rw [hpow8Z]
+      exact (encodeMontZMod_eq_iff _ _).mpr hdz
+  · intro hZ
+    obtain ⟨a, b, ha, hb, hratio⟩ :=
+      exists_clampedScalarZMod_ratio (decodeMont32_ne_zero_of_isCanonMont32 hU)
+    refine Or.inr ⟨a, b, ha, hb, ?_, ?_⟩
+    · unfold x25519ZMod x25519BaseZMod
+      rw [hfitU]
+      exact (encodeMontZMod_eq_iff _ _).mpr hratio
+    · rw [hZ, x25519ZMod_encodeMontZMod]
+      unfold x25519ZMod
+      rw [hfitV, ← mul_assoc]
+      rcases hratio with hr | hr
+      · rw [hr]
+      · rw [hr, neg_mul, encodeMontZMod_neg]
 
 private theorem pZMod_isValidDhTriple_eq_ref (X Y Z : Bytes) :
     pZMod.isValidDhTriple X Y Z = true ↔ isValidDhTripleRef pZMod X Y Z := by
   refine Iff.trans ?_ (isValidDhTripleRef_congr (P := pZModPre) (Q := pZMod) rfl rfl rfl rfl X Y Z)
   change isValidDhTripleZMod X Y Z = true ↔ isValidDhTripleRef pZModPre X Y Z
   unfold isValidDhTripleZMod isValidDhTripleRef
-  have hp_eq : pZModPre.pow8 = pow8ZMod := rfl
-  have hb_eq : pZModPre.x25519Base = x25519BaseZMod := rfl
-  have hx_eq : pZModPre.x25519 = x25519ZMod := rfl
-  rw [onCurveKey_pZModPre_iff X, onCurveKey_pZModPre_iff Y, hp_eq, hb_eq, hx_eq]
-  simp only [Bool.and_eq_true, Bool.or_eq_true, and_assoc]
-  have h1 := dhBranchZMod_iff X Y Z
-  have h2 := dhBranchZMod_iff Y X Z
-  simp only [Bool.and_eq_true] at h1 h2
-  rw [h1, h2]
+  rw [onPrimeSubgroupKey_pZModPre_iff X, onPrimeSubgroupKey_pZModPre_iff Y]
+  simp only [Bool.and_eq_true, beq_iff_eq, and_assoc]
+  constructor
+  · rintro ⟨hX, hY, hZ⟩
+    exact ⟨hX, hY, Or.inl ((dhBranchZMod_iff hX hY).mpr hZ)⟩
+  · rintro ⟨hX, hY, hL | hR⟩
+    · exact ⟨hX, hY, (dhBranchZMod_iff hX hY).mp hL⟩
+    · exact ⟨hX, hY, by rw [mul_comm]; exact (dhBranchZMod_iff hY hX).mp hR⟩
 
 private theorem pZMod_ddh_symm (pk1 pk2 z : Bytes) :
     pZMod.isValidDhTriple pk1 pk2 z = pZMod.isValidDhTriple pk2 pk1 z := by
@@ -804,20 +1050,29 @@ private theorem pZMod_canon_base (e : Bytes) :
 theorem pZMod_ddh_consistent_onCurve (a pk z : Bytes) (hpk : onCurveKey pZMod pk) :
     pZMod.isValidDhTriple (pZMod.x25519Base a) pk z = true ↔
       pZMod.pow8 z = pZMod.pow8 (pZMod.x25519 a pk) := by
-  rw [pZMod_isValidDhTriple_eq_ref]
-  unfold isValidDhTripleRef
-  have hbase_eq : pZMod.x25519Base = x25519BaseZMod := rfl
-  have hpow_eq : pZMod.pow8 = pow8ZMod := rfl
-  have hx_eq : pZMod.x25519 = x25519ZMod := rfl
-  constructor
-  · rintro ⟨_, _, ⟨a', hbase, hz⟩ | ⟨b, rfl, hz⟩⟩
-    · rw [hbase_eq] at hbase
-      rw [hpow_eq, hx_eq] at hz ⊢
-      rwa [← x25519ZMod_congr_of_base_eq_any a a' pk hbase] at hz
-    · rw [hbase_eq, hpow_eq, hx_eq] at hz ⊢
-      rwa [pZMod_x25519_comm b a] at hz
-  · intro hz
-    exact ⟨Or.inl (pZMod_canon_base a), hpk, Or.inl ⟨a, rfl, hz⟩⟩
+  have hcanPk : isCanonMont32 pk = true := by
+    have hpk' : onCurveKey pZModPre pk := by
+      unfold onCurveKey at hpk ⊢
+      have h1 : pZMod.isCanonical = pZModPre.isCanonical := rfl
+      have h2 : pZMod.pow8 = pZModPre.pow8 := rfl
+      have h3 : pZMod.x25519Base = pZModPre.x25519Base := rfl
+      rwa [h1, h2, h3] at hpk
+    exact (onCurveKey_pZModPre_iff pk).mp hpk'
+  have hcanBase : isCanonMont32 (x25519BaseZMod a) = true :=
+    (isCanonMont32_encodeMontZMod_iff (clampedScalarZMod a)).mpr (clampedScalarZMod_ne_zero a)
+  have hddh : pZMod.isValidDhTriple = isValidDhTripleZMod := rfl
+  have hbase : pZMod.x25519Base = x25519BaseZMod := rfl
+  have hpow : pZMod.pow8 = pow8ZMod := rfl
+  have hx : pZMod.x25519 = x25519ZMod := rfl
+  rw [hddh, hbase, hpow, hx]
+  unfold isValidDhTripleZMod
+  simp only [hcanBase, hcanPk, Bool.true_and, beq_iff_eq]
+  have hfitPk : fitBytesRef 32 pk = pk := fitBytesRef_32_of_isCanonMont32 hcanPk
+  unfold x25519ZMod x25519BaseZMod
+  rw [hfitPk, pow8ZMod_encodeMontZMod]
+  rcases decodeMont32_encodeMontZMod_pm (clampedScalarZMod a) with hd | hd
+  · rw [hd]
+  · rw [hd, neg_mul, encodeMontZMod_neg]
 
 private theorem pZMod_canon_x25519 (a pk : Bytes) (_ : a.length = 32)
     (hcanon : pZMod.isCanonical pk = true) :

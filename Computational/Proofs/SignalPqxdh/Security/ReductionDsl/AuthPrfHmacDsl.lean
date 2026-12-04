@@ -34,38 +34,38 @@ open OracleSpec OracleComp
 /-- Multi-key identifier: `.inl sid` for initiator sessions, `.inr rc` for responder non-matched receive counts. -/
 abbrev muKeyIdTy : PT := .sum sessionIdTy .nat
 abbrev muKeysTy : PT := .list (.prod muKeyIdTy (.prod .nat msgKeysTy))
-abbrev muChalTy : PT := .list (.prod muKeyIdTy (.prod (B 158) (B 32)))
-abbrev muPendTy : PT := .list (.prod .nat (.prod (B 359) (B 32)))
+abbrev muChalTy : PT := .list (.prod muKeyIdTy (.prod (B 8318) (B authMaxWireLen)))
+abbrev muPendTy : PT := .list (.prod .nat (.prod (B 24839) (B 32)))
 /-- Multi-key reduction state `(keys, (chal, (pending, bad)))`. -/
 abbrev muStTy : PT := .prod muKeysTy (.prod muChalTy (.prod muPendTy .bool))
 
 /-- Full `prfHmacRedProg` state `(jt, (fhst, mst))`. -/
 abbrev hmStTy : PT := .prod .nat (.prod authHybridStateFixedTy muStTy)
 
-abbrev encContTy : PT := .prod muKeyIdTy (.prod .nat (.prod (B 158) (.prod (B 24) muStTy)))
+abbrev encContTy : PT := .prod muKeyIdTy (.prod .nat (.prod (B 8318) (.prod (B 8184) muStTy)))
 
-abbrev encPreTy : PT := .sum (.prod (.opt (B 32)) muStTy) encContTy
+abbrev encPreTy : PT := .sum (.prod (.opt (B authMaxWireLen)) muStTy) (.prod encContTy (.opt (B 32)))
 
 abbrev intPrepTy : PT :=
   .prod principalEntryTy (.prod (.opt (.prod .nat principalEntryTy))
-    (.prod (.prod .bool (.prod .bool (B 32)))
+    (.prod (.prod .bool (.prod .bool (B authMaxMsgLen)))
       (.prod (.prod (B 32) (.prod (B 32) (.prod (B 32) (.prod (B 1568) (.prod (B 32) (B 32))))))
         (.prod drKeyTy (.prod (.prod (B 32) (.prod (B 32) (.prod (B 32) (B 32))))
-          (.prod (.opt (B 32)) (.prod (B 32) (.prod (B 158) (.prod provTy
+          (.prod (.opt (B 32)) (.prod (B authMaxWireLen) (.prod (B 8318) (.prod provTy
             (.prod (.list (.prod (B 192) drKeyTy))
               (.list (.prod (.prod (B 32) (B 32)) (.prod (B 32) (B 32))))))))))))))
 
 abbrev intFinArgsTy : PT :=
   .prod authHybridStateFixedTy (.prod sessionIdTy (.prod preKeyBundleTy
-    (.prod (.prod (B 32) (B 32)) (.prod intPrepTy (.prod msgKeysTy (B 32))))))
+    (.prod (.prod (B authMaxMsgLen) (B authMaxMsgLen)) (.prod intPrepTy (.prod msgKeysTy (B authMaxWireLen))))))
 
 abbrev hmSendContTy : PT :=
-  .prod sessionIdTy (.prod preKeyBundleTy (.prod (.prod (B 32) (B 32))
+  .prod sessionIdTy (.prod preKeyBundleTy (.prod (.prod (B authMaxMsgLen) (B authMaxMsgLen))
     (.prod intPrepTy (.prod authHybridStateFixedTy encContTy))))
 
 abbrev hmResTy : PT := .prod RSF muStTy
 
-abbrev hmPreTy : PT := .sum hmResTy hmSendContTy
+abbrev hmPreTy : PT := .sum hmResTy (.prod hmSendContTy (.opt (B 32)))
 
 abbrev hmRecvDataTy : PT :=
   .prod principalEntryTy (.prod spkBundleEntryTy (.prod (.opt (B 32)) (.prod (B 192)
@@ -79,7 +79,7 @@ abbrev schedPrepTy : PT :=
         (.prod (B 32) (.prod (B 32) (.opt (B 32))))))))))))
 
 abbrev schedOutTy : PT :=
-  .opt (.prod drKeyTy (.prod (B 32) (.prod (B 32) (.prod (B 32)
+  .opt (.prod drKeyTy (.prod (B 32) (.prod (B 32) (.prod (B authMaxWireLen)
     (.prod (.list (.prod (B 192) drKeyTy))
       (.list (.prod (.prod (B 32) (B 32)) (.prod (B 32) (B 32)))))))))
 
@@ -108,8 +108,8 @@ variable {Γ : List PT}
 @[expose] def bytesDrop (w : ℕ+) (n : Expr pqxdhOps Γ .nat) (x : Expr pqxdhOps Γ (B w)) : Expr pqxdhOps Γ (B w) :=
   Expr.op (O := pqxdhOps) (Sum.inl (.drop w)) (.pair n x)
 
-@[expose] def queryHmacEval (x : Expr pqxdhOps Γ (B 359)) : Comp pqxdhOps pqPrfHmacIface Γ (B 32) :=
-  Comp.query (I := pqPrfHmacIface) (Sum.inr (359 : ℕ+)) x
+@[expose] def queryHmacEval (x : Expr pqxdhOps Γ (B 24839)) : Comp pqxdhOps pqPrfHmacIface Γ (B 32) :=
+  Comp.query (I := pqPrfHmacIface) (Sum.inr (24839 : ℕ+)) x
 
 @[expose] def natLe (a b : Expr pqxdhOps Γ .nat) : Expr pqxdhOps Γ .bool := .not (.lt b a)
 
@@ -123,22 +123,22 @@ variable {Γ : List PT}
 
 @[expose] def emptyMuE : Expr pqxdhOps Γ muStTy := muMk .nil .nil .nil (.bool false)
 
-@[expose] def etmBodyE (ct : Expr pqxdhOps Γ (B 32)) : Expr pqxdhOps Γ (B 32) :=
-  bytesTake 32 (.sub (bytesLen 32 ct) (.nat 8)) ct
+@[expose] def etmBodyE (ct : Expr pqxdhOps Γ (B authMaxWireLen)) : Expr pqxdhOps Γ (B authMaxWireLen) :=
+  bytesTake authMaxWireLen (.sub (bytesLen authMaxWireLen ct) (.nat 8)) ct
 
-@[expose] def etmBody24E (ct : Expr pqxdhOps Γ (B 24)) : Expr pqxdhOps Γ (B 24) :=
-  bytesTake 24 (.sub (bytesLen 24 ct) (.nat 8)) ct
+@[expose] def etmBody24E (ct : Expr pqxdhOps Γ (B 8184)) : Expr pqxdhOps Γ (B 8184) :=
+  bytesTake 8184 (.sub (bytesLen 8184 ct) (.nat 8)) ct
 
-@[expose] def etmTagE (ct : Expr pqxdhOps Γ (B 32)) : Expr pqxdhOps Γ (B 32) :=
-  bytesDrop 32 (.sub (bytesLen 32 ct) (.nat 8)) ct
+@[expose] def etmTagE (ct : Expr pqxdhOps Γ (B authMaxWireLen)) : Expr pqxdhOps Γ (B 32) :=
+  takeKB authMaxWireLen 32 (bytesDrop authMaxWireLen (.sub (bytesLen authMaxWireLen ct) (.nat 8)) ct)
 
-@[expose] def macInputE (ad : Expr pqxdhOps Γ (B 158)) (ct : Expr pqxdhOps Γ (B 32)) : Expr pqxdhOps Γ (B 359) :=
-  catB 201 158
-    (catB 158 43
-      (bytesTake 158 (.nat firstMsgHdrLen) ad)
-      (bytesCons ((8 * 4 + 2 : Nat).toUInt8) 42
-        (catB 10 32 (bytesVarint (bytesLen 32 ct)) ct)))
-    (bytesDrop 158 (.nat firstMsgHdrLen) ad)
+@[expose] def macInputE (ad : Expr pqxdhOps Γ (B 8318)) (ct : Expr pqxdhOps Γ (B authMaxWireLen)) : Expr pqxdhOps Γ (B 24839) :=
+  catB 16521 8318
+    (catB 8318 8203
+      (bytesTake 8318 (.nat firstMsgHdrLen) ad)
+      (bytesCons ((8 * 4 + 2 : Nat).toUInt8) 8202
+        (catB 10 authMaxWireLen (bytesVarint (bytesLen authMaxWireLen ct)) ct)))
+    (bytesDrop 8318 (.nat firstMsgHdrLen) ad)
 
 @[expose] def initSlotE (S : Setup) (sid : Expr pqxdhOps Γ sessionIdTy) : Expr pqxdhOps Γ .nat :=
   eCaseSum sid
@@ -161,48 +161,48 @@ variable {Γ : List PT}
       fun _ => .inr (.nat 0)
 
 @[expose] def pendFilterE (K : Nat) {Γ₁ : List PT}
-    (a : Var Γ₁ (.prod muPendTy (.prod .nat (B 359)))) [Ext Γ₁ Γ] : Expr pqxdhOps Γ muPendTy :=
+    (a : Var Γ₁ (.prod muPendTy (.prod .nat (B 24839)))) [Ext Γ₁ Γ] : Expr pqxdhOps Γ muPendTy :=
   .foldrB K (.fst (v a)) .nil
     (.ite (.and (natEq (.fst (.var .zero)) (.fst (.snd (v a))))
-        (bytesBeq 359 (.fst (.snd (.var .zero))) (.snd (.snd (v a)))))
+        (bytesBeq 24839 (.fst (.snd (.var .zero))) (.snd (.snd (v a)))))
       (.var (.succ .zero))
       (.cons (.var .zero) (.var (.succ .zero))))
 
 @[expose] def pendHitE (K : Nat) {Γ₁ : List PT}
-    (a : Var Γ₁ (.prod muPendTy (.prod .nat (.prod (B 359) (B 32))))) [Ext Γ₁ Γ] :
+    (a : Var Γ₁ (.prod muPendTy (.prod .nat (.prod (B 24839) (B 32))))) [Ext Γ₁ Γ] :
     Expr pqxdhOps Γ .bool :=
   eAny K (.fst (v a)) fun e =>
     .and (.and (natEq (.fst (v e)) (.fst (.snd (v a))))
-        (bytesBeq 359 (.fst (.snd (v e))) (.fst (.snd (.snd (v a))))))
+        (bytesBeq 24839 (.fst (.snd (v e))) (.fst (.snd (.snd (v a))))))
       (bytesBeq 32 (.snd (.snd (v e)))
         (bytesTake 32 (.nat 8) (.snd (.snd (.snd (v a))))))
 
-@[expose] def dedupE (K : Nat) {Γ₁ : List PT} (xs : Var Γ₁ (.list (.prod .nat (B 359)))) [Ext Γ₁ Γ] :
-    Expr pqxdhOps Γ (.list (.prod .nat (B 359))) :=
+@[expose] def dedupE (K : Nat) {Γ₁ : List PT} (xs : Var Γ₁ (.list (.prod .nat (B 24839)))) [Ext Γ₁ Γ] :
+    Expr pqxdhOps Γ (.list (.prod .nat (B 24839))) :=
   .foldrB K (v xs) .nil
     (.ite (.anyB K (.var (.succ .zero))
         (.and (natEq (.fst (.var (.succ .zero))) (.fst (.var .zero)))
-          (bytesBeq 359 (.snd (.var (.succ .zero))) (.snd (.var .zero)))))
+          (bytesBeq 24839 (.snd (.var (.succ .zero))) (.snd (.var .zero)))))
       (.var (.succ .zero))
       (.cons (.var .zero) (.var (.succ .zero))))
 
 @[expose] def ipUEntry (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ principalEntryTy := .fst p
 @[expose] def ipPeer (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (.opt (.prod .nat principalEntryTy)) :=
   .fst (.snd p)
-@[expose] def ipFim (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (.prod .bool (.prod .bool (B 32))) :=
+@[expose] def ipFim (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (.prod .bool (.prod .bool (B authMaxMsgLen))) :=
   .fst (.snd (.snd p))
 @[expose] def ipFresh (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ .bool := .fst (ipFim p)
 @[expose] def ipIdeal (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ .bool := .fst (.snd (ipFim p))
-@[expose] def ipMsgPlain (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (B 32) := .snd (.snd (ipFim p))
+@[expose] def ipMsgPlain (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (B authMaxMsgLen) := .snd (.snd (ipFim p))
 @[expose] def ipT3 (p : Expr pqxdhOps Γ intPrepTy) := Expr.snd (.snd (.snd p))
 @[expose] def ipKeys6 (p : Expr pqxdhOps Γ intPrepTy) := Expr.fst (ipT3 p)
 @[expose] def ipDrKey (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ drKeyTy := .fst (.snd (ipT3 p))
 @[expose] def ipRks4 (p : Expr pqxdhOps Γ intPrepTy) := Expr.fst (.snd (.snd (ipT3 p)))
 @[expose] def ipSalt (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (.opt (B 32)) :=
   .fst (.snd (.snd (.snd (ipT3 p))))
-@[expose] def ipPqMsg (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (B 32) :=
+@[expose] def ipPqMsg (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (B authMaxWireLen) :=
   .fst (.snd (.snd (.snd (.snd (ipT3 p)))))
-@[expose] def ipAd (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (B 158) :=
+@[expose] def ipAd (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ (B 8318) :=
   .fst (.snd (.snd (.snd (.snd (.snd (ipT3 p))))))
 @[expose] def ipProv (p : Expr pqxdhOps Γ intPrepTy) : Expr pqxdhOps Γ provTy :=
   .fst (.snd (.snd (.snd (.snd (.snd (.snd (ipT3 p)))))))
@@ -244,7 +244,7 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
   letV a fun a => hmKeyIdC K (.pair (.inr (.fst (v a))) (.snd (v a)))
 
 @[expose] def encPostC (a : Expr pqxdhOps Δ (.prod encContTy (B 32))) :
-    Comp pqxdhOps pqPrimIface Δ (.prod (.opt (B 32)) muStTy) :=
+    Comp pqxdhOps pqPrimIface Δ (.prod (.opt (B authMaxWireLen)) muStTy) :=
   letV a fun a =>
   letV (.fst (v a)) fun c =>
   letV (.snd (v a)) fun t =>
@@ -253,15 +253,15 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
   letV (.fst (.snd (.snd (v c)))) fun ad =>
   letV (.fst (.snd (.snd (.snd (v c))))) fun ct =>
   letV (.snd (.snd (.snd (.snd (v c))))) fun st =>
-  letV (macInputE (v ad) (etmBodyE (widenB 24 8 (v ct)))) fun x0 =>
-  letV (catB 24 8 (etmBody24E (v ct)) (takeKB 32 8 (v t))) fun ct' =>
+  letV (macInputE (v ad) (etmBodyE (widenB 8184 8 (v ct)))) fun x0 =>
+  letV (catB 8184 8 (etmBody24E (v ct)) (takeKB 32 8 (v t))) fun ct' =>
   letV (.pair (muPend (v st)) (.pair (v r) (v x0))) fun fa =>
   letV (.pair (muPend (v st)) (.pair (v r) (.pair (v x0) (v t)))) fun ha =>
   .ret (.pair (.some (v ct'))
     (muMk (muKeys (v st)) (.cons (.pair (v i) (.pair (v ad) (v ct'))) (muChal (v st)))
       (pendFilterE K fa) (boolOr (muBad (v st)) (pendHitE K ha))))
 
-@[expose] def hmEncPreIdC (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
+@[expose] def hmEncPreIdC (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy))))) :
     Comp pqxdhOps pqPrimIface Δ encPreTy :=
   letV a fun a =>
   letV (.fst (v a)) fun jt =>
@@ -274,26 +274,25 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
      letV (.fst (.fst (v kr))) fun r =>
      letV (.snd (.fst (v kr))) fun mk =>
      letV (.snd (v kr)) fun st =>
-     bindV (queryPrim (.aeadEnc 158 32 24) (.pair (v mk) (.pair (v ad) (v pt)))) fun ct =>
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen 8184) (.pair (v mk) (.pair (v ad) (v pt)))) fun ct =>
      letV (.pair (v i) (.pair (v r) (.pair (v ad) (.pair (v ct) (v st))))) fun c =>
      .ite (natLt (v r) (v jt))
        (bindV (samplePrim .bytes32) fun t =>
-        bindV (encPostC K (.pair (v c) (v t))) fun res =>
-        .ret (.inl (v res)))
+        .ret (.inr (.pair (v c) (.some (v t)))))
        (.ite (natEq (v r) (v jt))
-         (.ret (.inr (v c)))
-         (.ret (.inl (.pair (.some (widenB 24 8 (v ct)))
+         (.ret (.inr (.pair (v c) .none)))
+         (.ret (.inl (.pair (.some (widenB 8184 8 (v ct)))
            (muMk (muKeys (v st))
-             (.cons (.pair (v i) (.pair (v ad) (widenB 24 8 (v ct)))) (muChal (v st)))
+             (.cons (.pair (v i) (.pair (v ad) (widenB 8184 8 (v ct)))) (muChal (v st)))
              (muPend (v st)) (muBad (v st))))))))
     fun _ => .ret (.inl (.pair .none (v st0)))
 
-@[expose] def hmEncPreC (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 158) (.prod (B 32) muStTy))))) :
+@[expose] def hmEncPreC (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy))))) :
     Comp pqxdhOps pqPrimIface Δ encPreTy :=
   letV a fun a =>
   hmEncPreIdC K (.pair (.fst (v a)) (.pair (.inr (.fst (.snd (v a)))) (.snd (.snd (v a)))))
 
-@[expose] def hmForgeIdC (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 158) (.prod (B 32) muStTy))))) :
+@[expose] def hmForgeIdC (a : Expr pqxdhOps Δ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxWireLen) muStTy))))) :
     Comp pqxdhOps pqPrimIface Δ muStTy :=
   letV a fun a =>
   letV (.fst (v a)) fun jt =>
@@ -302,8 +301,8 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
   letV (.fst (.snd (.snd (.snd (v a))))) fun ct =>
   letV (.snd (.snd (.snd (.snd (v a))))) fun st0 =>
   .ite (eCaseOpt (eFind K (muChal (v st0)) fun e => muKeyIdEq (.fst (v e)) (v i)) (.bool false)
-      fun e => .and (bytesBeq 158 (.fst (.snd (v e))) (v ad))
-        (bytesBeq 32 (.snd (.snd (v e))) (v ct)))
+      fun e => .and (bytesBeq 8318 (.fst (.snd (v e))) (v ad))
+        (bytesBeq authMaxWireLen (.snd (.snd (v e))) (v ct)))
     (.ret (v st0)) <|
   bindV (hmKeyIdC K (.pair (v i) (v st0))) fun kr =>
   letV (.fst (.fst (v kr))) fun r =>
@@ -311,18 +310,18 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
   letV (.snd (v kr)) fun st =>
   letV (macInputE (v ad) (etmBodyE (v ct))) fun x =>
   letV (eCaseOpt (eFind K (muChal (v st)) fun e => muKeyIdEq (.fst (v e)) (v i)) (.bool true)
-      fun e => .not (bytesBeq 359 (v x)
+      fun e => .not (bytesBeq 24839 (v x)
         (macInputE (.fst (.snd (v e))) (etmBodyE (.snd (.snd (v e))))))) fun fresh =>
-  .ite (.and (v fresh) (natLe (.nat 24) (bytesLen 32 (v ct))))
+  .ite (.and (v fresh) (natLe (.nat 24) (bytesLen authMaxWireLen (v ct))))
     (.ite (natLe (v r) (v jt))
       (.ret (muMk (muKeys (v st)) (muChal (v st))
         (.cons (.pair (v r) (.pair (v x) (etmTagE (v ct)))) (muPend (v st))) (muBad (v st))))
-      (bindV (queryPrim (.aeadDec 158 32 32) (.pair (v mk) (.pair (v ad) (v ct)))) fun res =>
+      (bindV (queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen) (.pair (v mk) (.pair (v ad) (v ct)))) fun res =>
         .ret (muMk (muKeys (v st)) (muChal (v st)) (muPend (v st))
           (boolOr (muBad (v st)) (isSomeE (v res))))))
     (.ret (v st))
 
-@[expose] def hmForgeC (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 158) (.prod (B 32) muStTy))))) :
+@[expose] def hmForgeC (a : Expr pqxdhOps Δ (.prod .nat (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy))))) :
     Comp pqxdhOps pqPrimIface Δ muStTy :=
   letV a fun a =>
   hmForgeIdC K (.pair (.fst (v a)) (.pair (.inr (.fst (.snd (v a)))) (.snd (.snd (v a)))))
@@ -370,7 +369,7 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
   letV (seMk (v sid) (pkbIkB (v bu)) (pkbSpkB (v bu)) (optSnd (pkbOpkB? (v bu)))
       (pkbPqspkB (v bu)) (.fst (v prov)) (.fst (.snd (v prov))) (.snd (.snd (v prov)))
       (v ekASk) (v ephASk) (v fresh)
-      (.and (v fresh) (.not (bytesBeq 32 (.fst (v m01)) (.snd (v m01)))))) fun sessE =>
+      (.and (v fresh) (.not (bytesBeq authMaxMsgLen (.fst (v m01)) (.snd (v m01)))))) fun sessE =>
   letV (ikrMk (v sid) (pkbPqspkB (v bu)) (v kemCt) (v ss)) fun initRec =>
   letV (.ite (v isIdeal)
       (.cons (iasMk (v sid) (peIkAPk (v uE)) (pkbIkB (v bu)) (pkbSpkB (v bu))
@@ -398,14 +397,14 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
   letV (.snd (.snd (.snd (.snd (v x))))) fun m1 =>
   letV (if opk then .inl (.pair (.fst (v x)) (.fst (.snd (v x))))
     else .inr (.inl (.pair (.fst (v x)) (.fst (.snd (v x)))))) fun sid =>
-  .ite (.not (natEq (bytesLen 32 (v m0)) (bytesLen 32 (v m1)))) (.ret .none) <|
+  .ite (.not (natEq (bytesLen authMaxMsgLen (v m0)) (bytesLen authMaxMsgLen (v m1)))) (.ret .none) <|
   .ite (eAny K (asUsedSendSessions (v st)) fun e => sidEq (v e) (v sid)) (.ret .none) <|
   caseOptV (eFind K (asPrincipals (v st)) fun e => natEq (.fst (v e)) (.fst (v x)))
     (.ret .none) fun uPair =>
   letV (.snd (v uPair)) fun uE =>
   bindV (findHonestC S K st (pkbIkB (v bu))) fun pp =>
   letV (eCaseOpt (v pp) (.bool false) fun p => .not (peCorrupted (.snd (v p)))) fun isFresh =>
-  .ite (.and (.not (v isFresh)) (.not (bytesBeq 32 (v m0) (v m1)))) (.ret .none) <|
+  .ite (.and (.not (v isFresh)) (.not (bytesBeq authMaxMsgLen (v m0) (v m1)))) (.ret .none) <|
   letV (.ite (v isFresh) (.ite (asSecb (v st)) (v m1) (v m0)) (v m0)) fun msgPlain =>
   bindV (koskBundleOkC S K st bu) fun koskOk =>
   .ite (.not (v koskOk)) (.ret .none) <|
@@ -459,7 +458,7 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
        bindV (queryPrim .chainKdfNext (v ck1_0)) fun cn => .ret (.pair (v ms) (v cn)))) fun mkc =>
   letV (.fst (v mkc)) fun mkSeed =>
   letV (.snd (v mkc)) fun ck1_1 =>
-  bindV (queryPrim (.spqrInitSend 32 32) (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
+  bindV (queryPrim (.spqrInitSend 32 authMaxWireLen) (.pair (.snd (.snd (v drKey))) (v spqrCoins))) fun sp? =>
   caseOptV (v sp?) (.ret .none) fun sp =>
   letV (.fst (.snd (v sp))) fun spqrSalt? =>
   letV (.snd (.snd (v sp))) fun pqMsg =>
@@ -492,12 +491,12 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
          bindV (finishIntC (.pair (v fhst) (.pair (v sid) (.pair (v bu) (.pair (v m01)
              (.pair (v p) (.pair defaultMsgKeysE (getDBytes (.fst (v l)))))))))) fun r =>
          .ret (.inl (.pair (v r) (.snd (v l)))))
-       (fun c => .ret (.inr (.pair (v sid) (.pair (v bu) (.pair (v m01) (.pair (v p)
-         (.pair (v fhst) (v c)))))))))
+       (fun c => .ret (.inr (.pair (.pair (v sid) (.pair (v bu) (.pair (v m01) (.pair (v p)
+         (.pair (v fhst) (.fst (v c))))))) (.snd (v c))))))
     (bindV (queryPrim (.deriveMsgKeys 32)
          (.pair (.fst (.snd (.snd (ipRks4 (v p))))) (ipSalt (v p))))
        fun mk =>
-     bindV (queryPrim (.aeadEnc 158 32 32) (.pair (v mk) (.pair (v ad) (v msgPlain)))) fun ct =>
+     bindV (queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen) (.pair (v mk) (.pair (v ad) (v msgPlain)))) fun ct =>
      bindV (finishIntC (.pair (v fhst) (.pair (v sid) (.pair (v bu) (.pair (v m01)
          (.pair (v p) (.pair (v mk) (v ct)))))))) fun r =>
      .ret (.inl (.pair (v r) (v mst))))
@@ -626,21 +625,21 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
     fun mkc =>
   letV (.fst (v mkc)) fun mkSeed =>
   letV (.snd (v mkc)) fun ck1_1 =>
-  bindV (queryPrim (.spqrInitRecv 32 32)
+  bindV (queryPrim (.spqrInitRecv 32 authMaxWireLen)
       (.pair (.snd (.snd (v drKey))) (pkmPqRatchetMsg (v msg)))) fun sp? =>
   caseOptV (v sp?) (.ret .none) fun sp =>
   .ret (.some (.pair (v isUncorr) (.pair (v matched?) (.pair (v useIdeal) (.pair (v drKey)
     (.pair (v roC') (.pair (v sameEph) (.pair (v rk1) (.pair (v ck1_0) (.pair (v rootC')
       (.pair (v mkSeed) (.pair (v ck1_1) (.snd (v sp))))))))))))))
 
-@[expose] def forgeRetIdC (fc : Var Γ₁ (.prod .nat (.prod (B 158) (.prod (B 32) muStTy)))) [Ext Γ₁ Δ]
+@[expose] def forgeRetIdC (fc : Var Γ₁ (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))) [Ext Γ₁ Δ]
     (idx : Expr pqxdhOps Δ muKeyIdTy) (cache' : Expr pqxdhOps Δ authMkSaltCacheTy) :
     Comp pqxdhOps pqPrimIface Δ schedResTy :=
   letV (.pair idx cache') fun ic =>
   bindV (hmForgeIdC K (.pair (.fst (v fc)) (.pair (.fst (v ic)) (.snd (v fc))))) fun mst' =>
   .ret (.pair (.pair .none (.snd (v ic))) (v mst'))
 
-@[expose] def forgeRetC (fc : Var Γ₁ (.prod .nat (.prod (B 158) (.prod (B 32) muStTy)))) [Ext Γ₁ Δ]
+@[expose] def forgeRetC (fc : Var Γ₁ (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))) [Ext Γ₁ Δ]
     (idx : Expr pqxdhOps Δ .nat) (cache' : Expr pqxdhOps Δ authMkSaltCacheTy) :
     Comp pqxdhOps pqPrimIface Δ schedResTy :=
   forgeRetIdC K fc (.inr idx) cache'
@@ -676,10 +675,10 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
       (forgeRetIdC K fc (.inr (v rc)) (v cache))
       fun s =>
         .ite (v sameMk)
-          (.ite (.and (bytesBeq 158 (v ad) (iasAdE (v s)))
-              (bytesBeq 32 (pkmAeadCt (v msg)) (iasAeadCtE (v s))))
+          (.ite (.and (bytesBeq 8318 (v ad) (iasAdE (v s)))
+              (bytesBeq authMaxWireLen (pkmAeadCt (v msg)) (iasAeadCtE (v s))))
             (.ret (.pair (.pair (.some (.pair (v drKey) (.pair (v rk1) (.pair (v ck1_1)
-                (.pair (iasMsgPlainE (v s)) (.pair (v roC') (v rootC')))))))
+                (.pair (widenMsgW (iasMsgPlainE (v s))) (.pair (v roC') (v rootC')))))))
               (v cache)) (v mst)))
             (forgeRetIdC K fc (initKeyIdE S (iasSid (v s))) (v cache)))
           (.ite (v sameEph)
@@ -693,7 +692,7 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
                 (v cache))
             (forgeRetIdC K fc (.inr (v rc)) (v cache))))
     (bindV (queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (v salt?))) fun mk =>
-     bindV (queryPrim (.aeadDec 158 32 32) (.pair (v mk) (.pair (v ad) (pkmAeadCt (v msg)))))
+     bindV (queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen) (.pair (v mk) (.pair (v ad) (pkmAeadCt (v msg)))))
        fun pt? =>
      caseOptV (v pt?) (.ret (.pair (.pair .none (v cache)) (v mst))) fun pt =>
      .ret (.pair (.pair (.some (.pair (v drKey) (.pair (v rk1) (.pair (v ck1_1)
@@ -823,12 +822,19 @@ variable (S : Setup) (K : Nat)
     (.succ (.succ (.succ (.succ (.succ .zero)))) :
       Var [muStTy, authHybridStateFixedTy, .nat, hmStTy, hmStTy, authQueryTy] authQueryTy)
 
-@[expose] def hmContX0E {Γ : List PT} (c : Expr pqxdhOps Γ hmSendContTy) : Expr pqxdhOps Γ (B 359) :=
+@[expose] def hmContX0E {Γ : List PT} (c : Expr pqxdhOps Γ hmSendContTy) : Expr pqxdhOps Γ (B 24839) :=
   macInputE (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd c))))))))
-    (etmBodyE (widenB 24 8 (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd c)))))))))))
+    (etmBodyE (widenB 8184 8 (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd c)))))))))))
 
 @[expose] def hmInitC : Comp pqxdhOps pqPrfHmacIface [.unit] (.prod .unit hmStTy) :=
   bindV (sampleChal (.index (S.N_send_tot + S.N_recv_tot))) fun jt =>
+  bindV (sampleChal .bool) fun secb =>
+  .ret (.pair .unit (.pair (v jt) (.pair (emptyAuthHybridStFixedE (v secb)) emptyMuE)))
+
+/-- One-key init with the hybrid index clamped to `min K N_send_tot + min K N_recv_tot`
+    (at most `K` sends and `K` receives occur under a `K`-query budget). -/
+@[expose] def hmInitCK : Comp pqxdhOps pqPrfHmacIface [.unit] (.prod .unit hmStTy) :=
+  bindV (sampleChal (.index (min K S.N_send_tot + min K S.N_recv_tot))) fun jt =>
   bindV (sampleChal .bool) fun secb =>
   .ret (.pair .unit (.pair (v jt) (.pair (emptyAuthHybridStFixedE (v secb)) emptyMuE)))
 
@@ -839,8 +845,9 @@ variable (S : Setup) (K : Nat)
     (fun r => .ret (.pair (.fst (.fst (v r)))
       (.pair (v jt) (.pair (.snd (.fst (v r))) (.snd (v r))))))
     fun c =>
-      bindV (queryHmacEval (hmContX0E (v c))) fun t =>
-      bindV (liftPrimComp (hmPostC K (.pair (v c) (v t)))) fun r =>
+      bindV (caseOptV (.snd (v c)) (queryHmacEval (hmContX0E (.fst (v c)))) fun t => .ret (v t))
+        fun t =>
+      bindV (liftPrimComp (hmPostC K (.pair (.fst (v c)) (v t)))) fun r =>
       .ret (.pair (.fst (.fst (v r)))
         (.pair (v jt) (.pair (.snd (.fst (v r))) (.snd (v r)))))
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Specifications.Game.StatementPqOomGame
 public import LibsignalBinary.Proofs.SpqrV1.MlKemCorrectFacts
 

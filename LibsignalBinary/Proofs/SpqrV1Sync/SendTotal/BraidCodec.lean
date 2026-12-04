@@ -14,7 +14,6 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Auth
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.GF16
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
-public import ProofLib
 
 set_option autoImplicit false
 
@@ -37,7 +36,12 @@ open CryptoGames.LibsignalSession (ShaCompress)
 private theorem bcd_u16FromBeBytes_u16ToBeBytes (v : BitVec 16) :
     u16FromBeBytes ((v >>> 8).setWidth 8) (v.setWidth 8) = v := by
   simp only [u16FromBeBytes]
-  bv_slice
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi16
+  match i, hi16 with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ => simp
+  | _ + 16, hi16 => omega
 
 private theorem bcd_gf16_new_value (g : GF16) : GF16.new g.value = g := by
   cases g

@@ -72,17 +72,8 @@ section PureSenderClamp
   rcases (m.run).run s with ⟨r, s'⟩; cases r <;> rfl
 
 private theorem rpk_clampScalar_idem (v : List.Vector (BitVec 8) 32) :
-    Ratchet.clampScalar (Ratchet.clampScalar v) = Ratchet.clampScalar v := by
-  apply List.Vector.ext; intro j
-  by_cases h31 : j = 31
-  · subst h31; simp only [Ratchet.clampScalar, List.Vector.get_set_same]
-    rw [BitVec.and_or_distrib_right, BitVec.and_assoc, BitVec.and_self, BitVec.or_assoc]; rfl
-  · by_cases h0 : j = 0
-    · subst h0; simp only [Ratchet.clampScalar, List.Vector.get_set_of_ne (Ne.symm h31),
-        List.Vector.get_set_same]
-      rw [BitVec.and_assoc, BitVec.and_self]
-    · simp only [Ratchet.clampScalar, List.Vector.get_set_of_ne (Ne.symm h31),
-        List.Vector.get_set_of_ne (Ne.symm h0)]
+    Ratchet.clampScalar (Ratchet.clampScalar v) = Ratchet.clampScalar v :=
+  _root_.Proofs.libsignal.RngG.CliPure.DecCrypto.clampScalar_idem v
 
 private theorem rpk_takeSkippedKey_senderChain (their : PublicKey) (counter : BitVec 32) (r : RatchetState) :
     (Mut.exec (RatchetState.takeSkippedKey their counter) r).2.senderChain = r.senderChain := by

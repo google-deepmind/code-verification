@@ -22,15 +22,16 @@ import DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.ModelMono
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Provenance-Indexed Honest-Spine Invariant
@@ -293,7 +294,7 @@ theorem tracefulF_aliceStart {T : ExecTrace} {k : Nat} (a b : Participant)
     (idStateIdx regIdxB : Nat) (h : DY.Libsignal.PQXDH.BundleHandles) :
     TracefulF T k (fun _ _ => True)
       (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TracefulF.bindE (tracefulF_aliceHandshake a b idStateIdx regIdxB h) fun o m _ ho => ?_
   obtain ⟨tᵢ, tₑ, pk, ent, ikB, opk', hlt, hik, hne1, rfl, hct, hkeys⟩ := ho
   refine TracefulR.bindF (TracefulR.genRand 32) fun dhsA m₁ _ hg => ?_
@@ -355,7 +356,7 @@ theorem tracefulF_bobStart {T : ExecTrace} {k : Nat} (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     TracefulF T k (fun _ _ => True)
       (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine TracefulF.bindD (tracefulF_bobHandshake b a kh regIdxA mh.ek mh.ct) fun o mₒ _ ho =>
     TracefulF.bind (tracefulF_receiveSignalMsg mh.msg) fun msg _ _ _ => ?_
   obtain ⟨ikm, t, pk', hck, ht, hspk, htop⟩ := ho
@@ -440,7 +441,7 @@ theorem traceOkR_move_next {T tr : ExecTrace} {m : Move} (hT : m.next tr ≤ T)
       hT htr
   | reject _ =>
     dsimp only
-    rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]
+    rw [DY.Traceful.run_eq_1]
     exact htr
   | compromiseIK p stateIdx => exact tracefulF_run_snd (tracefulF_compromiseIK p stateIdx) hT htr
   | compromiseSPK p stateIdx =>

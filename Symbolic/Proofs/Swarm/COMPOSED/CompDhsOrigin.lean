@@ -21,16 +21,17 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Composed DH-Share Origin Invariant
@@ -154,7 +155,7 @@ private theorem brokenDHB_eq_true_imp_eventLogged {tr : ExecTrace}
   · rw [hat] at hi; cases hi
   · rw [hat] at hi; dsimp only at hi
     cases ev with
-    | BrokenDH => exact ⟨i, by rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact hat⟩
+    | BrokenDH => exact ⟨i, by rw [DY.Trace.EventLoggedAt_eq_1]; exact hat⟩
     | _ => cases hi
 
 private theorem run_failure_end {Inv : ExecTrace → Prop} {α : Type} {tr : ExecTrace}
@@ -174,8 +175,8 @@ private theorem logEvent_run_eq {Ev : Type}
     ((ProtocolEvent.logEvent ev).run tr).1 = some () ∧
     ((ProtocolEvent.logEvent ev).run tr).2.val =
       tr.append ({ ev := ev } : ProtocolEvent.ExecEntryT Ev) := by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact ⟨trivial, trivial⟩
 
 private theorem run_logEvent {Inv : ExecTrace → Prop} {Ev : Type}
@@ -195,7 +196,7 @@ private theorem run_bind_logEvent {Inv : ExecTrace → Prop} {Ev : Type}
 private theorem run_sendMessage {Inv : ExecTrace → Prop} (msg : Bytes) {tr : ExecTrace}
     (hf : Inv (tr.append (NetE msg))) :
     Inv ((Network.sendMessage msg).run tr).2.val := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_mk]
   exact hf
 
@@ -205,9 +206,9 @@ private theorem run_storeLocalState {Inv : ExecTrace → Prop} {St : Type}
     (hf : Inv (tr.append (PersistentGlobalState.State.ExecEntryT.mk
       ({ participant := p, state := st } : PersistentLocalState.LocalState St)))) :
     Inv ((PersistentLocalState.storeLocalState p st).run tr).2.val := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact hf
 
 private theorem run_bind_storeLocalState {Inv : ExecTrace → Prop} {St : Type}
@@ -216,9 +217,9 @@ private theorem run_bind_storeLocalState {Inv : ExecTrace → Prop} {St : Type}
     (hf : Inv ((f tr.length).run (tr.append (PersistentGlobalState.State.ExecEntryT.mk
       ({ participant := p, state := st } : PersistentLocalState.LocalState St)))).2.val) :
     Inv ((PersistentLocalState.storeLocalState p st >>= f).run tr).2.val := by
-  rw [run_bind_snd, Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [run_bind_snd, DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact hf
 
 private theorem run_bind_traceLength {Inv : ExecTrace → Prop} {α : Type}
@@ -325,7 +326,7 @@ private theorem bind_ensureReceiverChain_pcs {Inv : ExecTrace → Prop} {α : Ty
                  recv := (st₀.recv ++ [c]).drop ((st₀.recv.length + 1) - maxReceiverChains) }
       Inv (((f (st, c, true)).run (tr₀.append (RndE 32))).2.val)) :
     Inv (((ensureReceiverChain st₀ pk >>= f).run tr₀).2.val) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   cases hfind : findRecvChain st₀.recv pk with
   | some c =>
     dsimp only; rw [run_pure_bind_snd]
@@ -529,8 +530,8 @@ private theorem Preserves.pcs_messageEncryptAbort (me : Participant) (stH : Nat)
   refine Preserves.bind (Preserves.getLocalState_tr _ _) fun _ => ?_
   exact Preserves.bind
     (fun _ hInv => by
-      simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      simp only [DY.Random.genRand_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact hInv.append_rnd 32)
     fun _ => Preserves.failure
 
@@ -616,7 +617,7 @@ private theorem Preserves.pcs_aliceStart (a b : Participant) (idStateIdx regIdxB
     (bh : BundleHandles) :
     Preserves CompDhsOriginInv (aliceStart a b idStateIdx regIdxB bh) := by
   intro tr₀ hInv₀
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr₀ hInv₀ (hInv₀.append_rnd 32)
     fun ikA ikB vkB spk spkSig pqpk pqpkSig opk honest _ _ _ _ _ _ _ _ _ _ _ => ?_
   let o := aliceOut tr₀ ikA ikB spk pqpk opk
@@ -881,7 +882,7 @@ private theorem Preserves.pcs_bobStart (b a : Participant) (kh : BobKeyHandles)
     (regIdxA : Nat) (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves CompDhsOriginInv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr₀ hInv₀
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr₀ hInv₀
     fun ikB spkSk pqsk opkSk ikA vkA ek ct honest keys _ _ _ _ _ _ _ _ hagree => ?_
   obtain ⟨ikm, rfl⟩ := bobAgreement_eq_some_imp_pqxdhKdf hagree
@@ -1048,7 +1049,7 @@ private theorem Preserves.pcs_bobStart (b a : Participant) (kh : BobKeyHandles)
 private theorem Preserves.pcs_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat)
     (spqrMsgIdx : UInt32) :
     Preserves CompDhsOriginInv (messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine Preserves.bind_getLocalState_tr me stH fun st₀ tr₀ hInv₀ hst₀ => ?_
   have hdhs₀ : IsCompDhsOf tr₀ st₀.dhs (st₀.sessionInfo me) st₀.rIdx :=
     .inl ⟨st₀, stH, hst₀, rfl, rfl, rfl⟩

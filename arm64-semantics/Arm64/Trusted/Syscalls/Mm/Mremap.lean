@@ -24,15 +24,15 @@ and `execMremap`.
 
 namespace Arm64
 
-namespace Memory
+namespace Mem
 
 /-- Move or resize a non-frozen `Perm.rw` range `[oldBase, oldBase + oldSize)` onto
     `[newBase, newBase + newSize)`:
     - frozen bytes (`(m.perm a).frozen`) are unconditionally preserved;
     - for any non-frozen byte `a` in `[newBase, newBase + newSize)` at offset
-      `off := (a - newBase).toNat`, maps `some (some p, b)` where for `off < oldSize` (`src :=
-      oldBase + off`) `b = m.read8 src` and `p = { Perm.rw with lazyFree := m.isLazyFree src,
-      anon := m.isAnon src }`, and for `off ≥ oldSize` `b = 0#8` and `p = Perm.rw`;
+      `off := (a - newBase).toNat`, maps `some (some (Perm.rw, meta), b)` where for `off < oldSize`
+      (`src := oldBase + off`) `b = m.read8 src` and `meta = { lazyFree := m.isLazyFree src,
+      anon := m.isAnon src }`, and for `off ≥ oldSize` `b = 0#8` and `meta = {}`;
     - for any remaining non-frozen byte `a` in `[oldBase, oldBase + oldSize)`, unmaps (`none`);
     - all other bytes keep `m.cells a`. -/
 def remapRw (m : Memory) (oldBase : BitVec 64) (oldSize : Nat)
@@ -44,16 +44,16 @@ def remapRw (m : Memory) (oldBase : BitVec 64) (oldSize : Nat)
       let off := (a - newBase).toNat
       let src := oldBase + BitVec.ofNat 64 off
       let b := if off < oldSize then m.read8 src else 0#8
-      let p := if off < oldSize then
-        { Perm.rw with lazyFree := m.isLazyFree src, anon := m.isAnon src }
-      else Perm.rw
-      some (some p, b)
+      let vm : LinuxVmMeta := if off < oldSize then
+        { lazyFree := m.isLazyFree src, anon := m.isAnon src }
+      else {}
+      some (some (Perm.rw, vm), b)
     else if (a - oldBase).toNat < oldSize then
       none
     else
       m.cells a⟩
 
-end Memory
+end Mem
 
 /-- Linux AArch64 `mremap` syscall number (`__NR_mremap = 216`,
     `include/uapi/asm-generic/unistd.h:597`, `mm/mremap.c:1964`). -/

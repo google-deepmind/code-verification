@@ -32,17 +32,18 @@ import Symbolic.Proofs.Swarm.CREF.Sanitize
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Step Extension of `RecvCollision`, `ReadFaithful`, and `ExplainsMoves` for Decrypt
@@ -97,7 +98,7 @@ theorem storedStates_append_network (r : ProtocolSetup) (tr : ExecTrace) (b : DY
     storedStates r (tr.append (⟨b⟩ : DY.Network.ExecEntryT)) = storedStates r tr := by
   unfold storedStates newIndices DY.ExecTrace.getLocalStateAt
   have hlen : (tr.append (⟨b⟩ : DY.Network.ExecEntryT)).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   by_cases hs : (setupTrace r).length ≤ tr.length
   · rw [hlen, show tr.length + 1 - (setupTrace r).length =
         (tr.length - (setupTrace r).length) + 1 by omega,
@@ -144,7 +145,7 @@ theorem storedSecrets_append_network (tr : ExecTrace) (b : DY.Bytes) :
   unfold storedSecrets DY.ExecTrace.getLocalStateAt
   simp only [Option.map_map, Function.comp_def]
   rw [show (tr.append (⟨b⟩ : DY.Network.ExecEntryT)).length = tr.length + 1 by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2],
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2],
     List.range_succ, List.filterMap_append]
   have hcongr :
       (List.range tr.length).filterMap
@@ -192,7 +193,7 @@ theorem whisperTrials_append_network (interpretation : ExternInterpretation) (r 
       (List.range tr.length).filterMap
         (trSkippedAt interpretation S g tr st msg (ownKeys r tr st msg))
     rw [show (tr.append (⟨b⟩ : DY.Network.ExecEntryT)).length = tr.length + 1 by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2],
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2],
       List.range_succ, List.filterMap_append]
     have hcongr :
         (List.range tr.length).filterMap
@@ -206,7 +207,7 @@ theorem whisperTrials_append_network (interpretation : ExternInterpretation) (r 
       rw [getEventAt_append_lt _ tr _ hi]
     have hlast : trSkippedAt interpretation S g (tr.append (⟨b⟩ : DY.Network.ExecEntryT))
         st msg (ownKeys r tr st msg) tr.length = none := by
-      (unfold trSkippedAt; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1])
+      (unfold trSkippedAt; simp only [DY.Trace.getEventAt_eq_1])
       rw [at?_append_length]; rfl
     simp [hcongr, hlast]
   · rfl
@@ -231,7 +232,7 @@ theorem attackerKnows_of_base_imp {tr tr' : ExecTrace}
   refine DY.Bytes.AttackerKnows.is_least_fixpoint (fun x => x.AttackerKnows tr) u tr'
     (fun x hx => DY.Bytes.AttackerKnows.prove DY.AttackerKnowledge.attackerKnowledge x tr hx)
     (fun x hx => ?_) hu
-  simp only [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hx
+  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hx
   exact hbase x hx
 
 theorem attackerKnows_append_net_iff {tr : ExecTrace} {msg : DY.Bytes}
@@ -361,8 +362,8 @@ theorem readFaithful_append_decrypt_step
     have hg := TR.RecvDec.getMessageSentAt_attackerSend
       ((runTraceMoves r ms).append (⟨pqSalt⟩ : DY.Network.ExecEntryT)) t
     rw [b5_attackerSend_next, show ((runTraceMoves r ms).append (⟨pqSalt⟩ : DY.Network.ExecEntryT)).length =
-      (runTraceMoves r ms).length + 1 by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2]] at hg
+      (runTraceMoves r ms).length + 1 by simp only [DY.Trace.append_eq_1,
+        DY.Trace.length_eq_2]] at hg
     exact hg
   have ht_ext : t ∈ recvRepresentations interpretation r S g₁
       ((ms ++ [Move.attackerSend pqSalt, Move.attackerSend t]) ++ [m]) b :=
@@ -422,7 +423,7 @@ private theorem rpkT_bdKey_append_other {E : Type} [DY.ExecTraceTypes.Has E] (tr
     (hx : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none) :
     rpkT_bdKey (tr.append x) tr.length = none := by
-  (unfold rpkT_bdKey; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1])
+  (unfold rpkT_bdKey; simp only [DY.Trace.getEventAt_eq_1])
   rw [at?_append_length, hx]
 
 private theorem rpkT_bobDoneBaseKeys_append_other {E : Type} [DY.ExecTraceTypes.Has E]
@@ -444,7 +445,7 @@ private theorem rpkT_bobDoneBaseKeys_append_pq (tr : ExecTrace)
   rw [rpkT_bobDoneBaseKeys_append]
   have hnone :
       rpkT_bdKey (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)) tr.length = none := by
-    (unfold rpkT_bdKey; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1])
+    (unfold rpkT_bdKey; simp only [DY.Trace.getEventAt_eq_1])
     rw [at?_append_self']
     cases ev <;> first | rfl | cases hne
   rw [hnone, Option.toList_none, List.append_nil]
@@ -520,34 +521,34 @@ private theorem NoBobDone.lookupIdentity (p : Participant) (h : Nat) :
 
 private theorem NoBobDone.genRand (n : Nat) :
     NoBobDone (Random.genRand n : Traceful DY.Bytes) := fun tr => by
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact rpkT_bobDoneBaseKeys_append_other tr (⟨n⟩ : Random.ExecEntryT) rfl
 private theorem NoBobDone.sendMessage (m : DY.Bytes) :
     NoBobDone (Network.sendMessage m) := fun tr => by
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact rpkT_bobDoneBaseKeys_append_other tr (⟨m⟩ : Network.ExecEntryT) rfl
 private theorem NoBobDone.storeLocalState (p : Participant) (st : TRState) :
     NoBobDone (PersistentLocalState.storeLocalState p st) := fun tr => by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact rpkT_bobDoneBaseKeys_append_other tr (⟨⟨p, st⟩⟩ : TRStEntryB) rfl
 private theorem NoBobDone.logEventPQ (ev : PQXDHEvent)
     (hne : isBobDoneEv ev = false) : NoBobDone (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact rpkT_bobDoneBaseKeys_append_pq tr ev hne
 private theorem NoBobDone.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
     NoBobDone (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact rpkT_bobDoneBaseKeys_append_other tr (⟨ev⟩ : CEvEntryB) rfl
 private theorem NoBobDone.logEventTR (ev : TREvent) :
     NoBobDone (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact rpkT_bobDoneBaseKeys_append_other tr (⟨ev⟩ : TREvEntryB) rfl
 
 private theorem NoBobDone.logMessageKeyAndStore (me : Participant)
@@ -573,13 +574,13 @@ private theorem NoBobDone.verifyMacAndDecrypt (st : TRState)
 
 private theorem NoBobDone.dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     NoBobDone (TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact NoBobDone.bind (NoBobDone.guardP _) fun _ =>
     NoBobDone.bind (NoBobDone.genRand 32) fun _ => NoBobDone.pure _
 
 private theorem NoBobDone.ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     NoBobDone (TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact NoBobDone.pure _
   · exact NoBobDone.bind (NoBobDone.dhRatchetStep st pk) fun _ => NoBobDone.pure _
@@ -627,7 +628,7 @@ private theorem NoBobDone.aliceHandshake (a b : Participant)
 private theorem NoBobDone.aliceStart (a b : Participant)
     (idStateIdx regIdxB : Nat) (h : DY.Libsignal.PQXDH.BundleHandles) :
     NoBobDone (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine NoBobDone.bind (NoBobDone.aliceHandshake a b idStateIdx regIdxB h) fun _ => ?_; noBobDone_tac
 
 private theorem NoBobDone.compromiseIK (p : Participant) (stateIdx : Nat) :
@@ -664,7 +665,7 @@ private theorem noBobDone_move (tr : ExecTrace) (m : Move) (hm : m.isSetup = fal
     unfold Move.next Move.act TripleRatchet.messageEncrypt
     exact (by noBobDone_tac : NoBobDone _) tr
   | decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped =>
-    unfold Move.next Move.act; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+    unfold Move.next Move.act; sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
     exact (by noBobDone_tac : NoBobDone _) tr
   | decryptSkipped me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx wrapped =>
     unfold Move.next Move.act TripleRatchet.messageDecryptSkipped
@@ -723,7 +724,7 @@ private theorem callCount_bobStart_pos {b a : Participant} {kh : DY.Libsignal.PQ
   rw [List.cons_append, List.take_succ_cons, List.filter_cons_of_pos rfl, List.length_cons]
   omega
 
-private theorem bobDoneBaseKeys_eq_of_callCount_zero :
+theorem bobDoneBaseKeys_eq_of_callCount_zero :
     ∀ (L : List Move) (tr : ExecTrace),
       (∀ m ∈ L, m.isSetup = false) →
       MovesAnchored L tr →

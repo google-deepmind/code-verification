@@ -14,7 +14,6 @@ import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedCKA
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedFS3
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedPRNG3
 import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma9
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # Paper-Engine Healing-Epoch Boundary and Shifted Reductions

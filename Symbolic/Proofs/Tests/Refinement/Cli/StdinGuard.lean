@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 
 /-!
 # Bounds and Narrowing Checks on `StdinBounded`
@@ -35,6 +35,7 @@ open CryptoVerification.SignalSession (Cmd)
 /-- Parse-only variant of `StdinBounded` omitting the canonical pre-key field bound. -/
 def StdinBoundedR6 (c : CliCall) : Prop :=
   match c.cmd with
+  | .keygen _ _ => True
   | .init _ _ => True
   | .send _ => c.stdin.length < 2 ^ 32
   | .recv _ =>
@@ -43,9 +44,10 @@ def StdinBoundedR6 (c : CliCall) : Prop :=
 
 theorem stdinBoundedR6_of_stdinBounded (c : CliCall) (h : StdinBounded c) : StdinBoundedR6 c := by
   unfold StdinBounded at h; unfold StdinBoundedR6
-  cases hc : c.cmd <;> simp only [hc] at h ⊢
-  · exact h
-  · exact ⟨h.1, h.2.2.1⟩
+  cases hc : c.cmd with
+  | keygen _ _ | init _ _ => trivial
+  | send _ => simp only [hc] at h ⊢; exact h
+  | recv _ => simp only [hc] at h ⊢; exact ⟨h.1, h.2.2.1⟩
 
 theorem msg_length_le_preKeyWire (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32)
     (ik ek ct msg : HwBytes) :
@@ -58,9 +60,12 @@ theorem msg_length_le_preKeyWire (preKeyId : Option (BitVec 32)) (spkId kpkId re
 theorem stdinBounded_of_r6_of_short (c : CliCall) (h : StdinBoundedR6 c)
     (hshort : c.stdin.length + 2048 < 2 ^ 32) : StdinBounded c := by
   unfold StdinBoundedR6 at h; unfold StdinBounded
-  cases hc : c.cmd <;> simp only [hc] at h ⊢
-  · exact h
-  · refine ⟨h.1, fun _ => by omega, h.2, fun preKeyId spkId kpkId regId ik ek ct msg _ _ _ hst => ?_⟩
+  cases hc : c.cmd with
+  | keygen _ _ | init _ _ => trivial
+  | send _ => simp only [hc] at h ⊢; exact h
+  | recv _ =>
+    simp only [hc] at h ⊢
+    refine ⟨h.1, fun _ => by omega, h.2, fun preKeyId spkId kpkId regId ik ek ct msg _ _ _ hst => ?_⟩
     have := msg_length_le_preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg
     rw [← hst] at this; omega
 

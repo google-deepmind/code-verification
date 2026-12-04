@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthGames -- proof-setup: allow-public-import
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs
 
 /-!
@@ -150,8 +150,9 @@ structure AuthCostedReductionFamily (S : Setup) where
   mk   : QueryBudget → CostedReduction pqAtomicOps pqPrfMkIface (authSpec S) (authCodec S)
            .unit .unit .bool .bool
   cpa  : QueryBudget → TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
-           .unit .unit .bool (.prod (PB 158) (.prod (PB 32) (PB 32)))
-           (.opt (PB 32)) .bool
+           .unit .unit .bool
+           (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
+           (.opt (PB authMaxWireLen)) .bool
   int  : QueryBudget → CostedReduction pqAtomicOps pqPrfHmacIface (authSpec S) (authCodec S)
            .unit .unit .bool .bool
 
@@ -182,7 +183,7 @@ structure AuthCostedReductionFamily (S : Setup) where
       q_prim := primQueryBudget S b }
   cpa b A :=
     { State := Mid (authSpec S) Bool (R.cpa b).π.denote (R.cpa b).σ.denote
-        (Ty.prod (PB 158) (Ty.prod (PB 32) (PB 32))).denote
+        (Ty.prod (PB authMaxAdLen) (Ty.prod (PB authMaxMsgLen) (PB authMaxMsgLen))).denote
       choose := do
         let r ← (R.cpa b).eval1 (fun _ => A.1.run) () b.q_total false
         pure (r.1.1, r.1.2.1, r.1.2.2, r.2)

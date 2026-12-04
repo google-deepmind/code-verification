@@ -13,7 +13,6 @@ public import Computational.Proofs.ReductionDsl.SM.DeliverForge -- proof-setup: 
 public import Computational.Proofs.HeadlineV1.DeliverForgeShifted -- proof-setup: allow-public-import
 import Computational.Proofs.GameHop.ReductionDsl.CostUB
 import Computational.Proofs.SessionCostedBase
-import ProofLib.SepLogic.WP.StepsCore
 import Computational.Proofs.ReductionDsl.Notation
 import Computational.Proofs.ReductionDsl.Fig8SourceCosts
 

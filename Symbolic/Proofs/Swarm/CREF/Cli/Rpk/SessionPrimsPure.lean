@@ -13,6 +13,7 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.PinCoinsPure -- proof-setup: al
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.SHARED.HookAuthPure -- proof-setup: allow-public-import
 public import Symbolic.Specifications.Concrete.MachineEvents
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 
 /-!
 # Machine-Free Session and SPQR Primitives

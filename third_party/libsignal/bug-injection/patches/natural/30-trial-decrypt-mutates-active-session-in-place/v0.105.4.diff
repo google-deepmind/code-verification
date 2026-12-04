@@ -1,0 +1,50 @@
+diff --git a/rust/protocol/src/session_management.rs b/rust/protocol/src/session_management.rs
+index d1b18fb..89e4b91 100644
+--- a/rust/protocol/src/session_management.rs
++++ b/rust/protocol/src/session_management.rs
+@@ -400,16 +400,14 @@ pub(crate) fn try_decrypt_from_record<R: Rng + CryptoRng>(
+ 
+     // ── Try current session ──────────────────────────────────────────────────
+ 
+-    if let Some(current_state) = record.session_state() {
+-        let mut current_state = current_state.clone();
+-
++    if let Some(current_state) = record.session_state_mut() {
+         if current_state.session_version()? != ciphertext_version {
+             let e = SignalProtocolError::UnrecognizedMessageVersion(ciphertext_version);
+-            log_failure("Current", &current_state, &e);
++            log_failure("Current", current_state, &e);
+             errs.push(e);
+         } else {
+             match try_decrypt_with_state(
+-                &mut current_state,
++                current_state,
+                 remote_address,
+                 local_address,
+                 ciphertext,
+@@ -426,12 +424,11 @@ pub(crate) fn try_decrypt_from_record<R: Rng + CryptoRng>(
+                             .sender_ratchet_key_for_logging()
+                             .expect("successful decrypt always has a valid base key"),
+                     );
+-                    record.set_session_state(current_state);
+                     return Ok(ptext);
+                 }
+                 Err(e @ SignalProtocolError::DuplicatedMessage(_, _)) => return Err(e),
+                 Err(e) => {
+-                    log_failure("Current", &current_state, &e);
++                    log_failure("Current", current_state, &e);
+                     errs.push(e);
+                     match original_message_type {
+                         CiphertextMessageType::PreKey => {
+diff --git a/rust/protocol/src/state/session.rs b/rust/protocol/src/state/session.rs
+index 4dd08da..67f2ecd 100644
+--- a/rust/protocol/src/state/session.rs
++++ b/rust/protocol/src/state/session.rs
+@@ -780,6 +780,7 @@ impl SessionRecord {
+         self.current_session.as_mut()
+     }
+ 
++    #[cfg(test)]
+     pub(crate) fn set_session_state(&mut self, session: SessionState) {
+         self.current_session = Some(session);
+     }

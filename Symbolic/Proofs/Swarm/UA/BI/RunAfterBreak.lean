@@ -20,6 +20,7 @@ public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allo
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
 public import Symbolic.Proofs.Swarm.UA.Defs
+import Symbolic.Proofs.Swarm.UA.BI.RAB.Base
 
 /-!
 # Whole-Trace Run-After-Break Refinement Induction
@@ -70,15 +71,8 @@ private theorem matchesEventsAt_snoc_rejected_B {interp : ExternInterpretation} 
     {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds} {ev : RunEvent}
     (hrej : RunRejected ev) {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
     (h : MatchesEventsAt interp r S g initIds tr ss evs vis) :
-    MatchesEventsAt interp r S g initIds tr ss (evs ++ [.run ev]) vis := by
-  induction h with
-  | @nil initIds tr ss hinv =>
-    have h0 : MatchesEventsAt interp r S g initIds tr (ss ++ []) [.run ev] [] :=
-      .run0 hinv hrej (.nil (by simp))
-    simpa using h0
-  | run1 hpre hrm _ ih => exact .run1 hpre hrm ih
-  | run0 hpre hrej' _ ih => exact .run0 hpre hrej' ih
-  | env hpre hem _ ih => exact .env hpre hem ih
+    MatchesEventsAt interp r S g initIds tr ss (evs ++ [.run ev]) vis :=
+  _root_.Symbolic.Proofs.Swarm.UA.BI.RAB.Base.matchesEventsAt_snoc_rejected hrej h
 
 private theorem matchesEvents_snoc_rejected_B {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ev : RunEvent} (hrej : RunRejected ev) {tr : ExecTrace}
@@ -129,6 +123,7 @@ theorem uaSlot_dispatch_B
     UASlotPostB interp P r t t_clean c code out files accepted evs_pre := by
   obtain ⟨hcoins, hsb, hfb, hbca, hguard⟩ := hnext
   cases hm : c.cmd with
+  | keygen _ _ => rw [hm] at hguard; exact hguard.elim
   | init peer dir =>
     rw [hm] at hcoins hguard
     obtain ⟨halice, rfl, rfl, hstdin, hrec_none, hflat, hhon⟩ := hguard

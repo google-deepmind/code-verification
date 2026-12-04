@@ -42,15 +42,19 @@ which lives in `Computational.Theorems.Main`). The first entry is the main headl
 per-file report tables. -/
 def defaultHeadlines : Array Headline := #[
   -- Lemma 1: model-level PQXDH correctness, one-key key indistinguishability, and one-key
-  -- first-message `Auth` under a δ-correct KEM
+  -- first-message `Auth` under a δ-correct KEM (`PqxdhCorrectAndSecureAbstractδ`)
   ⟨"L1", `SignalPqxdh.Security.headlineδ, `Computational.Theorems.Lemmas⟩,
-  -- Lemma 2: Double Ratchet + SPQR V1 single-session security (`SessionSecure`)
+  -- Lemma 2: Double Ratchet + SPQR V1 single-session security (`SessionSecureAbstract`)
   ⟨"L2", `CryptoVerification.E2E.session_secure, `Computational.Theorems.Lemmas⟩,
-  -- Lemma 3: multi-session model composition with costed reductions (`ModelSecure`)
-  ⟨"L3", `CryptoVerification.E2E.model_secure_costed, `Computational.Theorems.Lemmas⟩,
+  -- Lemma 3: multi-session model composition (`ModelSecureAbstract`)
+  ⟨"L3", `CryptoVerification.E2E.model_secure_abstract, `Computational.Theorems.Lemmas⟩,
   -- Round-3 CRYSTALS-Kyber-1024 `δ_kem = ε + 1 / 2^112` under `KyberNoiseGap ε`
   ⟨"KyberDelta", `CryptoVerification.E2E.kyber1024_kem_delta_correct, `Computational.Theorems.Lemmas⟩
 ]
+
+/-- OPEN headline propositions (empty: all four abstract word-RAM headlines `L1`, `L2`, `L3`, and
+`Main` are now promoted theorems in `Computational/Theorems/{Lemmas,Main}.lean`). -/
+def openHeadlineDefs : Array Headline := #[]
 
 /-- Statement files forming tier `T` (`Computational/docs/TRUSTED_BASE.md` §1). Files from which
 headlines use only isolated definitions are omitted here and counted in tier `repo`. -/
@@ -59,17 +63,17 @@ def defaultStatementFiles : Array String := #[
   "LibsignalBinary/Specifications/LibsignalE2E/PqxdhInputs.lean",
   "LibsignalBinary/Specifications/LibsignalE2E/PqxdhModelLink.lean",
   "LibsignalBinary/Specifications/LibsignalE2E/PqxdhCorrectModel.lean",
-  "Computational/Specifications/Pqxdh/Security/HeadlineDelta.lean",
-  "Computational/Specifications/Pqxdh/Security/Headline.lean",
-  "Computational/Specifications/Pqxdh/Security/Auth/Headline.lean",
+  "Computational/Specifications/Pqxdh/Security/HeadlineClean.lean",
+  "Computational/Specifications/Pqxdh/Security/HeadlineHndlClean.lean",
   "Computational/Specifications/Pqxdh/Security/Auth/Game.lean",
   "Computational/Specifications/Pqxdh/Bound.lean",
   "Computational/Specifications/Pqxdh/Game.lean",
   "Computational/Specifications/Assumptions/Assumptions.lean",
+  "Computational/Specifications/Assumptions/HndlAssumptions.lean",
   "LibsignalBinary/Specifications/SignalPqxdh/Model.lean",
-  "Computational/Specifications/Session/StatementSpkModel.lean",
-  "Computational/Specifications/Session/StatementSession.lean",
-  "Computational/Specifications/Composition/StatementModel.lean",
+  "Computational/Specifications/Session/PrimOracle.lean",
+  "Computational/Specifications/Session/HeadlineClean.lean",
+  "Computational/Specifications/Composition/HeadlineClean.lean",
   "Computational/Specifications/Game/ModelIface.lean",
   "LibsignalBinary/Specifications/SignalSession/Run.lean",
   "LibsignalBinary/Specifications/SignalSession/PqDir.lean",
@@ -78,14 +82,17 @@ def defaultStatementFiles : Array String := #[
   "Computational/Specifications/Game/GenericGame.lean",
   "Computational/Specifications/Game/StatementPqOomFlag.lean",
   "Computational/Specifications/Game/StatementPqOomGame.lean",
+  "Computational/Specifications/Game/StatementPqKeygen.lean",
   "Computational/Specifications/LibsignalCli/Kyber1024Delta.lean",
-  "Computational/Specifications/LibsignalCli/StatementPqElf.lean",
+  "Computational/Specifications/LibsignalCli/HeadlineClean.lean",
+  "Computational/Specifications/LibsignalCli/ConcreteProfiles.lean",
+  "Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean",
   "LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean",
   "LibsignalBinary/Specifications/SignalSession/CliElf.lean"
 ]
 
 /-- Symbolic headline theorems across `Symbolic/Theorems/` and `Symbolic/Tests/ExternWitness.lean`,
-including the two `CliElfLib` binary headlines (requires `lake build CliElfLib`). -/
+including the three `CliElfLib` real-primitive headlines (requires `lake build CliElfLib`). -/
 def symbolicHeadlines : Array Headline := #[
   ⟨"compFs", `Proven.ForwardSecrecy.forward_secrecy,
     `Symbolic.Theorems.ModelSecurity⟩,
@@ -112,6 +119,8 @@ def symbolicHeadlines : Array Headline := #[
     `Symbolic.Theorems.RefinementPreservation⟩,
   ⟨"compExternsSatisfiableCli", `Proven.ExternWitness.comp_externsSatisfiable_cli,
     `Symbolic.Tests.ExternWitness⟩,
+  ⟨"SymAdmReal", `Proven.Refinement.real_prims_admissible,
+    `Symbolic.Theorems.Refinement⟩,
   ⟨"SymRefines", `Proven.Refinement.comp_refines_cli,
     `Symbolic.Theorems.Refinement⟩,
   ⟨"SymSecure", `Proven.Security.signal_session_secure,
@@ -133,6 +142,10 @@ structure Config where
   /-- Run self-tests for `pinnedPremiseStops`, Rule 5 proof-tree rejection, and
   `checkPinnedPremiseStop`. -/
   selfTestPinnedStop : Bool := false
+  /-- Also audit `openHeadlineDefs` (`L1_OPEN`–`Main_OPEN`) so OPEN word-RAM statement closures
+  retain honest trust banners and Rule 5 proof-tree checks; disabled for `--symbolic` and
+  single-theorem `--headline` runs. -/
+  includeOpenHeadlines : Bool := true
 
 def fileToModule (path : String) : Name :=
   let s := if path.endsWith ".lean" then (path.dropEnd 5).toString else path
@@ -159,7 +172,7 @@ partial def parseArgs (cfg : Config) (customHeadlines customFiles : Bool) :
     let hs := if customHeadlines then cfg.headlines else symbolicHeadlines
     let fs := if customFiles then cfg.statementFiles else #[]
     parseArgs { cfg with headlines := hs, statementFiles := fs, checkTheorems := false,
-                         symbolic := true }
+                         symbolic := true, includeOpenHeadlines := false }
       customHeadlines customFiles rest
   | "--out-dir" :: d :: rest => parseArgs { cfg with outDir := d } customHeadlines customFiles rest
   | "--commit" :: c :: rest => parseArgs { cfg with commit := c } customHeadlines customFiles rest
@@ -168,7 +181,7 @@ partial def parseArgs (cfg : Config) (customHeadlines customFiles : Bool) :
     | [label, name, module] =>
       let hs := if customHeadlines then cfg.headlines else #[]
       parseArgs { cfg with headlines := hs.push ⟨label, parseName name, parseName module⟩,
-                           checkTheorems := false } true customFiles rest
+                           checkTheorems := false, includeOpenHeadlines := false } true customFiles rest
     | _ => .error s!"--headline expects LABEL:NAME:MODULE, got {h}"
   | "--headlines-file" :: contents :: rest =>
     -- `main` has replaced the path by the file's contents.
@@ -267,12 +280,8 @@ def theoremsDir : String := "Computational/Theorems/"
 from `defaultStatementFiles` because they import proofs. -/
 def symbolicTheoremsDir : String := "Symbolic/Theorems/"
 
-/-- Directory of shared binary headline theorem modules (`LibsignalBinary/Theorems/`): tier `T`,
-but excluded from `defaultStatementFiles` because they import proofs. -/
-def sharedTheoremsDir : String := "LibsignalBinary/Theorems/"
-
-/-- Modules in `Computational/Theorems/` built by the optional `CliElfLib` library rather than
-the default target. Rule 5 skips them when unloaded and checks their theorems when loaded. -/
+/-- Modules in `Computational/Theorems/` built by the optional `CliElfLib` library rather than the
+default target. Rule 5 skips them when unloaded and checks their theorems when loaded. -/
 def cliElfTheoremsModules : Array Name :=
   #[`Computational.Theorems.Main]
 
@@ -321,8 +330,7 @@ def classifyModule (root pkgRoot sysroot : String) (statementMods : NameSet) (mo
   let tier :=
     if pkg == "crypto-verification" then
       if statementMods.contains mod || display.startsWith theoremsDir ||
-          display.startsWith symbolicTheoremsDir ||
-          display.startsWith sharedTheoremsDir then .statement
+          display.startsWith symbolicTheoremsDir then .statement
       else if mod.getRoot == `GeneratedLean then .generated
       else .repo
     else if pkg == "arm64-semantics" then
@@ -394,6 +402,11 @@ structure Closure where
   parent : Std.HashMap Name Name := {}
   deriving Inhabited
 
+def isOpenStmtHeadline (env : Environment) (h : Headline) : Bool :=
+  match env.find? h.name with
+  | some (.defnInfo _) => true
+  | _ => false
+
 def closureOf (cache : IO.Ref (Std.HashMap Name Node)) (h : Name) (stops : NameSet := {}) :
     MetaM Closure := do
   let env ← getEnv
@@ -406,10 +419,17 @@ def closureOf (cache : IO.Ref (Std.HashMap Name Node)) (h : Name) (stops : NameS
     return n
   let mut cl : Closure := {}
   let mut queue : Array Name := #[]
-  for c in sortNames info.type.getUsedConstantsAsSet do
-    unless cl.parent.contains c do
-      cl := { cl with parent := cl.parent.insert c h }
-      queue := queue.push c
+  match info with
+  | .defnInfo _ =>
+    -- An OPEN statement proposition (`def ... : Prop`) is itself a tier-`T` definition whose body
+    -- holds the statement; enqueue `h` directly so `node h` unfolds both `type` and `value`.
+    cl := { cl with parent := cl.parent.insert h .anonymous }
+    queue := #[h]
+  | _ =>
+    for c in sortNames info.type.getUsedConstantsAsSet do
+      unless cl.parent.contains c do
+        cl := { cl with parent := cl.parent.insert c h }
+        queue := queue.push c
   let mut i := 0
   while i < queue.size do
     let c := queue[i]!
@@ -1049,8 +1069,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   -- Make sure every statement file is classified (some may be outside every closure).
   for m in statementMods.toArray do
     if env.header.moduleNames.contains m then ensureCodeMask m
-  let allThmDirs := (← theoremsModules root) ++ (← dirModules root symbolicTheoremsDir) ++
-    (← dirModules root sharedTheoremsDir)
+  let allThmDirs := (← theoremsModules root) ++ (← dirModules root symbolicTheoremsDir)
   let thmMods := allThmDirs.filter env.header.moduleNames.contains
   for m in thmMods do ensureCodeMask m
   -- Transitive module import closure of the statement files.
@@ -1093,7 +1112,10 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   IO.FS.writeFile (cfg.outDir / "trusted_closure.csv") csv
   let mut hcsv := csvRow ["label", "name", "module", "statement_hash", "constants", "axioms"]
   for ((h, cl), (_, axs)) in closures.zip axioms do
-    let th := (env.find? h.name).map (·.type.hash) |>.getD 0
+    let th := match env.find? h.name with
+      | some (.defnInfo d) => mixHash d.type.hash d.value.hash
+      | some ci => ci.type.hash
+      | none => 0
     hcsv := hcsv ++ csvRow [h.label, toString h.name, toString h.module, toString th,
       toString cl.order.size, toString axs.size]
   IO.FS.writeFile (cfg.outDir / "headlines.csv") hcsv
@@ -1121,14 +1143,15 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   -- in `theoremsDir` / `symbolicTheoremsDir` (falling back to `main`). Instances count as trusted
   -- when unfolded, but an untrusted instance alone does not downgrade a module from B4/B2 to B3.
   let isBannerThmDisplay (d : String) : Bool :=
-    if cfg.symbolic then d.startsWith symbolicTheoremsDir || d.startsWith sharedTheoremsDir
-    else d.startsWith theoremsDir || d.startsWith symbolicTheoremsDir ||
-      d.startsWith sharedTheoremsDir
+    if cfg.symbolic then d.startsWith symbolicTheoremsDir
+    else d.startsWith theoremsDir || d.startsWith symbolicTheoremsDir
   let declModule (h : Headline) : Option Name :=
     env.getModuleIdxFor? h.name |>.map (env.header.moduleNames[·.toNat]!)
   let declared := cfg.headlines.filter fun h =>
     match declModule h with
-    | some m => isBannerThmDisplay (mods.getD m default).display
+    | some m =>
+      isBannerThmDisplay (mods.getD m default).display ||
+      (!cfg.symbolic && statementMods.contains m && isOpenStmtHeadline env h)
     | none => false
   let bannerHeadlines := if declared.isEmpty then #[main] else declared
   let bannerLabels : Std.HashSet String := bannerHeadlines.foldl (·.insert ·.label) {}
@@ -1189,7 +1212,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   -- Rule 5: theorem-dir headlines may not unfold proof-tree definitions, and all default theorems must be headlines.
   let isThmMod (m : Name) : Bool :=
     let d := (mods.getD m default).display
-    d.startsWith theoremsDir || d.startsWith symbolicTheoremsDir || d.startsWith sharedTheoremsDir
+    d.startsWith theoremsDir || d.startsWith symbolicTheoremsDir
   let isRule5BadRowWith (mMap : Std.HashMap Name ModInfo) (r : ConstRow) : Bool :=
     let mi := mMap.getD r.mod default
     !verifiedPinnedStops.contains r.name &&
@@ -1200,32 +1223,46 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
     if !pinnedPremiseStops.isEmpty || !verifiedPinnedStops.isEmpty then
       pinnedStopErrors := pinnedStopErrors.push
         s!"SELF-TEST FAIL (Empty-Stops): expected 0 pinned premise stops post-S4, got pinned={pinnedPremiseStops.size}, verified={verifiedPinnedStops.size}!"
-    let hole2Name : Name :=
-      `LibsignalBinary.Proofs.SpecLemmas.SignalSession.ElfSlicesPqOomPlacedInst.CliElfHole2Assumption
-    let hole2Mod : Name :=
-      `LibsignalBinary.Proofs.SpecLemmas.SignalSession.ElfSlicesPqOomPlacedInst
-    let ghostName : Name :=
-      `LibsignalBinary.Proofs.SpecLemmas.SignalSession.ElfSlicesPqOomH2KGhostArms.H2KGhostArms
-    let ghostMod : Name :=
-      `LibsignalBinary.Proofs.SpecLemmas.SignalSession.ElfSlicesPqOomH2KGhostArms
+    let cliProofProbeName : Name :=
+      `LibsignalBinary.Proofs.Cli.Spec.CliExtendedBinaryCorrect
+    let cliProofProbeMod : Name :=
+      `LibsignalBinary.Proofs.Cli.Spec
+    let compProofProbeName : Name :=
+      `Computational.Proofs.LibsignalCli.MainOfLemmas.CliHaltedBoundProp
+    let compProofProbeMod : Name :=
+      `Computational.Proofs.LibsignalCli.MainOfLemmas
     let specProbeName : Name :=
-      `CryptoVerification.LibsignalCli.CliPqxdhBinaryCorrectAndSecure
+      `CryptoVerification.LibsignalCli.Abstract.CliBinaryCorrectAndSecure
     let specProbeMod : Name :=
-      `Computational.Specifications.LibsignalCli.StatementPqElf
+      `Computational.Specifications.LibsignalCli.HeadlineClean
+    let loadedModSet : Std.HashSet Name :=
+      env.header.moduleNames.foldl (fun s m => s.insert m) {}
+    for (pDecl, pMod, pRel) in #[
+      (cliProofProbeName, cliProofProbeMod, "LibsignalBinary/Proofs/Cli/Spec.lean"),
+      (compProofProbeName, compProofProbeMod, "Computational/Proofs/LibsignalCli/MainOfLemmas.lean"),
+      (specProbeName, specProbeMod, "Computational/Specifications/LibsignalCli/HeadlineClean.lean")
+    ] do
+      let pPath : System.FilePath := System.FilePath.mk root / pRel
+      if !(← pPath.pathExists) then
+        pinnedStopErrors := pinnedStopErrors.push
+          s!"SELF-TEST FAIL (Probe-File): `{pRel}` does not exist on disk!"
+      if loadedModSet.contains pMod && !env.contains pDecl then
+        pinnedStopErrors := pinnedStopErrors.push
+          s!"SELF-TEST FAIL (Probe-Decl): `{pDecl}` missing from loaded module `{pMod}`!"
     let testMods : Std.HashMap Name ModInfo :=
-      (((mods.insert hole2Mod
+      (((mods.insert cliProofProbeMod
           { pkg := "crypto-verification", tier := .repo,
-            display := "LibsignalBinary/Proofs/SpecLemmas/SignalSession/ElfSlicesPqOomPlacedInst.lean" })
-        ).insert ghostMod
+            display := "LibsignalBinary/Proofs/Cli/Spec.lean" })
+        ).insert compProofProbeMod
           { pkg := "crypto-verification", tier := .repo,
-            display := "LibsignalBinary/Proofs/SpecLemmas/SignalSession/ElfSlicesPqOomH2KGhostArms.lean" }
+            display := "Computational/Proofs/LibsignalCli/MainOfLemmas.lean" }
       ).insert specProbeMod
           { pkg := "crypto-verification", tier := .statement,
-            display := "Computational/Specifications/LibsignalCli/StatementPqElf.lean" }
-    for (pName, pMod) in #[(hole2Name, hole2Mod), (ghostName, ghostMod)] do
+            display := "Computational/Specifications/LibsignalCli/HeadlineClean.lean" }
+    for (pName, pMod) in #[(cliProofProbeName, cliProofProbeMod), (compProofProbeName, compProofProbeMod)] do
       if effectiveStops.contains pName || verifiedPinnedStops.contains pName then
         pinnedStopErrors := pinnedStopErrors.push
-          s!"SELF-TEST FAIL (Rule5-Probe): retired proof premise `{pName}` unexpectedly stopped/exempted!"
+          s!"SELF-TEST FAIL (Rule5-Probe): proof premise `{pName}` unexpectedly stopped/exempted!"
       let probeRow : ConstRow := {
         name := pName, kind := "def", descend := true, mod := pMod, range? := none,
         headlines := #["Main"], parent := .anonymous, hash := 1 }
@@ -1310,7 +1347,8 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   let mut r5rows : Array (Headline × Nat) := #[]
   for (h, _) in closures do
     let some hm := env.getModuleIdxFor? h.name |>.map (env.header.moduleNames[·.toNat]!) | continue
-    unless isThmMod hm do continue
+    unless isThmMod hm || (!cfg.symbolic && statementMods.contains hm && isOpenStmtHeadline env h) do
+      continue
     let bad := (rowsOf h.label).filter isRule5BadRow
     r5rows := r5rows.push (h, bad.size)
     for r in bad do
@@ -1334,19 +1372,44 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
               r5 := r5.push s!"{c} (in {m}) is not a headline"
   -- Reject non-canonical declarations that inline signature constants of a headline predicate.
   let canonicalHeadlineSigs : Array (Array (Name × Name) × Name × Name × Array Name) := #[
-    (#[(`Computational.Specifications.LibsignalCli.StatementPqElf,
-        `CryptoVerification.E2E.CliPqxdhSecurityFor),
-       (`Computational.Specifications.LibsignalCli.StatementPqElfAnyKem,
-        `CryptoVerification.E2E.CliPqxdhSecurityForAnyKem)],
-     `CryptoVerification.E2E.CliPqxdhSecurityFor,
-     `CryptoVerification.E2E.CliAdapterCostBounded,
-     #[`CryptoVerification.E2E.bhPrefixFullBoundMixV1With]),
+    (#[(`Computational.Specifications.LibsignalCli.HeadlineClean,
+        `CryptoVerification.E2E.Abstract.CliScenario.cliRunnerSecure),
+       (`Computational.Specifications.LibsignalCli.HeadlineKeygenClean,
+        `CryptoVerification.E2E.Abstract.KeygenCliScenario.cliKeygenRunnerSecure)],
+     `CryptoVerification.E2E.Abstract.CliScenario.cliRunnerSecure,
+     `MainSecurity.Complexity.TwoClauseSecurity,
+     #[`CryptoVerification.E2E.cliGameAdversaryReassoc]),
+    (#[(`Computational.Proofs.IntermediateSpecs.LegacyHeadlines.LibsignalCli,
+        `CryptoVerification.E2E.Abstract.CliPqxdhSecurityForAbstractAt),
+       (`Computational.Proofs.IntermediateSpecs.LegacyHeadlines.LibsignalCli,
+        `CryptoVerification.E2E.Abstract.CliPqxdhSecurityForAnyKemAbstractAt)],
+     `CryptoVerification.E2E.Abstract.CliPqxdhSecurityForAbstractAt,
+     `SignalPqxdh.sampleKemKeyGen,
+     #[`CryptoVerification.E2E.Abstract.CliAbstractConclusion]),
+    (#[(`Computational.Proofs.IntermediateSpecs.LegacyHeadlines.HeadlineKeygenAbstract,
+        `CryptoVerification.E2E.Abstract.CliPqxdhSecurityWithKeygenForAbstractAt)],
+     `CryptoVerification.E2E.Abstract.CliPqxdhSecurityWithKeygenForAbstractAt,
+     `SignalPqxdh.sampleKemKeyGen,
+     #[`CryptoVerification.E2E.Abstract.CliAbstractKeygenConclusion]),
+    (#[(`Computational.Proofs.IntermediateSpecs.LibsignalCli.HeadlineRAM,
+        `CryptoVerification.E2E.RAM.CliPqxdhSecurityForRAM),
+       (`Computational.Proofs.IntermediateSpecs.LibsignalCli.HeadlineRAM,
+        `CryptoVerification.E2E.RAM.CliPqxdhSecurityForAnyKemRAM)],
+     `CryptoVerification.E2E.RAM.CliPqxdhSecurityForRAM,
+     `CryptoVerification.E2E.RAM.CliRAMRedsOK,
+     #[`CryptoVerification.E2E.RAM.CliRAMConclusion]),
+    (#[(`Symbolic.Proofs.LegacyFromInit.Binary,
+        `DY.Libsignal.Composed.Security.SignalSessionSecureForLegacy)],
+     `DY.Libsignal.Composed.Security.SignalSessionSecureForLegacy,
+     `DY.Libsignal.Composed.Refinement.AllSecurityQueriesHoldOnHwTrace,
+     #[`DY.Libsignal.Composed.Refinement.Cli.CollisionAfterExplainedPrefix,
+       `DY.Libsignal.Composed.Refinement.Cli.NextEventCollides]),
     (#[(`Symbolic.Specifications.Security.Binary,
         `DY.Libsignal.Composed.Security.SignalSessionSecureFor)],
      `DY.Libsignal.Composed.Security.SignalSessionSecureFor,
-     `DY.Libsignal.Composed.Refinement.AllSecurityQueriesHoldOnHwTrace,
-     #[`DY.Libsignal.Composed.Refinement.Cli.CollisionAfterExplainedPrefix,
-       `DY.Libsignal.Composed.Refinement.Cli.NextEventCollides])
+     `DY.Libsignal.Composed.Refinement.Keygen.AllSecurityQueriesHoldOnHwTraceKeygen,
+     #[`DY.Libsignal.Composed.Refinement.Keygen.CollisionAfterExplainedPrefixKeygen,
+       `DY.Libsignal.Composed.Refinement.Keygen.NextEventCollidesKeygen])
   ]
   for (m, mi) in mods.toArray.qsort (fun a b => a.2.display < b.2.display) do
     unless mi.pkg == "crypto-verification" do continue
@@ -1408,25 +1471,16 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
     match declModule h with
     | some m => (mods.getD m default).display.startsWith symbolicTheoremsDir
     | none => false
-  let hasSharedDeclared := declared.any fun h =>
-    match declModule h with
-    | some m => (mods.getD m default).display.startsWith sharedTheoremsDir
-    | none => false
-  let fmtDirs (hc hs hsh : Bool) (sep : String) : String :=
-    let ds := (if hc then [s!"`{theoremsDir}`"] else []) ++
-              (if hsh then [s!"`{sharedTheoremsDir}`"] else []) ++
-              (if hs then [s!"`{symbolicTheoremsDir}`"] else [])
-    if ds.isEmpty then s!"`{theoremsDir}`" else sep.intercalate ds
   let bannerDirTicks :=
-    if hasCompDeclared || hasSymDeclared || hasSharedDeclared then
-      fmtDirs hasCompDeclared hasSymDeclared hasSharedDeclared ", "
-    else if cfg.symbolic then s!"`{symbolicTheoremsDir}`"
+    if hasCompDeclared && hasSymDeclared then s!"`{theoremsDir}` and `{symbolicTheoremsDir}`"
+    else if hasSymDeclared || cfg.symbolic then s!"`{symbolicTheoremsDir}`"
     else s!"`{theoremsDir}`"
   let thmDirsTicks (ms : Array Name) : String :=
     let hc := ms.any fun m => (mods.getD m default).display.startsWith theoremsDir
     let hs := ms.any fun m => (mods.getD m default).display.startsWith symbolicTheoremsDir
-    let hsh := ms.any fun m => (mods.getD m default).display.startsWith sharedTheoremsDir
-    fmtDirs hc hs hsh ", "
+    if hc && hs then s!"`{theoremsDir}`, `{symbolicTheoremsDir}`"
+    else if hs then s!"`{symbolicTheoremsDir}`"
+    else s!"`{theoremsDir}`"
   let thmCodeOf (ms : Array Name) : Nat :=
     ms.foldl (init := 0) fun acc m => acc + (mods.getD m default).fileCodeLines
   let thmLinesOf (ms : Array Name) : Nat :=
@@ -1471,11 +1525,17 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   for ((h, _), (_, axs)) in closures.zip axioms do
     let fs := perFile (rowsOf h.label) mods
     let l (t : Tier) := fmt (perTier fs mods t).lines
+    let isOpen := isOpenStmtHeadline env h
     let std := #[``propext, ``Classical.choice, ``Quot.sound]
     let others := axs.filter (!std.contains ·)
-    let axDesc := (if std.all axs.contains then "std3" else "not std3") ++
-      (if others.isEmpty then "" else s!" + {others.size} other")
-    md := md ++ mdRow [h.label, s!"`{h.name}`", fmt (rowsOf h.label).size, l .statement,
+    let axDesc :=
+      if isOpen then
+        "(OPEN statement)" ++ (if others.isEmpty then "" else s!" + {others.size} other")
+      else
+        (if std.all axs.contains then "std3" else "not std3") ++
+        (if others.isEmpty then "" else s!" + {others.size} other")
+    let hDisp := if isOpen then s!"`{h.name}` (OPEN statement)" else s!"`{h.name}`"
+    md := md ++ mdRow [h.label, hDisp, fmt (rowsOf h.label).size, l .statement,
       l .repo, l .engine, l .generated, l .foundations, axDesc]
   md := md ++ s!"\n## Main headline `{main.name}`: the three tiers of the trusted base\n\n"
   md := md ++ mdRow ["tier", "files", "blocks", "constants unfolded", "proofs listed",
@@ -1657,10 +1717,15 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   for v in r5 do md := md ++ s!"- {v}\n"
   md := md ++ "\n## Axioms (`collectAxioms`, the data behind `#print axioms`)\n\n"
   for (h, axs) in axioms do
+    let isOpen := isOpenStmtHeadline env h
     let std := #[``propext, ``Classical.choice, ``Quot.sound]
     let others := axs.filter (!std.contains ·)
     let present := std.filter axs.contains
-    md := md ++ s!"- `{h.name}`: {", ".intercalate (present.toList.map (s!"`{·}`"))}"
+    let openTag := if isOpen then " (OPEN statement)" else ""
+    let presentStr :=
+      if present.isEmpty then "(none)"
+      else ", ".intercalate (present.toList.map (s!"`{·}`"))
+    md := md ++ s!"- `{h.name}`{openTag}: {presentStr}"
     unless others.isEmpty do
       let shown := (others.toList.take 3).map (s!"`{·}`")
       md := md ++ s!" and {others.size} other axioms (first: {", ".intercalate shown})"
@@ -1683,6 +1748,10 @@ unsafe def main (args : List String) : IO UInt32 := do
   let cfg ← match parseArgs {} false false args with
     | .ok c => pure c
     | .error e => IO.eprintln e; return 2
+  let cfg :=
+    if cfg.includeOpenHeadlines && !cfg.symbolic then
+      { cfg with headlines := cfg.headlines ++ openHeadlineDefs }
+    else cfg
   let sysroot ← findSysroot
   initSearchPath sysroot
   enableInitializersExecution

@@ -16,8 +16,7 @@ import LibsignalBinary.Proofs.SpqrV1.Top.StateSize
 import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeStep
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbState
 import LibsignalBinary.Proofs.E2E.Record.Support.Phi
-import LibsignalBinary.Proofs.TripleRatchet.Seeds.Model
-import ProofLib.SepLogic.WP.StepsCore
+public import LibsignalBinary.Proofs.TripleRatchet.Seeds.Model -- proof-setup: allow-public-import
 import VCVio.EvalDist.Monad.Basic
 public import LibsignalBinary.Proofs.CryptoGames.Ratchet.LibsignalSessionSMProofDefs
 

@@ -35,18 +35,19 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieBExclPure -- shake: kee
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import Symbolic.Proofs.Swarm.CREF.RecvWire.AcceptNewRecTieSeedShapePure
 
 /-!
 # Term Equality for Byte-Equal Cached and Active Receive-Chain Seeds
@@ -80,25 +81,19 @@ open Symbolic.Swarm.CREF.TR.G1 Symbolic.Swarm.CREF.TR.G1.Spine
 
 theorem a2b_memo_mem_trunc8 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (x : DY.Bytes)
     {e : DY.Bytes × DY.Bytes × HwBytes} (he : e ∈ (gamma' i S g x).memo) :
-    e ∈ (gamma' i S g (DY.Trunc.trunc8 x)).memo := by
-  unfold gamma' at he ⊢
-  rw [show DY.Trunc.trunc8 x = ({ input := x } : DY.Trunc.Trunc8.SubF DY.Bytes).pack from rfl,
-    DY.Bytes.rec_eq concretizeTrunc (concretizeAll i S g)]
-  simp [concretizeTrunc, node, he]
+    e ∈ (gamma' i S g (DY.Trunc.trunc8 x)).memo :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_memo_mem_trunc8 i S g x he
 
 theorem a2b_memo_mem_computeMac_seed (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (salt seed ik1 ik2 w : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
     (he : e ∈ (gamma' i S g seed).memo) :
-    e ∈ (gamma' i S g (computeMac (trMsgKeys salt seed).macKey ik1 ik2 w)).memo := by
-  unfold computeMac
-  refine a2b_memo_mem_trunc8 i S g _ (memo_mem_of_hmac_left i S g _ _ ?_)
-  dsimp only [trMsgKeys, DY.Libsignal.TripleRatchet.hkdfBlock2]
-  exact memo_mem_of_hmac_left i S g _ _ (memo_mem_of_hmac_right i S g _ _ he)
+    e ∈ (gamma' i S g (computeMac (trMsgKeys salt seed).macKey ik1 ik2 w)).memo :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_memo_mem_computeMac_seed i S g salt seed ik1 ik2 w he
 
 theorem a2b_self_memo_of_hmac (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {u k m : DY.Bytes}
     (hu : u = hmac k m) :
-    (u, (gamma' i S g u).shape, gamma i S g u) ∈ (gamma' i S g u).memo := by
-  subst hu; exact self_mem_memo_hmac i S g k m
+    (u, (gamma' i S g u).shape, gamma i S g u) ∈ (gamma' i S g u).memo :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_self_memo_of_hmac i S g hu
 
 /-- Two `hmac`-headed seeds `seed_s` (in `msg.mac`) and `seed_c = recvSeed st msg` with equal
 concretized bytes and distinct `gamma'` shapes produce a `MemoCollisionOn` witness for
@@ -114,84 +109,26 @@ theorem a2b_recvCollision_of_seed_shape_ne
     (hs_form : seed_s = hmac ks ms_) (hc_form : seed_c = hmac kc mc)
     (hγ : gamma interpretation S g seed_c = gamma interpretation S g seed_s)
     (hsh : (gamma' interpretation S g seed_c).shape ≠ (gamma' interpretation S g seed_s).shape) :
-    RecvCollision interpretation r₀ S g ms t := by
-  unfold RecvCollision
-  simp only [hparse]
-  refine Or.inl ?_
-  unfold MemoCollisionOn
-  dsimp only
-  have ht_cat : t = Concat.concat msg.wire msg.mac := parseTrSignalMsg_eq_concat hparse
-  have hs_t : (seed_s, (gamma' interpretation S g seed_s).shape, gamma interpretation S g seed_s) ∈
-      (gamma' interpretation S g t).memo := by
-    rw [ht_cat]
-    refine memo_rhs_subset_memo_concat interpretation S g _ _ ?_
-    rw [hmac_eq]
-    exact a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _
-      (a2b_self_memo_of_hmac interpretation S g hs_form)
-  have hc_rt : computeMac (trMsgKeys DY.Spqr.zeroKey seed_c).macKey st.peerIk st.myIk msg.wire ∈
-      (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap
-        (trialTerms (honestSalts r₀ ms) msg) :=
-    computeMac_mem_whisperTrialTerms hst (List.mem_cons_self ..) hseed_c
-  have hc_new : (seed_c, (gamma' interpretation S g seed_c).shape, gamma interpretation S g seed_c) ∈
-      (t :: (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap
-        (trialTerms (honestSalts r₀ ms) msg)).flatMap
-        (fun u => (gamma' interpretation S g u).memo) :=
-    List.mem_flatMap.mpr ⟨_, List.mem_cons_of_mem _ hc_rt,
-      a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _
-        (a2b_self_memo_of_hmac interpretation S g hc_form)⟩
-  have hs_npt : seed_s ∉ plaintextTerms (runVis r₀ ms) := by
-    have h := not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (fun _ h => absurd h List.not_mem_nil)
-      seed_s (by
-        subst hs_form
-        rw [show (hmac ks ms_).view? DY.Random.Random = none from
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
-        rfl)
-    rwa [List.append_nil] at h
-  have hc_npt : seed_c ∉ plaintextTerms (runVis r₀ ms) := by
-    have h := not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (fun _ h => absurd h List.not_mem_nil)
-      seed_c (by
-        subst hc_form
-        rw [show (hmac kc mc).view? DY.Random.Random = none from
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
-        rfl)
-    rwa [List.append_nil] at h
-  refine ⟨_, List.mem_flatMap.mpr ⟨t, List.mem_cons_self .., hs_t⟩, _, List.mem_append_right _ hc_new,
-    fun h => hsh h.symm, Or.inl (by
-      subst hs_form
-      unfold assumedInjective
-      dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
-      rw [DY.BytesView.view_pack (SubF := DY.KdfExtract.KdfExtract.SubF)]
-      simp only [Option.isSome_some, Bool.or_true, Bool.true_or]), ?_, ?_, hγ.symm⟩
-  · intro h; rw [List.append_nil] at h; exact absurd h hs_npt
-  · intro h; rw [List.append_nil] at h; exact absurd h hc_npt
+    RecvCollision interpretation r₀ S g ms t :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_recvCollision_of_seed_shape_ne interpretation r₀ S g ms acc t msg st hst seed_s seed_c pqSalt ik1 ik2 ks ms_ kc mc hparse hmac_eq hseed_c hs_form hc_form hγ hsh
 
 theorem a2b_consume_seed_hmac {c c' : RecvChain} {n : UInt32} {seed : DY.Bytes}
-    (h : consumeMessageKey c n = some (seed, c')) : ∃ k m, seed = hmac k m := by
-  unfold consumeMessageKey at h
-  split_ifs at h
-  injection h with h
-  injection h with h
-  exact ⟨_, _, h.symm⟩
+    (h : consumeMessageKey c n = some (seed, c')) : ∃ k m, seed = hmac k m :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_consume_seed_hmac h
 
 theorem a2b_skippedSeed_hmac {tr : ExecTrace} (hreach : tr.Reachable reachability)
     {skIdx rIdx_s srcIdx : Nat} {s : SessionInfo} {pk seed_s : DY.Bytes} {ctr : UInt32}
     (hsk : (tr.at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx⟩) :
-    ∃ k m, seed_s = hmac k m := by
-  obtain ⟨_, _, _, _, _, ck₀_s, _, _, hseed_s⟩ :=
-    (Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach).eventOK
-      (TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx)
-      ⟨skIdx, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
-  exact ⟨_, _, hseed_s⟩
+    ∃ k m, seed_s = hmac k m :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_skippedSeed_hmac hreach hsk
 
 theorem a2b_recvSeed_of_find {st : TRState} {msg : TRSignalMsg} {c c' : RecvChain}
     {seed : DY.Bytes} (hver : msg.version = messageVersion)
     (hfind : findRecvChain st.recv msg.ratchetKey = some c)
     (hcons : consumeMessageKey c msg.counter = some (seed, c')) :
-    recvSeed st msg = some seed := by
-  have hf : findRecvChain st.toDRState.recv msg.ratchetKey = some c := hfind
-  unfold recvSeed recvChainFor
-  simp only [hver, hf, hcons, Option.map_some, ↓reduceIte]
+    recvSeed st msg = some seed :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_recvSeed_of_find hver hfind hcons
 
 /-- Hypothesis asserting `seed_s = seed_c` when `findRecvChain st.recv msg.ratchetKey = some c`
 and `seed_c`, `seed_s` agree in both concretized bytes and `gamma'` shape. -/
@@ -267,32 +204,7 @@ theorem a2b_seedEq_of_shapeRes
     (hγrk : gamma interpretation S g c.ratchetKey = gamma interpretation S g msg.ratchetKey)
     (hcons : consumeMessageKey c msg.counter = some (seed_c, c'))
     (hγ : gamma interpretation S g seed_c = gamma interpretation S g seed_s) :
-    seed_s = seed_c := by
-  cases hf : findRecvChain st.recv msg.ratchetKey with
-  | none =>
-    exact hB p stateIdx st c c' t msg skIdx rIdx_s srcIdx seed_s seed_c pqSalt body hst hcur hc hf
-      hrep hparse hver hnc hsk hmac_eq hγrk hcons hγ
-  | some c₀ =>
-    have hf' : st.recv.find? (·.ratchetKey == msg.ratchetKey) = some c₀ := hf
-    have hc₀ : c₀ ∈ st.recv := List.mem_of_find?_eq_some hf'
-    have hk₀ : c₀.ratchetKey = msg.ratchetKey := by simpa using List.find?_some hf'
-    have hcc : c₀ = c :=
-      List.inj_on_of_nodup_map (RecvHistStep.recvRk_nodup_of_stateRel hrel hnd) hc₀ hc
-        (show gamma interpretation S g c₀.ratchetKey = gamma interpretation S g c.ratchetKey by
-          rw [hk₀, hγrk])
-    rw [hcc] at hf
-    by_cases hsh :
-        (gamma' interpretation S g seed_c).shape = (gamma' interpretation S g seed_s).shape
-    · exact hA p stateIdx st c c' t msg skIdx rIdx_s srcIdx seed_s seed_c pqSalt body hst hcur hc hf
-        hrep hparse hver hnc hsk hmac_eq hcons hγ hsh
-    · exfalso
-      obtain ⟨ks, ms_, hs_form⟩ := a2b_skippedSeed_hmac hrun.2.2.1.1 hsk
-      obtain ⟨kc, mc, hc_form⟩ := a2b_consume_seed_hmac hcons
-      have hst_avail : st ∈ availableStates r₀ (runTraceMoves r₀ ms) :=
-        Symbolic.Swarm.CREF.TR.RecvHistStep2.mem_availableStates_of_at? r₀ ms
-          (Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst)
-      exact hnc (a2b_recvCollision_of_seed_shape_ne interpretation r₀ S g ms acc t msg st hst_avail
-        seed_s seed_c pqSalt st.peerIk st.myIk ks ms_ kc mc hparse hmac_eq
-        (a2b_recvSeed_of_find hver hf hcons) hs_form hc_form hγ hsh)
+    seed_s = seed_c :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_seedEq_of_shapeRes interpretation r₀ S g ms acc hrun hA hB p stateIdx st c c' t msg skIdx rIdx_s srcIdx seed_s seed_c pqSalt body rec hst hcur hrel hnd hver hc hrep hparse hnc hsk hmac_eq hγrk hcons hγ
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep

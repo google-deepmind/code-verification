@@ -15,15 +15,15 @@ import DY.Trace.Manipulation
 import DY.Actions.Network
 import DY.Actions.ProtocolEvent
 import Symbolic.Specifications.Model.EquationalTheory.Kem
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.Steps
 import Symbolic.Proofs.Swarm.CREF.Initiate.InitOk35Pure
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # KEM Inversion Step
@@ -174,7 +174,7 @@ private theorem lastSent_append_net (tr : ExecTrace) (sk : _root_.DY.Bytes) :
     lastSent tr (tr.append (ini_NetE sk)) = some sk := by
   unfold lastSent
   have hlen : (tr.append (ini_NetE sk)).length = tr.length + 1 := by
-    simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : tr.length < (tr.append (ini_NetE sk)).length := by omega
   have hsub : (tr.append (ini_NetE sk)).length - 1 = tr.length := by omega
   simp only [hlt, ↓reduceIte, hsub]

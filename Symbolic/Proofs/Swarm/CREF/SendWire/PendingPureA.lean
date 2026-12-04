@@ -26,16 +26,16 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureB
 import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
 import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Refinement.TripleRatchet.WireCovered
 
 /-!
@@ -170,7 +170,7 @@ theorem stampsLt_of_getMessageSentAt {i : ExternInterpretation} {S : OpaqueSymbo
     {g : Ghost} {ts : Nat} {tr : ExecTrace}
     (htr : TraceEntriesLt i S g ts tr) {j : Nat} {x : DY.Bytes}
     (h : tr.getMessageSentAt j = some x) : StampsLt i S g ts x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at h
+  simp only [DY.Trace.getMessageSentAt_eq_1] at h
   rcases hat : (tr.at? j : Option DY.Network.ExecEntryT) with _ | ⟨m⟩
   · rw [hat] at h; cases h
   · rw [hat] at h; injection h with h; subst h
@@ -245,7 +245,7 @@ private instance subFunction_gTrWire0_pend (interpretation : ExternInterpretatio
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, allFuns, trWireFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 theorem gamma_trHonestWireMsg_addr
@@ -278,7 +278,7 @@ private instance subFunction_gRandom_pend (interpretation : ExternInterpretation
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, allFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 theorem gamma_sendPendingGhost_coins_all_pend (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics)
@@ -303,7 +303,7 @@ private instance subFunction_gConcat0_pend (interpretation : ExternInterpretatio
     DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, allFuns, concatFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 private theorem gamma_concat_pend (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)

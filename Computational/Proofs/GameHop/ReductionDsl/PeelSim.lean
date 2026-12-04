@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 /-!
 # Monadic Peeling and Bounded List-Loop Lemmas for `ReductionDsl`

@@ -1,0 +1,54 @@
+# Translation configuration for `libsignal-cli` `wire` subsystem (`rust-obj2lean`).
+
+obj_name = "libsignal_wire"
+title = "`libsignal-cli` prost/bytes/uuid/hpke wire wave"
+target = "aarch64-unknown-linux-musl"
+namespace_prefix = "LibsignalBinary.Generated.Wire"
+hashed_inputs = [
+  "wire.toml",
+  "build_atoms.sh",
+  "../../../scripts/cli-elf-stock",
+  "../../../third_party/libsignal/libsignal-session/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/Cargo.lock",
+  "../../../third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock",
+]
+build_script = "build_atoms.sh"
+c_archives = ["build/libwave_wire.a"]
+
+[atoms]
+atoms_file = "GeneratedLean/WireAtoms.lean"
+prefix = "lsWire"
+exports = [
+  "_RINvCs7kxhSvIOAtE_6subtle9black_boxhECspjb29bjjFu_7hpke_rs",
+  "_RNvCs4UbzI4zCyis_5bytes13panic_advance",
+  "_RNvCs4UbzI4zCyis_5bytes5abort",
+  "_RNvMNtCslxaXlBbp2xk_5prost5errorNtB2_11DecodeError4push",
+  "_RNvMs1_NtCs5kWHGNG4FWL_4uuid6parserNtB7_4Uuid9try_parse",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecTReBN_EE8grow_oneCslxaXlBbp2xk_5prost",
+  "_RNvMs_NtCs4UbzI4zCyis_5bytes9bytes_mutNtB4_8BytesMut13reserve_inner",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes13static_to_mut",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes13static_to_vec",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes19promotable_odd_drop",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes20promotable_even_drop",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes20promotable_is_unique",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes20promotable_odd_clone",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes21PROMOTABLE_ODD_VTABLE",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes21promotable_even_clone",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes21promotable_odd_to_mut",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes21promotable_odd_to_vec",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes22PROMOTABLE_EVEN_VTABLE",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes22promotable_even_to_mut",
+  "_RNvNtCs4UbzI4zCyis_5bytes5bytes22promotable_even_to_vec",
+  "_RNvNtCs4UbzI4zCyis_5bytes9bytes_mut13SHARED_VTABLE",
+  "_RNvNtCs4UbzI4zCyis_5bytes9bytes_mut13shared_v_drop",
+  "_RNvNtCs4UbzI4zCyis_5bytes9bytes_mut14shared_v_clone",
+  "_RNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_mut",
+  "_RNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_vec",
+  "_RNvNtCs4UbzI4zCyis_5bytes9bytes_mut18shared_v_is_unique",
+  "_RNvNtCs5kWHGNG4FWL_4uuid6parser9try_parse",
+  "_RNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from",
+  "_RNvXsE_NtCs4UbzI4zCyis_5bytes5bytesNtB5_5BytesINtNtCs2kXltWtc1W_4core7convert4FromINtNtCshlmZ2E5RoO1_5alloc3vec3VechEE4from",
+  "_RNvXs_NtCs5kWHGNG4FWL_4uuid3fmtNtB6_4UuidNtNtCs2kXltWtc1W_4core3fmt7Display3fmt",
+]
+bind_strong_exports = false
+cone_only = true

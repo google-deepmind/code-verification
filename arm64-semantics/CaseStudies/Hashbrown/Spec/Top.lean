@@ -71,8 +71,8 @@ distinct keys, tombstones, or SwissTable resizes beyond the `10 GiB` total `stdi
    neither virtual address space nor physical memory is exhausted (`oom := fun _ _ => False`), and
    every run terminates in a state satisfying `HashbrownCliPost inputs.stdin`.
 2. **Deterministic `SYS_read`:** In `Arm64.Trusted.Process`, `SYS_read(0, buf, count)` returns
-   `min(count, MAX_RW_COUNT, remaining)` bytes per call; `std::io::Read::read_to_end` loops over
-   arbitrary positive short reads cleanly until `0` (EOF).
+   `min(count, MAX_RW_COUNT, remaining)` bytes per call; `std::io::Read::read_to_end` loops over arbitrary positive
+   short reads cleanly until `0` (EOF).
 3. **Zero hooks or stubs (`Program.pureMem`):** `ElfRunsTo` uses the default `prog := Program.pureMem`
    with zero external symbol hooks or instruction overrides, so the ARM64 semantics steps directly
    over the machine instructions loaded from `hashbrown_cli.elf`.
@@ -249,5 +249,9 @@ noncomputable def HashbrownCliUniversalStmt : Prop :=
   ElfRunsTo hashbrownCliBytes
     (fun inputs => inputs.Valid ∧ HashbrownStdinBudget inputs)
     (fun inputs => HashbrownCliPost inputs.stdin)
+
+-- Witness for `HashbrownCliUniversalStmt`.
+example : ∃ (inputs : ProcessInputs), inputs.Valid ∧ HashbrownStdinBudget inputs :=
+  ⟨{ init := { physMemAvail := 8 * 2 ^ 20 } }, by decide +kernel, ⟨by decide +kernel, by decide +kernel⟩⟩
 
 end CaseStudies.Hashbrown

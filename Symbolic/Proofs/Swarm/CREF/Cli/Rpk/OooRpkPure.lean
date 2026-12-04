@@ -23,6 +23,7 @@ public import Symbolic.Proofs.Swarm.CREF.TR.PureCanon -- proof-setup: allow-publ
 public import Symbolic.Proofs.Swarm.SHARED.SpqrBytesDefs
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.RecordBytesBridge
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # `SpqrOooBounded` Preservation Across Session Decrypt
@@ -65,14 +66,8 @@ open Swarm.Phase0WholeFunctionBridge
 
 private theorem flatten_map_lenField_length_ge {α : Type} (tag : Nat) (f : α → HwBytes)
     (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length := by
-  induction l with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.map_cons, List.flatten_cons, List.length_append]
-    rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
-    · have := ih hmem; omega
+    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.flatten_map_lenField_ge tag f l x hx
 
 private theorem encReceiverChain_length_le_encSession (s : Session HwBytes)
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :

@@ -32,19 +32,20 @@ import Symbolic.Specifications.Model.EquationalTheory.X25519
 public import Symbolic.Proofs.Swarm.CREF.ModelBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.Literal
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.Literal
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `session_initiate` Accept Trace and X25519 One-Time Prekey Variations
@@ -93,14 +94,12 @@ theorem setupRandomsAt_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
 private theorem ini_setupSent_nil :
     List.filterMap (fun i => (Trace.nil : ExecTrace).getMessageSentAt i)
       (newIndices Trace.nil Trace.nil) = [] := by
-  simp [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1]
+  simp [newIndices, DY.Trace.length_eq_1]
 
 private theorem ini_newIndices_nil_append {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E) :
-    newIndices Trace.nil (tr.append e) = newIndices Trace.nil tr ++ [tr.length] := by
-  simp only [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1,
-    Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
-    Nat.sub_zero, List.range'_concat, Nat.one_mul, Nat.zero_add]
+    newIndices Trace.nil (tr.append e) = newIndices Trace.nil tr ++ [tr.length] :=
+  _root_.Symbolic.Swarm.CREF.TR.newIndices_nil_append tr e
 
 private theorem ini_filterMap_sent_prefix {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E) :
@@ -108,9 +107,9 @@ private theorem ini_filterMap_sent_prefix {E : Type} [ExecTraceTypes.Has E]
       List.filterMap (fun i => tr.getMessageSentAt i) (newIndices Trace.nil tr) := by
   apply List.filterMap_congr
   intro i hi
-  simp only [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1, Nat.sub_zero,
+  simp only [newIndices, DY.Trace.length_eq_1, Nat.sub_zero,
     List.mem_range'_1, Nat.zero_add] at hi
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+  simp only [DY.Trace.getMessageSentAt_eq_1,
     at?_append_of_lt tr e hi.2]
 
 private theorem ini_setupSent_append_net (tr : ExecTrace) (b : DY.Bytes) :
@@ -118,7 +117,7 @@ private theorem ini_setupSent_append_net (tr : ExecTrace) (b : DY.Bytes) :
       (newIndices Trace.nil (tr.append (TR.NetE b))) =
       List.filterMap (fun i => tr.getMessageSentAt i) (newIndices Trace.nil tr) ++ [b] := by
   rw [ini_newIndices_nil_append, List.filterMap_append, ini_filterMap_sent_prefix]
-  simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, Trace.at?_append]
+  simp [DY.Trace.getMessageSentAt_eq_1, Trace.at?_append]
 
 private theorem ini_setupSent_append_nonNet {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E)
@@ -128,7 +127,7 @@ private theorem ini_setupSent_append_nonNet {E : Type} [ExecTraceTypes.Has E]
       (newIndices Trace.nil (tr.append e)) =
       List.filterMap (fun i => tr.getMessageSentAt i) (newIndices Trace.nil tr) := by
   rw [ini_newIndices_nil_append, List.filterMap_append, ini_filterMap_sent_prefix]
-  simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+  simp [DY.Trace.getMessageSentAt_eq_1,
     at?_append_eq_of_eq tr e rfl, hproj]
 
 theorem setupPublic_4 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
@@ -179,20 +178,6 @@ theorem setupSecret_6 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : r.wi
     setupSecret r 6 = randTerm 22 32 := by
   rw [setupSecret, TR.setupRandoms_eq r hNe, hOpk]; rfl
 
-private theorem ini_run_bind_le {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    (x.run tr).2.val ≤ ((x >>= f).run tr).2.val := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, t, _⟩
-  · exact Trace.le_refl t
-  · exact ((f a).run t).2.property
-
-private theorem ini_at?_run_bind_of_some {E : Type} [ExecTraceTypes.Has E]
-    {α β : Type} {x : Traceful α} {f : α → Traceful β} {tr : ExecTrace} {i : Nat} {e : E}
-    (h : ((x.run tr).2.val.at? i : Option E) = some e) :
-    (((x >>= f).run tr).2.val.at? i : Option E) = some e := by
-  have hat := Trace.at?_le (EntryT := E) _ _ i (ini_run_bind_le x f tr)
-  rwa [h] at hat
-
 private theorem ini_at?_append_of_some {E E' : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has E']
     {tr : ExecTrace} {e : E'} {i : Nat} {res : E} (h : tr.at? i = some res) :
     (tr.append e).at? i = some res := by
@@ -212,8 +197,8 @@ theorem setupTrace_at?_4 (r : ProtocolSetup) (_hNe : r.alice ≠ r.bob) :
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_6 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
@@ -225,8 +210,8 @@ theorem setupTrace_at?_6 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_14 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
@@ -236,8 +221,8 @@ theorem setupTrace_at?_14 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_15 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
@@ -247,8 +232,8 @@ theorem setupTrace_at?_15 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_20 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
@@ -258,8 +243,8 @@ theorem setupTrace_at?_20 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_21 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
@@ -269,8 +254,8 @@ theorem setupTrace_at?_21 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_25 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : r.withOpk = true) :
@@ -278,8 +263,8 @@ theorem setupTrace_at?_25 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : 
       some (ini_NetE (setupPublic r 8)) := by
   rw [setupPublic_8 r hNe hOpk, TR.setupTrace_eq r hNe, hOpk]
   dsimp only [↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
-  exact ini_at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1,
-    Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1])
+  exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
+    DY.Trace.length_eq_2, DY.Trace.length_eq_1])
 
 theorem runTrace_getMessageSentAt_25 (r : ProtocolSetup) (ms : List Move)
     (hNe : r.alice ≠ r.bob) (hOpk : r.withOpk = true) :
@@ -312,8 +297,8 @@ theorem setupRandomsAt_fst_lt_setupTrace_length (r : ProtocolSetup) (hNe : r.ali
   have hlen : (setupTrace r).length = if r.withOpk then 26 else 22 := by
     rw [TR.setupTrace_eq r hNe]
     cases r.withOpk <;> simp [TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1]
+      DY.Trace.append_eq_1,
+      DY.Trace.length_eq_2, DY.Trace.length_eq_1]
   rw [setupRandomsAt_eq r hNe] at hp
   rw [hlen]
   cases hopk : r.withOpk <;>
@@ -474,7 +459,7 @@ theorem baseAttackerKnows_of_at?_net {msg : DY.Bytes} {idx : Nat} {tr : ExecTrac
     DY.Trace.BaseAttackerKnows tr msg := by
   apply DY.Trace.prove_BaseAttackerKnows DY.Network.baseAttackerKnowledge tr (ini_NetE msg) msg idx
   · exact h
-  · rw [Symbolic.DYBridge.DY.Network.baseAttackerKnowledge_attackerKnows]
+  · rw [DY.Network.baseAttackerKnowledge_attackerKnows]
 
 theorem attackerKnows_opkPub (r : ProtocolSetup) (ms : List Move) (hNe : r.alice ≠ r.bob)
     (hWith : r.withOpk = true) :
@@ -491,12 +476,12 @@ theorem attackerKnows_x25519Variant_opkPub (r : ProtocolSetup) (ms : List Move) 
 
 private theorem ini_view_variant_dhPk (sk : DY.Bytes) :
     (DY.DiffieHellman.dhPk sk).view? DY.X25519.Variant.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF
+  DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF
     ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes)
 
 private theorem ini_view_lit_dhPk (sk : DY.Bytes) :
     (DY.DiffieHellman.dhPk sk).view? DY.Literal.Literal.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
+  DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
     ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes)
 
 private theorem ini_normalizeX25519Key_dhPk (sk : DY.Bytes) :
@@ -535,7 +520,7 @@ unseal DY.Bytes in
 local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_variant_pack (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (v : DY.X25519.Variant.SubF DY.Bytes) :
@@ -715,8 +700,8 @@ theorem Runs.aliceHandshake {tr : ExecTrace} {a b : DY.Participant} {idH regB : 
         (Runs.bind (Runs.genRand _ _) (by
           convert Runs.pure (iniAliceOut tr ikA ikBPk spkPk pqPk _)
             ((tr.append (ini_RndE 32)).append (ini_RndE 32)) using 2
-          simp [iniAliceOut, Symbolic.DYBridge.DY.Trace.append_eq_1,
-            Symbolic.DYBridge.DY.Trace.length_eq_2])))))
+          simp [iniAliceOut, DY.Trace.append_eq_1,
+            DY.Trace.length_eq_2])))))
 
 /-- Initial `TRState` stored by `Composed.aliceStart` starting at `tr`. -/
 @[expose] def iniAliceStartState (tr : ExecTrace) (b : DY.Participant) (o : AliceHandshakeOut) : TRState :=
@@ -764,7 +749,7 @@ theorem Runs.aliceStart {tr : ExecTrace} {a b : DY.Participant} {idH regB : Nat}
     (hlowO : (opk.all fun o => !x25519LowOrder o) = true) :
     Runs (DY.Libsignal.Composed.aliceStart a b idH regB h) tr (tr.length + 8)
       (iniAliceStartTr tr a b (iniAliceOut tr ikA ikBPk spkPk pqPk opk)) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine Runs.bind
     (Runs.aliceHandshake hid hreg hspk hspkSig hpq hpqSig hv1 hv2 hopk hlow hlowO) ?_
   dsimp only
@@ -777,7 +762,7 @@ theorem Runs.aliceStart {tr : ExecTrace} {a b : DY.Participant} {idH regB : Nat}
   refine Runs.bind (Runs.logCEvent _ _) ?_
   convert Runs.storeTRState _ a (iniAliceStartState tr b (iniAliceOut tr ikA ikBPk spkPk pqPk opk)) using 1 <;>
     simp [iniAliceStartTr, iniAliceStartState,
-      Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+      DY.Trace.append_eq_1, DY.Trace.length_eq_2,
       Nat.add_assoc]
 
 theorem next_aliceStart_on_runTrace {r : ProtocolSetup} {ms : List Move} (hNe : r.alice ≠ r.bob)
@@ -819,7 +804,7 @@ end AliceStartExec
 
 @[simp] private theorem ini_length_append_entry {T : Type} [ExecTraceTypes.Has T]
     (tr : ExecTrace) (x : T) : (tr.append x).length = tr.length + 1 := by
-  simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 theorem length_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) :
     (iniAliceStartTr tr a b o).length = tr.length + 9 := by
@@ -883,7 +868,7 @@ theorem getEventAt_pq_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
   have h6 : ((iniAliceStartTr tr a b o).at? (tr.length + 6) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by ini_at?_tr9_tac
   have h7 : ((iniAliceStartTr tr a b o).at? (tr.length + 7) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by ini_at?_tr9_tac
   have h8 : ((iniAliceStartTr tr a b o).at? (tr.length + 8) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by ini_at?_tr9_tac
-  simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, ini_EvE]
+  simp [DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, ini_EvE]
 
 theorem getEventAt_tr_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
     (o : AliceHandshakeOut) :
@@ -909,7 +894,7 @@ theorem getEventAt_tr_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
       some (ini_TREvE (.InitSession a b (DY.DiffieHellman.dhPk (randTerm (tr.length + 2) 32)) o.spk)) := by ini_at?_tr9_tac
   have h7 : ((iniAliceStartTr tr a b o).at? (tr.length + 7) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) = none := by ini_at?_tr9_tac
   have h8 : ((iniAliceStartTr tr a b o).at? (tr.length + 8) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) = none := by ini_at?_tr9_tac
-  simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, ini_TREvE]
+  simp [DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, ini_TREvE]
 
 theorem eventIdx_isAliceDone_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
     (o : AliceHandshakeOut) :

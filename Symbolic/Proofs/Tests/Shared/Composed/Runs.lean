@@ -28,18 +28,18 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.SymEnc
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Trunc
 import Symbolic.Tests.ModelNonVacuity -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
 
 /-!
 # Shared `Runs` Combinators and Reachability Helpers for `DY.Libsignal.Composed`
@@ -88,18 +88,18 @@ theorem Runs.bind {α β : Type} {x : Traceful α} {f : α → Traceful β} {tr 
 
 private theorem append_len_loc {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) : Runs (pure a : Traceful α) tr a tr := by
   unfold Runs; rw [Traceful.run_pure]; exact ⟨rfl, rfl⟩
 
 theorem Runs.getEntry {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {i : Nat} {e : E}
     (h : tr.at? i = some e) : Runs (DY.getEntry i : Traceful E) tr e tr := by
-  unfold Runs; rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨h, rfl⟩
+  unfold Runs; rw [DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨h, rfl⟩
 
 theorem Runs.appendEntry {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     Runs (DY.appendEntry e) tr tr.length (tr.append e) := by
-  unfold Runs; rw [Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]; exact ⟨rfl, rfl⟩
+  unfold Runs; rw [DY.appendEntry_eq_1, Traceful.run_mk]; exact ⟨rfl, rfl⟩
 
 theorem Runs.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) :
     Runs (_root_.guard p : Traceful Unit) tr () tr := by
@@ -107,7 +107,7 @@ theorem Runs.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) :
 
 theorem Runs.genRand (tr : ExecTrace) (n : Nat) :
     Runs (Random.genRand n) tr (rnd tr.length n) (tr.append (Random.ExecEntryT.mk n)) := by
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1]
+  rw [DY.Random.genRand_eq_1]
   exact Runs.bind (Runs.appendEntry tr _) (Runs.pure _ _)
 
 abbrev EvE (ev : PQXDHEvent) : ProtocolEvent.ExecEntryT PQXDHEvent := ProtocolEvent.ExecEntryT.mk ev
@@ -118,15 +118,15 @@ abbrev StE (me : Participant) (st : PQXDHState) :=
 
 theorem Runs.receiveMessage {tr : ExecTrace} {i : Nat} {b : Bytes}
     (h : tr.at? i = some (NetE b)) : Runs (Network.receiveMessage i) tr b tr := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  rw [DY.Network.receiveMessage_eq_1]
   exact Runs.bind (Runs.getEntry h) (Runs.pure _ _)
 
 theorem Runs.getKey {tr : ExecTrace} {me : Participant} {h : Nat} {kind : KeyKind} {sk : Bytes}
     (hst : tr.at? h = some (StE me { kind, sk })) :
     Runs (DY.Libsignal.PQXDH.getKey me h kind) tr sk tr := by
   unfold DY.Libsignal.PQXDH.getKey
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1]
   refine Runs.bind (Runs.bind (Runs.bind (Runs.getEntry hst) (Runs.pure _ _))
     (Runs.bind (Runs.guard _ rfl) (Runs.pure _ _))) ?_
   exact Runs.bind (Runs.guard _ rfl) (Runs.pure _ _)
@@ -334,7 +334,7 @@ theorem Runs.bind {α β : Type} {x : Traceful α} {f : α → Traceful β} {tr 
 
 private theorem append_len_loc {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem runs_cast_loc {α : Type} {x : Traceful α} {tr : ExecTrace} {a₁ a₂ : α}
     {tr₁ tr₂ : ExecTrace} (h : Runs x tr a₁ tr₁) (ha : a₁ = a₂) (htr : tr₁ = tr₂) :
@@ -346,11 +346,11 @@ theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) : Runs (pure a : Tracefu
 
 theorem Runs.getEntry {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {i : Nat} {e : E}
     (h : tr.at? i = some e) : Runs (DY.getEntry i : Traceful E) tr e tr := by
-  unfold Runs; rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨h, rfl⟩
+  unfold Runs; rw [DY.getEntry_eq_1, Traceful.run_mk]; exact ⟨h, rfl⟩
 
 theorem Runs.appendEntry {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     Runs (DY.appendEntry e) tr tr.length (tr.append e) := by
-  unfold Runs; rw [Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]; exact ⟨rfl, rfl⟩
+  unfold Runs; rw [DY.appendEntry_eq_1, Traceful.run_mk]; exact ⟨rfl, rfl⟩
 
 theorem Runs.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) :
     Runs (_root_.guard p : Traceful Unit) tr () tr := by
@@ -371,12 +371,12 @@ theorem Runs.guardTrace {tr : ExecTrace} {p : ExecTrace → Bool} (h : p tr = tr
 theorem Runs.logEvent {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
     (tr : ExecTrace) (ev : Ev) :
     Runs (ProtocolEvent.logEvent ev) tr () (tr.append (ProtocolEvent.ExecEntryT.mk ev)) := by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1]
+  rw [DY.ProtocolEvent.logEvent_eq_1]
   exact Runs.bind (Runs.appendEntry tr _) (Runs.pure _ _)
 
 theorem Runs.genRand (tr : ExecTrace) (n : Nat) :
     Runs (Random.genRand n) tr (rnd tr.length n) (tr.append (Random.ExecEntryT.mk n)) := by
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1]
+  rw [DY.Random.genRand_eq_1]
   exact Runs.bind (Runs.appendEntry tr _) (Runs.pure _ _)
 
 abbrev RndE (n : Nat) : Random.ExecEntryT := Random.ExecEntryT.mk n
@@ -399,12 +399,12 @@ abbrev StE (me : Participant) (st : PQXDHState) := StP me st
 
 theorem Runs.sendMessage (tr : ExecTrace) (b : Bytes) :
     Runs (Network.sendMessage b) tr tr.length (tr.append (NetE b)) := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1]
+  rw [DY.Network.sendMessage_eq_1]
   exact Runs.appendEntry _ _
 
 theorem Runs.receiveMessage {tr : ExecTrace} {h : Nat} {b : Bytes}
     (hb : tr.at? h = some (NetE b)) : Runs (Network.receiveMessage h) tr b tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact Runs.bind (Runs.getEntry hb) (Runs.pure _ _)
 
 theorem Runs.traceLength (tr : ExecTrace) :
@@ -416,18 +416,18 @@ theorem Runs.traceLength (tr : ExecTrace) :
 theorem Runs.getLocalState {tr : ExecTrace} {me : Participant} {h : Nat} {st : TRState}
     (hst : tr.at? h = some (StT me st)) :
     Runs (PersistentLocalState.getLocalState me h : Traceful TRState) tr st tr := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact Runs.bind (Runs.bind (Runs.getEntry hst) (Runs.pure _ _))
     (Runs.bind (Runs.guard _ rfl) (Runs.pure _ _))
 
 theorem Runs.storeLocalState (tr : ExecTrace) (me : Participant) (st : TRState) :
     Runs (PersistentLocalState.storeLocalState me st) tr tr.length (tr.append (StT me st)) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact Runs.bind (Runs.pure _ _) (Runs.appendEntry _ _)
 
 theorem Runs.storePQXDHState (tr : ExecTrace) (me : Participant) (st : PQXDHState) :
     Runs (PersistentLocalState.storeLocalState me st) tr tr.length (tr.append (StP me st)) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact Runs.bind (Runs.pure _ _) (Runs.appendEntry _ _)
 
 theorem Runs.getKey {tr : ExecTrace} {me : Participant} {h : Nat} {kind : KeyKind} {sk : Bytes}
@@ -530,12 +530,12 @@ abbrev recvKey (st msg : Bytes) : Bytes := ({st, msg} : Spqr.RecvKey.SubF Bytes)
 theorem notInit_send (st coins : Bytes) :
     (Spqr.spqrSend st coins).1.view? Spqr.InitState.SubF = none := by
   dsimp only [Spqr.spqrSend]
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF _
+  exact DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF _
 
 theorem notInit_recv (st msg : Bytes) :
     (recvSt st msg).view? Spqr.InitState.SubF = none := by
   dsimp only [recvSt]
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF _
+  exact DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF _
 
 /-- The trace after the skipped-key bookkeeping of a decrypt. -/
 abbrev skipTr (tr : ExecTrace) (s : SessionInfo) (pk : Bytes) (c : RecvChain)
@@ -810,7 +810,7 @@ abbrev Runs.exposeMk := @Runs.exposeSkipped
 
 theorem length_hmac (k m : Bytes) : (hmac k m).length = 32 := by
   simp only [hmac, KdfExtract.kdfExtract]
-  simp [Bytes.length.eq, Symbolic.DYBridge.DY.KdfExtract.KdfExtract.SubF.length_eq_1]
+  simp [Bytes.length.eq, DY.KdfExtract.KdfExtract.SubF.length_eq_1]
 
 theorem parse_honest (rk ct pqm mk ikS ikR : Bytes) (n pn : UInt32) :
     parseTrSignalMsg (Concat.concat (trHonestWireMsg rk n pn ct pqm)
@@ -857,7 +857,7 @@ theorem dec_ok {stS : TRState} {coins pq m seed : Bytes} (hseed : (kdfCk stS.cks
 private theorem norm_dhPk_loc (a : Bytes) :
     X25519.normalizeX25519Key (dhPk a) = dhPk a := by
   dsimp only [X25519.normalizeX25519Key, DiffieHellman.dhPk, DiffieHellman.instCanDHBytes]
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none X25519.Variant.SubF]
+  rw [DY.BytesView.view?_pack_eq_none X25519.Variant.SubF]
 
 theorem createChain_comm (rk a b : Bytes) :
     createChain rk (dhPk a) b = createChain rk (dhPk b) a := by
@@ -1360,7 +1360,7 @@ theorem sendMessage_reachable {tr : ExecTrace} (h : tr.Reachable reachability)
     (tr.append (NetE m)).Reachable reachability := by
   have hr := (Traceful.PreservesReachability_base Network.reachability reachability m tr h hm).1
   dsimp only [Network.reachability] at hr
-  rwa [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rwa [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_mk] at hr
 
 theorem registerIdentity_reachable {tr : ExecTrace} (h : tr.Reachable reachability)

@@ -253,10 +253,8 @@ theorem ucCt2Sent_from_pb_raw_le_weight {F : ShaCompress} {mac : HmacFn} {pb : V
   rw [heq]; simp [rawUcCt2Sent, rawOptAuth_eq_optAuthWeight]
 
 private theorem flatMap_u16ToBeBytes_length (l : List GF16) :
-    (l.flatMap (fun g => u16ToBeBytes g.value)).length = 2 * l.length := by
-  induction l with
-  | nil => rfl
-  | cons g gs ih => simp only [List.flatMap_cons, List.length_append, ih, List.length_cons]; have : (u16ToBeBytes g.value).length = 2 := rfl; omega
+    (l.flatMap (fun g => u16ToBeBytes g.value)).length = 2 * l.length :=
+  _root_.CryptoVerification.SpqrV1.Top.StateSize.SymP3.flatMap_u16ToBeBytes_length l
 
 local notation "pointRaw'" => (fun (pt : Point) => 2 * List.length (Point.value pt) + 22)
 

@@ -86,15 +86,31 @@ theorem prfHmacMuStep_tryForge (jt i : ℕ) (ad ct : Bytes) (st : PrfHmacMuState
     simp only [embedPrim_ite, embedPrim_bind, embedPrim_pure]
     rfl
 
-/-- Challenge encryption at rank `r ≤ jt` awaiting its 32-byte tag value. -/
+/-- Challenge encryption at rank `r ≤ jt` awaiting its 32-byte tag value: `tag = some t` for a
+rank `r < jt` (tag sampled uniformly), `tag = none` for rank `jt` (tag from the PRF oracle). -/
 structure HmEncCont where
-  i  : ℕ
-  r  : ℕ
-  ad : Bytes
-  ct : Bytes
-  st : PrfHmacMuState
+  i   : ℕ
+  r   : ℕ
+  ad  : Bytes
+  ct  : Bytes
+  st  : PrfHmacMuState
+  tag : Option Bytes
 
 @[expose] def HmEncCont.x0 (c : HmEncCont) : Bytes := aeadMacInput c.ad (etmBody c.ct)
+
+/-- Tag value of `c`: the sampled tag if present, else one `PrfHmac` oracle query on `c.x0`. -/
+@[expose] def HmEncCont.tagQ (c : HmEncCont) : OracleComp PrfHmacSimSpec Bytes :=
+  match c.tag with
+  | some t => pure t
+  | none => prfHmacEvalQ c.x0
+
+theorem HmEncCont.tagQ_of_some (c : HmEncCont) (t : Bytes) (h : c.tag = some t) :
+    c.tagQ = pure t := by
+  simp only [HmEncCont.tagQ, h]
+
+theorem HmEncCont.tagQ_of_none (c : HmEncCont) (h : c.tag = none) :
+    c.tagQ = prfHmacEvalQ c.x0 := by
+  simp only [HmEncCont.tagQ, h]
 
 @[expose] def HmEncCont.post (c : HmEncCont) (t : Bytes) : Option Bytes × PrfHmacMuState :=
   (some (etmBody c.ct ++ t.take 8), { c.st with
@@ -112,14 +128,14 @@ structure HmEncCont where
     let ct ← primQ (.aeadEnc mk ad pt)
     if r < jt then do
       let t ← embedUnif sampleBytes32
-      pure (.inl ((HmEncCont.mk i r ad ct st).post t))
-    else if r = jt then pure (.inr ⟨i, r, ad, ct, st⟩)
+      pure (.inr ⟨i, r, ad, ct, st, some t⟩)
+    else if r = jt then pure (.inr ⟨i, r, ad, ct, st, none⟩)
     else pure (.inl (some ct, { st with chal := (i, (ad, ct)) :: st.chal }))
 
 def hmEncResume : (Option Bytes × PrfHmacMuState) ⊕ HmEncCont →
     OracleComp PrfHmacSimSpec (Option Bytes × PrfHmacMuState)
   | .inl res => pure res
-  | .inr c => c.post <$> prfHmacEvalQ c.x0
+  | .inr c => c.post <$> c.tagQ
 
 theorem prfHmacMuStep_encOnce (jt i : ℕ) (ad pt : Bytes) (st : PrfHmacMuState) :
     prfHmacMuStep jt (.encOnce i ad pt) st =
@@ -188,7 +204,7 @@ structure HmSendCont (S : Setup) where
 
 @[expose] def hmResume {S : Setup} : HmRes S ⊕ HmSendCont S → OracleComp PrfHmacSimSpec (HmRes S)
   | .inl r => pure r
-  | .inr c => c.post <$> prfHmacEvalQ c.enc.x0
+  | .inr c => c.post <$> c.enc.tagQ
 
 theorem prfMuRun_runAuthSendMuPrim (S : Setup) (jt : ℕ) (sid : SessionId S) (u : Fin S.N_id)
     (bundle : PreKeyBundleInput) (m0 m1 : Bytes) (hst : AuthHybridStateFixed S)
@@ -209,7 +225,7 @@ theorem prfMuRun_runAuthSendMuPrim (S : Setup) (jt : ℕ) (sid : SessionId S) (u
       rcases e with ⟨ct?, mst'⟩ | c
       · simp only [hmEncResume, pure_bind, prfMuRun_pure, embedPrim_pure, hmResume]
       · simp only [hmEncResume, embedPrim_pure, pure_bind, hmResume,
-          map_eq_bind_pure_comp, prfMuRun_pure]
+          map_eq_bind_pure_comp, prfMuRun_pure, bind_assoc]
         rfl
     · simp only [hI, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, primMuQ,
         prfMuRun_bind, prfMuRun_embedPrimMu, bind_map_left, embedPrim_bind, prfMuRun_pure,

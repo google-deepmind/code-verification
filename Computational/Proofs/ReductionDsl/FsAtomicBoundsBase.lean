@@ -23,7 +23,7 @@ import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
 import Computational.Proofs.ReductionDsl.PubRed
 import Computational.Proofs.SessionCostedBase
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
-import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 
 
 /-! # Shared cost and size helpers for `FsAtomicBounds` -/

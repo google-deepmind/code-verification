@@ -22,8 +22,6 @@ leaf invariant, and static cost and query bounds relative to the two-key block `
 public section
 
 set_option autoImplicit false
-set_option maxHeartbeats 16000000
-set_option maxRecDepth 100000
 namespace SignalPqxdh.Security.ReductionDsl.AuthPrf
 
 open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV

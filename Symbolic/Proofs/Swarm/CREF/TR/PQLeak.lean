@@ -23,11 +23,12 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TRView
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # PQXDH Setup-Secret Compromise Simulation
@@ -72,22 +73,22 @@ theorem exposures_append_pq_pair (tr : ExecTrace) (ev : PQXDHEvent) (msg : DY.By
         (TraceEntryHas.proj (TraceEntryHas.inj (NetE msg) : ExecTrace.Entry)) :=
     fun {_ _} => by
       rw [show tr.length + 1 = (tr.append (EvE ev)).length from by
-        simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]]
+        simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]]
       exact at?_append_length _ _
   have hmsg : ((tr.append (EvE ev)).append (NetE msg)).getMessageSentAt (tr.length + 1) =
       some msg := by
-    simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, hA1, proj_inj_eq]
+    simp only [DY.Trace.getMessageSentAt_eq_1, hA1, proj_inj_eq]
   have hpq0 : ((tr.append (EvE ev)).append (NetE msg)).getEventAt PQXDHEvent tr.length =
       some ev := by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hA0, proj_inj_eq]
+    simp only [DY.Trace.getEventAt_eq_1, hA0, proj_inj_eq]
   have hpq1 : ((tr.append (EvE ev)).append (NetE msg)).getEventAt PQXDHEvent (tr.length + 1) =
       none := by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hA1]; rfl
+    simp only [DY.Trace.getEventAt_eq_1, hA1]; rfl
   have htr0 : ((tr.append (EvE ev)).append (NetE msg)).getEventAt TREvent tr.length = none := by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hA0]; rfl
+    simp only [DY.Trace.getEventAt_eq_1, hA0]; rfl
   have htr1 : ((tr.append (EvE ev)).append (NetE msg)).getEventAt TREvent (tr.length + 1) =
       none := by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hA1]; rfl
+    simp only [DY.Trace.getEventAt_eq_1, hA1]; rfl
   simp only [List.filterMap_cons, List.filterMap_nil, pqExposureAt, trExposureAt, hpq0, hpq1,
     htr1, htr0, hmsg, Option.toList_some]
   cases ev <;> simp_all [pqLeakKind]
@@ -96,13 +97,13 @@ theorem appendsOnlyExposure_pq_pair (t : ExecTrace) (ev : PQXDHEvent) (msg : DY.
     AppendsOnlyExposure t ((t.append (EvE ev)).append (NetE msg)) := by
   refine ⟨Trace.le_trans _ _ _ (Trace.append_le _ _) (Trace.append_le _ _), fun i h hi => ?_⟩
   have hlen : ((t.append (EvE ev)).append (NetE msg)).length = t.length + 2 := by
-    simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rcases (show i = t.length ∨ i = t.length + 1 by omega) with rfl | rfl
   · have : ((t.append (EvE ev)).append (NetE msg)).at t.length h =
-        TraceEntryHas.inj (EvE ev) := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        TraceEntryHas.inj (EvE ev) := by simp [DY.Trace.append_eq_1, DY.Trace.at_eq_2, DY.Trace.length_eq_2]
     rw [this]; exact ⟨rfl, fun _ he => by cases he⟩
   · have : ((t.append (EvE ev)).append (NetE msg)).at (t.length + 1) h =
-        TraceEntryHas.inj (NetE msg) := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        TraceEntryHas.inj (NetE msg) := by simp [DY.Trace.append_eq_1, DY.Trace.at_eq_2, DY.Trace.length_eq_2]
     rw [this]; exact ⟨rfl, fun _ he => by cases he⟩
 
 @[expose] def IsCompromiseMove : Move → Prop
@@ -112,7 +113,7 @@ theorem appendsOnlyExposure_pq_pair (t : ExecTrace) (ev : PQXDHEvent) (msg : DY.
 private theorem run_discard_snd {α : Type} (x : Traceful α) (tr : ExecTrace) :
     ((do let _ ← x; pure ()).run tr).2.val = (x.run tr).2.val := by
   rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, t⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases x.run tr with ⟨_ | a, t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 /-- The key a compromise move reads (by kind) and the event it logs. -/
 @[expose] def compromiseShape : Move → Option (Participant × Nat × DY.Libsignal.PQXDH.KeyKind ×
@@ -206,34 +207,29 @@ theorem setupTrace_state_entries (r : ProtocolSetup) (hne : r.alice ≠ r.bob) :
   refine ⟨?_, ?_, ?_, ?_, fun hopk => ?_⟩
   · split <;> (simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1]
                repeat (first
-                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-                 | exact at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+                 | exact at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
   · split <;> (simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1]
                repeat (first
-                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-                 | exact at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+                 | exact at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
   · split <;> (simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1]
                repeat (first
-                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-                 | exact at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+                 | exact at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
   · split <;> (simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1]
                repeat (first
-                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-                 | exact at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+                 | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+                 | exact at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
   · rw [h6 hopk]; simp only [hopk, ↓reduceIte]
     simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1]
     repeat (first
-      | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-      | exact at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]))
+      | (rw [at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+      | exact at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]))
 
 private theorem at?_some_of_le {E : Type} [ExecTraceTypes.Has E] {t T : ExecTrace} (hle : t ≤ T)
-    {j : Nat} {x : E} (h : (t.at? j : Option E) = some x) : (T.at? j : Option E) = some x := by
-  by_cases hj : j < t.length
-  · have hj' : j < T.length := Nat.lt_of_lt_of_le hj (Trace.length_le t T hle)
-    rw [← h]
-    simp only [Trace.at?, hj, hj', ↓reduceDIte]
-    rw [← Trace.at_le t T j hj hle]
-  · simp [Trace.at?, hj] at h
+    {j : Nat} {x : E} (h : (t.at? j : Option E) = some x) : (T.at? j : Option E) = some x :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_le_some hle h
 
 theorem runTrace_state_entries (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) :
     (runTraceMoves r ms).at? 4 = some (StE r.alice { kind := .identity, sk := setupSecret r 0 }) ∧
@@ -253,21 +249,21 @@ theorem setupPublic_8_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : r
   rw [hs6 hOpk]
   have hlen5 : (setupTr5 r.alice r.bob).length = 26 := by
     simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+      DY.Trace.append_eq_1,
+      DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2]
   have hr26 : List.range' 0 (26 - 0) =
       [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
   rw [setupPublic, setupSent, setupTrace_eq r hNe]
   simp only [hOpk, ↓reduceIte, newIndices,
-    Symbolic.DYBridge.DY.Trace.length_eq_1, hlen5, hr26,
+    DY.Trace.length_eq_1, hlen5, hr26,
     List.filterMap_cons, List.filterMap_nil]
-  simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+  simp [DY.Trace.getMessageSentAt_eq_1,
     setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-    Symbolic.DYBridge.DY.Trace.append_eq_1,
-    DY.Trace.at?, Symbolic.DYBridge.DY.Trace.at_eq_2,
-    Symbolic.DYBridge.DY.Trace.length_eq_1,
-    Symbolic.DYBridge.DY.Trace.length_eq_2]
+    DY.Trace.append_eq_1,
+    DY.Trace.at?, DY.Trace.at_eq_2,
+    DY.Trace.length_eq_1,
+    DY.Trace.length_eq_2]
   rfl
 
 /-- The setup-secret disjuncts of `LeakableSecret`. -/

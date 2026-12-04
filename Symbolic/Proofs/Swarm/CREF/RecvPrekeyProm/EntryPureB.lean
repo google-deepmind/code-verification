@@ -42,23 +42,26 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.By2Pure -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.RecvWire.By2SupplyA -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvCol -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Refinement.Composed.Cli.OldShape -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.CBad -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.TR.G1.G1Rep
 import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials
 import Symbolic.Proofs.SpecLemmas.Model.PQXDH.StateMachine
 import Symbolic.Proofs.Swarm.CREF.Stage1Trials
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.PromDecTiePure
+import Symbolic.Proofs.Swarm.CREF.RecvWire.By2SupplyBPure
+import Symbolic.Proofs.Swarm.CREF.RecvWire.By2SupplyBPureA
 
 /-!
 # `PromExplainOK`, `PromRcvDecTieAt`, and Skipped/Chain Seed Aliasing Exclusion
@@ -202,16 +205,8 @@ local notation "Preserves" => Symbolic.Swarm.COMPOSED.CompTrace.Preserves
 
 private theorem prom_a2b_trRecvFreshAll_of_quietExt {r₀ : ProtocolSetup} {ms ms' : List Move}
     (hq : Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.QuietExt (runTraceMoves r₀ ms) (runTraceMoves r₀ ms'))
-    (h : TR.TRRecvFreshAll r₀ ms) : TR.TRRecvFreshAll r₀ ms' := by
-  intro q stateIdx st hqab hget hcur
-  rw [Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quiet_getLocalState hq] at hget
-  rw [Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quiet_isCurrentSnapshot hq] at hcur
-  obtain ⟨hc, hs⟩ := h q stateIdx st hqab hget hcur
-  exact ⟨TR.trRecvCountersFresh_of_imp
-      (fun _ _ _ _ _ _ hl => (Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quiet_eventLoggedAt hq _ _).mp hl)
-      (fun _ _ _ _ _ _ hl => (Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hc,
-    TR.trSkippedRIdxChainRel_of_imp
-      (fun _ _ _ _ _ _ hl => (Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hs⟩
+    (h : TR.TRRecvFreshAll r₀ ms) : TR.TRRecvFreshAll r₀ ms' :=
+  _root_.Symbolic.Swarm.CREF.CliPure.prom_trRecvFreshAll_of_quietExt hq h
 
 private theorem prom_a2b_roleSnapshots_of_quietPre {r₀ : ProtocolSetup} {ms₀ pre : List Move}
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
@@ -241,14 +236,8 @@ private theorem prom_a2b_rkAlias_rIdx_ne
     (hfind : findRecvChain st.recv msg.ratchetKey = none)
     (hsk : ((runTraceMoves r ms).at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo q) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩) :
-    rIdx_s ≠ c.rIdx := by
-  intro hrIdx_eq
-  have hpk_eq : msg.ratchetKey = c.ratchetKey :=
-    hskRel.2 c hc msg.ratchetKey msg.counter seed_s srcIdx skIdx
-      (hrIdx_eq ▸ (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk)
-  have hfind' : st.recv.find? (·.ratchetKey == msg.ratchetKey) = none := hfind
-  rw [List.find?_eq_none] at hfind'
-  exact hfind' c hc (by simp [hpk_eq])
+    rIdx_s ≠ c.rIdx :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.a2b_rkAlias_rIdx_ne hskRel hc hfind hsk
 
 private theorem prom_a2b_rkAlias_false_of_shape_eq
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move}
@@ -275,7 +264,7 @@ private theorem prom_a2b_rkAlias_false_of_shape_eq
     Symbolic.Swarm.COMPOSED.CompRatchet.consumeMessageKey_compSchedule hc_sched hcons
   obtain ⟨hs_pos, _, doneIdx_s, ikm_s, dh₁_s, ck₀_s, hs_s, hroot_s, hseed_s⟩ :=
     hInv.eventOK (TREvent.SkippedKeyStored (st.sessionInfo q) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx)
-      ⟨skIdx, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
+      ⟨skIdx, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
   obtain ⟨rfl, rfl⟩ := compSessionAt_same_sinfo_eq hs_c hs_s
   have hsh_ck₀ :
       (gamma' interpretation S g ck₀_c).shape = (gamma' interpretation S g ck₀_s).shape :=
@@ -286,340 +275,13 @@ private theorem prom_a2b_rkAlias_false_of_shape_eq
   have hrIdx_eq : rIdx_s = c.rIdx := by omega
   exact prom_a2b_rkAlias_rIdx_ne hskRel hc hfind hsk hrIdx_eq
 
-private def SpkOwnerBob (r : ProtocolSetup) (tr : ExecTrace) : Prop :=
-  ∀ b pk i, tr.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.SignedPrekeyPublished b pk) i →
-    b = r.bob
-
-private theorem spkOwnerBob_append_other {r : ProtocolSetup} {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E}
-    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none)
-    (h : SpkOwnerBob r tr) : SpkOwnerBob r (tr.append e) :=
-  fun b pk i hev => h b pk i (Symbolic.Swarm.COMPOSED.CompTrace.eventLoggedAt_append_other hnone hev)
-
-private theorem spkOwnerBob_pres_logPQ {r : ProtocolSetup} (ev : DY.Libsignal.PQXDH.PQXDHEvent)
-    (hev : ∀ b pk, ev = .SignedPrekeyPublished b pk → b = r.bob) :
-    Symbolic.Swarm.COMPOSED.CompTrace.Preserves (SpkOwnerBob r) (ProtocolEvent.logEvent ev) := by
-  intro tr h b pk i hl
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1] at hl
-  rcases Symbolic.Swarm.COMPOSED.CompTrace.eventLoggedAt_append_same hl with ⟨_, hl'⟩ | ⟨_, heq⟩
-  · exact h b pk i hl'
-  · exact hev b pk heq
-
-private theorem spk_pres_sendMessage {r : ProtocolSetup} (m : DY.Bytes) :
-    Preserves (SpkOwnerBob r) (Network.sendMessage m) := by
-  intro tr h
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1]
-  erw [Symbolic.DYBridge.DY.Traceful.run_eq_1]
-  exact spkOwnerBob_append_other (e := COMPOSED.CompTrace.NetE m) rfl h
-private theorem spk_pres_genRand {r : ProtocolSetup} (n : Nat) :
-    Preserves (SpkOwnerBob r) (Random.genRand n) := by
-  intro tr h
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1]
-  exact spkOwnerBob_append_other (e := COMPOSED.CompTrace.RndE n) rfl h
-private theorem spk_pres_logTR {r : ProtocolSetup} (ev : TREvent) :
-    Preserves (SpkOwnerBob r) (ProtocolEvent.logEvent ev) := by
-  intro tr h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1]
-  exact spkOwnerBob_append_other (e := TREvE ev) rfl h
-private theorem spk_pres_logC {r : ProtocolSetup} (ev : ComposedEvent) :
-    Preserves (SpkOwnerBob r) (ProtocolEvent.logEvent ev) := by
-  intro tr h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1]
-  exact spkOwnerBob_append_other (e := CEvE ev) rfl h
-private theorem spk_pres_storeTR {r : ProtocolSetup} (p : Participant) (st : TRState) :
-    Preserves (SpkOwnerBob r) (PersistentLocalState.storeLocalState p st) := by
-  intro tr h
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1]
-  erw [Symbolic.DYBridge.DY.Traceful.run_eq_1]
-  exact spkOwnerBob_append_other (e := TRStE p st) rfl h
-private theorem spk_pres_storePQ {r : ProtocolSetup} (p : Participant) (st : PQXDHState) :
-    Preserves (SpkOwnerBob r) (PersistentLocalState.storeLocalState p st) := by
-  intro tr h
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1]
-  erw [Symbolic.DYBridge.DY.Traceful.run_eq_1]
-  exact spkOwnerBob_append_other (e := PQStE p st) rfl h
-
-private theorem spk_pres_prodCasesOn {r : ProtocolSetup} {α β γ : Type} (p : α × β)
-    (f : α → β → Traceful γ) (hf : ∀ a b, Preserves (SpkOwnerBob r) (f a b)) :
-    Preserves (SpkOwnerBob r) (Prod.casesOn p f) := by rcases p with ⟨a, b⟩; exact hf a b
-
-private theorem spk_pres_optionCasesOn {r : ProtocolSetup} {α β : Type} (o : Option α)
-    (noneCase : Traceful β) (someCase : α → Traceful β)
-    (hn : Preserves (SpkOwnerBob r) noneCase) (hs : ∀ a, Preserves (SpkOwnerBob r) (someCase a)) :
-    Preserves (SpkOwnerBob r) (Option.casesOn o noneCase someCase) := by
-  rcases o with _ | a; exact hn; exact hs a
-
-private theorem spk_pres_getKey {r : ProtocolSetup} (p : Participant) (h : Nat) (kind : DY.Libsignal.PQXDH.KeyKind) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.getKey p h kind) := by
-  unfold DY.Libsignal.PQXDH.getKey
-  exact Preserves.bind (Preserves.getLocalState_pq p h) fun _ =>
-    Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _
-
-private theorem spk_pres_lookupIdentity {r : ProtocolSetup} (p : Participant) (h : Nat) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.lookupIdentity p h) := by
-  unfold DY.Libsignal.PQXDH.lookupIdentity
-  refine Preserves.bind (Preserves.getEntry h) fun _ => ?_
-  split <;> [exact Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _; exact Preserves.failure]
-
-private theorem spk_pres_dhRatchetStep {r : ProtocolSetup} (st : TRState) (pk : DY.Bytes) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  exact Preserves.bind (Preserves.guardP _) fun _ => Preserves.bind (spk_pres_genRand 32) fun _ => Preserves.pure _
-
-private theorem spk_pres_ensureReceiverChain {r : ProtocolSetup} (st : TRState) (pk : DY.Bytes) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
-  split <;> [exact Preserves.pure _; exact Preserves.bind (spk_pres_dhRatchetStep st pk) fun _ => Preserves.pure _; exact Preserves.failure]
-
-private theorem spk_pres_logSkippedKeys {r : ProtocolSetup} (s : SessionInfo) (pk : DY.Bytes)
-    (rIdx src : Nat) (ck : DY.Bytes) (n : UInt32) (k : Nat) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k) := by
-  induction k generalizing ck n with
-  | zero => unfold DY.Libsignal.TripleRatchet.logSkippedKeys; exact Preserves.pure _
-  | succ k ih => unfold DY.Libsignal.TripleRatchet.logSkippedKeys; exact Preserves.bind (spk_pres_logTR _) fun _ => ih _ _
-
-private theorem spk_pres_logMessageKeyAndStore {r : ProtocolSetup} (me : Participant) (s : SessionInfo)
-    (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx par : Nat) (st : TRState) :
-    Preserves (SpkOwnerBob r)
-      (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
-  unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-  exact Preserves.bind (spk_pres_logTR _) fun _ => spk_pres_storeTR me st
-
-local macro "spk_tac" : tactic => `(tactic| repeat (first
-  | with_reducible apply Preserves.bind | with_reducible apply spk_pres_prodCasesOn
-  | with_reducible apply spk_pres_optionCasesOn
-  | with_reducible apply Preserves.pure | with_reducible apply Preserves.failure
-  | with_reducible apply spk_pres_genRand | with_reducible apply spk_pres_storeTR
-  | with_reducible apply spk_pres_storePQ
-  | with_reducible apply spk_pres_sendMessage | with_reducible apply Preserves.getLocalState_tr
-  | with_reducible apply Preserves.getLocalState_pq | with_reducible apply spk_pres_getKey
-  | with_reducible apply spk_pres_lookupIdentity | with_reducible apply Preserves.receiveMessage
-  | with_reducible apply Preserves.getEntry | with_reducible apply Preserves.receiveSignalMsg
-  | with_reducible apply Preserves.verifyMacAndDecrypt | with_reducible apply spk_pres_dhRatchetStep
-  | with_reducible apply spk_pres_ensureReceiverChain | with_reducible apply spk_pres_logSkippedKeys
-  | with_reducible apply Preserves.guardP | with_reducible apply Preserves.monadLiftErr
-  | with_reducible apply Preserves.guardTrace | with_reducible apply Preserves.requireTracePredicate
-  | with_reducible apply Preserves.traceLength | with_reducible apply spk_pres_logMessageKeyAndStore
-  | with_reducible apply spk_pres_logTR | with_reducible apply spk_pres_logC
-  | ((with_reducible apply spkOwnerBob_pres_logPQ); (intro _ _ h; cases h; try rfl))
-  | split | with_reducible intro))
-
-private theorem spk_pres_aliceHandshake {r : ProtocolSetup} (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : DY.Libsignal.PQXDH.BundleHandles) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
-  unfold DY.Libsignal.PQXDH.aliceHandshake; spk_tac
-
-private theorem spk_pres_bobHandshake {r : ProtocolSetup} (b a : Participant)
-    (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx) := by
-  unfold DY.Libsignal.PQXDH.bobHandshake; spk_tac
-
-private theorem spk_pres_aliceStart {r : ProtocolSetup} (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : DY.Libsignal.PQXDH.BundleHandles) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine Preserves.bind (spk_pres_aliceHandshake a b idStateIdx regIdxB h) fun _ => ?_; spk_tac
-
-private theorem spk_pres_bobStart {r : ProtocolSetup} (b a : Participant)
-    (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
-    (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
-  refine Preserves.bind (spk_pres_bobHandshake b a kh regIdxA mh.ek mh.ct) fun o => ?_
-  refine Preserves.bind (Preserves.receiveSignalMsg _) fun msg => ?_
-  dsimp only
-  refine Preserves.bind (spk_pres_ensureReceiverChain _ _) fun ⟨st, c, ratcheted⟩ => ?_
-  dsimp only
-  rcases consumeMessageKey c msg.counter with _ | ⟨seed, c'⟩
-  · dsimp only; exact Preserves.failure
-  dsimp only
-  rcases Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
-  · dsimp only; exact Preserves.failure
-  dsimp only
-  refine Preserves.bind (spk_pres_sendMessage _) fun _ => ?_
-  refine Preserves.bind (Preserves.receiveMessage _) fun pqSalt => ?_
-  refine Preserves.bind (Preserves.verifyMacAndDecrypt _ _ _ _) fun m => ?_
-  rcases o.opk with _ | opk
-  · dsimp only
-    try refine Preserves.bind (Preserves.pure _) fun _ => ?_
-    refine Preserves.bind Preserves.traceLength fun _ => ?_
-    refine Preserves.bind (spkOwnerBob_pres_logPQ _ fun _ _ h => nomatch h) fun _ => ?_
-    cases ratcheted <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> spk_tac
-  · dsimp only
-    first
-    | refine Preserves.bind
-        (Preserves.bind (Preserves.requireTracePredicate _) fun _ =>
-          spkOwnerBob_pres_logPQ _ fun _ _ h => nomatch h) fun _ => ?_
-    | (refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-       refine Preserves.bind (spkOwnerBob_pres_logPQ _ fun _ _ h => nomatch h) fun _ => ?_)
-    refine Preserves.bind Preserves.traceLength fun _ => ?_
-    refine Preserves.bind (spkOwnerBob_pres_logPQ _ fun _ _ h => nomatch h) fun _ => ?_
-    cases ratcheted <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> spk_tac
-
-private theorem spk_pres_registerIdentity {r : ProtocolSetup} (p : Participant) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.registerIdentity p) := by
-  unfold DY.Libsignal.PQXDH.registerIdentity; spk_tac
-
-private theorem spk_pres_genSignedPrekey {r : ProtocolSetup} (idStateIdx : Nat) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.genSignedPrekey r.bob idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey; spk_tac
-
-private theorem spk_pres_genPQPrekey {r : ProtocolSetup} (p : Participant) (idStateIdx : Nat) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.genPQPrekey p idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey; spk_tac
-
-private theorem spk_pres_genOneTimePrekey {r : ProtocolSetup} (p : Participant) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.genOneTimePrekey p) := by
-  unfold DY.Libsignal.PQXDH.genOneTimePrekey; spk_tac
-
-private theorem spkOwnerBob_setupTrace (r : ProtocolSetup) : SpkOwnerBob r (setupTrace r) := by
-  have hnil : SpkOwnerBob r Trace.nil := fun _ _ _ h => by
-    simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-      Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
-  have hpres : Preserves (SpkOwnerBob r) (ProtocolSetup.setupMove r).act := by
-    dsimp only [ProtocolSetup.setupMove, Move.act]
-    unfold setupAct
-    refine Preserves.bind (spk_pres_registerIdentity r.alice) fun _ => ?_
-    refine Preserves.bind (spk_pres_registerIdentity r.bob) fun hB => ?_
-    refine Preserves.bind (spk_pres_genSignedPrekey hB) fun _ => ?_
-    refine Preserves.bind (spk_pres_genPQPrekey r.bob hB) fun _ => ?_
-    cases r.withOpk
-    · exact Preserves.pure _
-    · exact Preserves.bind (spk_pres_genOneTimePrekey r.bob) fun _ => Preserves.pure _
-  exact hpres Trace.nil hnil
-
-private theorem spk_pres_messageEncrypt {r : ProtocolSetup} (me : Participant)
-    (stateIdx coinsLen pqIdx : Nat) :
-    Preserves (SpkOwnerBob r)
-      (DY.Libsignal.TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncrypt; spk_tac
-
-private theorem spk_pres_messageDecrypt {r : ProtocolSetup} (me : Participant)
-    (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    Preserves (SpkOwnerBob r)
-      (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun st => ?_
-  refine Preserves.bind (Preserves.receiveSignalMsg msgIdx) fun msg => ?_
-  refine Preserves.bind (spk_pres_ensureReceiverChain st msg.ratchetKey) fun ⟨st, c, ratcheted⟩ => ?_
-  dsimp only
-  rcases consumeMessageKey c msg.counter with _ | ⟨seed, c'⟩
-  · dsimp only; exact Preserves.failure
-  dsimp only
-  rcases Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
-  · dsimp only; exact Preserves.failure
-  dsimp only
-  cases ratcheted <;> spk_tac
-
-private theorem spk_pres_messageDecryptSkipped {r : ProtocolSetup} (me : Participant)
-    (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    Preserves (SpkOwnerBob r)
-      (DY.Libsignal.TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun st => ?_
-  refine Preserves.bind (Preserves.receiveSignalMsg msgIdx) fun msg => ?_
-  refine Preserves.bind (Preserves.getEntry skIdx) fun (e : ProtocolEvent.ExecEntryT TREvent) => ?_
-  cases e.ev with
-  | SkippedKeyStored s pk n seed rIdx sourceStateIdx =>
-    dsimp only
-    refine Preserves.bind (Preserves.guardP _) fun _ => ?_
-    refine Preserves.bind (Preserves.guardTrace _) fun _ => ?_
-    rcases Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
-    · dsimp only; exact Preserves.failure
-    dsimp only
-    spk_tac
-  | _ => dsimp only; exact Preserves.failure
-
-private theorem spkOwnerBob_move_next {r : ProtocolSetup} (m : Move) (hsetup : m.isSetup = false) :
-    Preserves (SpkOwnerBob r) m.act := by
-  cases m with
-  | setup _ _ _ => cases hsetup
-  | aliceStart a b idStateIdx regIdxB bh shown =>
-    dsimp only [Move.act]; exact Preserves.bind (spk_pres_aliceStart a b idStateIdx regIdxB bh) fun _ => Preserves.pure _
-  | bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown =>
-    dsimp only [Move.act]; exact Preserves.bind (spk_pres_bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) fun _ => Preserves.pure _
-  | encrypt me stateIdx coinsLen pqIdx wrap =>
-    dsimp only [Move.act]; exact Preserves.bind (spk_pres_messageEncrypt me stateIdx coinsLen pqIdx) fun _ => Preserves.pure _
-  | encryptAbort me stateIdx =>
-    dsimp only [Move.act]; unfold DY.Libsignal.TripleRatchet.messageEncryptAbort; spk_tac
-  | encryptFail me stateIdx coinsLen =>
-    dsimp only [Move.act]
-    exact Preserves.bind Preserves.traceLength fun n =>
-      Preserves.bind (spk_pres_messageEncrypt me stateIdx coinsLen (n + 3)) fun _ => Preserves.pure _
-  | decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped =>
-    dsimp only [Move.act]
-    exact Preserves.bind (spk_pres_messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) fun _ => Preserves.pure _
-  | decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped =>
-    dsimp only [Move.act]
-    exact Preserves.bind (spk_pres_messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx) fun _ => Preserves.pure _
-  | reject draws => dsimp only [Move.act]; exact Preserves.pure _
-  | compromiseIK p stateIdx => dsimp only [Move.act]; unfold DY.Libsignal.PQXDH.compromiseIK; spk_tac
-  | compromiseSPK p stateIdx => dsimp only [Move.act]; unfold DY.Libsignal.PQXDH.compromiseSPK; spk_tac
-  | compromisePQSPK p stateIdx => dsimp only [Move.act]; unfold DY.Libsignal.PQXDH.compromisePQSPK; spk_tac
-  | compromiseOPK p stateIdx => dsimp only [Move.act]; unfold DY.Libsignal.PQXDH.compromiseOPK; spk_tac
-  | exposeKey me stateIdx k => dsimp only [Move.act]; unfold DY.Libsignal.TripleRatchet.exposeKey; spk_tac
-  | exposeSpqr me stateIdx => dsimp only [Move.act]; unfold DY.Libsignal.TripleRatchet.exposeSpqr; spk_tac
-  | exposeSkipped skIdx => dsimp only [Move.act]; unfold DY.Libsignal.TripleRatchet.exposeSkipped; spk_tac
-  | attackerSend msg => dsimp only [Move.act]; spk_tac
-  | brkDH => dsimp only [Move.act]; unfold DY.Libsignal.PQXDH.breakDH; spk_tac
-  | brkKEM => dsimp only [Move.act]; unfold DY.Libsignal.PQXDH.breakKEM; spk_tac
-
-private theorem spkOwnerBob_runMoves {r : ProtocolSetup} :
-    ∀ (ms : List Move) (tr : ExecTrace),
-      (∀ m ∈ ms, m.isSetup = false) → SpkOwnerBob r tr → SpkOwnerBob r (runMoves ms tr).1
-  | [], _, _, htr => htr
-  | m :: ms, tr, hms, htr =>
-    spkOwnerBob_runMoves ms (m.next tr) (fun m' hm' => hms m' (List.mem_cons_of_mem m hm'))
-      (spkOwnerBob_move_next m (hms m List.mem_cons_self) tr htr)
-
-private theorem spkOwnerBob_runTrace {r : ProtocolSetup} {ms : List Move}
-    (hms : ∀ m ∈ ms, m.isSetup = false) : SpkOwnerBob r (runTraceMoves r ms) :=
-  spkOwnerBob_runMoves ms (setupTrace r) hms (spkOwnerBob_setupTrace r)
-
 private theorem prom_a2b_owner_alice_or_bob
     {r : ProtocolSetup} {ms : List Move} {q : Participant} {stateIdx : Nat} {st : TRState}
     (hrole : RoleSnapshots r (runTraceMoves r ms))
     (hrun : ModelRun r ms)
     (hst : ((PersistentLocalState.getLocalState q stateIdx : Traceful TRState).run (runTraceMoves r ms)).1 = some st) :
-    q = r.alice ∨ q = r.bob := by
-  have hat := Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
-  have hr : st.initiator = decide (q = r.alice) := hrole q st stateIdx hat
-  have hreach : ReachableTrace (runTraceMoves r ms) := hrun.2.2.1.1
-  have hInv := Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach
-  have hst_at : Symbolic.Swarm.COMPOSED.CompTrace.TRStateStoredAt q st stateIdx (runTraceMoves r ms) :=
-    getLocalState_some_iff_trStateStoredAt.mp hst
-  obtain ⟨_, _, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, _, _, _⟩, _⟩ :=
-    hInv.stateOK q st stateIdx hst_at
-  have hrole_c := hs_c.2.2
-  cases hinit : st.initiator with
-  | true =>
-    exact Or.inl (of_decide_eq_true (hr.symm.trans hinit))
-  | false =>
-    change (st.sessionInfo q).initiator = false at hinit
-    simp only [hinit, Bool.false_eq_true, ↓reduceIte] at hrole_c
-    obtain ⟨b, a, t_spk, ikB, ikA, spkSk, pqsk, opk, ek, ct, dh4, e,
-      _hspk, _hr64, _hne, hevB, hme, _⟩ := hrole_c
-    obtain ⟨_, sS, _, _, _, _, _, ⟨t, _, _, _, hpub⟩, _⟩ :=
-      (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable (runTraceMoves r ms) hreach).bobDone
-        b a _ _ _ _ _ _ _ _ doneIdx_c hevB
-    exact Or.inr (hme.trans (spkOwnerBob_runTrace hrun.2.1 b _ (t + 2) hpub))
+    q = r.alice ∨ q = r.bob :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.a2b_owner_alice_or_bob hrole hrun hst
 
 theorem prom_a2b_hrkAlias
     {interpretation : ExternInterpretation}
@@ -682,7 +344,7 @@ theorem prom_a2b_hrkAlias
         seed_s (by
           subst hs_form
           dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
-          rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+          rw [DY.BytesView.view?_pack_eq_none _ _]
           rfl)
       rwa [List.append_nil] at h
     have hc_npt : seed_c ∉ plaintextTerms (runVis r (ms₀ ++ pre)) := by
@@ -690,7 +352,7 @@ theorem prom_a2b_hrkAlias
         seed_c (by
           subst hc_form
           dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
-          rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+          rw [DY.BytesView.view?_pack_eq_none _ _]
           rfl)
       rwa [List.append_nil] at h
     refine ⟨_, List.mem_flatMap.mpr ⟨t, List.mem_cons_self .., hs_t⟩, _, List.mem_append_right _ hc_new,

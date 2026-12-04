@@ -22,6 +22,7 @@ import all DY.Trace.BaseAttackerKnowledge
 import all DY.Actions.PersistentLocalState
 import all DY.Actions.PersistentGlobalState
 import all DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Composed Session-Origin and Receiver-Chain Lineage Invariant
@@ -797,7 +798,7 @@ theorem CompSessionOriginInv.preserves_aliceStart
     (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
     Preserves CompSessionOriginInv (aliceStart a b idStateIdx regIdxB bh) := by
   intro tr hInv
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hInv
     (hInv.append_other rfl rfl rfl)
     fun ikA ikB vkB spk spkSig pqpk pqpkSig opk honest _ _ _ _ _ _ _ _ _ _ _ => ?_
@@ -863,7 +864,7 @@ private theorem Preserves.bind_ensureReceiverChain_origin {α : Type}
     CompSessionOriginInv (((ensureReceiverChain st₀ pk >>= f).run tr₀).2.val) := by
   rw [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   unfold DY.Libsignal.TripleRatchet.recvChainFor
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   dsimp only [TRState.toDRState]
   rw [run_bind_snd]
   cases hfind : findRecvChain st₀.recv pk with
@@ -896,7 +897,7 @@ theorem CompSessionOriginInv.preserves_bobStart
     (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves CompSessionOriginInv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr hInv
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hInv
     fun ikB spkSk pqsk opkSk ikA vkA ek ct honest keys _ _ _ _ _ _ _ _ hagree => ?_
   have hkdf : ∃ ikm, keys = pqxdhKdf ikm := bobAgreement_eq_pqxdhKdf hagree
@@ -1057,7 +1058,7 @@ theorem CompSessionOriginInv.preserves_messageEncrypt
 theorem CompSessionOriginInv.preserves_messageDecrypt
     (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves CompSessionOriginInv (messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine Preserves.bind_getLocalState_tr me stH fun st₀ tr₀ hInv₀ hst₀ => ?_
   obtain ⟨hrIdx₀, hrk₀, hsess₀, hpos₀⟩ := hInv₀.storedOK me st₀ stH hst₀
   rw [run_bind_snd]

@@ -13,10 +13,10 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatement -- proof-setup: al
 public import Symbolic.Specifications.Security.Model
 public import LibsignalBinary.Specifications.SignalSession.Run
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.CliSetup
+public import Symbolic.Proofs.LegacyFromInit.CliSetup
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredTraceExplanation -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.Statement
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.Statement
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 
 /-!
 # Move-Based Assembly-Level Security Definitions

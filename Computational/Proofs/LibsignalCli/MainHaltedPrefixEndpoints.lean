@@ -95,20 +95,21 @@ theorem bhE2ELocalStartGenWithSessionTracked_const_eq {τ : Type} {S : SignalPqx
   | some val =>
     rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
     dsimp only
-    simp only [bhMkKeyBitConst, bind_assoc, pure_bind]
-    refine bind_congr fun ⟨kr1, st1⟩ => bind_congr fun ⟨kr2, st2⟩ => bind_congr fun ac => ?_
-    unfold bhFinishStartSpkGen bhE2EFinishStartSpk
-    have hG2 : bhE2EGuard { σ with st := st2 } sid = bhE2EGuard σ sid := rfl
-    rw [hG2, hG]
+    refine bind_congr fun ⟨kr1, st1⟩ => ?_
     cases kr1 with
     | drKeyResp dk =>
+      simp only [bhMkKeyBitConst, bind_assoc, pure_bind]
+      refine bind_congr fun ⟨kr2, st2⟩ => bind_congr fun ac => ?_
+      unfold bhFinishStartSpkGen bhE2EFinishStartSpk
+      have hG2 : bhE2EGuard { σ with st := st2 } sid = bhE2EGuard σ sid := rfl
+      rw [hG2, hG]
       cases kr2 with
       | spkSkResp sk =>
         by_cases hLen : (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
             dk.pqrKey.length == 32 && sk.length == 32) = true <;>
           simp [hLen]
       | _ => rfl
-    | _ => cases kr2 <;> rfl
+    | _ => rfl
 
 /-- Every instance in `σ.insts` has challenge bit `b`. -/
 @[expose] def BHAllInstsBit {S : SignalPqxdh.Setup} {ℓ : ℕ} (b : Bool) (σ : BHE2EDrvState S ℓ) : Prop :=
@@ -373,22 +374,29 @@ theorem bhE2EDrvImplGenWithSessionTracked_const_preserves_allInstsBit {τ : Type
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
       rw [hG] at hp; dsimp only at hp
-      simp only [bind_assoc, pure_bind, support_bind, support_pure, Set.mem_iUnion,
-        Set.mem_singleton_iff] at hp
-      rcases hp with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, ac, _, rfl⟩
-      unfold bhE2EFinishStartSpk
-      have hG2 : bhE2EGuard { σ with st := st2 } sid = bhE2EGuard σ sid := rfl
-      rw [hG2, hG]
-      cases kr1 <;> cases kr2 <;> try exact hσ
-      dsimp only
-      split_ifs
-      · intro d' hd' gs hgs
-        rcases List.mem_append.mp hd' with hd' | hd'
-        · exact hσ d' hd' gs hgs
-        · rw [List.mem_singleton.mp hd'] at hgs
-          simp only [Option.map_some, Option.some.injEq] at hgs
-          subst hgs; rfl
-      · exact hσ
+      simp only [support_bind, Set.mem_iUnion, exists_prop] at hp
+      rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff,
+          exists_prop] at hp
+        rcases hp with ⟨⟨kr2, st2⟩, _, ac, _, rfl⟩
+        unfold bhE2EFinishStartSpk
+        have hG2 : bhE2EGuard { σ with st := st2 } sid = bhE2EGuard σ sid := rfl
+        rw [hG2, hG]
+        cases kr2 <;> try exact hσ
+        dsimp only
+        split_ifs
+        · intro d' hd' gs hgs
+          rcases List.mem_append.mp hd' with hd' | hd'
+          · exact hσ d' hd' gs hgs
+          · rw [List.mem_singleton.mp hd'] at hgs
+            simp only [Option.map_some, Option.some.injEq] at hgs
+            subst hgs; rfl
+        · exact hσ
+      | _ =>
+        simp only [support_pure, Set.mem_singleton_iff] at hp
+        subst hp; exact hσ
   · dsimp only [bhE2EDrvImplGenWithSessionTracked] at hp
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind, support_bind, support_pure,
@@ -505,18 +513,23 @@ theorem bhE2EDrvImplGenWithSessionTracked_with_b {τ : Type} {S : SignalPqxdh.Se
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
       simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-      refine bind_congr fun ⟨kr1, st1⟩ => bind_congr fun ⟨kr2, st2⟩ => bind_congr fun kb => ?_
-      unfold bhFinishStartSpkGen
-      have hG2 : bhE2EGuard { σ with b := b', st := st2 } sid =
-          bhE2EGuard { σ with st := st2 } sid := rfl
-      rw [hG2]
-      cases bhE2EGuard { σ with st := st2 } sid with
-      | none => rfl
-      | some val2 =>
-        rcases val2 with ⟨hdr2, bnd2, ⟨u2, j2⟩⟩
-        cases kr1 <;> cases kr2 <;> try rfl
-        dsimp only
-        split_ifs <;> rfl
+      refine bind_congr fun ⟨kr1, st1⟩ => ?_
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [bind_assoc, pure_bind]
+        refine bind_congr fun ⟨kr2, st2⟩ => bind_congr fun kb => ?_
+        unfold bhFinishStartSpkGen
+        have hG2 : bhE2EGuard { σ with b := b', st := st2 } sid =
+            bhE2EGuard { σ with st := st2 } sid := rfl
+        rw [hG2]
+        cases bhE2EGuard { σ with st := st2 } sid with
+        | none => rfl
+        | some val2 =>
+          rcases val2 with ⟨hdr2, bnd2, ⟨u2, j2⟩⟩
+          cases kr2 <;> try rfl
+          dsimp only
+          split_ifs <;> rfl
+      | _ => simp only [pure_bind]
   · dsimp only [bhE2EDrvImplGenWithSessionTracked]
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind]
@@ -685,17 +698,24 @@ theorem bhE2EDrvImplGenWithSessionTracked_step_length {τ : Type}
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
       rw [hG] at hp; dsimp only at hp
-      simp only [bind_assoc, pure_bind, support_bind, support_pure, Set.mem_iUnion,
-        Set.mem_singleton_iff] at hp
-      rcases hp with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, kb, _, rfl⟩
-      unfold bhFinishStartSpkGen
-      have hG2 : bhE2EGuard { σH.1 with st := st2 } sid = bhE2EGuard σH.1 sid := rfl
-      rw [hG2, hG]
-      cases kr1 <;> cases kr2 <;> try exact ⟨le_rfl, Nat.le_succ _⟩
-      dsimp only
-      split_ifs
-      · simp
-      · exact ⟨le_rfl, Nat.le_succ _⟩
+      simp only [support_bind, Set.mem_iUnion, exists_prop] at hp
+      rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff,
+          exists_prop] at hp
+        rcases hp with ⟨⟨kr2, st2⟩, _, kb, _, rfl⟩
+        unfold bhFinishStartSpkGen
+        have hG2 : bhE2EGuard { σH.1 with st := st2 } sid = bhE2EGuard σH.1 sid := rfl
+        rw [hG2, hG]
+        cases kr2 <;> try exact ⟨le_rfl, Nat.le_succ _⟩
+        dsimp only
+        split_ifs
+        · simp
+        · exact ⟨le_rfl, Nat.le_succ _⟩
+      | _ =>
+        simp only [support_pure, Set.mem_singleton_iff] at hp
+        subst hp; exact ⟨le_rfl, Nat.le_succ _⟩
   · dsimp only [bhE2EDrvImplGenWithSessionTracked] at hp
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind, support_bind, support_pure,

@@ -924,7 +924,7 @@ theorem badAuthFgAnyLatchedMono_mono_pqxdhAuthAdvLatchedStageImpl
       simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
         Set.mem_singleton_iff] at hyAdv
       rcases hyAdv with ⟨⟨_, _⟩, _, hEq⟩
-      rw [(Prod.mk.inj hEq).2]; exact ⟨by simp, by simp⟩)
+      rw [(Prod.mk.inj hEq).2]; exact ⟨by simp, by (try split_ifs) <;> simp⟩)
   have hLatch :
       ((∀ u, q ≠ .corruptIK u) → y.2.toFg.latchedDh1 = s3.toFg.latchedDh1) ∧
       (∀ u, q = .corruptIK u →

@@ -17,17 +17,17 @@ import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.UA.XlateSteps
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.Xpl.Steps
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
 
@@ -107,12 +107,12 @@ private theorem at?_append_pq_cases {E : Type} [DY.ExecTraceTypes.Has E]
     · exfalso
       have hi_lt : i < (tr.append x).length := xlt_of_at?_some h
       have hlen : (tr.append x).length = tr.length + 1 := by
-        rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       omega
 
 private theorem noBobDone_nil : NoBobDone DY.Trace.nil := by
   intro _ _ h
-  simp only [DY.Trace.at?, Symbolic.DYBridge.DY.Trace.nil_length_not_lt,
+  simp only [DY.Trace.at?, DY.Trace.nil_length_not_lt,
     ↓reduceDIte, reduceCtorEq] at h
 
 private theorem noBobDone_append_nonPQ {E : Type} [DY.ExecTraceTypes.Has E]
@@ -219,33 +219,33 @@ private theorem noBobDonePres_logEvent_pq (ev : PQXDHEvent)
     (hbad : isBobDoneEv ev = false) :
     NoBobDonePres (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBobDone_append_pq htr hbad
 
 private theorem noBobDonePres_logEvent_tr (ev : TREvent) :
     NoBobDonePres (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBobDone_append_nonPQ htr rfl
 
 private theorem noBobDonePres_logEvent_c (ev : ComposedEvent) :
     NoBobDonePres (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBobDone_append_nonPQ htr rfl
 
 private theorem noBobDonePres_storeLocalState (p : Participant) (st : TRState) :
     NoBobDonePres (DY.PersistentLocalState.storeLocalState p st) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact noBobDone_append_nonPQ htr rfl
 
 private theorem noBobDonePres_logMessageKeyAndStore (me : Participant)
@@ -287,8 +287,8 @@ private theorem noBobDone_network (msg : DY.Bytes) {tr : ExecTrace} (htr : NoBob
   have heq : (Step.network msg).next tr = tr.append (⟨msg⟩ : DY.Network.ExecEntryT) := by
     refine (stepIn_next DY.Network.reachability msg tr).trans ?_
     dsimp only [DY.Network.reachability]
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
   rw [heq]
   exact noBobDone_append_nonPQ htr rfl
 
@@ -308,6 +308,7 @@ private theorem noBobDone_nonRecvParty {s : Step} {tr : ExecTrace}
     (hfits : s.FitsCmd cmd) :
     NoBobDone (s.next tr) := by
   cases cmd with
+  | keygen _ _ => cases s <;> exact False.elim hfits
   | recv _ => cases hcmd
   | init _ _ =>
     cases s <;> try exact False.elim hfits
@@ -467,7 +468,7 @@ private theorem bobDoneBaseKeys_eq_nil_of_noBobDone {tr : ExecTrace} (htr : NoBo
   unfold bobDoneBaseKeys
   rw [List.filterMap_eq_nil_iff]
   intro i _
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   cases h : (tr.at? i : Option PQEventEntry) with
   | none => rfl
   | some e =>

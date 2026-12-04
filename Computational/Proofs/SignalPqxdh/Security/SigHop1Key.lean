@@ -1832,6 +1832,370 @@ theorem keyInd1Key_hop_G0_G2_le (S : Setup) (b : QueryBudget) (P : Primitives)
   rw [← keyInd1KeyAdvG1_eq_G2 S P A.1]
   exact keyInd1Key_hop_G0_G1_le S b P hP A
 
+/-! ## B5 wire-length guarded `sig1KeyStepB5` coupling -/
+
+private theorem pqxdhKeyIndImpl_initiateOPK_pres_b5_raw (S : Setup) (P : Primitives)
+    (u : Fin S.N_id) (i : Fin S.N_send_opk) (bnd : PreKeyBundleInput) (st : KeyIndState S) :
+    ∀ x ∈ support ((pqxdhKeyIndImpl true S P (.initiateOPK u i bnd)).run st),
+      InitPostKeyIndB5 P bnd st x.2 :=
+  pqxdhKeyIndImpl_initiateOPK_pres_b5 true S P u i bnd st
+
+private theorem pqxdhKeyIndImpl_initiateNoOPK_pres_b5_raw (S : Setup) (P : Primitives)
+    (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (bnd : PreKeyBundleInput) (st : KeyIndState S) :
+    ∀ x ∈ support ((pqxdhKeyIndImpl true S P (.initiateNoOPK u i bnd)).run st),
+      InitPostKeyIndB5 P bnd st x.2 :=
+  pqxdhKeyIndImpl_initiateNoOPK_pres_b5 true S P u i bnd st
+
+theorem extractBundleForgeryB5_clear_erase (P : Primitives) (kIdx : ℕ) (targetPk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (bundle : PreKeyBundleInput) :
+    extractBundleForgeryB5 P kIdx targetPk
+      (clearPrincipalsTargetSign kIdx (erasePrincipalsFg kIdx principals)) spkBundles bundle none =
+      extractBundleForgeryB5 P kIdx targetPk principals spkBundles bundle none := by
+  unfold extractBundleForgeryB5
+  rw [extractBundleForgery_clear_erase]
+
+/-- Wire-length guarded `sig1KeyStep` variant using `extractBundleForgeryPrimB5`. -/
+@[expose] def sig1KeyStepB5 (S : Setup) (maxLen : ℕ) (q : KeyIndQuery S) (st : Sig1KeySimState S) :
+    OracleComp SigDdhSimSpec (KeyIndResponse × Sig1KeySimState S) := do
+  if st.forgery.isSome then
+    return (.noneResp, st)
+  match q with
+  | .initiateOPK u i bundle =>
+    let forgery' ← embedPrim (spec := sigAndDdhSpec)
+      (extractBundleForgeryPrimB5 S st.targetParty st.targetPk
+        st.fg.base.principals st.fg.base.spkBundles bundle st.forgery)
+    if forgery'.isSome then
+      return (.noneResp, { st with forgery := forgery' })
+    let (out, fg') ← embedGdhSigDdh
+      (fgKeyIndStep false S.N_send_tot S.N_spk_tot S maxLen [] st.targetPk
+        (.initiateOPK u i bundle) st.fg)
+    return (out, { st with fg := fg' })
+  | .initiateNoOPK u i bundle =>
+    let forgery' ← embedPrim (spec := sigAndDdhSpec)
+      (extractBundleForgeryPrimB5 S st.targetParty st.targetPk
+        st.fg.base.principals st.fg.base.spkBundles bundle st.forgery)
+    if forgery'.isSome then
+      return (.noneResp, { st with forgery := forgery' })
+    let (out, fg') ← embedGdhSigDdh
+      (fgKeyIndStep false S.N_send_tot S.N_spk_tot S maxLen [] st.targetPk
+        (.initiateNoOPK u i bundle) st.fg)
+    return (out, { st with fg := fg' })
+  | _ => sig1KeyStep S maxLen q st
+
+private theorem sig1Key_step_initiate_post_b5 {S : Setup} {b : QueryBudget} {P : Primitives}
+    {hP : CryptoWellFormedPrimitivesδ P} {kIdx : ℕ}
+    {uSk sk : Bytes} {huSk : uSk.length = 32} {hvSk : sk.length = 32}
+    {rem : ℕ} {hst hst' : KeyIndFgCutoffState S}
+    {st st0 : FgKeyIndSimState S} {stS : Sig1KeySimState S}
+    {msgs : List Bytes} {bundle : PreKeyBundleInput}
+    (hFgNone : stS.forgery = none) (hParty : stS.targetParty = kIdx)
+    (hPk : stS.targetPk = P.sigPkGen sk)
+    (hInv : FgSimInvDh2 S b P hP S.N_send_tot kIdx uSk sk huSk hvSk (rem + 1) hst st0)
+    (hDead1 : deadDh1 kIdx hst = false)
+    (hClean : CleanPeers S P kIdx hst.base.principals (badPeersKeyInd hst.base))
+    (hBud : 2 * min S.N_spk_tot S.N_recv ≤
+      2 * stS.signBudget + (bundleSignedMessages kIdx hst.base.spkBundles).length)
+    (hMsgs : ∀ m ∈ msgs, m ∈ bundleSignedMessages kIdx hst.base.spkBundles)
+    (hSign : ∀ kv ∈ hst.base.principals,
+      (kv.1 == kIdx) = true → kv.2.secIKAsign = sk ∧ kv.2.ikSignPk = P.sigPkGen sk)
+    (hExtNone : extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+      hst.base.principals hst.base.spkBundles bundle none = none)
+    (hPost : InitPostKeyIndB5 P bundle hst.base hst'.base)
+    (hDead2' : deadDh2 P S.N_send_tot kIdx (P.x25519Base sk) hst' = false)
+    (hInv' : FgSimInvDh2 S b P hP S.N_send_tot kIdx uSk sk huSk hvSk rem hst' st) :
+    Sig1KeyRel S b P hP kIdx uSk sk huSk hvSk rem hst'
+      { stS with fg := clearFgTargetSign kIdx st } msgs := by
+  have hVP := hInv.2.2.2.2.2.1.1
+  have hDead1' : deadDh1 kIdx hst' = false := by
+    rw [← deadDh2_N_send_tot_eq_deadDh1 P kIdx (P.x25519Base sk) hst' hInv'.2.2.2.2.2.2.1
+      hInv'.2.2.2.2.2.1.2.2.2.1]
+    exact hDead2'
+  rcases hPost with
+    ⟨hPrinEq, hSpkEq, hBpEq | ⟨opkEntries, kemCoins, hBpCons, hKosk, hKem, hSigEc, hSigKem, hFresh, hBad⟩⟩
+  · refine ⟨hFgNone, hParty, hPk, ⟨st, rfl, hInv'⟩, hDead1', ?_, ?_, ?_, ?_⟩
+    · rw [hPrinEq, hBpEq]; exact hClean
+    · rw [hSpkEq]; exact hBud
+    · rw [hSpkEq]; exact hMsgs
+    · rw [hPrinEq]; exact hSign
+  · have hLenOk : bundleLengthsOk bundle = true :=
+      bundleLengthsOk_of_kosk_kem_sig hP
+        hst.base.principals hst.base.spkBundles opkEntries hst.base.advKeys
+        bundle kemCoins (resolveSigPk P hst.base.principals bundle.ikB)
+        (fun kv hkv => ⟨kv.2.secIKA0, (hInv.2.2.2.2.2.2.2.1 kv hkv).2.1⟩)
+        (fun kv hkv => ⟨kv.2.spkSk, (hInv.2.2.2.2.2.2.2.2.1 kv hkv).2⟩)
+        (fun kv hkv => ⟨kv.1, (hInv.2.1.2.2 kv hkv).2⟩)
+        hKosk hKem hSigEc hSigKem
+    have hClean' : CleanPeers S P kIdx hst'.base.principals (badPeersKeyInd hst'.base) := by
+      rw [hPrinEq, hBpCons]
+      by_cases hkMem : ∃ e, (kIdx, e) ∈ hst.base.principals
+      · rcases hkMem with ⟨ek, hekMem⟩
+        have hFindK := find?_idx_eq_some_of_mem hst.base.principals hVP.2 kIdx ek hekMem
+        have hekCorr : ek.corrupted = false := by
+          unfold deadDh1 at hDead1
+          rw [hFindK] at hDead1
+          exact hDead1
+        have hekSign := hSign (kIdx, ek) hekMem (beq_self_eq_true kIdx)
+        exact cleanPeers_cons_of_extractBundleForgeryB5_eq_none S P kIdx sk
+          hst.base.principals hst.base.spkBundles opkEntries (badPeersKeyInd hst.base) bundle
+          hLenOk hVP ⟨ek, hekMem, hekSign.1, hekSign.2, hekCorr⟩ hClean hExtNone
+          hSigEc hSigKem hFresh hBad
+      · refine cleanPeers_cons_of_before S P kIdx hst.base.principals
+          (badPeersKeyInd hst.base) bundle.ikB (fun p hp => ⟨hVP.1 p hp, ?_⟩) hClean hFresh
+        intro hpEq
+        exact hkMem ⟨p.2, hpEq ▸ hp⟩
+    refine ⟨hFgNone, hParty, hPk, ⟨st, rfl, hInv'⟩, hDead1', hClean', ?_, ?_, ?_⟩
+    · rw [hSpkEq]; exact hBud
+    · rw [hSpkEq]; exact hMsgs
+    · rw [hPrinEq]; exact hSign
+
+theorem sig1Key_step_coupling_b5 (S : Setup) (b : QueryBudget) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (kIdx : ℕ)
+    (uSk sk : Bytes) (huSk : uSk.length = 32) (hvSk : sk.length = 32)
+    (q : KeyIndQuery S) (rem : ℕ)
+    (hst : KeyIndFgCutoffState S) (st : Sig1KeySimState S) (msgs : List Bytes)
+    (hRel : Sig1KeyRel S b P hP kIdx uSk sk huSk hvSk (rem + 1) hst st msgs)
+    (k1 : KeyIndResponse × KeyIndFgCutoffState S → ProbComp Bool)
+    (k2 : (KeyIndResponse × Sig1KeySimState S) × List Bytes → ProbComp Bool)
+    (hSafeCont : ∀ r hst', (keyIndSigLens S).Safe P kIdx hst'.base → 𝒟[k1 (r, hst')] {true} = 0)
+    (hWonCont : ∀ r st' msgs', Sig1KeyWon P sk st' msgs' → 1 ≤ 𝒟[k2 ((r, st'), msgs')] {true})
+    (hCont : ∀ r hst' st' msgs',
+      Sig1KeyRel S b P hP kIdx uSk sk huSk hvSk rem hst' st' msgs' →
+      𝒟[k1 (r, hst')] {true} ≤ 𝒟[k2 ((r, st'), msgs')] {true}) :
+    𝒟[(pqxdhKeyInd1KeyFgPreImpl kIdx (some sk) S P q).run hst >>= k1] {true} ≤
+    𝒟[(simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
+        (sig1KeyStepB5 S b.q_total q st)).run msgs >>= k2] {true} := by
+  have hNonInit : ∀ q0,
+      (∀ u i b0, q0 ≠ .initiateOPK u i b0) → (∀ u i b0, q0 ≠ .initiateNoOPK u i b0) →
+      𝒟[(pqxdhKeyInd1KeyFgPreImpl kIdx (some sk) S P q0).run hst >>= k1] {true} ≤
+        𝒟[(simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
+            (sig1KeyStepB5 S b.q_total q0 st)).run msgs >>= k2] {true} := by
+    intro q0 h1 h2
+    have hFgNone := hRel.1
+    have hEq : sig1KeyStepB5 S b.q_total q0 st = sig1KeyStep S b.q_total q0 st := by
+      unfold sig1KeyStepB5
+      cases q0 <;> simp_all
+    rw [hEq]
+    exact sig1Key_step_coupling S b P hP kIdx uSk sk huSk hvSk q0 rem hst st msgs hRel
+      k1 k2 hSafeCont hWonCont hCont
+  cases q
+  case initiateOPK u i bundle =>
+    rcases hRel with ⟨hFgNone, hParty, hPk, ⟨st0, hClear, hInv⟩, hDead1, hClean, hBud, hMsgs, hSign⟩
+    have hSigPk : P.sigPkGen sk = P.x25519Base sk :=
+      congrFun hP.toWellFormedPrimitivesδ.sigPkGen_eq_x25519Base sk
+    have hPrinLen : st.fg.base.principals.length ≤ S.N_dh := by
+      rw [hClear]; dsimp only [clearFgTargetSign]
+      rw [length_clearPrincipalsTargetSign, hInv.1]
+      dsimp only [eraseStateFgIk, erasePrincipalsFg]
+      rw [List.length_map]
+      exact (validKeyIndEc_lengths_le_fg S P hst.base hInv.2.2.2.2.2.1).1
+    have hSpkSimEq : st.fg.base.spkBundles = hst.base.spkBundles := by
+      rw [hClear]; dsimp only [clearFgTargetSign]; rw [hInv.1]; rfl
+    have hExtEq :
+        extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+          st.fg.base.principals st.fg.base.spkBundles bundle none =
+        extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+          hst.base.principals hst.base.spkBundles bundle none := by
+      rw [hSpkSimEq, hClear]; dsimp only [clearFgTargetSign]
+      rw [hInv.1]; dsimp only [eraseStateFgIk]
+      exact extractBundleForgeryB5_clear_erase P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle
+    have hStepUnfold :
+        (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
+          (sig1KeyStepB5 S b.q_total (.initiateOPK u i bundle) st)).run msgs =
+        (let forgery' := extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+            hst.base.principals hst.base.spkBundles bundle none
+         if forgery'.isSome then
+           pure ((.noneResp, { st with forgery := forgery' }), msgs)
+         else
+           (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
+             (do
+               let (out, fg') ← embedGdhSigDdh
+                 (fgKeyIndStep false S.N_send_tot S.N_spk_tot S b.q_total [] st.targetPk
+                   (.initiateOPK u i bundle) st.fg)
+               return (out, { st with fg := fg' }))).run msgs) := by
+      unfold sig1KeyStepB5
+      simp only [hFgNone, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hParty, hPk,
+        simulateQ_bind, StateT.run_bind, simulateQ_embedPrim_sigDdh_run,
+        simulateQ_extractBundleForgeryPrimB5 S P kIdx (P.sigPkGen sk)
+          st.fg.base.principals st.fg.base.spkBundles bundle none hPrinLen,
+        hExtEq, map_pure, pure_bind]
+      cases (extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle none).isSome <;> simp
+    rw [hStepUnfold]
+    cases hExt : extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle none with
+    | some ms =>
+      rcases ms with ⟨mStar, sigStar⟩
+      simp only [Option.isSome_some, ↓reduceIte, pure_bind]
+      have hValid := extractBundleForgeryB5_valid_euf_cma P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle hExt
+      have hNotInMsgs : mStar ∉ msgs := fun hm => hValid.2.2 (hMsgs mStar hm)
+      have hWon : Sig1KeyWon P sk { st with forgery := some (mStar, sigStar) } msgs :=
+        ⟨mStar, sigStar, rfl, hValid.2.1, hNotInMsgs⟩
+      calc 𝒟[(pqxdhKeyInd1KeyFgPreImpl kIdx (some sk) S P (.initiateOPK u i bundle)).run hst >>= k1] {true}
+          ≤ 1 := prob_le_one
+        _ ≤ 𝒟[k2 ((.noneResp, { st with forgery := some (mStar, sigStar) }), msgs)] {true} :=
+            hWonCont .noneResp _ msgs hWon
+    | none =>
+      simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      have hDead2 : deadDh2 P S.N_send_tot kIdx (P.x25519Base sk) hst = false := by
+        rw [deadDh2_N_send_tot_eq_deadDh1 P kIdx (P.x25519Base sk) hst
+          hInv.2.2.2.2.2.2.1 hInv.2.2.2.2.2.1.2.2.2.1]
+        exact hDead1
+      let m1 := (pqxdhKeyIndFgPreImplIk S.N_send_tot kIdx (some uSk) (some sk) S P
+        (.initiateOPK u i bundle)).run hst
+      have hm1Eq :
+          (pqxdhKeyInd1KeyFgPreImpl kIdx (some sk) S P (.initiateOPK u i bundle)).run hst = m1 := by
+        rw [pqxdhKeyInd1KeyFgPreImpl_non_initPrin_eq_fgPreIk kIdx (some sk) uSk sk P _
+          (fun _ h => by cases h)]
+      rw [hm1Eq, evalDist_bind_withSupp_eq m1 k1,
+        sig1KeyStep_delegated_run P P.isValidDhTriple kIdx uSk sk b.q_total
+          (.initiateOPK u i bundle) st st0 msgs hClear (hPk.trans hSigPk)
+          (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h),
+        bind_map_left]
+      refine fgStepCoupling_dh2 S b P hP S.N_send_tot kIdx uSk sk huSk hvSk
+        (.initiateOPK u i bundle) rem hst st0 hDead2 hInv (withSupp m1 k1)
+        (fun p => k2 ((p.1, { st with fg := clearFgTargetSign kIdx p.2 }), msgs))
+        (fun r hst' st0' hDead2' hInv' => ?_) (fun r hst' hDead2' => ?_)
+      · unfold withSupp
+        split_ifs with hx
+        · have hxFg :
+              (r, hst') ∈ support ((pqxdhKeyIndFgImpl S P (.initiateOPK u i bundle)).run hst) := by
+            rwa [← hm1Eq] at hx
+          have hb := mem_support_pqxdhKeyIndFgImpl_base P (.initiateOPK u i bundle) hst (r, hst') hxFg
+          have hPost := pqxdhKeyIndImpl_initiateOPK_pres_b5_raw S P u i bundle hst.base (r, hst'.base) hb
+          exact hCont r hst' { st with fg := clearFgTargetSign kIdx st0' } msgs
+            (sig1Key_step_initiate_post_b5 hFgNone hParty hPk hInv hDead1 hClean
+              hBud hMsgs hSign hExt hPost hDead2' hInv')
+        · simp
+      · unfold withSupp
+        split_ifs with hx
+        · exfalso
+          have hxFg :
+              (r, hst') ∈ support ((pqxdhKeyIndFgImpl S P (.initiateOPK u i bundle)).run hst) := by
+            rwa [← hm1Eq] at hx
+          have hb := mem_support_pqxdhKeyIndFgImpl_base P (.initiateOPK u i bundle) hst (r, hst') hxFg
+          have hPost := pqxdhKeyIndImpl_initiateOPK_pres_raw S P u i bundle hst.base (r, hst'.base) hb
+          have hValidEc' := pqxdhKeyIndImpl_validKeyIndEc_step true S P (.initiateOPK u i bundle)
+            hst.base ⟨hInv.2.2.2.2.2.1.1, hInv.2.2.2.2.2.1.2.1, hInv.2.2.2.2.2.1.2.2.1,
+              hInv.2.2.2.2.2.1.2.2.2.1⟩ (r, hst'.base) hb
+          have hTgtV' : prinTargetIsV kIdx (P.x25519Base sk) hst' = true := by
+            unfold prinTargetIsV; rw [hPost.1]; exact hInv.2.2.2.2.2.2.1
+          rw [deadDh2_N_send_tot_eq_deadDh1 P kIdx (P.x25519Base sk) hst' hTgtV'
+            hValidEc'.2.2.2, deadDh1_eq_of_principals kIdx hPost.1, hDead1] at hDead2'
+          cases hDead2'
+        · simp
+  case initiateNoOPK u i bundle =>
+    rcases hRel with ⟨hFgNone, hParty, hPk, ⟨st0, hClear, hInv⟩, hDead1, hClean, hBud, hMsgs, hSign⟩
+    have hSigPk : P.sigPkGen sk = P.x25519Base sk :=
+      congrFun hP.toWellFormedPrimitivesδ.sigPkGen_eq_x25519Base sk
+    have hPrinLen : st.fg.base.principals.length ≤ S.N_dh := by
+      rw [hClear]; dsimp only [clearFgTargetSign]
+      rw [length_clearPrincipalsTargetSign, hInv.1]
+      dsimp only [eraseStateFgIk, erasePrincipalsFg]
+      rw [List.length_map]
+      exact (validKeyIndEc_lengths_le_fg S P hst.base hInv.2.2.2.2.2.1).1
+    have hSpkSimEq : st.fg.base.spkBundles = hst.base.spkBundles := by
+      rw [hClear]; dsimp only [clearFgTargetSign]; rw [hInv.1]; rfl
+    have hExtEq :
+        extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+          st.fg.base.principals st.fg.base.spkBundles bundle none =
+        extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+          hst.base.principals hst.base.spkBundles bundle none := by
+      rw [hSpkSimEq, hClear]; dsimp only [clearFgTargetSign]
+      rw [hInv.1]; dsimp only [eraseStateFgIk]
+      exact extractBundleForgeryB5_clear_erase P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle
+    have hStepUnfold :
+        (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
+          (sig1KeyStepB5 S b.q_total (.initiateNoOPK u i bundle) st)).run msgs =
+        (let forgery' := extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+            hst.base.principals hst.base.spkBundles bundle none
+         if forgery'.isSome then
+           pure ((.noneResp, { st with forgery := forgery' }), msgs)
+         else
+           (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
+             (do
+               let (out, fg') ← embedGdhSigDdh
+                 (fgKeyIndStep false S.N_send_tot S.N_spk_tot S b.q_total [] st.targetPk
+                   (.initiateNoOPK u i bundle) st.fg)
+               return (out, { st with fg := fg' }))).run msgs) := by
+      unfold sig1KeyStepB5
+      simp only [hFgNone, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hParty, hPk,
+        simulateQ_bind, StateT.run_bind, simulateQ_embedPrim_sigDdh_run,
+        simulateQ_extractBundleForgeryPrimB5 S P kIdx (P.sigPkGen sk)
+          st.fg.base.principals st.fg.base.spkBundles bundle none hPrinLen,
+        hExtEq, map_pure, pure_bind]
+      cases (extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle none).isSome <;> simp
+    rw [hStepUnfold]
+    cases hExt : extractBundleForgeryB5 P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle none with
+    | some ms =>
+      rcases ms with ⟨mStar, sigStar⟩
+      simp only [Option.isSome_some, ↓reduceIte, pure_bind]
+      have hValid := extractBundleForgeryB5_valid_euf_cma P kIdx (P.sigPkGen sk)
+        hst.base.principals hst.base.spkBundles bundle hExt
+      have hNotInMsgs : mStar ∉ msgs := fun hm => hValid.2.2 (hMsgs mStar hm)
+      have hWon : Sig1KeyWon P sk { st with forgery := some (mStar, sigStar) } msgs :=
+        ⟨mStar, sigStar, rfl, hValid.2.1, hNotInMsgs⟩
+      calc 𝒟[(pqxdhKeyInd1KeyFgPreImpl kIdx (some sk) S P (.initiateNoOPK u i bundle)).run hst >>= k1] {true}
+          ≤ 1 := prob_le_one
+        _ ≤ 𝒟[k2 ((.noneResp, { st with forgery := some (mStar, sigStar) }), msgs)] {true} :=
+            hWonCont .noneResp _ msgs hWon
+    | none =>
+      simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      have hDead2 : deadDh2 P S.N_send_tot kIdx (P.x25519Base sk) hst = false := by
+        rw [deadDh2_N_send_tot_eq_deadDh1 P kIdx (P.x25519Base sk) hst
+          hInv.2.2.2.2.2.2.1 hInv.2.2.2.2.2.1.2.2.2.1]
+        exact hDead1
+      let m1 := (pqxdhKeyIndFgPreImplIk S.N_send_tot kIdx (some uSk) (some sk) S P
+        (.initiateNoOPK u i bundle)).run hst
+      have hm1Eq :
+          (pqxdhKeyInd1KeyFgPreImpl kIdx (some sk) S P (.initiateNoOPK u i bundle)).run hst = m1 := by
+        rw [pqxdhKeyInd1KeyFgPreImpl_non_initPrin_eq_fgPreIk kIdx (some sk) uSk sk P _
+          (fun _ h => by cases h)]
+      rw [hm1Eq, evalDist_bind_withSupp_eq m1 k1,
+        sig1KeyStep_delegated_run P P.isValidDhTriple kIdx uSk sk b.q_total
+          (.initiateNoOPK u i bundle) st st0 msgs hClear (hPk.trans hSigPk)
+          (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h),
+        bind_map_left]
+      refine fgStepCoupling_dh2 S b P hP S.N_send_tot kIdx uSk sk huSk hvSk
+        (.initiateNoOPK u i bundle) rem hst st0 hDead2 hInv (withSupp m1 k1)
+        (fun p => k2 ((p.1, { st with fg := clearFgTargetSign kIdx p.2 }), msgs))
+        (fun r hst' st0' hDead2' hInv' => ?_) (fun r hst' hDead2' => ?_)
+      · unfold withSupp
+        split_ifs with hx
+        · have hxFg :
+              (r, hst') ∈ support ((pqxdhKeyIndFgImpl S P (.initiateNoOPK u i bundle)).run hst) := by
+            rwa [← hm1Eq] at hx
+          have hb := mem_support_pqxdhKeyIndFgImpl_base P (.initiateNoOPK u i bundle) hst (r, hst') hxFg
+          have hPost := pqxdhKeyIndImpl_initiateNoOPK_pres_b5_raw S P u i bundle hst.base (r, hst'.base) hb
+          exact hCont r hst' { st with fg := clearFgTargetSign kIdx st0' } msgs
+            (sig1Key_step_initiate_post_b5 hFgNone hParty hPk hInv hDead1 hClean
+              hBud hMsgs hSign hExt hPost hDead2' hInv')
+        · simp
+      · unfold withSupp
+        split_ifs with hx
+        · exfalso
+          have hxFg :
+              (r, hst') ∈ support ((pqxdhKeyIndFgImpl S P (.initiateNoOPK u i bundle)).run hst) := by
+            rwa [← hm1Eq] at hx
+          have hb := mem_support_pqxdhKeyIndFgImpl_base P (.initiateNoOPK u i bundle) hst (r, hst') hxFg
+          have hPost := pqxdhKeyIndImpl_initiateNoOPK_pres_raw S P u i bundle hst.base (r, hst'.base) hb
+          have hValidEc' := pqxdhKeyIndImpl_validKeyIndEc_step true S P (.initiateNoOPK u i bundle)
+            hst.base ⟨hInv.2.2.2.2.2.1.1, hInv.2.2.2.2.2.1.2.1, hInv.2.2.2.2.2.1.2.2.1,
+              hInv.2.2.2.2.2.1.2.2.2.1⟩ (r, hst'.base) hb
+          have hTgtV' : prinTargetIsV kIdx (P.x25519Base sk) hst' = true := by
+            unfold prinTargetIsV; rw [hPost.1]; exact hInv.2.2.2.2.2.2.1
+          rw [deadDh2_N_send_tot_eq_deadDh1 P kIdx (P.x25519Base sk) hst' hTgtV'
+            hValidEc'.2.2.2, deadDh1_eq_of_principals kIdx hPost.1, hDead1] at hDead2'
+          cases hDead2'
+        · simp
+  all_goals exact hNonInit _ (by simp) (by simp)
+
 end SignalPqxdh.Security
 
 namespace SignalPqxdh

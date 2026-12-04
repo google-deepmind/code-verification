@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore
 public import Computational.Specifications.Assumptions.KemCorrect
 
 /-!
@@ -70,6 +70,16 @@ structure ModelPrimsSharedAssumptions (X : UnreachedPqxdhPrimitives) (W : PEPara
     (modelPrims X W).isCanonical pk = true →
     (modelPrims X W).x25519Base a1 = (modelPrims X W).x25519Base a2 →
     (modelPrims X W).x25519 a1 pk = (modelPrims X W).x25519 a2 pk
+  x25519_dh_assoc : ∀ a b a0 pk : List UInt8,
+    a.length = 32 → b.length = 32 → a0.length = 32 →
+    (modelPrims X W).isCanonical pk = true →
+    (modelPrims X W).x25519 a ((modelPrims X W).x25519Base a0) = (modelPrims X W).x25519Base b →
+    (modelPrims X W).x25519 a ((modelPrims X W).x25519 a0 pk) = (modelPrims X W).x25519 b pk
+  x25519_action_comm : ∀ a b pk : List UInt8,
+    a.length = 32 → b.length = 32 →
+    (modelPrims X W).isCanonical pk = true →
+    (modelPrims X W).x25519 a ((modelPrims X W).x25519 b pk) =
+      (modelPrims X W).x25519 b ((modelPrims X W).x25519 a pk)
   canon_pow8_inj : ∀ pk1 pk2 : List UInt8, (modelPrims X W).isCanonical pk1 = true →
     (modelPrims X W).isCanonical pk2 = true → X.pow8 pk1 = X.pow8 pk2 → pk1 = pk2
   pow8_len : ∀ p : List UInt8, (X.pow8 p).length = 32
@@ -105,10 +115,12 @@ structure ModelPrimsCryptoAssumptions (X : UnreachedPqxdhPrimitives) (W : PEPara
   match bhE2EGuard σ sid with
   | none => return (none, σ)
   | some (_, _, (u, j)) =>
-    let (kr1, st1) ← (SignalPqxdh.pqxdhKeyIndImpl true S P (.testSession sid)).run σ.st
-    let (kr2, st2) ← (SignalPqxdh.pqxdhKeyIndImpl true S P (.revealSpkSk u j)).run st1
-    let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-    return bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac
+    match ← (SignalPqxdh.pqxdhKeyIndImpl true S P (.testSession sid)).run σ.st with
+    | (.drKeyResp dk, st1) =>
+      let (kr2, st2) ← (SignalPqxdh.pqxdhKeyIndImpl true S P (.revealSpkSk u j)).run st1
+      let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+      return bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac
+    | (_, st1) => return (none, { σ with st := st1 })
 
 /-- Per-instance transcript metadata tracked by the binary-harness adapter. -/
 structure BHAdapterInstMeta (S : SignalPqxdh.Setup) where

@@ -15,7 +15,6 @@ public import Computational.Proofs.HeadlineV1.SignedRefineC -- proof-setup: allo
 import Computational.Proofs.HeadlineV1.DeliverForgeShifted
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyWire
 import Computational.Proofs.SignalWireRoundTrip
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.HeadlineV1.SendShortC
 
 /-!

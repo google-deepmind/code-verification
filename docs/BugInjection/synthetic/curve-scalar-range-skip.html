@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Computational Mutant C04: Non-Canonical Curve25519 High-Bit Handshake Replay (curve-scalar-range-skip) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How P.isCanonical (isCanonicalRef) in Model.acceptKeys and CliSpecPqxdh catch curve-scalar-range-skip in Computational Lemma 4.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Curve25519 High-Bit Range Skip</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link active" href="curve-scalar-range-skip.html" aria-current="page"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link active" href="curve-scalar-range-skip.html" aria-current="page"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Computational-Only C04: curve-scalar-range-skip</div>
+        <h1>Computational Mutant C04: Non-Canonical Curve25519 High-Bit Handshake Replay (<code>curve-scalar-range-skip</code>)</h1>
+        <p class="lead">
+          Curve25519 public keys are 255-bit integers <code>u &lt; 2<sup>255</sup> &minus; 19</code>, and RFC 7748 X25519 masks off bit 255 before scalar multiplication—so <code>ek<sub>0</sub></code> and <code>ek<sub>0</sub> &vert; 2<sup>255</sup></code> produce <strong>identical</strong> Diffie&ndash;Hellman shared secrets and valid 8-byte MACs despite having distinct 32-byte encodings! Included in the <code>Computational</code> boundary suite (in <code>Symbolic</code>, high-bit Curve25519 malleability is covered by the upstream CVE carrier <code>cheval26-small-subgroup-high-bit-cli</code> and <a href="zero-base-key-pqxdh.html">Mutant #09</a>), this mutant tests the interaction between the <code>onCurveKey</code> subgroup predicate and <code>P.isCanonical</code> (<code>isCanonicalRef</code>).
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Catalog Slot &amp; Scope</span>
+            <span class="meta-value"><code>C04 &middot; curve-scalar-range-skip</code><br><span class="tag tag-neutral">Computational Boundary</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/core/src/curve.rs:175&ndash;186</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Subsystem Tested</span>
+            <span class="meta-value">Compiled ARM64 <code>u &lt; 2<sup>255</sup> &minus; 19</code> check</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-accent">Comp Lemma 4 (CliSpecPqxdh)</span><br><code>Model.acceptKeys</code> (<code>isCanonicalRef</code>)</span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          In <code>rust/core/src/curve.rs</code> (compiled directly into ARM64 machine code), <code>PublicKey::scalar_is_in_range</code> rejects 32-byte keys with bit 255 set or values in <code>[2<sup>255</sup> &minus; 19, 2<sup>255</sup>)</code>. This mutant replaces <code>scalar_is_in_range</code> with <code>true</code> while keeping prime-order <code>is_torsion_free()</code> intact:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/core/src/curve.rs (lines 175–186)</strong><span>curve-scalar-range-skip: skips canonical &lt; 2^255 - 19 check while preserving torsion check</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">impl PublicKey {</span><span class="code-line">    fn scalar_is_in_range(&amp;self) -&gt; bool {</span><span class="code-line">        match &amp;self.key {</span><span class="code-line">            PublicKeyData::DjbPublicKey(k) =&gt; {</span><span class="code-line diff-del">-                !(k[31] &amp; 0b1000_0000_u8 != 0</span><span class="code-line diff-del">-                    || (k[0] &gt;= 0u8.wrapping_sub(19) &amp;&amp; k[1..31] == [0xFFu8; 30] &amp;&amp; k[31] == 0x7F))</span><span class="code-line diff-add">+                let _ = k;</span><span class="code-line diff-add">+                true</span><span class="code-line">            }</span><span class="code-line">        }</span><span class="code-line">    }</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: High-Bit Replay Bypassing <code>.base-keys</code> Deduplication</div>
+          <div class="callout-body">
+            <p>
+              Flipping bit 255 on Alice&rsquo;s <code>base_key</code> preserves every X25519 shared secret and the 8-byte inner MAC, yet changes byte 31 of <code>base_key</code>—bypassing Bob&rsquo;s <code>.base-keys</code> replay cache and resetting Bob&rsquo;s active session!
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Scenario</h2>
+        <div class="code-panel">
+          <div class="code-header"><strong>4-Call High-Bit Replay Witness (curve-scalar-range-skip)</strong><span>Clean v0.105.4 rejects ek_0 | 2^255 (exit 1) · Mutant accepts replay &amp; resets Bob&#x27;s session (exit 0)</span></div>
+          <pre><code><span class="code-line"># Calls 0–2: Honest PQXDH handshake between Alice and Bob (records ek_0 in Bob&#x27;s .base-keys)</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello bob&quot; &gt; m0.bin  # exit 0</span>
+<span class="code-line">$ libsignal-cli recv --party bob   &lt; m0.bin                  # exit 0 (&quot;hello bob&quot;)</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 3: Attacker sets bit 255 (top bit of byte 31) on Alice&#x27;s base_key (ek_0 | 2^255):</span>
+<span class="code-line">#   RFC 7748 X25519 masks bit 255, so all DH outputs &amp; the 8-byte MAC stay 100% VALID,</span>
+<span class="code-line">#   yet raw bytes differ -&gt; bypasses .base-keys deduplication and replays the handshake!</span>
+<span class="code-line">$ libsignal-cli recv --party bob   &lt; m0_highbit_ek.bin</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (scalar_is_in_range rejects bit 255 set)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (accepts non-canonical ek_0 | 2^255 &amp; overwrites session!)</span></code></pre>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Computational Specification Catches It</h2>
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 216" role="img" aria-label="Diagram showing setBit255 ek0 satisfying onCurveKey = true after masking bit 255 while failing isCanonicalRef = false in Model.acceptKeys">
+            <title>How P.isCanonical (isCanonicalRef) Catches curve-scalar-range-skip Even When onCurveKey Holds</title>
+            <rect x="8" y="10" width="804" height="196" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+            <rect x="24" y="32" width="248" height="152" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="148" y="54" text-anchor="middle" font-family="sans-serif" font-size="11.3" font-weight="700" fill="#0f172a">High-Bit Key: ek_0 &vert; 2^255</text>
+            <rect x="38" y="68" width="220" height="44" rx="5" fill="#fffbeb" stroke="#fde68a"/>
+            <text x="148" y="87" text-anchor="middle" font-family="monospace" font-size="9.3" font-weight="700" fill="#92400e">onCurveKey (setBit255 ek_0) = true</text>
+            <text x="148" y="102" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#b45309">(RFC 7748 masks bit 255)</text>
+            <rect x="38" y="122" width="220" height="48" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="148" y="142" text-anchor="middle" font-family="monospace" font-size="9.3" font-weight="700" fill="#9f1239">isCanonicalRef (setBit255 ek_0) = false!</text>
+            <text x="148" y="158" text-anchor="middle" font-family="monospace" font-size="9" fill="#be123c">u &ge; 2^255 &gt; 2^255 - 19</text>
+
+            <rect x="296" y="32" width="500" height="152" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.6"/>
+            <text x="546" y="58" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Caught by Model.acceptKeys &amp; keyIndPartner</text>
+            <text x="546" y="82" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#065f46">Even though <tspan font-family="monospace">onCurveKey</tspan> permits points equivalent modulo bit 255, <tspan font-family="monospace">Model.acceptKeys</tspan></text>
+            <text x="546" y="101" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#065f46">explicitly guards <tspan font-family="monospace">P.isCanonical</tspan> (<tspan font-family="monospace">isCanonicalRef</tspan>, <tspan font-family="monospace">u &lt; 2^255 &minus; 19</tspan>),</text>
+            <text x="546" y="124" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#047857">violating CliSpecPqxdhOrExcusedAbort AND CliPqxdhBinaryCorrect</text>
+            <text x="546" y="144" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#065f46">when the mutant accepts ek_0 | 2^255 with exit 0!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure C4.1:</strong> Relaxing <code>onCurveKey</code> to account for bit-255 masking does not weaken canonical Curve25519 public-key enforcement in <code>Model.acceptKeys</code> and <code>CliSpecPqxdh</code> (<code>P.isCanonical = isCanonicalRef P</code>).
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational Lemma 4</span><span class="tag tag-accent">Caught by Spec</span></div>
+            <p><code>Model.acceptKeys</code> (<code>LibsignalBinary/Specifications/SignalPqxdh/Model.lean</code>) guards <code>P.isCanonical inp.hdr.ekAPk</code> (<code>isCanonicalRef</code>), so accepting <code>ek<sub>0</sub> | 2<sup>255</sup></code> violates <code>CliSpecPqxdh</code> / <code>CliPqxdhBinaryCorrect</code> (proved for clean <code>cliElfBytes</code> by <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>).</p>
+          </div>
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic Counterparts</span><span class="tag tag-accent">Covered by Cheval26 &amp; #09</span></div>
+            <p>In <code>Symbolic</code>, high-bit Curve25519 replay and canonicality are kernel-proved (<code>0 sorry</code>) by the historical CVE carrier <a href="../historical/small-subgroup.html"><code>cheval26-small-subgroup-high-bit-cli</code></a> (<code>BugInjection/Historical/SmallSubgroup/DisproofSymbolic.lean</code>) and <a href="zero-base-key-pqxdh.html">Mutant #09</a>.</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification References (<code>curve-scalar-range-skip</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Canonical Curve25519 check:</strong> <code>Model.acceptKeys</code>, <code>isCanonicalRef</code>, and <code>onCurveKey</code> in <code>LibsignalBinary/Specifications/SignalPqxdh/Model.lean</code>; <code>keyIndPartner</code> in <code>Computational/Specifications/Pqxdh/Game.lean</code>.</li>
+              <li><strong>Clean binary theorem:</strong> <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code> (<code>CliSpecPqxdhOrExcusedAbort</code> and <code>CliPqxdhBinaryCorrect</code> in <code>LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean</code>).</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="base-keys-secret-append.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">C03: Appending Secret Identity Bytes to .base-keys (base-keys-secret-append)</span></a>
+          <a class="pager-link next" href="mac-identity-prefix-omitted.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">C05: Omitting 66-Byte Endpoint Identity Keys in compute_mac (mac-identity-prefix-omitted)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

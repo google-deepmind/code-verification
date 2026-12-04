@@ -13,7 +13,7 @@ public import ProofLib
 meta import Lean
 
 /-!
-# Regression Tests for `ProofLib.Meta.Compat` and Condition-Flag Axiom Hygiene
+# Regression Tests for `ProofLib.Meta.Compat`
 
 Verifies that:
 1. Standard `Init` lemmas backfilled on Lean 4.33 (`ite_eq_left`, `ite_eq_right`, `dite_eq_left`,
@@ -23,8 +23,7 @@ Verifies that:
    across supported Lean toolchains.
 2. `backfill_if_missing` remains scoped to `ProofLib.Meta.Compat` rather than polluting the command
    grammar of downstream importers.
-3. All compatibility theorems and relational condition-flag `@[arm64_norm]` lemmas (`addWithCarry*`,
-   `conditionHolds_*_subs64`) stay strictly within `[propext, Classical.choice, Quot.sound]`
+3. All compatibility smoke theorems stay strictly within `[propext, Classical.choice, Quot.sound]`
    (zero `Lean.ofReduceBool` or `Lean.trustCompiler`).
 -/
 
@@ -93,11 +92,7 @@ end
     ``dite_right_compat_smoke,
     ``bool_compat_smoke,
     ``bool_true_compat_smoke,
-    ``list_nodup_compat_smoke,
-    ``ProofLib.conditionHolds_cc_subs64,
-    ``ProofLib.conditionHolds_ls_subs64,
-    ``ProofLib.addWithCarry64_add_fst,
-    ``ProofLib.addWithCarry32_add_fst
+    ``list_nodup_compat_smoke
   ]
   for thm in targets do
     let axs ← Lean.collectAxioms thm

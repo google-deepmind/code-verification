@@ -23,9 +23,9 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Trunc
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 /-!
 # Honest `SendMsg` Extraction and Forged Wire Representation
@@ -182,7 +182,7 @@ unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_trunc8_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (x : DY.Bytes) :
@@ -203,7 +203,7 @@ theorem gamma_computeMac_congr_wire (interpretation : ExternInterpretation) (S :
 theorem length_hmac_tr (k m : DY.Bytes) :
     (DY.Libsignal.TripleRatchet.hmac k m).length = 32 := by
   simp only [DY.Libsignal.TripleRatchet.hmac, KdfExtract.kdfExtract]
-  grind [Symbolic.DYBridge.DY.KdfExtract.KdfExtract.SubF.length_eq_1]
+  grind [DY.KdfExtract.KdfExtract.SubF.length_eq_1]
 
 theorem length_computeMac_tr (macKey senderIk receiverIk wire : DY.Bytes) :
     (DY.Libsignal.TripleRatchet.computeMac macKey senderIk receiverIk wire).length = Trunc.trunc8Length := by
@@ -280,13 +280,13 @@ theorem exists_forged_decrypt_rep_with_sendMsg
     have hmac'_eq : mac' = (({ input := mac_in } : DY.Trunc.Trunc8.SubF DY.Bytes).pack) := rfl
     unfold spqrHeaded
     rw [hmac'_eq,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+      DY.BytesView.view?_pack_eq_none _ _,
+      DY.BytesView.view?_pack_eq_none _ _,
+      DY.BytesView.view?_pack_eq_none _ _,
+      DY.BytesView.view?_pack_eq_none _ _,
+      DY.BytesView.view?_pack_eq_none _ _,
+      DY.BytesView.view?_pack_eq_none _ _,
+      DY.BytesView.view?_pack_eq_none _ _]
     rfl
   obtain ⟨ht'_knows, ht'_gamma, hparse', hver', hrk', hctr', hct', hpq', hmem_fn⟩ :=
     hforged mac' hmac'_knows hmac'_len hmac'_gamma hmac'_nospqr
@@ -299,7 +299,7 @@ theorem exists_forged_decrypt_rep_with_sendMsg
     rcases hbl : DY.Literal.bytesToLiteral pq_honest with _ | b_lit
     · rfl
     · rw [hbl] at hlit
-      exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hlit)
+      exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hlit)
   · rw [hct']; exact DY.SymEnc.symDec_symEnc _ _ _
 
 theorem exists_honest_sendMsg_of_pqFromHonest

@@ -11,22 +11,22 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs
-public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.ConsumerBridges -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Birational
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.DsmbBridge
 
 /-!
-# `dalekPrimsRef` Soundness and Congruence Bridges
+# `dalekPrimsRef` Specification Staging, Soundness, & Congruence Bridges (`Phase4RefBridge`)
 
-Defines the closed Curve25519 reference `dalekPrimsRef : DalekPrims` and the
-representation-invariance relation `DalekPrimsSound`, proves `dalekPrimsRef_sound`,
-proves congruence of `SignalPqxdh.isCanonicalRef`, `SignalPqxdh.xeddsaVerifyRef`, and
-`SignalPqxdh.Model.{initiateKeys, acceptKeys, initiate, accept}` across any two
-`DalekPrimsSound` implementations, and bridges `dalekCliMultiLib` machine-code postconditions
-(`B01`, `B02`, `B08`, `B14`, `B17`, `B19`, and `EdwardsNeg`) to `SignalPqxdh.isCanonicalRef`
-and `SignalPqxdh.xeddsaVerifyRef` at `dalekPrimsRef`.
+- **Role**: `Role::Proof` (untrusted). Stages the closed Curve25519 reference
+  `dalekPrimsRef : DalekPrims` alongside its untrusted representation-invariance relation
+  `DalekPrimsSound`, proves `dalekPrimsRef_sound : DalekPrimsSound dalekPrimsRef`, proves congruence
+  of `SignalPqxdh.isCanonicalRef`, `SignalPqxdh.xeddsaVerifyRef`, `SignalPqxdh.Model.initiateKeys`,
+  `SignalPqxdh.Model.acceptKeys`, `SignalPqxdh.Model.initiate`, and `SignalPqxdh.Model.accept`
+  across any two `DalekPrimsSound` implementations, and provides direct rewrite
+  bridges from `dalekCliMultiLib`'s machine-code postconditions (`B01`, `B02`, `B08`, `B14`, `B17`,
+  `B19`, and `EdwardsNeg`) to `SignalPqxdh.isCanonicalRef` and `SignalPqxdh.xeddsaVerifyRef`
+  instantiated at `dalekPrimsRef`.
 -/
 
 public section
@@ -47,7 +47,7 @@ open VerifiedLibraries.Common (
   edOnCurve edAdd edSub edNeg edSmul edExtToAffine edExtOfAffine encodeEd
 )
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs (
-  decodeU255 montToEdwards fe51Point4Bounded edExtOfBytes edDoubleScalarMulBasepoint
+  decodeU255 montToEdwards
 )
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (
   leBytesToNat_natToLeBytes_of_lt
@@ -59,16 +59,13 @@ open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Birational (
   montToEdwards_eq_some_iff montToEdwards_eq_none_iff_raw montToEdwards_some_onCurve
 )
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.ConsumerBridges (
-  dalekEdNegBytes pipeline2_xeddsa_verify_compress_eq
-)
 
-attribute [local irreducible] fpInv recoverXEven edSmul edDoubleScalarMulBasepoint
+attribute [local irreducible] fpInv recoverXEven edSmul
 
 /-! ## 1. Closed Curve25519 Reference (`dalekPrimsRef`) -/
 
-/-- The 7 directly verified `curve25519-dalek` operations used in PQXDH (`is_canonical` and
-XEdDSA `verify_signature_for_multipart_message`), separated from `PqxdhPrims`. -/
+/-- The 7 de-hooked `curve25519-dalek` operations used in PQXDH (`is_canonical` and XEdDSA
+`verify_signature_for_multipart_message`), split out of `PqxdhPrims` when verified in-image. -/
 structure DalekPrims where
   /-- `MontgomeryPoint::to_edwards`: u-coordinate and sign bit (`0` or `1`) to a 160-byte point. -/
   montToEd : List.Vector (BitVec 8) 32 → BitVec 8 → Option (List.Vector (BitVec 8) 160)
@@ -86,11 +83,11 @@ structure DalekPrims where
   /-- `Scalar::from_bytes_mod_order_wide` (64 bytes, reduced mod `ℓ`). -/
   scalarWide : List.Vector (BitVec 8) 64 → List.Vector (BitVec 8) 32
 
-/-- Compatibility alias for `PqxdhPrims`, which contains the 4 externally hooked
+/-- Compatibility alias: under `D1.A`, `PqxdhPrims` already contains only the 4 externally hooked
 PQXDH/SPQR primitives (`F512`, `encaps`, `decaps`, `K`). -/
 abbrev PqxdhHookPrims := PqxdhPrims
 
-/-- Identity projection (`PqxdhPrims` does not carry the 7 Curve25519 operations). -/
+/-- Identity projection (`PqxdhPrims` no longer carries the 7 Curve25519 operations under `D1.A`). -/
 @[expose] def pqxdhPrimsOfHooks (Qh : PqxdhHookPrims) (_Qd : DalekPrims) : PqxdhPrims := Qh
 
 /-- Birational lift from a 32-byte little-endian Montgomery `u`-coordinate (RFC 7748 §5 bit-255
@@ -124,8 +121,8 @@ theorem natToLeBytes_len (len n : Nat) : (natToLeBytes len n).length = len := by
   ⟨leBytesToNat (v.toList.take 32) % p25519,
    leBytesToNat ((v.toList.drop 32).take 32) % p25519⟩
 
-/-- Closed computable mathematical reference for the 7 linked `curve25519-dalek` operations
-over `VerifiedLibraries.Common.Spec.Curve25519`. -/
+/-- Closed computable mathematical reference specification of the 7 de-hooked `curve25519-dalek`
+operations over `LibsignalBinary.Specifications.Curve25519`. -/
 @[expose] def dalekPrimsRef : DalekPrims where
   montToEd u s := (montLiftEd u s).map encEd160
   compress v := ⟨encodeEd (decEd160 v), by unfold encodeEd; exact natToLeBytes_len 32 _⟩
@@ -312,10 +309,10 @@ theorem edAdd_edSmul_edNeg_eq_edSub {h s : Nat} {Apt : EdPoint}
   rw [edAdd_comm, edSmul_edNeg hh hApt]
   rfl
 
-/-! ## 3. `DalekPrimsSound` Relation and `dalekPrimsRef_sound` -/
+/-! ## 3. Untrusted `DalekPrimsSound` Relation & `dalekPrimsRef_sound` -/
 
-/-- Curve25519 representation-soundness relation:
-`Qd : DalekPrims` implements the twisted Edwards Curve25519 operations modulo some internal
+/-- Untrusted Curve25519 representation-soundness relation: `Qd : DalekPrims` implements the
+twisted Edwards Curve25519 operations modulo some internal
 160-byte point representation `Rep`. -/
 @[expose] def DalekPrimsSound (Qd : DalekPrims) : Prop :=
   ∃ Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop,
@@ -383,13 +380,6 @@ theorem dalekPrimsRef_sound : DalekPrimsSound dalekPrimsRef := by
   · exact dalekPrimsRef_scalarMod_toList
   · exact dalekPrimsRef_scalarWide_toList
 
-/-- Concrete `5×51`-limb `curve25519-dalek` representation relation satisfied by `dalekCliMultiLib`
-(`B08`, `B14`, `EdwardsNeg`, `B17`, `B19`). -/
-@[expose] def dalekLimbRep (pt : List.Vector (BitVec 8) 160) (P : EdPoint) : Prop :=
-  edOnCurve P = true ∧
-  fe51Point4Bounded pt.toList (2 ^ 52) ∧
-  edExtOfBytes pt.toList = edExtOfAffine P
-
 /-! ## 4. Closed Reduction & Congruence of `isCanonicalRef` and `xeddsaVerifyRef` -/
 
 theorem signalMontLiftEd_eq (u : List.Vector (BitVec 8) 32) (s : BitVec 8) :
@@ -449,8 +439,8 @@ theorem isCanonicalRef_eq_closed_of_sound {Qd : DalekPrims} (_hQd : DalekPrimsSo
       else false :=
   isCanonicalRef_blockLevelPrims_eq X ⟨C, Qh⟩ pk
 
-/-- Any two `DalekPrimsSound` witnesses `Qd₁, Qd₂` induce identical
-`SignalPqxdh.isCanonicalRef` predicates on all inputs. -/
+/-- **Theorem 4.1 (`isCanonicalRef_congr_of_sound`)**: Any two `DalekPrimsSound` witnesses `Qd₁, Qd₂`
+induce identical `SignalPqxdh.isCanonicalRef` predicates on all inputs. -/
 theorem isCanonicalRef_congr_of_sound {Qd₁ Qd₂ : DalekPrims}
     (_h₁ : DalekPrimsSound Qd₁) (_h₂ : DalekPrimsSound Qd₂)
     (X : UnreachedPqxdhPrimitives) (C : Crypto) (Qh : PqxdhHookPrims) (pk : List UInt8) :
@@ -568,8 +558,8 @@ theorem xeddsaVerifyRef_eq_closed_of_sound {Qd : DalekPrims} (_hQd : DalekPrimsS
       else false :=
   xeddsaVerifyRef_blockLevelPrims_eq X ⟨C, Qh⟩ sha512 pk m sig
 
-/-- Any two `DalekPrimsSound` witnesses `Qd₁, Qd₂` induce identical
-`SignalPqxdh.xeddsaVerifyRef` predicates on all inputs. -/
+/-- **Theorem 4.2 (`xeddsaVerifyRef_congr_of_sound`)**: Any two `DalekPrimsSound` witnesses `Qd₁, Qd₂`
+induce identical `SignalPqxdh.xeddsaVerifyRef` predicates on all inputs. -/
 theorem xeddsaVerifyRef_congr_of_sound {Qd₁ Qd₂ : DalekPrims}
     (_h₁ : DalekPrimsSound Qd₁) (_h₂ : DalekPrimsSound Qd₂)
     (X : UnreachedPqxdhPrimitives) (C : Crypto) (Qh : PqxdhHookPrims)
@@ -814,96 +804,5 @@ theorem accept_congr_of_sound {Qd₁ Qd₂ : DalekPrims}
     rfl (rootCreateChainRef_congr rfl) (chainKdfSeedRef_congr rfl)
     (chainKdfNextRef_congr rfl) rfl (deriveMsgKeysRef_congr rfl)
     (aes256CbcHmacDecRef_congr rfl rfl) inp
-
-/-! ## 6. Direct Machine-Code Postcondition Bridges at `dalekPrimsRef` (Blocks 202 & 204) -/
-
-/-- Direct Block 202 (`<PublicKey>::is_canonical`) reduction at `dalekPrimsRef`: when `pk` has
-length 32, `montToEdwards (ofU8 pk) 0` and `edSmul edOrderL P == edZero` (`B08` + `B19`) compute
-`SignalPqxdh.isCanonicalRef` at `dalekPrimsRef` directly. -/
-theorem isCanonicalRef_dalekPrimsRef_eq
-    (X : UnreachedPqxdhPrimitives) (C : Crypto) (Qh : PqxdhHookPrims) (pk : List UInt8) :
-    SignalPqxdh.isCanonicalRef (blockLevelPrims X ⟨C, pqxdhPrimsOfHooks Qh dalekPrimsRef⟩) pk =
-      if pk.length == 32 && ((pk.getD 31 0 &&& 0x80) == 0) && SignalPqxdh.scalarIsInRange pk then
-        match montToEdwards (ofU8 pk) 0 with
-        | some P => edSmul edOrderL P == edZero
-        | none => false
-      else false := by
-  rw [isCanonicalRef_eq_closed_of_sound dalekPrimsRef_sound X C Qh pk]
-  split
-  · rename_i hcond
-    have hlen : pk.length = 32 := by
-      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-      exact hcond.1.1
-    have h0 : (0#8 : BitVec 8).toNat = 0 := rfl
-    rw [montLiftEd_eq_montToEdwards, u8Vec_toList_of_length hlen, h0]
-  · rfl
-
-/-- Direct Block 204 (`verify_signature_for_multipart_message`) reduction at `dalekPrimsRef`:
-matches `montToEdwards (ofU8 pk) signBit.toNat` (`B08`) and `edDoubleScalarMulBasepoint` +
-`encodeEd` (`B14`, `EdwardsNeg`, `B02`, `B01`, `B17`, `B14`) directly against
-`SignalPqxdh.xeddsaVerifyRef` at `dalekPrimsRef`. -/
-theorem xeddsaVerifyRef_dalekPrimsRef_eq
-    (X : UnreachedPqxdhPrimitives) (C : Crypto) (Qh : PqxdhHookPrims)
-    (sha512 : List UInt8 → List UInt8) (pk m sig : List UInt8) :
-    SignalPqxdh.xeddsaVerifyRef
-      ({ blockLevelPrims X ⟨C, pqxdhPrimsOfHooks Qh dalekPrimsRef⟩ with sha512 }) pk m sig =
-      if pk.length == 32 && sig.length == 64 && ((sig.getD 63 0 &&& 0x60) == 0) then
-        let signBit : UInt8 := (sig.getD 63 0 &&& 0x80) >>> 7
-        match montToEdwards (ofU8 pk) signBit.toNat with
-        | none => false
-        | some Apt =>
-          let capA := toU8 (encodeEd Apt)
-          let capR := sig.take 32
-          let sRaw := sig.drop 32
-          let sClamped := sRaw.take 31 ++ [sRaw.getD 31 0 &&& 0x7F]
-          let hNat := leBytesToNat (u8Vec 64 (sha512 (capR ++ capA ++ m))).toList % edOrderL
-          let sNat := leBytesToNat (u8Vec 32 sClamped).toList % edOrderL
-          let capRCheck := toU8 (encodeEd (edSub (edSmul sNat edBasepoint) (edSmul hNat Apt)))
-          capRCheck == capR
-      else false := by
-  rw [xeddsaVerifyRef_eq_closed_of_sound dalekPrimsRef_sound X C Qh sha512 pk m sig]
-  split
-  · rename_i hcond
-    have hlen : pk.length = 32 := by
-      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-      exact hcond.1.1
-    change (match montLiftEd (u8Vec 32 pk) ((sig.getD 63 0 &&& 0x80) >>> 7).toBitVec with
-      | none => false
-      | some Apt => _) =
-      (match montToEdwards (ofU8 pk) ((sig.getD 63 0 &&& 0x80) >>> 7).toNat with
-      | none => false
-      | some Apt => _)
-    rw [montLiftEd_eq_montToEdwards, u8Vec_toList_of_length hlen, UInt8.toNat_toBitVec]
-  · rfl
-
-/-- Connects `B08` + `EdwardsNeg` + `B02` + `B01` + `B17` + `B14` (`edDoubleScalarMulBasepoint` on
-`dalekEdNegBytes pt_bs`) directly to the `capRCheck` byte list of `xeddsaVerifyRef_dalekPrimsRef_eq`. -/
-theorem xeddsaVerifyRef_dalekPrimsRef_capRCheck_eq
-    {pk_bs pt_bs : List (BitVec 8)} {sign : Nat} {Apt : EdPoint}
-    {hIn : List.Vector (BitVec 8) 64} {sIn : List.Vector (BitVec 8) 32}
-    (hmont : montToEdwards pk_bs sign = some Apt)
-    (hpt_bnd : fe51Point4Bounded pt_bs (2 ^ 52))
-    (hpt_eq : edExtOfBytes pt_bs = edExtOfAffine Apt) :
-    toU8 (encodeEd (edExtToAffine (edDoubleScalarMulBasepoint
-      (natToLeBytes 32 (leBytesToNat hIn.toList % edOrderL))
-      (dalekEdNegBytes pt_bs)
-      (natToLeBytes 32 (leBytesToNat sIn.toList % edOrderL))))) =
-      toU8 (encodeEd (edSub
-        (edSmul (leBytesToNat sIn.toList % edOrderL) edBasepoint)
-        (edSmul (leBytesToNat hIn.toList % edOrderL) Apt))) := by
-  let hNat := leBytesToNat hIn.toList % edOrderL
-  let sNat := leBytesToNat sIn.toList % edOrderL
-  have hl_lt_256_32 : edOrderL < 256 ^ 32 := by unfold edOrderL; decide
-  have hh_lt : hNat < edOrderL := Nat.mod_lt _ (by unfold edOrderL; decide)
-  have hs_lt : sNat < edOrderL := Nat.mod_lt _ (by unfold edOrderL; decide)
-  have hh_len : (natToLeBytes 32 hNat).length = 32 := natToLeBytes_len 32 hNat
-  have hs_len : (natToLeBytes 32 sNat).length = 32 := natToLeBytes_len 32 sNat
-  have hh_val : leBytesToNat (natToLeBytes 32 hNat) = hNat :=
-    leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans hh_lt hl_lt_256_32)
-  have hs_val : leBytesToNat (natToLeBytes 32 sNat) = sNat :=
-    leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans hs_lt hl_lt_256_32)
-  have hpipe := pipeline2_xeddsa_verify_compress_eq hmont hpt_bnd hpt_eq
-    hh_len (by rw [hh_val]; exact hh_lt) hs_len (by rw [hs_val]; exact hs_lt)
-  rw [hpipe, hh_val, hs_val]
 
 end LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge

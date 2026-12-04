@@ -114,14 +114,77 @@ theorem explains_snoc_breakInvert_step {interp : ExternInterpretation} {r : Prot
   | invertDH pk sk => exact explains_snoc_invertDH_step hext hr h hg
   | invertKEM pk sk => exact explains_snoc_invertKEM_step hext hr h hg
 
+private def exit0RunCount : List CliEvent → Nat
+  | [] => 0
+  | .run ev :: tl => (match ev.exit with | some (0, _) => 1 | _ => 0) + exit0RunCount tl
+  | .env _ :: tl => exit0RunCount tl
+
+private theorem exit0RunCount_append_env (evs : List CliEvent) (e : EnvEvent) :
+    exit0RunCount (evs ++ [.env e]) = exit0RunCount evs := by
+  induction evs with
+  | nil => rfl
+  | cons x tl ih =>
+    cases x <;> simp [exit0RunCount, ih]
+
+private theorem filter_cls_party_invisible :
+    ∀ {ss : List Step}, (∀ x ∈ ss, x.cls = .invisible) → ss.filter (·.cls == .party) = []
+  | [], _ => rfl
+  | s :: ss, h => by
+    have hs : (s.cls == .party) = false := by rw [h s List.mem_cons_self]; rfl
+    rw [List.filter_cons_of_neg (by simp [hs])]
+    exact filter_cls_party_invisible fun x hx => h x (List.mem_cons_of_mem s hx)
+
+private theorem matchesEventsAt_party_length {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option _root_.DY.Libsignal.Composed.Refinement.BundlePreKeyIds}
+    {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
+    (hme : _root_.DY.Libsignal.Composed.Refinement.MatchesEventsAt interp r S g initIds tr ss evs vis) :
+    (ss.filter (·.cls == .party)).length = exit0RunCount evs := by
+  induction hme with
+  | nil hinv => simp [filter_cls_party_invisible hinv, exit0RunCount]
+  | @run0 _ _ pre _ ev _ _ hpre hrej _ ih =>
+    have hex0 : (match ev.exit with | some (0, _) => 1 | _ => 0) = 0 := by
+      rcases hex : ev.exit with _ | ⟨code, out⟩
+      · rfl
+      · rcases Nat.eq_zero_or_pos code with rfl | hpos
+        · exact absurd hex (hrej out)
+        · simp [Nat.ne_of_gt hpos]
+    rw [List.filter_append, filter_cls_party_invisible hpre, List.nil_append, ih]
+    simp [exit0RunCount, hex0]
+  | @run1 _ _ pre s _ ev _ _ _ hpre hrm _ ih =>
+    have hs : (s.cls == .party) = true := by simp [hrm.1]
+    obtain ⟨out, hexit⟩ := hrm.2.2.2.2.2.1
+    rw [List.filter_append, filter_cls_party_invisible hpre, List.nil_append, List.filter_cons]
+    simp only [hs, ↓reduceIte, List.length_cons, ih, exit0RunCount, hexit]
+    omega
+  | @env _ _ pre s _ ev _ _ _ hpre hem _ ih =>
+    have hs : (s.cls == .party) = false := by
+      cases ev with
+      | leak _ _ => simp [hem.1]
+      | breakDH | breakKEM => rcases hem with ⟨rfl, _⟩; rfl
+      | invertDH _ _ | invertKEM _ _ => rcases hem with ⟨_, rfl, _⟩; rfl
+      | registerCorrupt _ _ => cases hem
+    rw [List.filter_append, filter_cls_party_invisible hpre, List.nil_append, List.filter_cons]
+    simp only [hs, Bool.false_eq_true, ↓reduceIte, ih, exit0RunCount]
+
 theorem not_readCollisionCli_append_env {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ss ext : List Step} {evs : List CliEvent} {e : EnvEvent}
+    {g : Ghost} {ss ext : List Step} {vis vis' : List VisEntry} {evs : List CliEvent} {e : EnvEvent}
     (hnrc : ¬ ReadCollisionCli interp r S g ss evs)
-    (hext : ∀ x ∈ ext, x.decryptMsgIdx? = none) :
+    (hme₀ : _root_.DY.Libsignal.Composed.Refinement.MatchesEvents interp r S g (setupTrace r) ss evs vis)
+    (hme : _root_.DY.Libsignal.Composed.Refinement.MatchesEvents interp r S g (setupTrace r) (ss ++ ext) (evs ++ [.env e]) vis') :
     ¬ ReadCollisionCli interp r S g (ss ++ ext) (evs ++ [.env e]) := by
-  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t_msg,
-    hevs, hss, hcmd, hexit, hbody, hm₁, hm_dec, hmsg, hcol⟩
-  have hm_ext : m ∉ ext := fun hm => by rw [hext m hm] at hm_dec; cases hm_dec
+  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out,
+    hevs, hss, hcmd, hexit, hm₁, hcol⟩
+  have hm_party : m.cls = .party :=
+    Symbolic.Proofs.Swarm.UA.Base.stepReadsCollisionOn_cls_party hcol
+  have hm_ext : m ∉ ext := by
+    intro hm
+    have hc1 := matchesEventsAt_party_length hme₀
+    have hc2 := matchesEventsAt_party_length hme
+    rw [List.filter_append, List.length_append, exit0RunCount_append_env, ← hc1] at hc2
+    have hnil : ext.filter (·.cls == .party) = [] := List.eq_nil_of_length_eq_zero (by omega)
+    have hmem : m ∈ ext.filter (·.cls == .party) := List.mem_filter.mpr ⟨hm, by simp [hm_party]⟩
+    rw [hnil] at hmem
+    cases hmem
   obtain ⟨evs₂', hevs'⟩ : ∃ evs₂', evs = evs₁ ++ .run ev :: evs₂' := by
     rcases List.append_eq_append_iff.mp hevs with ⟨a', h1, h2⟩ | ⟨c', h1, h2⟩
     ·
@@ -151,8 +214,8 @@ theorem not_readCollisionCli_append_env {interp : ExternInterpretation} {r : Pro
         injection h2 with hc hcs
         subst hc
         exact ⟨cs, by rw [h1]⟩
-  exact hnrc ⟨evs₁, ev, evs₂', ss₁, ss₂', m, vis₁, msgIdx, out, b, t_msg,
-    hevs', hss', hcmd, hexit, hbody, hm₁, hm_dec, hmsg, hcol⟩
+  exact hnrc ⟨evs₁, ev, evs₂', ss₁, ss₂', m, vis₁, out,
+    hevs', hss', hcmd, hexit, hm₁, hcol⟩
 
 /-- A guarded break or invert environment event preserves `UAInvB`. -/
 theorem uab_env : UAEnvSpecB := by
@@ -163,9 +226,10 @@ theorem uab_env : UAEnvSpecB := by
     · rw [flatEvents_append]
       simpa only [flatEvents, List.flatMap_cons, List.flatMap_nil, flatEvent_env_of_isBreakInvert hbi,
         List.append_nil] using hlive
-    · obtain ⟨ext, v, hdec, hex⟩ :=
+    · obtain ⟨ext, v, _, hex⟩ :=
         explains_snoc_breakInvert_step (externContractsHoldCli_interpOfParams P hext) hr hbi hex₀
           (invertsGuarded_interpOfParams hg)
-      exact ⟨g₀, ss₀ ++ ext, vis₀ ++ v, hex, not_readCollisionCli_append_env hnrc₀ hdec⟩
+      exact ⟨g₀, ss₀ ++ ext, vis₀ ++ v, hex,
+        not_readCollisionCli_append_env hnrc₀ hex₀.2.2.2 hex.2.2.2⟩
 
 end Symbolic.Proofs.Swarm.UA.BI.RAB.Env

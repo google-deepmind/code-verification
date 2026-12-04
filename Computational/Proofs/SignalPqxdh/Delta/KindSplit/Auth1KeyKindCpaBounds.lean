@@ -14,12 +14,14 @@ import Computational.Proofs.ReductionDsl.KindedCost
 import Computational.Proofs.ReductionDsl.KindedDispatch
 import Computational.Proofs.ReductionDsl.Soundness
 import Computational.Proofs.SignalPqxdh.AtomicLift
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaFix
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostCpa
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 
 /-!
 # Cost and Query Bounds for the Kind-Split One-Key `Auth` `cpa` Reduction
@@ -32,6 +34,8 @@ adversary.
 namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaBounds
 
 public section
+
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ioHonest_auth_prim)
 
 set_option autoImplicit false
 
@@ -84,6 +88,8 @@ theorem aeadCpa1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBu
       (min b.q_total S.N_dh) ^ 2 := Nat.pow_le_pow_left hMdh 2
   have hKonSq : (AuthKindFuels.ofBudget S b).K_on ^ 2 ≤ b.q_total ^ 2 :=
     Nat.pow_le_pow_left hKon 2
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   change (cpaKindInitC S b).cost +
       b.q_total * max 1 (max (cpaKindHandlePreC S (AuthKindFuels.ofBudget S b)).cost
         (cpaKindHandlePostC S (AuthKindFuels.ofBudget S b)).cost + 32) +
@@ -110,9 +116,9 @@ theorem aeadCpa1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBu
   generalize Nat.log 2 S.N_dh = lDh
   generalize Nat.log 2 S.N_sess_tot = lSess at hInit ⊢
   have hMax1 : max 1 (max cPre cPost + 32) ≤
-      47612 + 15397 * b.q_total + 2400 * mDh + 11300 * mSess := by omega
+      156612 + 15397 * b.q_total + 2400 * mDh + 11300 * mSess := by omega
   have hMulH := Nat.mul_le_mul_left b.q_total hMax1
-  have hMaxDR : max cDone cRes ≤ 1400 := by omega
+  have hMaxDR : max cDone cRes ≤ 32000 := by omega
   generalize max 1 (max cPre cPost + 32) = mArm at hMulH ⊢
   generalize max cDone cRes = mDR at hMaxDR ⊢
   have hLog : 2 * lSess ≤ 2 ^ 10 * (b.q_total + 1) * (lDh + lSess) := by nlinarith
@@ -161,7 +167,9 @@ theorem aeadCpa1KeyKindProg_blocks (S : Setup) (b : QueryBudget) (ℓ : Nat) :
   gred2BlockBounded_atomic_of_totalCost_le pqAtomicSamplers_sizeHonest
     one_le_authPTag_qCost one_le_pqAtomicSamplers_sCost S b ℓ (aeadCpa1KeyKindProg S b)
     (aeadCpa1KeyKindProg_totalCost_le_stepCostBudget S b)
-    (aeadCpa1KeyKindProg_size_le S b)
+    (aeadCpa1KeyKindProg_size_le S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_prim S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b)
+    (Auth1KeyKindCpaFix.aeadCpa1KeyKindProg_fix S b)
 
 theorem aeadCpa1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
     (aeadCpa1KeyKindProg S b).CostBoundedByKind authQueryKind (authKindCounts b)
@@ -169,7 +177,7 @@ theorem aeadCpa1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   let F := AuthKindFuels.ofBudget S b
   refine twoStageCostBoundedByKind_fin2_of_armCosts (aeadCpa1KeyKindProg S b)
     authQueryKind (authKindCounts b)
-    (c0 := 20000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+    (c0 := 129000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
       797 * F.K_ro + (2080 + 8500 * _root_.ReductionDsl.bits F.K_cap))
     (c1 := 1650 + 4420 * _root_.ReductionDsl.bits F.K_cap)
     (fun s q hq => (cpaKindHandlePreC_costAt_kind0_le S F s q hq).trans_eq
@@ -192,8 +200,10 @@ theorem aeadCpa1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
       F.M_on * (8500 * _root_.ReductionDsl.bits F.K_cap + 2100) ≤
     2 ^ 13 * (F.M_off + F.M_on) * (_root_.ReductionDsl.bits F.K_cap + 4) +
       924 * F.M_on ^ 2 + 308 * F.M_on := avl_split_budget_le F.M_on F.M_off
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _ _)
   change (cpaKindInitC S b).cost +
-      F.M_on * max 1 (20000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh +
+      F.M_on * max 1 (129000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh +
         11300 * min F.K_on S.N_sess_tot + 797 * F.K_ro +
         (2080 + 8500 * _root_.ReductionDsl.bits F.K_cap) + 32) +
       F.M_off * max 1 (1650 + 4420 * _root_.ReductionDsl.bits F.K_cap + 32) +
@@ -222,15 +232,15 @@ theorem aeadCpa1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   generalize Nat.log 2 S.N_sess_tot = lSess at hInit ⊢
   clear F
   rw [Nat.add_comm (8500 * bCap) 2100, Nat.add_comm (4420 * bCap) 1750] at hAvl
-  have hMax0 : max 1 (20000 + 6100 * kOn + 2400 * kMdh + 11300 * kMsess + 797 * kRo +
+  have hMax0 : max 1 (129000 + 6100 * kOn + 2400 * kMdh + 11300 * kMsess + 797 * kRo +
       (2080 + 8500 * bCap) + 32) ≤
-      (20012 + 6897 * mOn + 2400 * mDh + 11300 * mSess + 797 * mOff) +
+      (129012 + 6897 * mOn + 2400 * mDh + 11300 * mSess + 797 * mOff) +
         (2100 + 8500 * bCap) := by omega
   have hMax1 : max 1 (1650 + 4420 * bCap + 32) ≤ 1750 + 4420 * bCap := by omega
-  have hMaxDR : max cDone cRes ≤ 1400 := by omega
+  have hMaxDR : max cDone cRes ≤ 32000 := by omega
   have hMul0 := Nat.mul_le_mul_left mOn hMax0
   have hMul1 := Nat.mul_le_mul_left mOff hMax1
-  generalize max 1 (20000 + 6100 * kOn + 2400 * kMdh + 11300 * kMsess + 797 * kRo +
+  generalize max 1 (129000 + 6100 * kOn + 2400 * kMdh + 11300 * kMsess + 797 * kRo +
     (2080 + 8500 * bCap) + 32) = mArm0 at hMul0 ⊢
   generalize max 1 (1650 + 4420 * bCap + 32) = mArm1 at hMul1 ⊢
   generalize max cDone cRes = mDR at hMaxDR ⊢

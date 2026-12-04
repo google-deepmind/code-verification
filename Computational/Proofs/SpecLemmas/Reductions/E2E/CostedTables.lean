@@ -13,7 +13,7 @@ public import Computational.Specifications.Session.SpkHop2Red
 public import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRF.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRG.CostedTables -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.ReductionDsl.Samplers
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
 
 /-!
 # Libsignal E2E pre-key reduction tables

@@ -315,12 +315,20 @@ theorem fgAuthStepPure_clearAuthSecSign (P : Primitives)
     · simp only [↓reduceIte, pure_bind]
   | recvOPK k j o msg =>
     dsimp only [AuthDh3.fgAuthStepPure]
-    exact fgRunRecvOPKAuthPure_clearAuthSecSign S P ddh maxLen tIdx k j o msg
-      { st with respRecs := _ :: st.respRecs }
+    cases (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) <;>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact fgRunRecvOPKAuthPure_clearAuthSecSign S P ddh maxLen tIdx k j o msg st
+    · exact fgRunRecvOPKAuthPure_clearAuthSecSign S P ddh maxLen tIdx k j o msg
+        { st with respRecs :=
+            { bKey := (↑k, ↑j), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: st.respRecs }
   | recvNoOPK k j l msg =>
     dsimp only [AuthDh3.fgAuthStepPure]
-    exact fgRunRecvNoOPKAuthPure_clearAuthSecSign S P ddh maxLen tIdx k j l msg
-      { st with respRecs := _ :: st.respRecs }
+    cases (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) <;>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact fgRunRecvNoOPKAuthPure_clearAuthSecSign S P ddh maxLen tIdx k j l msg st
+    · exact fgRunRecvNoOPKAuthPure_clearAuthSecSign S P ddh maxLen tIdx k j l msg
+        { st with respRecs :=
+            { bKey := (↑k, ↑j), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: st.respRecs }
   | roQuery secrets =>
     dsimp only [AuthDh3.fgAuthStepPure]
     unfold fgRoQueryAuthPure

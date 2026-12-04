@@ -20,6 +20,7 @@ import Computational.Proofs.ReductionDsl.SpkHop2Red
 import Computational.Proofs.Game.PromotedCostedReds.DrSessionSimSize
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 
 /-!
 # Tracker-Halted Promoted `CostedReduction`s for Hop 2
@@ -655,6 +656,9 @@ private theorem spkHop2PrgProgHaltedTier1_gRedBounded (ℓ q qep k : ℕ) (hqep 
       (spkHop2PrgProgHaltedTier1_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   have hraw := spkHop2PrgProgHaltedTier1_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k
   have hqB : q + 11 ≤ spkTier1Budget q qep := q_add_eleven_le_spkTier1Budget q qep
   have hbq : bits q ≤ bits (spkTier1Budget q qep) := bits_mono (by omega)
@@ -755,6 +759,9 @@ theorem spkHop2PrgProgHalted_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : �
     (Nat.le_of_eq (spkHop2PrgProgHalted_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem spkHop2PrgProgHalted_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
@@ -766,6 +773,9 @@ theorem spkHop2PrgProgHalted_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (Nat.le_of_eq (spkHop2PrgProgHalted_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem spkHop2PrgProgHalted_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
     GRedBounded (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
@@ -943,6 +953,9 @@ private theorem spkHop2PrfProgHaltedTier1_gRedBounded (ℓ q qep k : ℕ) (hqep 
     (spkHop2PrfProgHaltedTier1_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   have hraw := spkHop2PrfProgHaltedTier1_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k
   have hqB : q + 11 ≤ spkTier1Budget q qep := q_add_eleven_le_spkTier1Budget q qep
   have hbq : bits q ≤ bits (spkTier1Budget q qep) := bits_mono (by omega)
@@ -1051,6 +1064,9 @@ theorem spkHop2PrfProgHalted_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : �
     (spkHop2PrfProgHalted_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem spkHop2PrfProgHalted_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
@@ -1062,6 +1078,9 @@ theorem spkHop2PrfProgHalted_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (spkHop2PrfProgHalted_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem spkHop2PrfProgHalted_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
     GRedBounded (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)

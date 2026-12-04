@@ -1000,7 +1000,8 @@ theorem fgKeyIndGapDh2Prog_totalCost_le (S : Setup) (b : QueryBudget) :
   refine htot.trans ?_
   have hbits : bits S.N_dh = Nat.log 2 S.N_dh + 1 := rfl
   rw [hbits]
-  dsimp only [stepCostBudget, _root_.SignalPqxdh.Security.stepCostBudget]
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   set q := b.q_total
   set md := min b.q_total S.N_dh
   set ms := min b.q_total S.N_sess_tot
@@ -1360,7 +1361,8 @@ theorem fgKeyIndGapDh2Prog_size_le_stepCostBudget (S : Setup) (b : QueryBudget) 
   have hS := fgKeyIndGapDh2Prog_size_le S b.q_total
   have hq : bits b.q_total ≤ bits (_root_.SignalPqxdh.Security.stepCostBudget S b) := by
     apply bits_mono
-    unfold _root_.SignalPqxdh.Security.stepCostBudget; dsimp only
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
     have hmul : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
       Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
     omega

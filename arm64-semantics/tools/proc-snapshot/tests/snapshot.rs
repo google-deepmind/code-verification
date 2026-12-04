@@ -5,10 +5,12 @@
 // Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Integration test (`[testing]`): build a tiny static non-PIE AArch64 ELF with `zig cc`, snapshot
-//! it under qemu-aarch64, and check the snapshot against the ELF file.
+//! Integration test (`[testing]`): build a tiny static non-PIE AArch64 ELF with LLVM `clang` +
+//! `ld.lld` against the hermetic AArch64 `musl` sysroot, snapshot it under qemu-aarch64, and check
+//! the snapshot against the ELF file.
 //!
-//! Skipped (with a message) when `zig` or qemu is missing, unless `REQUIRE_PROC_SNAPSHOT=1`.
+//! Skipped (with a message) when `clang`, `ld.lld`, the AArch64 `musl` sysroot, or qemu is missing,
+//! unless `REQUIRE_PROC_SNAPSHOT=1`.
 //! qemu is taken from `$QEMU_AARCH64`, else the `scripts/fetch-qemu-aarch64` cache, else `PATH`.
 
 use object::read::elf::{ElfFile64, ProgramHeader};
@@ -68,28 +70,145 @@ fn find_qemu() -> Option<PathBuf> {
     ok.then(|| "qemu-aarch64".into())
 }
 
-fn build_prog(dir: &Path) -> Option<PathBuf> {
+const PINNED_LLVM_VERSION: &str = "22.1.8";
+
+fn non_empty_env(key: &str) -> Option<PathBuf> {
+    std::env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn find_clang() -> Option<PathBuf> {
+    if let Some(p) = non_empty_env("CLANG") {
+        return Some(p);
+    }
+    if let Some(prefix) = non_empty_env("LLVM_PREFIX") {
+        let p = prefix.join("bin").join("clang");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(home) = non_empty_env("HOME") {
+        let p = home
+            .join(".local/opt")
+            .join(format!("llvm-{PINNED_LLVM_VERSION}"))
+            .join("bin/clang");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let ok = Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    ok.then(|| "clang".into())
+}
+
+fn find_ld_lld(clang: &Path) -> Option<PathBuf> {
+    if let Some(p) = non_empty_env("LD_LLD").or_else(|| non_empty_env("LLD")) {
+        return Some(p);
+    }
+    if let Some(parent) = clang.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let p = parent.join("ld.lld");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(prefix) = non_empty_env("LLVM_PREFIX") {
+        let p = prefix.join("bin").join("ld.lld");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(home) = non_empty_env("HOME") {
+        let p = home
+            .join(".local/opt")
+            .join(format!("llvm-{PINNED_LLVM_VERSION}"))
+            .join("bin/ld.lld");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let ok = Command::new("ld.lld")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    ok.then(|| "ld.lld".into())
+}
+
+fn find_musl_sysroot() -> Option<PathBuf> {
+    let sysroot = non_empty_env("AARCH64_MUSL_SYSROOT").or_else(|| {
+        non_empty_env("HOME").map(|h| {
+            h.join(".local/opt")
+                .join(format!("aarch64-musl-sysroot-{PINNED_LLVM_VERSION}"))
+        })
+    })?;
+    if !sysroot.join("include/stdio.h").is_file() {
+        return None;
+    }
+    let lib = sysroot.join("lib");
+    for f in [
+        "crt1.o",
+        "crti.o",
+        "crtbegin.o",
+        "libc.a",
+        "libcompiler_builtins.a",
+        "crtend.o",
+        "crtn.o",
+    ] {
+        if !lib.join(f).is_file() {
+            return None;
+        }
+    }
+    Some(sysroot)
+}
+
+fn build_prog(dir: &Path, clang: &Path, lld: &Path, sysroot: &Path) -> PathBuf {
     let src = dir.join("prog.c");
+    let obj = dir.join("prog.o");
     let out = dir.join("prog");
     std::fs::write(&src, PROG).unwrap();
-    let st = Command::new("zig")
+    let st = Command::new(clang)
         .args([
-            "cc",
             "-target",
             "aarch64-linux-musl",
-            "-static",
-            "-fno-pie",
-            "-no-pie",
+            "-mcpu=generic",
             "-O1",
+            "-fno-pie",
+            "-c",
+        ])
+        .arg(format!("--sysroot={}", sysroot.display()))
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .status()
+        .expect("failed to execute clang");
+    assert!(st.success(), "clang failed");
+
+    let lib = sysroot.join("lib");
+    let st = Command::new(lld)
+        .args([
+            "-static",
+            // `libcompiler_builtins.a` (packed from Rust's `.rlib`) carries `.eh_frame` references
+            // to `rust_eh_personality`; C test binaries without Rust unwinding do not use it.
+            "--defsym=rust_eh_personality=0",
             "-o",
         ])
         .arg(&out)
-        .arg(&src)
-        .env("ZIG_GLOBAL_CACHE_DIR", dir.join("zig-cache"))
+        .arg(lib.join("crt1.o"))
+        .arg(lib.join("crti.o"))
+        .arg(lib.join("crtbegin.o"))
+        .arg(&obj)
+        .arg("--start-group")
+        .arg(lib.join("libc.a"))
+        .arg(lib.join("libcompiler_builtins.a"))
+        .arg("--end-group")
+        .arg(lib.join("crtend.o"))
+        .arg(lib.join("crtn.o"))
         .status()
-        .ok()?;
-    assert!(st.success(), "zig cc failed");
-    Some(out)
+        .expect("failed to execute ld.lld");
+    assert!(st.success(), "ld.lld failed");
+    out
 }
 
 fn n(v: &Value) -> u64 {
@@ -114,12 +233,22 @@ fn snapshot_tiny_static_elf() {
         skip("qemu-aarch64 not found (run scripts/fetch-qemu-aarch64 or set QEMU_AARCH64)");
         return;
     };
-    if Command::new("zig").arg("version").output().is_err() {
-        skip("zig not on PATH");
+    let Some(clang) = find_clang() else {
+        skip("clang not found (run scripts/ci/install-toolchain.sh --llvm-cc or set CLANG)");
         return;
-    }
+    };
+    let Some(lld) = find_ld_lld(&clang) else {
+        skip("ld.lld not found (run scripts/ci/install-toolchain.sh --llvm-cc or set LD_LLD)");
+        return;
+    };
+    let Some(sysroot) = find_musl_sysroot() else {
+        skip(
+            "aarch64-linux-musl sysroot not found (run scripts/ci/install-toolchain.sh --llvm-sysroot or set AARCH64_MUSL_SYSROOT)",
+        );
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
-    let prog = build_prog(tmp.path()).unwrap();
+    let prog = build_prog(tmp.path(), &clang, &lld, &sysroot);
     let run = |out: &Path| {
         let st = Command::new(env!("CARGO_BIN_EXE_proc-snapshot"))
             .args(["snapshot", "--argv0", "prog", "--elf"])
@@ -162,6 +291,11 @@ fn snapshot_tiny_static_elf() {
         assert_eq!(n(&j["bin"]["size"]), bin.len() as u64);
         assert_eq!(j["argv"], serde_json::json!(["prog"]));
         assert_eq!(j["envp"], serde_json::json!([]));
+        assert!(
+            !bin.windows(b"MALLOC_ARENA_MAX".len())
+                .any(|w| w == b"MALLOC_ARENA_MAX"),
+            "{stop}: host MALLOC_ARENA_MAX leaked into guest snapshot bytes"
+        );
         assert_eq!(j["regs"]["x"].as_array().unwrap().len(), 31);
         let (pc, sp) = (n(&j["regs"]["pc"]), n(&j["regs"]["sp"]));
         assert_eq!(sp % 16, 0, "sp {sp:#x} not 16-byte aligned");
@@ -252,6 +386,8 @@ fn snapshot_tiny_static_elf() {
             "FOO=bar",
             "--env",
             "EMPTY=",
+            "--env",
+            "MALLOC_ARENA_MAX=4",
             "--elf",
         ])
         .arg(&prog)
@@ -271,5 +407,8 @@ fn snapshot_tiny_static_elf() {
         je["argv"],
         serde_json::json!(["prog", "--flag", "hello world"])
     );
-    assert_eq!(je["envp"], serde_json::json!(["FOO=bar", "EMPTY="]));
+    assert_eq!(
+        je["envp"],
+        serde_json::json!(["FOO=bar", "EMPTY=", "MALLOC_ARENA_MAX=4"])
+    );
 }

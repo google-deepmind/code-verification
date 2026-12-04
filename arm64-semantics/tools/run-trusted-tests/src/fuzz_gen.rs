@@ -639,7 +639,12 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
         35 => {
             let q = (r >> 30) & 1;
             let sz = (r >> 10) & 3;
-            (q << 30) | 0x0d40_c000 | (sz << 10) | (rn << 5) | rd // LD1R
+            match (r >> 12) & 3 {
+                0 => (q << 30) | 0x0d40_c000 | (sz << 10) | (rn << 5) | rd, // LD1R (no offset)
+                1 => (q << 30) | 0x0d60_e000 | (sz << 10) | (rn << 5) | rd, // LD4R (no offset)
+                2 => (q << 30) | 0x0dff_e000 | (sz << 10) | (rn << 5) | rd, // LD4R (post-index #imm)
+                _ => (q << 30) | 0x0de0_e000 | (rm << 16) | (sz << 10) | (rn << 5) | rd, // LD4R (post-index Xm)
+            }
         }
         36 => {
             let q = (r >> 30) & 1;
@@ -779,13 +784,29 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
             }
         }
         40 => {
-            if (r & 1) == 0 {
-                let q = (r >> 30) & 1;
-                let len = (r >> 13) & 3;
-                let op = (r >> 12) & 1;
-                (q << 30) | 0x0e00_0000 | (rm << 16) | (len << 13) | (op << 12) | (rn << 5) | rd // TBL/TBX
-            } else {
-                0x5ef1_b800 | (rn << 5) | rd // ADDP Dd, Vn.2D
+            let sz = (r >> 22) & 1;
+            let u = (r >> 29) & 1;
+            match r % 8 {
+                0 => {
+                    let q = (r >> 30) & 1;
+                    let len = (r >> 13) & 3;
+                    let op = (r >> 12) & 1;
+                    (q << 30) | 0x0e00_0000 | (rm << 16) | (len << 13) | (op << 12) | (rn << 5) | rd // TBL/TBX
+                }
+                1 => 0x5ef1_b800 | (rn << 5) | rd, // ADDP Dd, Vn.2D
+                2 => {
+                    let shift = (r >> 16) & 0x3f;
+                    0x5f40_5400 | (shift << 16) | (rn << 5) | rd // SHL Dd, Dn, #shift
+                }
+                3 => 0x7ea0_d400 | (sz << 22) | (rm << 16) | (rn << 5) | rd, // FABD <Sd|Dd>, <Sn|Dn>, <Sm|Dm>
+                4 => 0x5e21_d800 | (u << 29) | (sz << 22) | (rn << 5) | rd,  // SCVTF/UCVTF <Sd|Dd>, <Sn|Dn>
+                5 => 0x5ea1_b800 | (u << 29) | (sz << 22) | (rn << 5) | rd,  // FCVTZS/FCVTZU <Sd|Dd>, <Sn|Dn>
+                6 => {
+                    let l = (r >> 21) & 1;
+                    let h = (r >> 11) & 1;
+                    0x0f80_9000 | (l << 21) | (rm << 16) | (h << 11) | (rn << 5) | rd // FMUL Vd.2S, Vn.2S, Vm.S[idx]
+                }
+                _ => 0x7e30_d800 | (sz << 22) | (rn << 5) | rd, // FADDP <Sd|Dd>, <Vn.2S|Vn.2D>
             }
         }
         41 => {

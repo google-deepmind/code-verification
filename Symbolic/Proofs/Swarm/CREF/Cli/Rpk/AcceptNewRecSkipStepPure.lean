@@ -18,7 +18,9 @@ import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+import Symbolic.Proofs.Swarm.CREF.RecvWire.AcceptNewRecSkipStepPure
 
 /-!
 # Skipped-Key Decrypt Step Lemmas at General Traces
@@ -72,9 +74,8 @@ theorem a2b_runTrace_decryptSkipped
     (hfind : (findRecvChain st.toDRState.recv msg.ratchetKey).isSome = true) :
     runTraceMoves r₀ (ms ++ [.decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped]) =
       decSkippedTr (runTraceMoves r₀ ms) p stateIdx skIdx rIdx srcIdx st msg.ratchetKey seed key
-        pqSalt ptTerm spqr' msg.counter := by
-  rw [runTrace_snoc]
-  exact decryptSkipped_next_eq hst hmsg hparse hver hsk hunused hspqr hpqSalt hmac_eq hdec hfind
+        pqSalt ptTerm spqr' msg.counter :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.a2b_runTrace_decryptSkipped hst hmsg hparse hver hsk hunused hspqr hpqSalt hmac_eq hdec hfind
 
 theorem a2b_trNsBound_decSkipped
     {r₀ : ProtocolSetup} {ms : List Move} {sent : List HwBytes} {m : Move}
@@ -86,16 +87,8 @@ theorem a2b_trNsBound_decSkipped
     (htr : runTraceMoves r₀ (ms ++ [m]) =
       decSkippedTr (runTraceMoves r₀ ms) p stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm
         spqr' n) :
-    TRNsBound r₀ (ms ++ [m]) sent := by
-  let tr2 := (((runTraceMoves r₀ ms).append (⟨key⟩ : Network.ExecEntryT)).append
-    (⟨TREvent.SkippedKeyUsed (st.sessionInfo p) skIdx⟩ : TREntry)).append
-    (⟨TREvent.Received p st.peer pk n ptTerm⟩ : TREntry)
-  let tr_mid := tr2.append (⟨TREvent.MessageKey (st.sessionInfo p) .receiver seed pqSalt n rIdx stateIdx⟩ : TREntry)
-  refine trNsBound_of_append_stEntry (tr₀ := tr_mid) (me := p) (st' := { st with spqr := spqr' })
-    htr (fun i => ?_) (hns p stateIdx st hst) hns
-  dsimp only [tr_mid, tr2]
-  rw [at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl,
-      at?_append_non_entry _ _ rfl]
+    TRNsBound r₀ (ms ++ [m]) sent :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.a2b_trNsBound_decSkipped hns hst htr
 
 /-- Establishes `PureTRRecordStateInv` for the singleton update assigning `newBytes` to `p`
 after a `decSkippedTr` transition. -/
@@ -128,15 +121,8 @@ theorem a2b_trRecordStateInv_decSkipped_single
       ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys,
         ∃ ck, c_k.chainKey = some ck ∧ k.1 < ck.1) :
     PureTRRecordStateInv interpretation r₀ S Z g (ms ++ [m])
-      (fun q => if q = p then some newBytes else none) := by
-  intro q b hqb
-  by_cases hqp : q = p
-  · subst hqp; simp only [↓reduceIte, Option.some.injEq] at hqb; subst hqb
-    refine ⟨hp_mem, rec', { st with spqr := spqr' }, (runTraceMoves r₀ ms).length + 4, hnew, ?_, ?_,
-      hrel', hsk', hcanon', (trKeyShape_with_spqr_g1 interpretation S g st spqr').mpr hks, hnd'⟩
-    · rw [htr]; exact getLocalState_decSkippedTr_last_g1 _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    · rw [htr]; exact isCurrentSnapshot_decSkippedTr_last_g1 _ _ _ _ _ _ _ _ _ _ _ _ _ _
-  · simp only [hqp, ↓reduceIte] at hqb; cases hqb
+      (fun q => if q = p then some newBytes else none) :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.a2b_trRecordStateInv_decSkipped_single hp_mem htr hnew hrel' hsk' hcanon' hks hnd'
 
 /-- Preserves the skipped-key invariant across `decSkippedTr` for any key distinct from the
 consumed `(seed, ctr, rIdx)` triple. -/
@@ -164,25 +150,7 @@ theorem a2b_hsk'_decSkipped
     (!skippedKeyUsedB tr_post skIdx_k) = true ∧
     (!receiverKeyUsedB tr_post (st.sessionInfo p) seed_k (UInt32.ofBitVec k.1) rIdx_k) = true ∧
     gamma interpretation S g seed_k = k.2 ∧ srk = serializedKey (gamma interpretation S g pk_k) ∧
-    (findRecvChain st.toDRState.recv pk_k).isSome = true := by
-  intro tr_post
-  have hsk_ne : skIdx ≠ skIdx_k := by
-    intro hEq; subst hEq
-    have hlog_at : (tr.at? skIdx : Option TREntry) = _ :=
-      (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog
-    rw [hsk] at hlog_at; injection hlog_at with hEntry; injection hEntry with hEv
-    injection hEv with _ _ hCtr hSeed hRIdx _; exact hne ⟨hSeed, hCtr, hRIdx⟩
-  have hsu' : skippedKeyUsedB tr skIdx_k = false := by simpa using hsu
-  have hru' : receiverKeyUsedB tr (st.sessionInfo p) seed_k (UInt32.ofBitVec k.1) rIdx_k = false := by
-    simpa using hru
-  refine ⟨?_, ?_, ?_, hgam, hpk_ser, hfind_k⟩
-  · exact eventLoggedAt_decSkippedTr_of_old_g1 tr p stateIdx skIdx rIdx srcIdx st pk seed key
-      pqSalt ptTerm spqr' ctr _ hlog
-  · dsimp only [tr_post]
-    rw [skippedKeyUsedB_decSkippedTr_g1]
-    simp [hsk_ne, hsu']
-  · dsimp only [tr_post]
-    rw [receiverKeyUsedB_decSkippedTr_g1]
-    simp [hne, hru']
+    (findRecvChain st.toDRState.recv pk_k).isSome = true :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.a2b_hsk'_decSkipped hsk hlog hsu hru hgam hpk_ser hfind_k hne
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep

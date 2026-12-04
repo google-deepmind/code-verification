@@ -32,6 +32,9 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E
 open CryptoVerification.SignalSession
+open LibsignalBinary.Proofs.Cli.AddressParamDefs (
+  addrOfParty encodeDirFor validAddressPair_partyAddress
+)
 open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 
 /-! ## Initial directory provisioning -/
@@ -191,53 +194,113 @@ theorem filesOf_congr_samePath_of_regular {files : List (String × HwBytes)}
   have hnorm : Arm64.normalizePath p = Arm64.normalizePath q := beq_iff_eq.mp hsp
   rw [filesOf_eq_optFold hreg, filesOf_eq_optFold hreg, hnorm]
 
-private theorem encodeDir_clear_session_foldl (P : PEParams) (st : PqParty) (x : RecordExtras)
-    (g : GhostState HwBytes) (hsess : st.session = some (x, g)) (path : String)
+private theorem encodeDirFor_clear_session_foldl (P : PEParams) (aA aB : Address) (st : PqParty)
+    (x : RecordExtras) (g : GhostState HwBytes) (hsess : st.session = some (x, g)) (path : String)
     (hne : (Arm64.normalizePath path ==
-      Arm64.normalizePath (sessionFile (partyAddress st.party.other))) = false) :
-    (encodeDir P st).foldl
+      Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other))) = false) :
+    (encodeDirFor P aA aB st).foldl
       (fun acc f => if Arm64.normalizePath path == Arm64.normalizePath f.1 then some f.2 else acc)
       none =
-    (encodeDir P { st with session := none }).foldl
+    (encodeDirFor P aA aB { st with session := none }).foldl
       (fun acc f => if Arm64.normalizePath path == Arm64.normalizePath f.1 then some f.2 else acc)
       none := by
-  unfold encodeDir
+  unfold encodeDirFor
   simp only [hsess, List.append_assoc, List.foldl_append, List.foldl_cons, List.foldl_nil,
     hne, Bool.false_eq_true, ↓reduceIte]
 
-theorem pqPartyInv_clear_same {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
-    {accepted : List HwBytes} {p : Participant} {st : PqParty} {d : DirectorySnapshot}
-    (h : PqPartyInv interp P r accepted p st d) :
-    PqPartyInv interp P r accepted p { st with session := none }
-      (fun path => if SamePath path (sessionPathOf r p) then none else d path) := by
+private theorem encodeDirFor_none_session_head_ne (P : PEParams) {aA aB : Address}
+    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
+    (st : PqParty) (hsess : st.session = none) :
+    ∀ f ∈ encodeDirFor P aA aB st, (Arm64.normalizePath f.1).head? ≠ some "sessions" := by
+  intro f hf; unfold encodeDirFor at hf
+  rw [hsess] at hf
+  simp only [List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+    List.mem_map, List.mem_flatten, or_assoc] at hf
+  rcases hf with rfl | rfl | rfl | h | ⟨⟨i, _⟩, _, rfl⟩ | ⟨⟨i, _⟩, _, rfl⟩ | ⟨⟨i, _⟩, _, rfl⟩ |
+    ⟨l, ⟨⟨i, _, _⟩, _, rfl⟩, hl⟩
+  · dsimp only; decide
+  · dsimp only; decide
+  · dsimp only; decide
+  · cases hp : st.peerId with
+    | none => simp [hp] at h
+    | some _ =>
+      simp only [hp, List.mem_singleton] at h; subst h
+      dsimp only
+      rw [normalizePath_identityFile_of_valid (validCliAddress_addrOfParty hv _)]; simp
+  · rw [show (Arm64.normalizePath (signedPreKeyFile i)).head? = some "signed-pre-keys" by
+      simpa [signedPreKeyFile] using head_norm_dir_nat_suf "signed-pre-keys" "" i.toNat
+        (by decide) (by decide) (by decide) (by decide)]
+    decide
+  · rw [show (Arm64.normalizePath (oneTimePreKeyFile i)).head? = some "one-time-pre-keys" by
+      simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" "" i.toNat
+        (by decide) (by decide) (by decide) (by decide)]
+    decide
+  · rw [show (Arm64.normalizePath (oneTimeKyberPreKeyFile i)).head? = some "one-time-kyber-pre-keys" by
+      simpa [oneTimeKyberPreKeyFile] using head_norm_dir_nat_suf "one-time-kyber-pre-keys" "" i.toNat
+        (by decide) (by decide) (by decide) (by decide)]
+    decide
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+    rcases hl with rfl | rfl
+    · rw [show (Arm64.normalizePath (lastResortKyberPreKeyFile i)).head? =
+          some "last-resort-kyber-pre-keys" by
+        simpa [lastResortKyberPreKeyFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ""
+          i.toNat (by decide) (by decide) (by decide) (by decide)]
+      decide
+    · rw [show (Arm64.normalizePath (baseKeysFile i)).head? = some "last-resort-kyber-pre-keys" by
+        simpa [baseKeysFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ".base-keys"
+          i.toNat (by decide) (by decide) (by decide) (by decide)]
+      decide
+
+theorem filesOf_clear_session_encodeDirFor (P : PEParams) {aA aB : Address}
+    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB) (st : PqParty) :
+    (fun path => if SamePath path (sessionFile (addrOfParty aA aB st.party.other))
+      then none else filesOf (encodeDirFor P aA aB st) path) =
+    filesOf (encodeDirFor P aA aB { st with session := none }) := by
   let st₀ : PqParty := { st with session := none }
-  have hst₀ : PqPartyInv interp P r accepted p st₀ (filesOf (encodeDir P st₀)) :=
-    ⟨h.party_eq, h.me_eq, h.peerId_eq, h.alice_stores, h.bob_stores,
-      (fun _ _ hs => by cases hs), rfl⟩
-  refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.alice_stores, h.bob_stores,
-    (fun _ _ hs => by cases hs), ?_⟩
   funext path
-  cases hsp : SamePath path (sessionPathOf r p) with
+  cases hsp : SamePath path (sessionFile (addrOfParty aA aB st.party.other)) with
   | true =>
     simp only [↓reduceIte]
-    change none = filesOf (encodeDir P st₀) path
-    rw [filesOf_congr_samePath_of_regular (regularFileList_encodeDir P st₀) hsp,
-        dir_sessionPathOf_of_pqPartyInv hst₀]
-    rfl
+    symm
+    apply not_mem_encodeDirFor_head_ne hv
+    intro f hf heq
+    have hnorm : Arm64.normalizePath path =
+        Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other)) := beq_iff_eq.mp hsp
+    have hsh : (Arm64.normalizePath path).head? = some "sessions" := by
+      rw [hnorm, normalizePath_sessionFile_of_valid (validCliAddress_addrOfParty hv _)]; rfl
+    exact encodeDirFor_none_session_head_ne P hv st₀ rfl f hf (heq.symm.trans hsh)
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, h.dir_eq]
+    simp only [Bool.false_eq_true, ↓reduceIte]
     cases hsess : st.session with
     | none =>
       have heq : ({ st with session := none } : PqParty) = st := by cases st; cases hsess; rfl
       rw [heq]
     | some xg =>
       rcases xg with ⟨x, g⟩
-      rw [filesOf_eq_optFold (regularFileList_encodeDir P st),
-          filesOf_eq_optFold (regularFileList_encodeDir P { st with session := none })]
-      have hne : (Arm64.normalizePath path ==
-          Arm64.normalizePath (sessionFile (partyAddress st.party.other))) = false := by
-        simpa [SamePath, sessionPathOf_eq_sessionFile, h.party_eq] using hsp
-      exact encodeDir_clear_session_foldl P st x g hsess path hne
+      rw [filesOf_eq_optFold (regularFileList_encodeDirFor P hv st),
+          filesOf_eq_optFold (regularFileList_encodeDirFor P hv st₀)]
+      exact encodeDirFor_clear_session_foldl P aA aB st x g hsess path hsp
+
+theorem pqPartyInvFor_clear_same {interp : ExternInterpretation} {P : PEParams}
+    {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
+    {st : PqParty} {d : DirectorySnapshot}
+    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
+    (h : PqPartyInvFor interp P aA aB r accepted p st d) :
+    PqPartyInvFor interp P aA aB r accepted p { st with session := none }
+      (fun path => if SamePath path (sessionPathOfPair r.alice aA aB p) then none else d path) := by
+  refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.alice_stores, h.bob_stores,
+    (fun _ _ hs => by cases hs), ?_⟩
+  rw [h.dir_eq, sessionPathOfPair_eq_sessionFile, ← h.party_eq]
+  exact filesOf_clear_session_encodeDirFor P hv st
+
+theorem pqPartyInv_clear_same {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
+    {accepted : List HwBytes} {p : Participant} {st : PqParty} {d : DirectorySnapshot}
+    (h : PqPartyInv interp P r accepted p st d) :
+    PqPartyInv interp P r accepted p { st with session := none }
+      (fun path => if SamePath path (sessionPathOf r p) then none else d path) := by
+  rw [← sessionPathOfPair_partyAddress]
+  exact pqPartyInvFor_partyAddress_iff.mp
+    (pqPartyInvFor_clear_same validAddressPair_partyAddress (pqPartyInvFor_partyAddress_iff.mpr h))
 
 theorem pqDirInv_clear {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {t : CliTurn} (p : Participant)

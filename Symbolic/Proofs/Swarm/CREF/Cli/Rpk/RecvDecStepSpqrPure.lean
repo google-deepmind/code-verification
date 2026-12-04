@@ -24,12 +24,13 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.SHARED.HmacLen
 import Symbolic.Proofs.Swarm.TRREF.MacFormBridge
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # SPQR Receive-Step State and Key Agreement
@@ -100,7 +101,7 @@ private theorem spqrInitDirOK_spqrSend_fst (st coins : DY.Bytes) :
   intro _ _ hview
   unfold DY.Spqr.spqrSend at hview
   dsimp only at hview
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview
+  rw [DY.BytesView.view?_pack_eq_none _ _] at hview
   cases hview
 
 private theorem spqrInitDirOK_of_spqrRecv {st msg spqr' key : DY.Bytes} {idx : UInt32}
@@ -109,7 +110,7 @@ private theorem spqrInitDirOK_of_spqrRecv {st msg spqr' key : DY.Bytes} {idx : U
   have hst' := DY.Spqr.spqrRecv_state st msg idx (spqr', key) h
   dsimp only at hst'; subst hst'
   intro _ _ hview
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview
+  rw [DY.BytesView.view?_pack_eq_none _ _] at hview
   cases hview
 
 /-! ## Composed-trace preservation of `SpqrInitDirOK` -/
@@ -144,10 +145,10 @@ private theorem tracefulPDir_logEventC (ev : DY.Libsignal.Composed.ComposedEvent
   intro tr htr
   have hsnd : ((DY.ProtocolEvent.logEvent ev).run tr).2.val =
       tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_pure, DY.Traceful.run_mk,
-      Symbolic.DYBridge.DY.Trace.append_eq_1]
+      DY.Trace.append_eq_1]
   rw [hsnd]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
@@ -169,14 +170,14 @@ private theorem tracefulPDir_receiveSignalMsg (msgIdx : Nat) :
 
 private theorem tracefulPDir_dhRatchetStep {st : TRState} (pk : DY.Bytes) (hst : PDir st) :
     TracefulPDir (fun p : TRState × RecvChain => PDir p.1) (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   refine TracefulP.bind (TracefulP.guardP _) fun _ _ =>
     TracefulP.bind (TracefulP.genRand 32) fun _ _ =>
     TracefulP.pure hst
 
 private theorem tracefulPDir_ensureReceiverChain {st : TRState} (pk : DY.Bytes) (hst : PDir st) :
     TracefulPDir (fun p : TRState × RecvChain × Bool => PDir p.1) (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact TracefulP.pure hst
   · exact TracefulP.bind (tracefulPDir_dhRatchetStep pk hst) fun x (h : PDir x.1) =>
@@ -201,7 +202,7 @@ private theorem tracefulPDir_messageEncrypt (me : Participant) (stateIdx coinsLe
 private theorem tracefulPDir_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) :
     TracefulPDir (fun _ => True) (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine TracefulP.bind (TracefulP.getLocalState me stateIdx) fun st₀ hst₀ =>
     TracefulP.bind (tracefulPDir_receiveSignalMsg msgIdx) fun msg _ =>
     TracefulP.bind (tracefulPDir_ensureReceiverChain msg.ratchetKey hst₀) fun x _ => ?_
@@ -332,7 +333,7 @@ private theorem tracefulPDir_aliceStart (a b : Participant) (idStateIdx regIdxB 
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     TracefulPDir (fun _ => True)
       (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TracefulP.bind (tracefulPDir_aliceHandshake a b idStateIdx regIdxB h) fun o _ => ?_
   refine TracefulP.bind (TracefulP.genRand 32) fun dhsA _ => ?_
   rcases createChain o.keys.rk o.spk dhsA with ⟨rkA, cksA⟩
@@ -374,7 +375,7 @@ private theorem tracefulPDir_bobStart (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     TracefulPDir (fun _ => True)
       (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine TracefulP.bind (tracefulPDir_bobHandshake b a kh regIdxA mh.ek mh.ct) fun o _ =>
     TracefulP.bind (tracefulPDir_receiveSignalMsg mh.msg) fun msg _ => ?_
   refine TracefulP.bind
@@ -506,13 +507,13 @@ unseal DY.Bytes in
 private instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_spqrRecvState (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (st msg : DY.Bytes) :

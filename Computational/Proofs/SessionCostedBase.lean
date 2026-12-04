@@ -15,13 +15,14 @@ public import LibsignalBinary.Specifications.CryptoGames.CKA.DDHDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRG.CostedTables
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
-public import Computational.Specifications.Reductions.ReductionDsl.Samplers
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
 public import LibsignalBinary.Specifications.CryptoGames.CKA.Defs
 public import VCVio.CryptoFoundations.HardnessAssumptions.DiffieHellman
 import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
+public import Computational.Proofs.ReductionDsl.IoHonest -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 
 /-!
 # Costed DSL Base Helpers and Ratchet Budget Bounds
@@ -127,10 +128,12 @@ lemma gredBounded_of_bounds {rIn aIn aOut out : ReductionDsl.Ty S}
     (hsize : R.size ≤ ReductionDsl.reductionSizeBudget + 2 ^ 12 * ReductionDsl.bits costBudget)
     (hq : R.totalQueries wTag wSamp q ≤ qOut)
     (hO : ReductionDsl.OpsSizeHonest O)
-    (hS : ReductionDsl.SampSizeHonest I.smp) :
+    (hS : ReductionDsl.SampSizeHonest I.smp)
+    (hSig : ReductionDsl.SigIoCapSound S) (hNoTbl : ReductionDsl.OpsNoTbl O)
+    (hIo : ReductionDsl.IoHonest O I C) :
     GRedBounded R wTag wSamp q qOut costBudget :=
   CryptoVerification.E2E.Costed.gRedBounded_of_bounds R wTag wSamp q qOut costBudget
-    hcost hsize hq hO hS
+    hcost hsize hq hO hS hSig hNoTbl hIo
 
 lemma comp_cost_pos {Γ : List (ReductionDsl.Ty S)} {t : ReductionDsl.Ty S}
     (c : ReductionDsl.Comp O I Γ t) : 1 ≤ c.cost := by

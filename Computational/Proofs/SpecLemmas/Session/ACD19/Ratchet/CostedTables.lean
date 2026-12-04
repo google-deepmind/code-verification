@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInstance
 public import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Init
-public import Computational.Specifications.Reductions.ReductionDsl.Samplers
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKemCorrect
 
 /-!

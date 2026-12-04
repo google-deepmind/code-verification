@@ -9,16 +9,16 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import DY.Trace.Monad
 import DY.Trace.Basic
 import DY.Actions.ProtocolEvent
 import DY.Trace.Manipulation
 import Mathlib.Data.List.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Manipulation
 
 /-!
 # Quantum-Break Trace Step Lemmas
@@ -82,7 +82,7 @@ theorem break_append_noSessionAt (tr : ExecTrace) (ev : PQXDHEvent)
           Option (DY.ProtocolEvent.ExecEntryT ComposedEvent)) = none := by
   intro i hi
   have hlen : (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : tr.length < (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)).length := by
     omega
   have hi' : i = tr.length := by
@@ -93,7 +93,7 @@ theorem break_append_noSessionAt (tr : ExecTrace) (ev : PQXDHEvent)
   have hat_len :
       (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)).at tr.length hlt =
         TraceEntryHas.inj (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent) := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+    simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
   refine ⟨?_, ?_, ?_, ?_⟩
   · simp only [Trace.at?, hlt, ↓reduceDIte, hat_len]; rfl
   · intro e he
@@ -124,7 +124,7 @@ theorem bobDoneBaseKeys_eq_of_nonSessionPQExt {tr tr' : ExecTrace} (hle : tr ≤
     intro i hi
     have hlt : i < tr.length := List.mem_range.mp hi
     have hlt' : i < tr'.length := Nat.lt_of_lt_of_le hlt hlen
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+    simp only [DY.Trace.getEventAt_eq_1]
     simp only [Trace.at?, hlt, hlt', ↓reduceDIte, Trace.at_le tr tr' i hlt hle]
   unfold bobDoneBaseKeys
   rw [show tr'.length = tr.length + (tr'.length - tr.length) by omega, List.range_add,
@@ -134,7 +134,7 @@ theorem bobDoneBaseKeys_eq_of_nonSessionPQExt {tr tr' : ExecTrace} (hle : tr ≤
   refine List.filterMap_eq_nil_iff.mpr fun k hk => ?_
   have hklt : k < tr'.length - tr.length := List.mem_range.mp hk
   simp only [Function.comp_apply]
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   cases hat : (tr'.at? (tr.length + k) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) with
   | none => rfl
   | some e =>
@@ -154,7 +154,7 @@ theorem eventIdx_eq_none_of_nonSessionPQExt {tr tr' : ExecTrace}
   apply List.find?_eq_none.mpr
   intro i hi
   have hi' := List.mem_range'_1.mp hi
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   cases hat : (tr'.at? i : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) with
   | none => simp
   | some e =>

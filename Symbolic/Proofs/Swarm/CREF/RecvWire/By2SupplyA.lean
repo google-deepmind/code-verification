@@ -33,11 +33,12 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvFreshStepBob
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 import Symbolic.Proofs.Swarm.CREF.Xpl.Steps
 import VCVio.EvalDist.ProbabilityNotation
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Receiver-Chain Ratchet-Key `Nodup` and `TRRecvFreshAll` on `MatchedPrefix` Runs
@@ -115,8 +116,8 @@ private theorem tracefulPRk_verifyMacAndDecrypt (st : TRState) (msg : TRSignalMs
 private theorem tracefulPRk_logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
     TracefulPRk (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
     DY.Traceful.run_pure]
   exact ⟨traceStatesP_append (fun _ h => by cases h) htr, fun _ _ => trivial⟩
 
@@ -152,7 +153,7 @@ private theorem tracefulPRk_ensureReceiverChain {st : TRState} (hst : PRk st) (p
         · rfl
       have hens_fail : ((ensureReceiverChain st pk).run tr).1 = none ∧
           ((ensureReceiverChain st pk).run tr).2.val = tr := by
-        simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold TripleRatchet.recvChainFor TRState.toDRState
+        sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold TripleRatchet.recvChainFor TRState.toDRState
         dsimp only; rw [hfind]
         simp only [hlow_true, ↓reduceIte, DY.Traceful.run_failure]
         exact ⟨trivial, trivial⟩
@@ -172,7 +173,7 @@ private theorem tracefulPRk_messageEncrypt (me : Participant) (stateIdx coinsLen
 private theorem tracefulPRk_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) :
     TracefulPRk (fun _ => True) (messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine TracefulP.bind (TracefulP.getLocalState me stateIdx) fun st₀ hst₀ =>
     TracefulP.bind (tracefulPRk_receiveSignalMsg msgIdx) fun msg _ =>
     TracefulP.bind (tracefulPRk_ensureReceiverChain hst₀ msg.ratchetKey) fun x hx => ?_
@@ -299,7 +300,7 @@ private theorem tracefulPRk_aliceStart (a b : Participant) (idStateIdx regIdxB :
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     TracefulPRk (fun _ => True)
       (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TracefulP.bind (tracefulPRk_aliceHandshake a b idStateIdx regIdxB h) fun o _ => ?_
   refine TracefulP.bind (TracefulP.genRand 32) fun dhsA _ => ?_
   rcases createChain o.keys.rk o.spk dhsA with ⟨rkA, cksA⟩
@@ -341,7 +342,7 @@ private theorem tracefulPRk_bobStart (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     TracefulPRk (fun _ => True)
       (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine TracefulP.bind (tracefulPRk_bobHandshake b a kh regIdxA mh.ek mh.ct) fun o _ =>
     TracefulP.bind (tracefulPRk_receiveSignalMsg mh.msg) fun msg _ => ?_
   refine TracefulP.bind (tracefulPRk_ensureReceiverChain (by exact List.nodup_nil) msg.ratchetKey) fun x hx => ?_
@@ -572,15 +573,15 @@ private theorem bobHandshake_run_ek_sent_bsa {T : ExecTrace} {b a : Participant}
       refine Or.inr ?_
       subst heq
       show T.getMessageSentAt ekIdx = some ek
-      simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+      simp only [DY.Trace.getMessageSentAt_eq_1]
       unfold Symbolic.Swarm.COMPOSED.CompTrace.NetMsgAt at hek
       rw [hek]
     · refine Or.inl ?_
       rw [DY.Traceful.run_pure]
   have htr_eq : (((Random.genRand 32 >>= fun _ => pure () : Traceful Unit).run T).2.val) =
       T.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+    simp only [DY.Random.genRand_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
       DY.Traceful.run_pure]
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, ho] at hstep
   dsimp only at hstep
@@ -589,7 +590,7 @@ private theorem bobHandshake_run_ek_sent_bsa {T : ExecTrace} {b a : Participant}
   rw [ite_eq_left_iff.mpr fun h => absurd rfl h, htr_eq] at hstep
   rcases hstep with heq | hgoal
   · have hlen := congrArg Trace.length heq
-    simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hlen
+    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hlen
   · exact hgoal
 
 private theorem preKeyRecvOpkMatches_baseKey_bsa {r : ProtocolSetup}

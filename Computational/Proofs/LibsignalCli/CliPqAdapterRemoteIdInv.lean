@@ -13,7 +13,6 @@ public import Computational.Proofs.LibsignalCli.CliPqAdapterDefs
 import Computational.Proofs.E2E.BhAdapterIjHelpersV1Core
 import Computational.Proofs.SignalPqxdh.Security.CollisionsB
 import LibsignalBinary.Proofs.SignalSession.Closure.Version
-import ProofLib.BV.WidthNorm
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -484,14 +483,21 @@ theorem cliE2EDrvImplWith_preserves_remoteIdInv {S : SignalPqxdh.Setup} {ℓ : �
       simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hstart
       rcases hstart with ⟨_, rfl⟩; exact hInv
     · rw [hguard] at hstart
-      simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hstart
-      rcases hstart with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, ac, _, hfin⟩
-      have hσ' : σ' = (bhE2EFinishStartSpk C K (some σ.b) { σ with st := (kr2, st2).2 }
-          sid (kr1, st1).1 (kr2, st2).1 ac).2 := congrArg Prod.snd hfin
-      dsimp only
-      rw [hσ']
-      exact bhE2EFinishStartSpk_preserves_remoteIdInv C K (some σ.b)
-        { σ with st := (kr2, st2).2 } sid (kr1, st1).1 (kr2, st2).1 ac hInv
+      simp only [MonadAttach.mem_support_bind] at hstart
+      rcases hstart with ⟨⟨kr1, st1⟩, _, hstart⟩
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hstart
+        rcases hstart with ⟨⟨kr2, st2⟩, _, ac, _, hfin⟩
+        have hσ' : σ' = (bhE2EFinishStartSpk C K (some σ.b) { σ with st := st2 }
+            sid (.drKeyResp dk) kr2 ac).2 := congrArg Prod.snd hfin
+        dsimp only
+        rw [hσ']
+        exact bhE2EFinishStartSpk_preserves_remoteIdInv C K (some σ.b)
+          { σ with st := st2 } sid (.drKeyResp dk) kr2 ac hInv
+      | _ =>
+        simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hstart
+        rcases hstart with ⟨_, rfl⟩; exact hInv
   · simp only [cliE2EDrvImplWith, StateT.run_bind, StateT.run_get, StateT.run_monadLift,
       monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
       MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hp

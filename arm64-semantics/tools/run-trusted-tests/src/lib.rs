@@ -75,7 +75,7 @@ const DIFF_EVAL_CONFIG_FILES: &[&str] = &[
     "ProofLib.lean",
     "ProofLib/lakefile.toml",
     "ProofLib/lake-manifest.json",
-    "Arm64/Testing/lakefile.lean",
+    "Arm64/Testing/lakefile.toml",
     "Arm64/Testing/lake-manifest.json",
     "Arm64/Testing/Generators/CompiledBinaryFixture.lean",
     "Arm64/Testing/Generators/CompiledBinaryFixture.bin",
@@ -489,7 +489,7 @@ pub fn run_suite_lockstep(
         let case_word_count: usize = input.code.iter().map(|(_, w)| w.len()).sum();
         total_words += case_word_count;
 
-        let use_unicorn = uc_oracle.is_some();
+        let use_unicorn = uc_oracle.is_some() && tc.skip_unicorn.is_none();
         let use_sail = sail_oracle.is_some() && tc.skip_sail.is_none();
         let has_exclusive_ls = input
             .code
@@ -499,7 +499,7 @@ pub fn run_suite_lockstep(
         lean_oracle
             .load(&input)
             .map_err(|e| anyhow!("LeanOracle::load failed on `{}`: {e}", tc.name))?;
-        if let Some(uc) = uc_oracle.as_mut() {
+        if use_unicorn && let Some(uc) = uc_oracle.as_mut() {
             uc.load(&input)
                 .map_err(|e| anyhow!("UnicornOracle::load failed on `{}`: {e}", tc.name))?;
         }
@@ -850,7 +850,7 @@ mod staleness_tests {
         fs::write(root.join("lakefile.lean"), "-- v1\n").unwrap();
         fs::write(root.join("lean-toolchain"), "leanprover/lean4:v4.34.0\n").unwrap();
         fs::write(root.join("lake-manifest.json"), "{}\n").unwrap();
-        fs::write(root.join("Arm64/Testing/lakefile.lean"), "name = \"arm64-testing\"\n").unwrap();
+        fs::write(root.join("Arm64/Testing/lakefile.toml"), "name = \"arm64-testing\"\n").unwrap();
         fs::write(root.join("Arm64.lean"), "import Arm64.Trusted\n").unwrap();
         fs::write(root.join("Arm64/Testing/A.lean"), "def a := 1\n").unwrap();
         fs::write(root.join("ProofLib/B.lean"), "def b := 1\n").unwrap();
@@ -860,7 +860,7 @@ mod staleness_tests {
             ("lakefile.lean", "-- v2\n"),
             ("lean-toolchain", "leanprover/lean4:v4.35.0\n"),
             ("lake-manifest.json", "{\"version\": 7}\n"),
-            ("Arm64/Testing/lakefile.lean", "name = \"arm64-testing\" -- v2\n"),
+            ("Arm64/Testing/lakefile.toml", "name = \"arm64-testing\" -- v2\n"),
             ("Arm64.lean", "import Arm64.Trusted -- v2\n"),
             ("Arm64/Testing/A.lean", "def a := 2\n"),
             ("ProofLib/B.lean", "def b := 2\n"),

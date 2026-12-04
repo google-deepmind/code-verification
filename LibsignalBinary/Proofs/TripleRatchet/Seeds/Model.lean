@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
-public import LibsignalBinary.Specifications.AsmConstants
+public import LibsignalBinary.Proofs.AsmConstants -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
@@ -31,16 +31,11 @@ public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessio
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.RootKdfDefs
 public import LibsignalBinary.Specifications.HkdfSalt
 public import LibsignalBinary.Specifications.LibsignalAesCbc
-public import LibsignalBinary.Specifications.LibsignalHmac
 public import LibsignalBinary.Proofs.ProtoCodecKat
-public import LibsignalBinary.Specifications.LibsignalSession
-public import LibsignalBinary.Specifications.LibsignalSessionRepr
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.LibsignalSpqr
 public import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst
 public import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
-public import LibsignalBinary.Specifications.RustHeap.Alloc
-public import LibsignalBinary.Specifications.RustHeap.Vec
 import LibsignalBinary.Proofs.CryptoGames.Ratchet.LibsignalSessionProofDefs
 
 /-!
@@ -56,6 +51,16 @@ Establishes and preserves the pure session-model invariant `SeedsLen32` required
 public section
 
 set_option autoImplicit false
+
+namespace CryptoVerification.LibsignalTripleRatchet
+
+open CryptoGames.LibsignalSession
+
+/-- **Stored skipped-key seeds are 32 bytes (`DEV-LS9`).** -/
+@[expose] def SeedsLen32 {PQ : Type} (st : SessionState PQ) : Prop :=
+  ∀ c ∈ st.receiverChains, ∀ k ∈ c.messageKeys, k.seed.length = 32
+
+end CryptoVerification.LibsignalTripleRatchet
 
 namespace CryptoVerification.LibsignalTripleRatchet.Seeds
 

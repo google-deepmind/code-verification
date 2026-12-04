@@ -9,25 +9,25 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith -- proof-setup: allow-public-import
 
 /-!
-# NEON NTT base-case multiplication and dot-product soundness
+# NEON NTT Base-Case Multiplication & Dot-Product Soundness (`Poly.NttMul`)
 
-1. `PolyBounded16` and `PolyRepresents` / `PolyRepresentsMontInv` predicates connecting
-   signed `Poly16` (`256 × BitVec 16`) to canonical `Spec.Poly` (`256 × Nat`).
-2. Soundness and signed bound (`≤ 2176 ≤ 3328`) of `Spec.neonPolyNttMul16` against
-   `Spec.polyNttMul` (producing `R⁻¹`-scaled Montgomery outputs where `out * 65536 ≡ polyNttMul (mod 3329)`),
-   plus `RoTables.zetaTableAt` table lookup equivalence.
-3. `to_standard_domain` (`neonMontgomeryMul16 · 1353#16` + `toUnsignedRep16`) recovery of
-   `Spec.polyNttMul` (used in `KeyGen` `Â ◦ ŝ + ê`).
-4. `K`-way (`K = 3` and `K = 4`) NTT dot-product accumulation without `i16` overflow (`≤ 8704 < 32768`)
-   matching `Spec.vecDotNtt`.
+- **Role**: `Role::Proof` (untrusted).
+- **Contents**:
+  1. `PolyBounded16` and `PolyRepresents` / `PolyRepresentsMontInv` predicates connecting
+     signed `Poly16` (`256 × BitVec 16`) to canonical `Spec.Poly` (`256 × Nat`).
+  2. Exact soundness & signed bound (`≤ 2176 ≤ 3328`) of `Spec.neonPolyNttMul16` against
+     `Spec.polyNttMul` (producing `R⁻¹`-scaled Montgomery outputs where `out * 65536 ≡ polyNttMul (mod 3329)`),
+     plus `zetaTableAt` table lookup equivalence.
+  3. `to_standard_domain` (`neonMontgomeryMul16 · 1353#16` + `toUnsignedRep16`) exact recovery of
+     `Spec.polyNttMul` (used in `KeyGen` `Â ◦ŝ + ê`).
+  4. `K`-way (`K = 3` and `K = 4`) NTT dot-product accumulation without `i16` overflow (`≤ 8704 < 32768`)
+     matching `Spec.vecDotNtt`.
 -/
 
 set_option autoImplicit false
@@ -36,15 +36,13 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul
 
-open Arm64 ProofLib
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables (zetaTableAt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   Poly Poly16 mlkemQ zeroPoly fipsZetas zetasTimesMontgomeryR
   polyAdd polyNttMul vecDotNtt sqdmulh16
   neonMontgomeryReduce16 neonMontgomeryMul16 neonPolyNttMul16
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith (
-  zetaTableAt_eq_zetasTimesMontgomeryR
+  zetaTableAt zetaTableAt_eq_zetasTimesMontgomeryR
   zetasTimesMontgomeryR_bounds zetasTimesMontgomeryR_neg_toInt
   zetasTimesMontgomeryR_mod_3329 zetasTimesMontgomeryR_neg_mod_3329
   toInt_emod_65536 toInt_mul_emod_65536
@@ -147,9 +145,9 @@ private theorem nat_mul_mod_cast (u v g : Nat) :
   simp only [mlkemQ, Int.natCast_mul, Int.natCast_emod, Nat.cast_ofNat]
   conv => rhs; rw [Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
 
-/-- Main soundness and range theorem for `Spec.neonPolyNttMul16`:
+/-- Main soundness & range theorem for `Spec.neonPolyNttMul16`:
     for inputs bounded by `4095` representing `f` and `g` mod `3329`, `neonPolyNttMul16 lhs rhs`
-    is bounded by `2176` (`≤ 3328`) and represents `Spec.polyNttMul f g` in the `R⁻¹` domain. -/
+    is bounded by `2176` (`≤ 3328`) and represents `Spec.polyNttMul f g` in the `R⁻¹` domain! -/
 theorem neonPolyNttMul16_spec {lhs rhs : Poly16} {f g : Poly}
     (hlhs_b : PolyBounded16 4095 lhs) (hrhs_b : PolyBounded16 4095 rhs)
     (hlhs_r : PolyRepresents lhs f) (hrhs_r : PolyRepresents rhs g) :

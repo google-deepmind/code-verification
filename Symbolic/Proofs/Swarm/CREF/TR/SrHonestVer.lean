@@ -31,16 +31,16 @@ import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 
 /-!
@@ -89,7 +89,7 @@ unseal DY.Bytes in
 private instance subSpqrSendMsg_srhv (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem gamma_trunc8_srhv (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (x : DY.Bytes) :
@@ -612,7 +612,7 @@ private theorem RunsSrhv.pure {α : Type} (a : α) (tr : ExecTrace) : RunsSrhv (
   unfold RunsSrhv; simp only [Traceful.run_pure, and_self]
 private theorem RunsSrhv.appendEntry {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     RunsSrhv (DY.appendEntry e) tr tr.length (tr.append e) := by
-  unfold RunsSrhv; simp only [Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk, and_self]
+  unfold RunsSrhv; simp only [DY.appendEntry_eq_1, Traceful.run_mk, and_self]
 private theorem RunsSrhv.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) :
     RunsSrhv (_root_.guard p : Traceful Unit) tr () tr := by
   unfold RunsSrhv; simp only [_root_.guard, h, ↓reduceIte, Traceful.run_pure, and_self]
@@ -621,34 +621,23 @@ private theorem FailsSrhv.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : �
   unfold FailsSrhv; simp only [_root_.guard, h, ↓reduceIte, Traceful.run_failure, and_self]
 private theorem RunsSrhv.genRand (tr : ExecTrace) (n : Nat) :
     RunsSrhv (Random.genRand n) tr (randTerm tr.length n) (tr.append (Random.ExecEntryT.mk n)) := by
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1]
+  rw [DY.Random.genRand_eq_1]
   exact RunsSrhv.bind (RunsSrhv.appendEntry tr _) (RunsSrhv.pure _ _)
 private theorem RunsSrhv.sendMessage (tr : ExecTrace) (b : DY.Bytes) :
     RunsSrhv (Network.sendMessage b) tr tr.length (tr.append (Network.ExecEntryT.mk b)) := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1]; exact RunsSrhv.appendEntry _ _
+  rw [DY.Network.sendMessage_eq_1]; exact RunsSrhv.appendEntry _ _
 private theorem RunsSrhv.logEvent (tr : ExecTrace) (ev : TREvent) :
     RunsSrhv (ProtocolEvent.logEvent ev) tr () (tr.append (⟨ev⟩ : TREntry)) := by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1]
+  rw [DY.ProtocolEvent.logEvent_eq_1]
   exact RunsSrhv.bind (RunsSrhv.appendEntry tr _) (RunsSrhv.pure _ _)
 private theorem RunsSrhv.storeLocalState (tr : ExecTrace) (me : Participant) (st : TRState) :
     RunsSrhv (PersistentLocalState.storeLocalState me st) tr tr.length (tr.append (⟨⟨me, st⟩⟩ : StEntry)) := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact RunsSrhv.appendEntry _ _
-private theorem RunsSrhv.traceLength (tr : ExecTrace) : RunsSrhv TripleRatchet.traceLength tr tr.length tr := by
-  unfold RunsSrhv TripleRatchet.traceLength; simp only [Traceful.run_mk, and_self]
-
 private theorem getLocalState_run_eq_self_srhv (p : Participant) (idx : Nat) (tr : ExecTrace) :
-    ((PersistentLocalState.getLocalState p idx : Traceful TRState).run tr).2.val = tr := by
-  (simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]; unfold _root_.guard)
-  rw [run_bind_snd, run_bind_fst, run_bind_snd, Traceful.run_mk]
-  rcases (tr.at? idx : Option StEntry) with _ | ⟨⟨q, st⟩⟩
-  · rfl
-  · dsimp only; rw [Traceful.run_pure]; dsimp only
-    change (((if q = p then pure () else failure : Traceful Unit) >>= fun _ => pure st).run tr).2.val = tr
-    by_cases hq : q = p
-    · rw [ite_eq_left_iff.mpr fun h => absurd hq h]; simp only [Traceful.run_bind, Traceful.run_pure]
-    · rw [ite_eq_right_iff.mpr fun h => absurd h hq]; simp only [Traceful.run_bind, Traceful.run_failure]
+    ((PersistentLocalState.getLocalState p idx : Traceful TRState).run tr).2.val = tr :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.getLocalState_tr_snd p idx tr
 
 private theorem RunsSrhv.getLocalState {tr : ExecTrace} {me : Participant} {h : Nat} {st : TRState}
     (hst : ((PersistentLocalState.getLocalState me h : Traceful TRState).run tr).1 = some st) :
@@ -660,10 +649,10 @@ private theorem FailsSrhv.getLocalState {tr : ExecTrace} {me : Participant} {h :
   ⟨hst, getLocalState_run_eq_self_srhv me h tr⟩
 private theorem RunsSrhv.receiveMessage {tr : ExecTrace} {h : Nat} {b : DY.Bytes}
     (hb : (tr.at? h : Option Network.ExecEntryT) = some ⟨b⟩) : RunsSrhv (Network.receiveMessage h) tr b tr := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  rw [DY.Network.receiveMessage_eq_1]
   refine RunsSrhv.bind ?_ (RunsSrhv.pure _ _)
   unfold RunsSrhv
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk, hb, and_self]
+  simp only [DY.getEntry_eq_1, Traceful.run_mk, hb, and_self]
 private theorem RunsSrhv.logMessageKeyAndStore (tr : ExecTrace) (me : Participant)
     (s : TripleRatchet.SessionInfo) (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes)
     (n : UInt32) (r parentStateIdx : Nat) (st : TRState) :
@@ -673,7 +662,7 @@ private theorem RunsSrhv.logMessageKeyAndStore (tr : ExecTrace) (me : Participan
   unfold TripleRatchet.logMessageKeyAndStore
   refine RunsSrhv.bind (RunsSrhv.logEvent _ _) ?_
   convert RunsSrhv.storeLocalState _ me st using 2
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 def encWire_srhv (st : TRState) (coinsLen ts : Nat) : DY.Bytes :=
   let m := randTerm ts 32; let coinsTerm := randTerm (ts + 1) coinsLen
@@ -732,14 +721,14 @@ private theorem encrypt_next_cases_stored_srhv (me : Participant) (stateIdx coin
           some ⟨(Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1⟩ := by
         have hlen2 : tr.length + 2 = ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
             (⟨coinsLen⟩ : DY.Random.ExecEntryT)).length := by
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, Nat.add_assoc]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_assoc]
         rw [hlen2]
         exact Trace.at?_append ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨coinsLen⟩ : DY.Random.ExecEntryT)) _
       have hgen2 : RunsSrhv (Random.genRand coinsLen) (tr.append (⟨32⟩ : DY.Random.ExecEntryT))
           (randTerm (tr.length + 1) coinsLen)
           ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨coinsLen⟩ : DY.Random.ExecEntryT)) := by
         convert RunsSrhv.genRand (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) coinsLen using 2
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       have hrun : RunsSrhv (TripleRatchet.messageEncrypt me stateIdx coinsLen (tr.length + 2)) tr
           (tr.length + 6) (encTr_srhv tr me stateIdx coinsLen st) := by
         unfold TripleRatchet.messageEncrypt encTr_srhv encSt_srhv encMsg_srhv encMac_srhv encWire_srhv; dsimp only
@@ -749,7 +738,7 @@ private theorem encrypt_next_cases_stored_srhv (me : Participant) (stateIdx coin
           (RunsSrhv.bind (RunsSrhv.logEvent _ _) ?_))))))
         refine RunsSrhv.bind (RunsSrhv.logMessageKeyAndStore _ _ _ _ _ _ _ _ _ _) ?_
         convert RunsSrhv.sendMessage _ _ using 2
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, Nat.add_assoc]
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_assoc]
       exact (RunsSrhv.bind (f := fun _ => pure ()) hrun (RunsSrhv.pure () _)).2
     · left
       have h : FailsSrhv (Move.encrypt me stateIdx coinsLen (tr.length + 2) wrap).act tr tr := by
@@ -811,14 +800,14 @@ private theorem lastSent_encTr_srhv (tr : ExecTrace) (me : Participant) (stateId
       (Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1 st.ns st.rIdx stateIdx⟩ : TREntry)).append
     (⟨⟨me, encSt_srhv st coinsLen tr.length⟩⟩ : StEntry)
   have hlen : (encTr_srhv tr me stateIdx coinsLen st).length = tr6.length + 1 := by
-    simp only [encTr_srhv, tr6, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [encTr_srhv, tr6, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : tr.length < (encTr_srhv tr me stateIdx coinsLen st).length := by
-    simp only [encTr_srhv, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, List.length_append, List.length_singleton]; omega
+    simp only [encTr_srhv, DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2, List.length_append, List.length_singleton]; omega
   unfold lastSent; rw [ite_eq_left_iff.mpr fun h => absurd hlt h]
   have hsub : (encTr_srhv tr me stateIdx coinsLen st).length - 1 = tr6.length := by omega
   have heq : encTr_srhv tr me stateIdx coinsLen st =
       tr6.append (⟨encMsg_srhv st coinsLen tr.length⟩ : Network.ExecEntryT) := rfl
-  rw [hsub, heq]; simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; rw [Trace.at?_append]
+  rw [hsub, heq]; simp only [DY.Trace.getMessageSentAt_eq_1]; rw [Trace.at?_append]
 
 private theorem move_vis_send_inv_srhv {m : Move} {tr : ExecTrace} {v : VisEntry}
     (hsalts : (match m with | .encrypt _ _ _ pqIdx _ => pqIdx == tr.length + 2 | _ => true) = true)

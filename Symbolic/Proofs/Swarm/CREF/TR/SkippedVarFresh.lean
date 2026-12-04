@@ -33,11 +33,12 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Stage1Wire
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepSpqrHonestPure
 
 /-!
 # Skipped-Key Fresh-Chain Same-Base Case
@@ -73,17 +74,17 @@ unseal DY.Bytes in
 private instance subDhPkSVF0 (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0SVF0 (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subTrunc0SVF0 (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 section Upstream
 
@@ -120,7 +121,7 @@ unseal DY.Bytes in
 private instance subKdf0SVF0 (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem gamma_kdfExtract_svf (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (s ikm : DY.Bytes) :
@@ -135,7 +136,7 @@ private theorem gamma_kdfExtract_svf (i : ExternInterpretation) (S : SpqrSem) (g
 private theorem length_hmac_svf (k m : DY.Bytes) :
     (DY.Libsignal.TripleRatchet.hmac k m).length = 32 := by
   simp only [DY.Libsignal.TripleRatchet.hmac, KdfExtract.kdfExtract]
-  grind [Symbolic.DYBridge.DY.KdfExtract.KdfExtract.SubF.length_eq_1]
+  grind [DY.KdfExtract.KdfExtract.SubF.length_eq_1]
 
 private theorem length_computeMac_svf (macKey senderIk receiverIk wire : DY.Bytes) :
     (computeMac macKey senderIk receiverIk wire).length = Trunc.trunc8Length := by
@@ -226,84 +227,8 @@ private theorem exists_trWire_rep_with_pqTerm_svf
         msg'.ciphertext = ct_term ∧
         msg'.pqRatchet = pq_term ∧
         (gamma interpretation S g pq_term = parsed.pqRatchet →
-          t' ∈ recvRepresentations interpretation r₀ S g ms b) := by
-  obtain ⟨v, f, mac, hv_ne, hb, hmac_len, hv3, hv4, _hrk_len, hc_lt, hpc_lt,
-          hver_m, hrk_m, hctr_m, hpc_m, hct_m⟩ :=
-    DY.Libsignal.TripleRatchet.Refinement.trWireBytes_covered_uniform b parsed hTryFrom
-  refine ⟨v, ?_⟩
-  intro wire'
-  have hwire'_eq : wire' = DY.TrWire.trWireMsg (UInt8.ofNat f.version) rk_term
-      (UInt32.ofNat f.counter) (UInt32.ofNat f.previousCounter)
-      ct_term pq_term v := by
-    dsimp only [wire']
-    rw [hver_m, hctr_m, hpc_m]
-  have hwire_knows : wire'.AttackerKnows (runTraceMoves r₀ ms) := by
-    dsimp only [wire']
-    exact DY.TrWire.attacker_knows_trWireMsg _ _ _ _ _ _ _ _
-      hrk_knows hct_knows hpq_knows
-  have hrk_f : gamma interpretation S g rk_term = f.ratchetKey := hrk_gamma.trans hrk_m
-  have hct_f : gamma interpretation S g ct_term = f.ciphertext := hct_gamma.trans hct_m
-  have hv_nat : (UInt8.ofNat f.version).toNat = f.version :=
-    Nat.mod_eq_of_lt (by omega : f.version < 256)
-  have hc_nat : (UInt32.ofNat f.counter).toNat = f.counter :=
-    Nat.mod_eq_of_lt hc_lt
-  have hpc_nat : (UInt32.ofNat f.previousCounter).toNat = f.previousCounter :=
-    Nat.mod_eq_of_lt hpc_lt
-  have hwf_eq :
-      ({ version := (UInt8.ofNat f.version).toNat
-         ratchetKey := gamma interpretation S g rk_term
-         counter := (UInt32.ofNat f.counter).toNat
-         previousCounter := (UInt32.ofNat f.previousCounter).toNat
-         ciphertext := gamma interpretation S g ct_term } : WireFields) = f := by
-    cases f
-    simp only [hv_nat, hc_nat, hpc_nat, hrk_f, hct_f]
-  have hwire_gamma : gamma interpretation S g wire' =
-      trWireBytes (g.addr wire') v f (gamma interpretation S g pq_term) := by
-    rw [hwire'_eq, DY.Libsignal.Composed.Refinement.gamma_trWireMsg, hwf_eq]
-  have hb_inst : b = trWireBytes (g.addr wire') v f (gamma interpretation S g pq_term) ++ mac :=
-    hb (g.addr wire') (gamma interpretation S g pq_term)
-  have hmacSha256Trunc8 : mac.length = 8 := hmac_len
-  have htake : b.take (b.length - 8) =
-      trWireBytes (g.addr wire') v f (gamma interpretation S g pq_term) := by
-    rw [hb_inst, List.length_append, hmacSha256Trunc8, Nat.add_sub_cancel]
-    exact List.take_left' rfl
-  have hdrop : b.drop (b.length - 8) = mac := by
-    rw [hb_inst, List.length_append, hmacSha256Trunc8, Nat.add_sub_cancel]
-    exact List.drop_left' rfl
-  have hwire_take : gamma interpretation S g wire' = b.take (b.length - 8) :=
-    hwire_gamma.trans htake.symm
-  have hdrop_len : (b.drop (b.length - 8)).length = Trunc.trunc8Length := by
-    rw [hdrop, hmacSha256Trunc8]; rfl
-  have hb_split : b = gamma interpretation S g wire' ++ b.drop (b.length - 8) := by
-    rw [hwire_gamma, hdrop, ← hb_inst]
-  refine ⟨hv_ne, hwire_knows, hwire_take, hdrop_len, hb_split, ?_⟩
-  intro mac_term hmac_knows hmac_sym_len hmac_gamma hmac_ns t' msg'
-  have ht'_knows : t'.AttackerKnows (runTraceMoves r₀ ms) :=
-    Concat.attacker_knows_concat _ _ _ hwire_knows hmac_knows
-  have ht'_gamma : gamma interpretation S g t' = b := by
-    dsimp only [t']
-    rw [gamma_concat, hmac_gamma, ← hb_split]
-  have hparse : parseTrSignalMsg t' = some msg' :=
-    parseTrSignalMsg_concat_trWireMsg parsed.messageVersion.toNat rk_term
-      parsed.counter.toNat parsed.previousCounter.toNat
-      ct_term pq_term v mac_term hmac_sym_len
-  have hver_eq : msg'.version.toNat = parsed.messageVersion.toNat := by
-    dsimp only [msg']
-    exact u8OfNat_mod16_toNat parsed.messageVersion.toNat (by rw [hver_m]; omega)
-  have hctr_eq : msg'.counter.toNat = parsed.counter.toNat := by
-    dsimp only [msg']
-    exact Nat.mod_eq_of_lt parsed.counter.isLt
-  refine ⟨ht'_knows, ht'_gamma, hparse, hver_eq, rfl, hctr_eq, rfl, rfl, fun hpq_gamma => ?_⟩
-  refine ⟨ht'_knows, ht'_gamma, by rw [hparse]; rfl, fun msg1 hmsg1 => ?_⟩
-  have hmsg1 : msg1 = msg' := by rw [hparse] at hmsg1; exact (Option.some.inj hmsg1).symm
-  subst hmsg1
-  refine ⟨by dsimp only [msg']; exact hwire_take,
-          by dsimp only [msg']; exact hmac_gamma,
-          by dsimp only [msg']; exact hmac_ns,
-          fun m hm_try => ?_⟩
-  have hm_eq : m = parsed := by rw [hTryFrom] at hm_try; exact (Except.ok.inj hm_try).symm
-  subst hm_eq
-  exact ⟨hct_gamma, hrk_gamma, hpq_gamma, hctr_eq, hver_eq⟩
+          t' ∈ recvRepresentations interpretation r₀ S g ms b) :=
+  _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.exists_trWire_rep_with_pqTerm interpretation r₀ S g ms b parsed hTryFrom rk_term ct_term pq_term hrk_knows hct_knows hpq_knows hrk_gamma hct_gamma
 
 theorem svk_rk_switch_of_seedKnown
     (interpretation : ExternInterpretation) (_hEq : ExternCryptoLawsHold interpretation)
@@ -385,13 +310,13 @@ theorem svk_rk_switch_of_seedKnown
     let inner := hmac (trMsgKeys pqSalt seed).macKey (Concat.concat st.peerIk (Concat.concat st.myIk wire'))
     change spqrHeaded (({ input := inner } : DY.Trunc.Trunc8.SubF DY.Bytes).pack) = false
     unfold spqrHeaded
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF,
-        Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF,
-        Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF,
-        Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF,
-        Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF,
-        Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF,
-        Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]
+    rw [DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF,
+        DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF,
+        DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF,
+        DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF,
+        DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF,
+        DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF,
+        DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]
     rfl
   obtain ⟨_ht'_kn, _ht'_gam, hparse', hver', hrk', hctr', _hct', _hpq', hmem_fn⟩ :=
     hforged mac' hmac'_kn hmac'_len hmac'_gam hmac'_nsh
@@ -440,13 +365,13 @@ private theorem notSpqrHeaded_dhPk_svf (a : DY.Bytes) :
   change notSpqrHeaded (({ sk := a } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack)
   unfold notSpqrHeaded
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.InitState.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.SendState.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.SendKey.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.SendMsg.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.RecvState.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.RecvKey.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]; rfl
 
 unseal DY.Bytes in
 private theorem notOpaqueHeaded_dhPk_svf (a : DY.Bytes) :
@@ -454,24 +379,24 @@ private theorem notOpaqueHeaded_dhPk_svf (a : DY.Bytes) :
   change notOpaqueHeaded (({ sk := a } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack)
   unfold notOpaqueHeaded
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Pk.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Signature.Vk.SubF]; rfl
-  · rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Signature.Sign.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.PQKem.Pk.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Signature.Vk.SubF]; rfl
+  · rw [DY.BytesView.view?_pack_eq_none DY.Signature.Sign.SubF]; rfl
 
 unseal DY.Bytes in
 private theorem dhPk_not_mem_ptAtoms_svf (r₀ : ProtocolSetup) (ms : List Move) (a : DY.Bytes) :
     DY.DiffieHellman.dhPk a ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
   not_mem_ptAtoms_of_view_random_none_svf r₀ ms _
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random ({ sk := a } : DY.DiffieHellman.DhPk.SubF DY.Bytes))
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random ({ sk := a } : DY.DiffieHellman.DhPk.SubF DY.Bytes))
 
 unseal DY.Bytes in
 private theorem variant_pack_not_mem_ptAtoms_svf (r₀ : ProtocolSetup) (ms : List Move)
     (x : DY.X25519.Variant.SubF DY.Bytes) :
     x.pack ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
   not_mem_ptAtoms_of_view_random_none_svf r₀ ms _
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)
 
 /-- Rules out a non-colliding wire representation whose ratchet key is a plain `dhPk` sharing the
 same normalized X25519 base as an installed variant ratchet key `pk`. -/

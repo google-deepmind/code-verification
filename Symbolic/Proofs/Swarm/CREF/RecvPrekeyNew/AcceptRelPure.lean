@@ -113,7 +113,7 @@ theorem rpk_accept_cRel_ps {interpretation : ExternInterpretation}
     (hA : RpkAcceptHypsPure interpretation r S who ok records sent accepted opkUsed acc b sm pf d ct_wire pt)
     (hBin : RpkAcceptBin pf smN) (hTie : AcceptD.AcceptTieD interpretation r pf d pt smN)
     (ps : List HwBytes) (hst : sm.state = smN.state ++ ps.flatMap (msgField 2))
-    (hcol : ¬ CollisionAt interpretation r S who ok (acc ++ [.recv b, .rng d, .accept pt])) :
+    (_hcol : ¬ CollisionAt interpretation r S who ok (acc ++ [.recv b, .rng d, .accept pt])) :
     PureCRel interpretation r S who ok
       (fun q => if q = r.bob then some sm.state else records q)
       sent
@@ -171,10 +171,9 @@ theorem rpk_accept_cRel_ps {interpretation : ExternInterpretation}
     subst ha
     obtain ⟨_, ⟨w⟩⟩ := rpkT_bobStart_block hB hpre
     have hrep := rpk_rep_of_readFaithful hB hpre hpost w hmp.2.2.2.2.1
-    have hkm := rpk_not_kyberMismatch_of_not_collisionAt hc.1 hB hpre hA.contract.parse hA.fresh
-      ⟨hs₀, hns₀, ha1₀, ha2₀⟩ hrep hcol
+    have hkm := rpk_not_kyberMismatchOn_of_clean hB hpre hpost w hA.contract.parse hc.not_readCollision
     have hG := rpkT1_glue_of_rep hext.1 hwf hSeq hA.contract.parse hA.contract.d_len
-      hA.contract.opk_ok hkm hB hpre w hrep
+      hA.contract.opk_ok hB hpre w hkm hrep
       (rpk_skipped_fresh hB hpre w ha2₀ hA.contract.parse (hA.fresh pf hA.contract.parse))
     have hrecRel := rpkT1_of_glue hext.1 hTie hsmLen shown hG
     have hdhs : (gamma interpretation S g (randTerm (runTraceMoves r (ms₀ ++ pre)).length 32)).length = 32 := by

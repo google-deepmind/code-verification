@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.SpecLemmas.ModelProofDefs
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: allow-public-import
 
 /-!
@@ -261,7 +261,8 @@ extends `(g, ms)` to an explanation of `τ₁ ++ e :: τ₂.take (k + 1)` ending
         ∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message
   | _ => False
 
-/-- Holds when `m` is a `decrypt` or `decryptSkipped` reading a `RecvCollision` term at `pre`. -/
+/-- Holds when `m` is a `decrypt` or `decryptSkipped` reading a `RecvCollision` term, or a
+`bobStart` reading a `PreKeyRep` hitting `KyberMismatchOn`, at `pre`. -/
 @[expose] def MoveReadsCollidingMsg (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (pre : List Move) (e : MachineEvent) : Move → Prop
   | .decrypt _ _ msgIdx .. =>
@@ -272,6 +273,13 @@ extends `(g, ms)` to an explanation of `τ₁ ++ e :: τ₂.take (k + 1)` ending
       ∃ (b : HwBytes) (t : DY.Bytes), RecvMsgBody e b ∧
         (runTraceMoves r pre).getMessageSentAt msgIdx = some t ∧
         RecvCollision interpretation r S g pre t
+  | .bobStart _ _ _ _ mh _ _ shown =>
+      0 < shown ∧ ∃ (b : HwBytes) (p : PreKeyFields) (ek ct msg : DY.Bytes),
+        e = .recv b ∧ parsePreKeyWire b = some p ∧
+        (runTraceMoves r pre).getMessageSentAt mh.ek = some ek ∧
+        (runTraceMoves r pre).getMessageSentAt mh.ct = some ct ∧
+        (runTraceMoves r pre).getMessageSentAt mh.msg = some msg ∧
+        KyberMismatchOn interpretation r S g p ⟨ek, ct, msg⟩
   | _ => False
 
 /-- Holds when some earlier accepted receive event in `τ` is explained by a move reading a colliding
@@ -284,19 +292,21 @@ term (`MoveReadsCollidingMsg`). -/
     (∃ pt, (τ₂.filter fun e => eventKind e != .rng).head? = some (.accept pt)) ∧
     MoveReadsCollidingMsg interpretation r S g (ms.take i) e m
 
-/-- Collision or MAC-forgery excuse for Bob's session start on representation `x` after `ms`. -/
+/-- Collision, Kyber decapsulation-mismatch, or MAC-forgery excuse for Bob's session start on
+representation `x` after `ms`. -/
 @[expose] def BobSessionStartCollidesOrImplicitRejects (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (p : PreKeyFields) (x : PreKeyRep) : Prop :=
   let tr := runTraceMoves r ms
   let known := fun u : DY.Bytes => u.AttackerKnows tr
   let salts := honestSalts r ms
-  match parseTrSignalMsg x.msg with
-  | none => MemoCollisionOn interpretation r S g known tr (runVis r ms) [x.ek, x.ct, x.msg] []
-  | some msg =>
-    let ctxs := bobTrials r tr p x msg
-    MemoCollisionOn interpretation r S g known tr (runVis r ms)
-        ([x.ek, x.ct, x.msg] ++ ctxs.flatMap (trialTerms salts msg)) [] ∨
-      MacTagForgeryOrCollision interpretation S g known salts msg ctxs
+  KyberMismatchOn interpretation r S g p x ∨
+    match parseTrSignalMsg x.msg with
+    | none => MemoCollisionOn interpretation r S g known tr (runVis r ms) [x.ek, x.ct, x.msg] []
+    | some msg =>
+      let ctxs := bobTrials r tr p x msg
+      MemoCollisionOn interpretation r S g known tr (runVis r ms)
+          ([x.ek, x.ct, x.msg] ++ ctxs.flatMap (trialTerms salts msg)) [] ∨
+        MacTagForgeryOrCollision interpretation S g known salts msg ctxs
 
 /-- Visible `.pt` entry of the next `encrypt` move after `ms`. -/
 @[expose] def ptEntryOfNextEncrypt (r : ProtocolSetup) (ms : List Move) : VisEntry :=

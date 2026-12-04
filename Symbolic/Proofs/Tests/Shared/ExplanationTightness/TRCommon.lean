@@ -35,19 +35,19 @@ import Symbolic.Specifications.Model.EquationalTheory.X25519
 import Symbolic.Specifications.Model.EquationalTheory.Kem
 import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 public section
 
@@ -163,7 +163,7 @@ decreasing_by
   split
   · next v hv =>
     dsimp only [rnd] at hv
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hv
+    rw [DY.BytesView.view?_pack_eq_none _ _] at hv
     cases hv
   · rfl
 
@@ -173,7 +173,7 @@ decreasing_by
   split
   · next v hv =>
     change (BytesView.pack ({ lit := b } : Literal.Literal.SubF Bytes)).view? KdfExtract.KdfExtract.SubF = some v at hv
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hv
+    rw [DY.BytesView.view?_pack_eq_none _ _] at hv
     cases hv
   · rfl
 
@@ -430,14 +430,14 @@ theorem hkdfBlock1_ne_hkdfBlock2 (p₁ i₁ p₂ i₂ : Bytes) :
   intro h
   obtain ⟨_, hm⟩ := hmac_inj h
   obtain ⟨_, hr⟩ := concat_inj hm
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hr).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hr).elim
 
 theorem hkdfBlock1_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
     hkdfBlock1 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
   intro h
   obtain ⟨_, hm⟩ := hmac_inj h
   obtain ⟨_, hr⟩ := concat_inj hm
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hr).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hr).elim
 
 theorem hkdfBlock2_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
     hkdfBlock2 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
@@ -450,27 +450,27 @@ theorem hkdfBlock2_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
 
 theorem hkdfBlock1_ne_kdfCk_fst (p i ck : Bytes) : hkdfBlock1 p i ≠ (kdfCk ck).1 := by
   intro h; obtain ⟨_, hm⟩ := hmac_inj h
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hm).elim
 
 theorem hkdfBlock1_ne_kdfCk_snd (p i ck : Bytes) : hkdfBlock1 p i ≠ (kdfCk ck).2 := by
   intro h; obtain ⟨_, hm⟩ := hmac_inj h
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hm).elim
 
 theorem hkdfBlock2_ne_kdfCk_fst (p i ck : Bytes) : hkdfBlock2 p i ≠ (kdfCk ck).1 := by
   intro h; obtain ⟨_, hm⟩ := hmac_inj h
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hm).elim
 
 theorem hkdfBlock2_ne_kdfCk_snd (p i ck : Bytes) : hkdfBlock2 p i ≠ (kdfCk ck).2 := by
   intro h; obtain ⟨_, hm⟩ := hmac_inj h
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hm).elim
 
 theorem hkdfBlock3_ne_kdfCk_fst (p i ck : Bytes) : hkdfBlock3 p i ≠ (kdfCk ck).1 := by
   intro h; obtain ⟨_, hm⟩ := hmac_inj h
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hm).elim
 
 theorem hkdfBlock3_ne_kdfCk_snd (p i ck : Bytes) : hkdfBlock3 p i ≠ (kdfCk ck).2 := by
   intro h; obtain ⟨_, hm⟩ := hmac_inj h
-  exact (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm).elim
+  exact (DY.BytesView.pack_ne_pack_of_proj_none hm).elim
 
 theorem kdfRk_fst_ne_snd (rk₁ dh₁ rk₂ dh₂ : Bytes) :
     (kdfRk rk₁ dh₁).1 ≠ (kdfRk rk₂ dh₂).2 :=
@@ -860,7 +860,7 @@ theorem proj_inj {E : Type} [ExecTraceTypes.Has E] (e : E) :
 theorem at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
     ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  have hi' : i < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+  have hi' : i < (tr.append e).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [Trace.at?, hi, hi', ↓reduceDIte]
   rw [← Trace.at_le tr (tr.append e) i hi (Trace.append_le tr e)]
 
@@ -874,28 +874,28 @@ theorem at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.
     have := Trace.at?_eq_some_implies_length_le (EntryT := E2) (tr.append e) i
     rw [h] at this; exact this
   have hlen : (tr.append e).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rcases (show i < tr.length ∨ i = tr.length by omega) with hi | rfl
   · rw [at?_append_of_lt tr e hi] at h; exact .inl ⟨hi, h⟩
   · simp only [Trace.at?, hlt, ↓reduceDIte] at h
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte] at h; exact .inr ⟨rfl, h⟩
+    simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte] at h; exact .inr ⟨rfl, h⟩
 
 theorem eventLogged_append_other {E : Type} [ExecTraceTypes.Has E]
     {tr : ExecTrace} {e : E}
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     {ev : TREvent} (h : (tr.append e).EventLogged ev) : tr.EventLogged ev := by
   rcases h with ⟨i, hi⟩
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
+  rw [DY.Trace.EventLoggedAt_eq_1] at hi
   rcases at?_append_cases hi with ⟨_, hi⟩ | ⟨_, hp⟩
-  · exact ⟨i, by rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact hi⟩
+  · exact ⟨i, by rw [DY.Trace.EventLoggedAt_eq_1]; exact hi⟩
   · rw [hnone] at hp; cases hp
 
 theorem eventLogged_append_ev {tr : ExecTrace} {ev₀ ev : TREvent}
     (h : (tr.append (EvT ev₀)).EventLogged ev) : tr.EventLogged ev ∨ ev₀ = ev := by
   rcases h with ⟨i, hi⟩
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hi
+  rw [DY.Trace.EventLoggedAt_eq_1] at hi
   rcases at?_append_cases hi with ⟨_, hi⟩ | ⟨_, hp⟩
-  · exact .inl ⟨i, by rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact hi⟩
+  · exact .inl ⟨i, by rw [DY.Trace.EventLoggedAt_eq_1]; exact hi⟩
   · rw [proj_inj] at hp; injection hp with hp; injection hp with hp; exact .inr hp
 
 @[expose] def exposedKeyOf : TREvent → Option Bytes

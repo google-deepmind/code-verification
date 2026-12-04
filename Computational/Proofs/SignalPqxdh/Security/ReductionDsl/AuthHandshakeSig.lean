@@ -46,6 +46,17 @@ variable (S : Setup) (K : Nat) {Γ Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List (Ty p
   bindV m fun r =>
     .ret (.inl (.pair (.fst (v r)) (.pair fg (.pair tp (.pair tpk (.snd (v r)))))))
 
+@[expose] def bundleLenOkE (bu : Expr pqxdhOps Δ preKeyBundleTy) : Expr pqxdhOps Δ .bool :=
+  .boolAnd
+    (.boolAnd
+      (.boolAnd
+        (.boolAnd
+          (natEq (.bytesLen (buIkB bu)) (.litNat 32))
+          (natEq (.bytesLen (buSpkB bu)) (.litNat 32)))
+        (natEq (.bytesLen (buPqspkB bu)) (.litNat 1568)))
+      (natEq (.bytesLen (buSpkSig bu)) (.litNat 64)))
+    (natEq (.bytesLen (buPqspkSig bu)) (.litNat 64))
+
 @[expose] def extractC (tp : Var Γ₁ .nat) (tpk : Var Γ₂ (B 32)) (st : Var Γ₃ authStateTy)
     (bu : Var Γ₄ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     Comp pqxdhOps pqPrimIface Δ (.opt (.prod (B 1569) (B 64))) :=
@@ -68,6 +79,13 @@ variable (S : Setup) (K : Nat) {Γ Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List (Ty p
           (.someE (.pair (encKEM (buPqspkB (v bu))) (buPqspkSig (v bu))))
           .noneE))
       .noneE)
+
+/-- B5 wire-length-guarded `extractC` for one-key `Auth`: returns `none` with zero oracle queries
+when `bundleLenOkE` fails. -/
+@[expose] def extractB5C (tp : Var Γ₁ .nat) (tpk : Var Γ₂ (B 32)) (st : Var Γ₃ authStateTy)
+    (bu : Var Γ₄ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
+    Comp pqxdhOps pqPrimIface Δ (.opt (.prod (B 1569) (B 64))) :=
+  .iteC (bundleLenOkE (v bu)) (extractC S K tp tpk st bu) (.ret .noneE)
 
 @[expose] def sigStepC (tp : Var Γ₁ .nat) (tpk : Var Γ₂ (B 32)) (st : Var Γ₃ authStateTy)
     (q : Var Γ₄ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :

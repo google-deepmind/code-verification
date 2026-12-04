@@ -49,6 +49,7 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendWhisperSlot
 import Symbolic.Proofs.Swarm.CREF.Cli.TopDispatch
 import Symbolic.Proofs.Swarm.CREF.Sanitize
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Cut-Polymorphic `send` Slot Refinement
@@ -84,22 +85,8 @@ open Symbolic.Swarm.Coinsplit.Lift
 open Symbolic.Proofs.Swarm.UA.Defs (CliSlotPostW)
 
 private theorem coinSplit_split_append {σ₁ σ₂ τ : List MachineEvent} (h : CoinSplit (σ₁ ++ σ₂) τ) :
-    ∃ τ₁ τ₂, τ = τ₁ ++ τ₂ ∧ CoinSplit σ₁ τ₁ ∧ CoinSplit σ₂ τ₂ := by
-  induction σ₁ generalizing τ with
-  | nil => exact ⟨[], τ, rfl, .nil, h⟩
-  | cons e tl ih =>
-    by_cases hrng : ∃ bs, e = .rng bs
-    · obtain ⟨bs, rfl⟩ := hrng
-      rw [List.cons_append, Symbolic.Swarm.Coinsplit.S1.coinSplit_cons_rng_iff] at h
-      obtain ⟨pieces, τ', hne, hpref, rfl, hcs'⟩ := h
-      obtain ⟨τ₁', τ₂, rfl, h1, h2⟩ := ih hcs'
-      exact ⟨pieces.map MachineEvent.rng ++ τ₁', τ₂, by simp [List.append_assoc], .split hne hpref h1, h2⟩
-    · have hne : eventKind e ≠ .rng := by
-        cases e with | rng bs => exact absurd ⟨bs, rfl⟩ hrng | _ => simp [eventKind]
-      rw [List.cons_append, Symbolic.Swarm.Coinsplit.S1.coinSplit_cons_nonRng_iff hne] at h
-      obtain ⟨τ', rfl, hcs'⟩ := h
-      obtain ⟨τ₁', τ₂, rfl, h1, h2⟩ := ih hcs'
-      exact ⟨e :: τ₁', τ₂, rfl, .keep (fun b hb => hrng ⟨b, hb⟩) h1, h2⟩
+    ∃ τ₁ τ₂, τ = τ₁ ++ τ₂ ∧ CoinSplit σ₁ τ₁ ∧ CoinSplit σ₂ τ₂ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.coinSplit_append_inv h
 
 private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool} {ms₀ δ : List Move}
     (h : OutcomeFaithfulCli r ok (ms₀ ++ δ)) : OutcomeFaithfulCli r ok ms₀ := by
@@ -113,11 +100,8 @@ private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool
 
 private theorem rngLengthsFaithfulCli_prefix {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ms₀ δ : List Move} (h : RngLengthsFaithfulCli interp r S g (ms₀ ++ δ)) :
-    RngLengthsFaithfulCli interp r S g ms₀ := by
-  intro i m hm
-  have hlt := (List.getElem?_eq_some_iff.mp hm).1
-  have htake : (ms₀ ++ δ).take i = ms₀.take i := List.take_append_of_le_length (Nat.le_of_lt hlt)
-  simpa [htake] using h i m (by rwa [List.getElem?_append_left hlt])
+    RngLengthsFaithfulCli interp r S g ms₀ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.rngLengthsFaithfulCli_prefix h
 
 private theorem explainsCli_prefix_of_split {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {σ_pre blk_cli τ_pre blk' : List MachineEvent}

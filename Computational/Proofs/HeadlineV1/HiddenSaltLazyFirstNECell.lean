@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECoupleT -- proof-setup: allow-public-import
 public import Computational.Specifications.Pqxdh.Game
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple3
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.GameProofDefs

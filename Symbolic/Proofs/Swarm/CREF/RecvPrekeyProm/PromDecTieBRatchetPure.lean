@@ -32,6 +32,7 @@ import Symbolic.Proofs.Swarm.CREF.Xpl.RatchetHit
 import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
 public import Symbolic.Proofs.Swarm.CREF.CBad -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.HistOpkPureA
 
 /-!
 # Promote Record-State Tie for the DH-Ratchet Branch
@@ -74,76 +75,14 @@ open Symbolic.Swarm.CREF.TR Symbolic.Swarm.CREF.CliPure.TR
 open Symbolic.Swarm.CREF.TR.RecvDec (trDhRatchetState)
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 
-private theorem promRatchet_flatten_lenField_ge {α : Type} (tag : Nat) (f : α → HwBytes)
-    (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length := by
-  induction l with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.map_cons, List.flatten_cons, List.length_append]
-    rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
-    · have := ih hmem; omega
-
-private theorem promRatchet_encSession_length_le (s : Session HwBytes) :
-    (CryptoVerification.E2E.Record.encSession s).length ≤
-      (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
-  unfold CryptoVerification.E2E.Record.encodeRecord
-    CryptoVerification.E2E.Record.msgField
-    CryptoVerification.E2E.Record.lenField
-  simp only [Option.map_some, List.length_append]
-  omega
-
-private theorem promRatchet_encReceiverChain_length_le (s : Session HwBytes)
-    (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
-    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
-  have h1 := promRatchet_flatten_lenField_ge 7 CryptoVerification.E2E.Record.encReceiverChain
-    s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession
-  simp only [List.length_append]
-  omega
-
-private theorem promRatchet_seed_length_le_encReceiverChain (rc : ReceiverChain)
-    (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
-    mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length := by
-  have h1 := promRatchet_flatten_lenField_ge 4 CryptoVerification.E2E.Record.encMessageKey
-    rc.messageKeys mk hmk
-  have h2 : mk.seed.length ≤ (CryptoVerification.E2E.Record.encMessageKey mk).length := by
-    unfold CryptoVerification.E2E.Record.encMessageKey
-      CryptoVerification.E2E.Record.bytesField
-      CryptoVerification.E2E.Record.lenField
-    split <;> simp_all only [List.length_nil, List.length_append] <;> omega
-  unfold CryptoVerification.E2E.Record.encReceiverChain
-  simp only [List.length_append]
-  omega
-
 private theorem promRatchet_recordBytes_of_promAcceptOut
     {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {rec b : HwBytes} {mid : List MachineEvent} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hOut : PromBinAcceptOut interpretation r rec b mid sm pf sess sess' coins expected pt) :
-    recordBytes (sessionToRecordRecPending sess') = sm.state := by
-  obtain ⟨_, _, ⟨_, _, _, halice_in, _, _, _⟩⟩ := hOut.hcan_in
-  obtain ⟨sess₁, hrc₁, -, -, -, h62, -⟩ := hOut.hwrc
-  obtain ⟨hrc₁_bytes, _, ⟨_, _, _, _, _, hpq₁, _⟩⟩ := hrc₁
-  have hpq_eq : sess₁.state.pqRatchetState = sess'.state.pqRatchetState :=
-    Symbolic.Swarm.TRREF.EncodeRecordPqInj.encodeRecord_pq_inj_of_eq hrc₁_bytes hOut.hstate h62
-  have hsess'_len : (CryptoVerification.E2E.Record.encSession sess').length < 2 ^ 62 := by
-    have hle := promRatchet_encSession_length_le sess'
-    rw [← hOut.hstate] at hle
-    omega
-  rw [hOut.hstate]
-  exact recordBytes_sessionToRecordRecPending_eq_encodeRecord sess'
-    (by rw [hOut.halice]; omega)
-    (by rw [← hpq_eq]; omega)
-    (fun rc hrc mk hmk => Nat.lt_of_le_of_lt
-      (Nat.le_trans (promRatchet_seed_length_le_encReceiverChain rc mk hmk)
-        (promRatchet_encReceiverChain_length_le sess' rc hrc))
-      (by omega))
-    (fun rc hrc => Nat.lt_of_le_of_lt (promRatchet_encReceiverChain_length_le sess' rc hrc) (by omega))
-    (by omega)
+    recordBytes (sessionToRecordRecPending sess') = sm.state :=
+  _root_.Symbolic.Swarm.CREF.CliPure.recordBytes_of_promAcceptOut hOut
 
 /-- Re-establishes `PureTRRecordStateInv` and `TRNsBound` for the `PromDecSelRatchetDH` branch
 against a model `Move.decrypt` of Bob. -/

@@ -23,6 +23,7 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TRView
 import Symbolic.Proofs.Swarm.CREF.OpkRelC
 import Symbolic.Proofs.Swarm.CREF.RoleSnapshots
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 
 /-!
 # Promote `Clean` Explanation Step Assembly
@@ -115,7 +116,7 @@ theorem promXpl_knownBaseKey_of_acceptCallBy₂
   obtain ⟨ek, hek, heq⟩ := promXpl_hbka_of_acceptCallBy₂ hC hc
   exact ⟨ek, hek, heq.symm⟩
 
-private theorem promXpl_explains_pin_ok_end
+theorem promXpl_explains_pin_ok_end
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {ms : List Move} {acc : List MachineEvent}

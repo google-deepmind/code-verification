@@ -32,16 +32,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import Symbolic.Proofs.Swarm.CREF.TRView
 import VCVio.Prelude.Core
 import Symbolic.Proofs.Swarm.CREF.MacInv -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Pre-Key Representations and `bobStart` Visible Trace Lemmas
@@ -169,15 +169,15 @@ private theorem mem_newIndices_lt {tr₀ tr₁ : ExecTrace} {i : Nat} (hi : i �
 
 private theorem newIndices_append_singleton {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     newIndices tr (tr.append e) = [tr.length] := by
-  unfold newIndices; have hlen : (tr.append e).length - tr.length = 1 := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  unfold newIndices; have hlen : (tr.append e).length - tr.length = 1 := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rw [hlen]; rfl
 
 theorem at?_append_self_proj {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) :
     ((tr.append e).at? tr.length : Option E2) =
       (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) := by
-  have hlt : tr.length < (tr.snoc (TraceEntryHas.inj e)).length := by simp [Symbolic.DYBridge.DY.Trace.length_eq_2]
-  simp only [Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, hlt, ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+  have hlt : tr.length < (tr.snoc (TraceEntryHas.inj e)).length := by simp [DY.Trace.length_eq_2]
+  simp only [Trace.at?, DY.Trace.append_eq_1, hlt, ↓reduceDIte, DY.Trace.at_eq_2]
 
 private theorem newRandoms_trans {tr₀ tr₁ tr₂ : ExecTrace} (h01 : tr₀ ≤ tr₁) (h12 : tr₁ ≤ tr₂) :
     newRandoms tr₀ tr₂ = newRandoms tr₀ tr₁ ++ newRandoms tr₁ tr₂ := by
@@ -225,9 +225,9 @@ private theorem newRandoms_logSkippedKeys (s : DY.Libsignal.TripleRatchet.Sessio
         (DY.ProtocolEvent.logEvent (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
           s pk idx (DY.Libsignal.TripleRatchet.kdfCk ck).2 rIdx srcIdx)).run tr =
         (some (), ⟨tr₁, Trace.append_le tr _⟩) := by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-        Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
+        DY.Traceful.mk_eq_1]
       rfl
     rw [DY.Traceful.run_bind, hlog_run]
     dsimp only
@@ -239,19 +239,19 @@ private theorem newRandoms_logSkippedKeys (s : DY.Libsignal.TripleRatchet.Sessio
 private theorem getEventAt_of_le (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
     {tr₁ tr₂ : ExecTrace} (h12 : tr₁ ≤ tr₂) {i : Nat} (hi : i < tr₁.length) :
     tr₂.getEventAt Ev i = tr₁.getEventAt Ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [at?_of_le h12 hi]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [at?_of_le h12 hi]
 
 private theorem getEventAt_append_self (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
     (tr : ExecTrace) (ev : Ev) :
     (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT Ev)).getEventAt Ev tr.length = some ev := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [at?_append_self_proj, Symbolic.Swarm.COMPOSED.CompTrace.proj_inj_eq]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [at?_append_self_proj, Symbolic.Swarm.COMPOSED.CompTrace.proj_inj_eq]
 
 private theorem getEventAt_append_other (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
     {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT Ev)) = none := by rfl) :
     (tr.append e).getEventAt Ev tr.length = none := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [at?_append_self_proj, hnone]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [at?_append_self_proj, hnone]
 
 private theorem eventIdx_trans {p : PQXDH.PQXDHEvent → Bool} {tr₀ tr₁ tr₂ : ExecTrace}
     (h01 : tr₀ ≤ tr₁) (h12 : tr₁ ≤ tr₂) :
@@ -305,9 +305,9 @@ private theorem eventIdx_logSkippedKeys (p : PQXDH.PQXDHEvent → Bool)
         (DY.ProtocolEvent.logEvent (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
           s pk idx (DY.Libsignal.TripleRatchet.kdfCk ck).2 rIdx srcIdx)).run tr =
         (some (), ⟨tr₁, Trace.append_le tr _⟩) := by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-        Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
+        DY.Traceful.mk_eq_1]
       rfl
     rw [DY.Traceful.run_bind, hlog_run]
     dsimp only
@@ -371,9 +371,9 @@ private theorem receivedPlaintext_logSkippedKeys (s : DY.Libsignal.TripleRatchet
         (DY.ProtocolEvent.logEvent (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
           s pk idx (DY.Libsignal.TripleRatchet.kdfCk ck).2 rIdx srcIdx)).run tr =
         (some (), ⟨tr₁, Trace.append_le tr _⟩) := by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-        Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
+        DY.Traceful.mk_eq_1]
       rfl
     rw [DY.Traceful.run_bind, hlog_run]
     dsimp only
@@ -517,7 +517,7 @@ private theorem nonLeakEventsIn_snoc {E : Type} [ExecTraceTypes.Has E] {tr₀ tr
     NonLeakEventsIn tr₀ (tr.append e) := by
   refine nonLeakEventsIn_trans hle (Trace.append_le tr e) h0 fun j hj => ?_
   rw [newIndices_append_singleton, List.mem_singleton] at hj; subst hj
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [at?_append_self_proj, at?_append_self_proj]; refine ⟨?_, ?_⟩
+  simp only [DY.Trace.getEventAt_eq_1]; rw [at?_append_self_proj, at?_append_self_proj]; refine ⟨?_, ?_⟩
   · rcases h : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) with _ | x <;> [rfl; (rw [h] at hpq; exact hpq)]
   · rcases h : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
@@ -538,9 +538,9 @@ private theorem nonLeakEventsIn_logSkippedKeys (s : DY.Libsignal.TripleRatchet.S
         (DY.ProtocolEvent.logEvent (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
           s pk idx (DY.Libsignal.TripleRatchet.kdfCk ck).2 rIdx srcIdx)).run tr =
         (some (), ⟨tr₁, Trace.append_le tr _⟩) := by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-        Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
+        DY.Traceful.mk_eq_1]
       rfl
     rw [DY.Traceful.run_bind, hlog_run]
     dsimp only
@@ -599,7 +599,7 @@ theorem vis_bobStart {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKeyHand
 
 theorem rpk_getMessageSentAt_of_at? {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
     (h : tr.at? i = some (NetE b)) : tr.getMessageSentAt i = some b := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; rw [h]
+  simp only [DY.Trace.getMessageSentAt_eq_1]; rw [h]
 
 theorem anchored_bobStart {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKeyHandles}
     {regIdxA pqIdx : Nat} {mh : PQXDH.PreKeyMsgHandles} {spqrMsgIdx : UInt32}

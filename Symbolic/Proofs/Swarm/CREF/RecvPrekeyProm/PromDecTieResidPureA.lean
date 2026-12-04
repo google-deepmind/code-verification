@@ -35,15 +35,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.SkippedPkLineage
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineLink
 import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials
 import Symbolic.Proofs.Swarm.CREF.Stage1Trials -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Residual Freshness, Cross-Seed Exclusion, and Same-Origin Helpers
@@ -258,11 +259,11 @@ theorem pdtr_noDoneEv_traceLength : pdtr_NoDoneEv DY.Libsignal.TripleRatchet.tra
 private theorem noDoneEv_getEntry_pdtrpa758 (E : Type) [ExecTraceTypes.Has E] (j : Nat) :
     pdtr_NoDoneEv (DY.getEntry j : Traceful E) := by
   intro tr ev idx _ h
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1] at h; rw [Traceful.run_mk] at h; dsimp only at h
+  simp only [DY.getEntry_eq_1] at h; rw [Traceful.run_mk] at h; dsimp only at h
   cases (tr.at? j : Option E) <;> exact h
 
 theorem pdtr_noDoneEv_receiveMessage (j : Nat) : pdtr_NoDoneEv (DY.Network.receiveMessage j) := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  rw [DY.Network.receiveMessage_eq_1]
   exact pdtr_NoDoneEv.bind (noDoneEv_getEntry_pdtrpa758 _ j) fun _ => pdtr_NoDoneEv.pure _
 
 theorem pdtr_noDoneEv_receiveSignalMsg (j : Nat) :
@@ -275,13 +276,13 @@ theorem pdtr_noDoneEv_receiveSignalMsg (j : Nat) :
 
 private theorem noDoneEv_getLocalStateTR_pdtrpa758 (p : Participant) (j : Nat) :
     pdtr_NoDoneEv (DY.PersistentLocalState.getLocalState p j : Traceful TRState) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact pdtr_NoDoneEv.bind (pdtr_NoDoneEv.bind (noDoneEv_getEntry_pdtrpa758 _ j) fun _ => pdtr_NoDoneEv.pure _)
     fun _ => pdtr_NoDoneEv.bind (pdtr_NoDoneEv.guardP _) fun _ => pdtr_NoDoneEv.pure _
 
 private theorem noDoneEv_getLocalStatePQ_pdtrpa758 (p : Participant) (j : Nat) :
     pdtr_NoDoneEv (DY.PersistentLocalState.getLocalState p j : Traceful DY.Libsignal.PQXDH.PQXDHState) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact pdtr_NoDoneEv.bind (pdtr_NoDoneEv.bind (noDoneEv_getEntry_pdtrpa758 _ j) fun _ => pdtr_NoDoneEv.pure _)
     fun _ => pdtr_NoDoneEv.bind (pdtr_NoDoneEv.guardP _) fun _ => pdtr_NoDoneEv.pure _
 
@@ -292,33 +293,33 @@ private theorem noDoneEv_getKey_pdtrpa758 (p : Participant) (j : Nat) (k : DY.Li
 
 private theorem noDoneEv_genRand_pdtrpa758 (n : Nat) : pdtr_NoDoneEv (DY.Random.genRand n) := by
   intro tr ev idx _ h
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
   exact eventLoggedAt_append_other h rfl
 
 theorem pdtr_noDoneEv_sendMessage (m : DY.Bytes) : pdtr_NoDoneEv (DY.Network.sendMessage m) := by
   intro tr ev idx _ h
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_mk] at h
   exact eventLoggedAt_append_other h rfl
 
 theorem pdtr_noDoneEv_logEventTR (e : TREvent) : pdtr_NoDoneEv (DY.ProtocolEvent.logEvent e) := by
   intro tr ev idx _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
   exact eventLoggedAt_append_other h rfl
 
 theorem pdtr_noDoneEv_logEventC (e : DY.Libsignal.Composed.ComposedEvent) :
     pdtr_NoDoneEv (DY.ProtocolEvent.logEvent e) := by
   intro tr ev idx _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
   exact eventLoggedAt_append_other h rfl
 
 theorem pdtr_noDoneEv_logEventPQ {e : PQXDHEvent} (he : isDoneEv_pdtrpa758 e = false) :
     pdtr_NoDoneEv (DY.ProtocolEvent.logEvent e) := by
   intro tr ev idx hd h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
   rcases eventLoggedAt_append_ev_iff.mp h with ⟨_, h⟩ | ⟨_, rfl⟩
   · exact h
@@ -327,28 +328,28 @@ theorem pdtr_noDoneEv_logEventPQ {e : PQXDHEvent} (he : isDoneEv_pdtrpa758 e = f
 private theorem noDoneEv_storeTR_pdtrpa758 (p : Participant) (st : TRState) :
     pdtr_NoDoneEv (DY.PersistentLocalState.storeLocalState p st) := by
   intro tr ev idx _ h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noDoneEv_storePQ_pdtrpa758 (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState) :
     pdtr_NoDoneEv (DY.PersistentLocalState.storeLocalState p st) := by
   intro tr ev idx _ h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
   exact eventLoggedAt_append_other h rfl
 
 private theorem noDoneEv_dhRatchetStep_pdtrpa758 (st : TRState) (pk : DY.Bytes) :
     pdtr_NoDoneEv (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact pdtr_NoDoneEv.bind (pdtr_NoDoneEv.guardP _) fun _ =>
     pdtr_NoDoneEv.bind (noDoneEv_genRand_pdtrpa758 32) fun _ => pdtr_NoDoneEv.pure _
 
 theorem pdtr_noDoneEv_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     pdtr_NoDoneEv (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact pdtr_NoDoneEv.pure _
   · exact pdtr_NoDoneEv.bind (noDoneEv_dhRatchetStep_pdtrpa758 st pk) fun _ => pdtr_NoDoneEv.pure _
@@ -398,7 +399,7 @@ theorem pdtr_noDoneEv_messageEncryptAbort (me : Participant) (stateIdx : Nat) :
 
 theorem pdtr_noDoneEv_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) : pdtr_NoDoneEv (messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine pdtr_NoDoneEv.bind (noDoneEv_getLocalStateTR_pdtrpa758 me stateIdx) fun st₀ =>
     pdtr_NoDoneEv.bind (pdtr_noDoneEv_receiveSignalMsg msgIdx) fun msg =>
     pdtr_NoDoneEv.bind (pdtr_noDoneEv_ensureReceiverChain st₀ msg.ratchetKey) fun ⟨st, c, _⟩ => ?_

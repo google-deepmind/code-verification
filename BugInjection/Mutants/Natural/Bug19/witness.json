@@ -1,0 +1,9 @@
+{
+  "comment": "Natural mutant nsb-syn-19 (RootKey::create_chain passes None instead of Some(&self.key) as HKDF-SHA256 salt): Alice initiates from Bob's honest bundle (calling root_key.create_chain during initialize_initiator_session) and sends her first message; discarding the PQXDH root key salt changes Alice's initial sending chain key so Call 1 send stdout differs from clean v0.105.4.",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "calls": [
+    {"entry": "init", "who": 0, "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "hello bob"}}
+  ]
+}

@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace CryptoVerification.E2E
 
-open Arm64 ProofLib CryptoGames CryptoGames.LibsignalSession
+open CryptoGames CryptoGames.LibsignalSession
 open CryptoVerification.LibsignalAesCbc (toLEBytes)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 

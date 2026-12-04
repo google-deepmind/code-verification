@@ -69,6 +69,7 @@ theorem uaSlot_dispatch
     UASlotPost interp P r t t_clean c code out files accepted evs_pre := by
   obtain ⟨hcoins, hsb, hfb, hbca, hguard⟩ := hnext
   cases hm : c.cmd with
+  | keygen _ _ => rw [hm] at hguard; exact hguard.elim
   | init peer dir =>
     rw [hm] at hcoins hguard
     obtain ⟨halice, rfl, rfl, hstdin, hrec_none, hflat, hhon⟩ := hguard

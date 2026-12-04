@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Security.AsmSecure
+public import Symbolic.Proofs.LegacyFromInit.AsmSecure
 import Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
 import Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon
 import DY.Misc.Fixpoint
@@ -23,17 +23,17 @@ import DY.Actions.ProtocolEvent
 import DY.EquationalTheory.DiffieHellman
 import DY.EquationalTheory.KdfExtract
 import DY.EquationalTheory.Sign
-import Symbolic.DYBridge.DY.Misc.Fixpoint
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.EquationalTheory.DiffieHellman
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.Misc.Fixpoint
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.EquationalTheory.Sign
 public import Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
 public import Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.CliNonvacuity.SessionTraces -- proof-setup: allow-public-import
@@ -106,7 +106,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
 
 private theorem length_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
@@ -119,10 +119,10 @@ private theorem at?_append_self {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTrac
     (tr : ExecTrace) (e : E1) :
     ((tr.append e).at? tr.length : Option E2) =
       (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1]
+  rw [DY.Trace.append_eq_1]
   have hlt : tr.length < (tr.snoc (TraceEntryHas.inj e)).length := by
-    rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-  simp only [Trace.at?, hlt, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+    rw [DY.Trace.length_eq_2]; omega
+  simp only [Trace.at?, hlt, DY.Trace.at_eq_2, ↓reduceDIte]
 
 private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTypes.Has E1]
     (tr : ExecTrace) (e : E1) :
@@ -132,9 +132,9 @@ private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTyp
         fun i => tr.getMessageSentAt i) ++
       (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
           Option Network.ExecEntryT)).map (·.msg)).toList := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Trace.getMessageSentAt_eq_1]
   unfold newIndices
-  have h0 : (Trace.nil : ExecTrace).length = 0 := Symbolic.DYBridge.DY.Trace.length_eq_1
+  have h0 : (Trace.nil : ExecTrace).length = 0 := DY.Trace.length_eq_1
   rw [h0, length_append, Nat.sub_zero, Nat.sub_zero, List.range'_concat, Nat.zero_add, Nat.one_mul,
     List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
   refine congrArg₂ List.append (List.filterMap_congr fun i hi => ?_) ?_
@@ -158,19 +158,19 @@ private theorem setupSent_r0_eq :
     simp [newIndices]
   simp only [t4Pure, t3Pure, t2Pure, t1Pure, registerIdentityTr, genSignedPrekeyTr, genPQPrekeyTr,
     newIndices_nil_getMessageSentAt_append, hnil, List.filterMap_nil,
-    length_append, Symbolic.DYBridge.DY.Trace.length_eq_1]
+    length_append, DY.Trace.length_eq_1]
   rfl
 
 private theorem leakCkrEntry_mem_exposures : leakCkrEntry ∈ exposures t11 t12 := by
   have hev : t12.getEventAt TREvent 72 =
       some (.ExposedCKr (stA4.sessionInfo "alice") keys1.ck 0 1) := by
     have h := t12_exposedCKr_at
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h
-    rw [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, h]
+    rw [DY.Trace.EventLoggedAt_eq_1] at h
+    rw [DY.Trace.getEventAt_eq_1, h]
   have hmsg : t12.getMessageSentAt 73 = some keys1.ck := by
     have h := t12_ck_sent_at
-    rw [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1] at h
-    rw [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, h]
+    rw [DY.Trace.MessageSentAt_eq_1] at h
+    rw [DY.Trace.getMessageSentAt_eq_1, h]
   have htr : trExposureAt t12 72 = some leakCkrEntry := by
     simp [trExposureAt, hev, hmsg, leakCkrEntry]
   have h72 : 72 ∈ newIndices t11 t12 := by
@@ -278,11 +278,11 @@ theorem keys1_ck_not_mem_setupSent : keys1.ck ∉ setupSent r0 := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
   rcases hmem with heq | heq | heq | heq | heq | heq | heq | heq <;>
     rw [hikm] at heq <;>
-    exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none heq
+    exact DY.BytesView.pack_ne_pack_of_proj_none heq
 
 theorem hwAttackerKnows_keys1_ck : HwAttackerKnows r0 (visAt 11) keys1.ck := by
   unfold HwAttackerKnows
-  rw [Symbolic.DYBridge.DY.Fixpoint.mkLeastFixpoint_eq_1]
+  rw [DY.Fixpoint.mkLeastFixpoint_eq_1]
   exact fun _ hstep =>
     hstep keys1.ck
       (Or.inr (Or.inr ⟨leakCkrEntry, leakCkrEntry_mem_visAt_11,

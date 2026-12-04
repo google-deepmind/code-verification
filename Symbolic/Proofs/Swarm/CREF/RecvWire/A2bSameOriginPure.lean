@@ -20,7 +20,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Same-Session Seed and Ratchet-Index Equality From Equal `gamma'` Shapes
@@ -342,7 +342,7 @@ theorem a2b_sameOrigin_seed_eq_core
     consumeMessageKey_compSchedule hc_sched hcons
   obtain ⟨hs_pos, _, doneIdx_s, ikm_s, dh₁_s, ck₀_s, hs_s, hroot_s, hseed_s⟩ :=
     hInv.eventOK (TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx)
-      ⟨skIdx, by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]⟩
+      ⟨skIdx, by rwa [DY.Trace.EventLoggedAt_eq_1]⟩
   obtain ⟨rfl, rfl⟩ := compSessionAt_same_sinfo_eq hs_c hs_s
   have hsh_ck₀ :
       (gamma' interpretation S g ck₀_c).shape = (gamma' interpretation S g ck₀_s).shape :=

@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostPrf
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
@@ -34,6 +34,8 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostCpa
+
+open _root_.SignalPqxdh (authMaxMsgLen authMaxWireLen authMaxAdLen)
 
 open _root_.ReductionDsl (Ty Var Comp Expr Env pqAtomicSig pqAtomicOps PB bits reductionSizeBudget
   TwoStageCostedReduction)
@@ -202,7 +204,7 @@ private theorem fixedRootRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
   rw [fixedRootRoCacheE]; refine liftExpr1_cost_le _ e ?_; decide
 
 private abbrev cpaArmB0 (S : Setup) (F : AuthKindFuels) : ℕ :=
-  19970 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+  128970 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
     797 * F.K_ro + (8500 * bits F.K_cap + 2055)
 
 private theorem syncCpaSendRoC_cost_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -342,7 +344,7 @@ private theorem cpaRoRootArm_cost_le (S : Setup) (F : AuthKindFuels) :
 private abbrev cpaSendPreInner (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     Comp pqxdhOps pqPrimIface [.prod cpaStTy sendQTy]
       (.sum (.prod _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authRespTy cpaStTy)
-        (.prod (.prod (B 158) (.prod (B 32) (B 32))) (.prod cpaPayloadTy cpaStTy))) :=
+        (.prod (.prod (B 8318) (.prod (B authMaxMsgLen) (B authMaxMsgLen))) (.prod cpaPayloadTy cpaStTy))) :=
   letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x =>
   letV (.fst (v s)) fun idx => letV (.fst (.snd (v s))) fun ns =>
   letV (.snd (.snd (v s))) fun fhst =>
@@ -403,7 +405,7 @@ theorem cpaKindHandlePreC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (q : AuthQuery S)
     (hk : authQueryKind q = 0) :
     (cpaKindHandlePreC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
-      20000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+      129000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
         797 * F.K_ro + (8500 * bits F.K_cap + 2080) := by
   unfold cpaKindHandlePreC
   refine le_trans (dispatchAuthQ_v1_costAt_kind0_le _ _ _ _ _ _ _ _ _ _ _ _ s q .nil
@@ -422,7 +424,7 @@ theorem cpaKindHandlePreC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
 
 theorem cpaKindHandlePreC_cost_le (S : Setup) (F : AuthKindFuels) :
     (cpaKindHandlePreC S F).cost ≤
-      20000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+      129000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
         797 * F.K_ro + (8500 * bits F.K_cap + 2080) := by
   unfold cpaKindHandlePreC; dsimp only
   refine le_trans (dispatchAuthQ_cost_le _ _ _ _ _ _ _ _ _ _ _ _ _ (B := cpaArmB0 S F + 4)
@@ -441,18 +443,18 @@ theorem cpaKindHandlePreC_cost_le (S : Setup) (F : AuthKindFuels) :
   simp only [Expr.cost]; unfold cpaArmB0; omega
 
 theorem cpaKindChDoneC_cost_le :
-    cpaKindChDoneC.cost ≤ 400 := by
-  have hc : cpaDefaultChC.cost = 230 := cpa_chDone_cost zeroSetup 0
+    cpaKindChDoneC.cost ≤ 25000 := by
+  have hc : cpaDefaultChC.cost = 16518 := cpa_chDone_cost zeroSetup 0
   have hr64 : cpaDefaultChC.queries (fun _ => 0) (sampR64W tlAuthPrim.hsmp) = 0 := rfl
   have hm := mapComp_cost_two_mul_le tlAuthPrim cpaDefaultChC
   unfold cpaKindChDoneC
   simp only [Comp.cost, Expr.cost, Expr.v0]
-  rw [compRename_cost]
-  omega
+  erw [compRename_cost]
+  exact (show 1 + 1 + 1 + (mapComp tlAuthPrim cpaDefaultChC).cost + 1 ≤ 25000 by omega)
 
 theorem cpaKindResumeC_cost_le (S : Setup) :
-    (cpaKindResumeC S).cost ≤ 1400 := by
-  have hc : cpaResumeC.cost = 874 := cpa_resume_cost S 0
+    (cpaKindResumeC S).cost ≤ 32000 := by
+  have hc : cpaResumeC.cost = 21226 := cpa_resume_cost S 0
   have hr64 : cpaResumeC.queries (fun _ => 0) (sampR64W tlAuthPrim.hsmp) = 0 := rfl
   have hm := mapComp_cost_two_mul_le tlAuthPrim cpaResumeC
   unfold cpaKindResumeC
@@ -513,7 +515,7 @@ theorem cpaKindHandlePostC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (q : AuthQuery S)
     (hk : authQueryKind q = 0) :
     (cpaKindHandlePostC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
-      20000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+      129000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
         797 * F.K_ro + (8500 * bits F.K_cap + 2080) := by
   unfold cpaKindHandlePostC
   refine le_trans (dispatchAuthQ_v1_costAt_kind0_le _ _ _ _ _ _ _ _ _ _ _ _ s q .nil
@@ -532,7 +534,7 @@ theorem cpaKindHandlePostC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
 
 theorem cpaKindHandlePostC_cost_le (S : Setup) (F : AuthKindFuels) :
     (cpaKindHandlePostC S F).cost ≤
-      20000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+      129000 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
         797 * F.K_ro + (8500 * bits F.K_cap + 2080) := by
   unfold cpaKindHandlePostC; dsimp only
   refine le_trans (dispatchAuthQ_cost_le _ _ _ _ _ _ _ _ _ _ _ _ _ (B := cpaArmB0 S F)
@@ -723,7 +725,7 @@ theorem cpaKindChDoneC_queries_prim_le :
   apply Nat.eq_zero_of_le_zero
   unfold cpaKindChDoneC
   simp only [Comp.queries, Nat.zero_add]
-  rw [compRename_queries]
+  erw [compRename_queries]
   exact le_trans hm (by omega)
 
 theorem cpaKindResumeC_queries_prim_le (S : Setup) :
@@ -859,7 +861,8 @@ private theorem bits_fuels_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     have h1 : 6 * b.q_total + 6 ≤ 2 ^ 16 * (b.q_total + 1) := by omega
     have h2 : 2 ^ 16 * (b.q_total + 1) * 1 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
       Nat.mul_le_mul_left _ (by omega)
-    unfold stepCostBudget; dsimp only; omega
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _); omega
   have hOn : F.K_on ≤ b.q_total := AuthCoreK.AuthKindFuels.K_on_le_q_total S b
   have hRo : F.K_ro ≤ b.q_total := AuthCoreK.AuthKindFuels.K_ro_le_q_total S b
   have hSend : min b.q_total S.N_send_tot ≤ b.q_total := Nat.min_le_left _ _
@@ -1034,7 +1037,7 @@ private theorem cpaSendPreArm_size_le (S : Setup) (F : AuthKindFuels) (opk : Boo
     (.zero : Var [.nat, .nat, sendQTy, cpaStTy, .prod cpaStTy sendQTy] _)
     (.zero : Var Δs _) (.zero : Var [sendQTy, cpaStTy, .prod cpaStTy sendQTy] _) (Δ := Δs)
   let rSumTy := embedTy (.sum (.prod _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authRespTy cpaStTy)
-    (.prod (.prod (B 158) (.prod (B 32) (B 32))) (.prod cpaPayloadTy cpaStTy)))
+    (.prod (.prod (B 8318) (.prod (B authMaxMsgLen) (B authMaxMsgLen))) (.prod cpaPayloadTy cpaStTy)))
   let ΓL := [embedTy (.prod _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authRespTy cpaStTy),
     rSumTy, authSendQAtomicTy, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
   have hr1 := fixedRoCacheE_size_le (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓL _))))
@@ -1096,7 +1099,8 @@ theorem aeadCpa1KeyKindProg_size_le (S : Setup) (b : QueryBudget) :
     unfold cpaKindInitC; simp only [Comp.size, Expr.size, Expr.v0]; omega
   have hCh : cpaKindChDoneC.size ≤ 600 := by
     have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe cpaDefaultChC
-    unfold cpaKindChDoneC; simp only [Comp.size, Expr.size, Expr.v0, compRename_size]; omega
+    unfold cpaKindChDoneC; simp only [Comp.size, Expr.size, Expr.v0]; erw [compRename_size]
+    exact (show 1 + 1 + 1 + (mapComp tlAuthPrim cpaDefaultChC).size + 1 ≤ 600 by omega)
   have hRes : (cpaKindResumeC S).size ≤ 21000 := by
     have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe cpaResumeC
     unfold cpaKindResumeC; simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, compRename_size]; omega
@@ -1168,13 +1172,13 @@ theorem aeadCpa1KeyKindProg_size_le (S : Setup) (b : QueryBudget) :
         (Comp.bind m (.ret (.inl .v0)) :
           Comp pqAtomicOps pqAuthPrimIface [a, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
             (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
-              (.prod (.prod (PB 158) (.prod (PB 32) (PB 32)))
+              (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
                 (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).size ≤ k + 4 :=
       fun h => by rw [cpaWrapInl_size S]; exact Nat.add_le_add_right h 4
     have hChPre : (Comp.ret (.inl (.pair aNoneAtomicE .v1)) :
         Comp pqAtomicOps pqAuthPrimIface [.unit, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
           (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
-            (.prod (.prod (PB 158) (.prod (PB 32) (PB 32)))
+            (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
               (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).size ≤ 36 := by
       simp only [aNoneAtomicE, Comp.size, Expr.size, Expr.v1]; omega
     unfold cpaKindHandlePreC; dsimp only

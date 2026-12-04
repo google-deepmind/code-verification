@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 public import Computational.Proofs.E2E.BhPrefixCouplingV1 -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Notation
 import VCVio.EvalDist.Monad.Basic
@@ -79,7 +79,7 @@ theorem bhE2ELocalStartWith_pqxdhKeyIndImpl {S : SignalPqxdh.Setup} {ℓ : ℕ}
     let σ ← get
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)
@@ -122,8 +122,12 @@ theorem bhE2ELocalStartGenWith_const_eq {S : SignalPqxdh.Setup} {ℓ : ℕ}
   | some val =>
     rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
     simp only [bind_assoc]
-    refine bind_congr fun ⟨kr1, st1⟩ => bind_congr fun ⟨kr2, st2⟩ => ?_
-    exact bhFinishStartSpkGen_bhMkKeyBitConst_eq C K b { σ with st := st2 } sid kr1 kr2
+    refine bind_congr fun ⟨kr1, st1⟩ => ?_
+    cases kr1 with
+    | drKeyResp dk =>
+      refine bind_congr fun ⟨kr2, st2⟩ => ?_
+      exact bhFinishStartSpkGen_bhMkKeyBitConst_eq C K b { σ with st := st2 } sid (.drKeyResp dk) kr2
+    | _ => rfl
 
 @[simp]
 theorem bhE2EDrvImplPrefixWith_run_eq_gen {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -226,20 +230,27 @@ theorem bhE2EDrvImplGenWith_const_preserves_allInstsBit
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
       rw [hG] at hp; dsimp only at hp
-      simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
-      rcases hp with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, ac, _, rfl⟩
-      unfold bhE2EFinishStartSpk
-      simp only [bhE2EGuard_with_st, hG]
-      cases kr1 <;> cases kr2 <;> try exact hσ
-      dsimp only
-      split_ifs
-      · intro d' hd' gs hgs
-        rcases List.mem_append.mp hd' with hd' | hd'
-        · exact hσ d' hd' gs hgs
-        · rw [List.mem_singleton.mp hd'] at hgs
-          simp only [Option.map_some, Option.some.injEq] at hgs
-          subst hgs; rfl
-      · exact hσ
+      simp only [support_bind, Set.mem_iUnion] at hp
+      rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
+        rcases hp with ⟨⟨kr2, st2⟩, _, ac, _, rfl⟩
+        unfold bhE2EFinishStartSpk
+        simp only [bhE2EGuard_with_st, hG]
+        cases kr2 <;> try exact hσ
+        dsimp only
+        split_ifs
+        · intro d' hd' gs hgs
+          rcases List.mem_append.mp hd' with hd' | hd'
+          · exact hσ d' hd' gs hgs
+          · rw [List.mem_singleton.mp hd'] at hgs
+            simp only [Option.map_some, Option.some.injEq] at hgs
+            subst hgs; rfl
+        · exact hσ
+      | _ =>
+        simp only [support_pure, Set.mem_singleton_iff] at hp
+        subst hp; exact hσ
   · dsimp only [bhE2EDrvImplGenWith] at hp
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind, support_bind, support_pure,
@@ -308,18 +319,23 @@ theorem bhE2EDrvImplGenWith_with_b
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
       simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-      refine bind_congr fun ⟨kr1, st1⟩ => bind_congr fun ⟨kr2, st2⟩ => bind_congr fun kb => ?_
-      unfold bhFinishStartSpkGen
-      have hG2 : bhE2EGuard { σ with b := b', st := st2 } sid =
-          bhE2EGuard { σ with st := st2 } sid := rfl
-      rw [hG2]
-      cases bhE2EGuard { σ with st := st2 } sid with
-      | none => rfl
-      | some val2 =>
-        rcases val2 with ⟨hdr2, bnd2, ⟨u2, j2⟩⟩
-        cases kr1 <;> cases kr2 <;> try rfl
-        dsimp only
-        split_ifs <;> rfl
+      refine bind_congr fun ⟨kr1, st1⟩ => ?_
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [bind_assoc, pure_bind]
+        refine bind_congr fun ⟨kr2, st2⟩ => bind_congr fun kb => ?_
+        unfold bhFinishStartSpkGen
+        have hG2 : bhE2EGuard { σ with b := b', st := st2 } sid =
+            bhE2EGuard { σ with st := st2 } sid := rfl
+        rw [hG2]
+        cases bhE2EGuard { σ with st := st2 } sid with
+        | none => rfl
+        | some val2 =>
+          rcases val2 with ⟨hdr2, bnd2, ⟨u2, j2⟩⟩
+          cases kr2 <;> try rfl
+          dsimp only
+          split_ifs <;> rfl
+      | _ => simp only [pure_bind]
   · dsimp only [bhE2EDrvImplGenWith]
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind, bhE2EStepLocalSm_with_b,
@@ -469,15 +485,22 @@ theorem bhE2EDrvImplGenWith_step_length
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
       rw [hG] at hp; dsimp only at hp
-      simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
-      rcases hp with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, kb, _, rfl⟩
-      unfold bhFinishStartSpkGen
-      simp only [bhE2EGuard_with_st, hG]
-      cases kr1 <;> cases kr2 <;> try exact ⟨le_rfl, Nat.le_succ _⟩
-      dsimp only
-      split_ifs
-      · simp
-      · exact ⟨le_rfl, Nat.le_succ _⟩
+      simp only [support_bind, Set.mem_iUnion] at hp
+      rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
+        rcases hp with ⟨⟨kr2, st2⟩, _, kb, _, rfl⟩
+        unfold bhFinishStartSpkGen
+        simp only [bhE2EGuard_with_st, hG]
+        cases kr2 <;> try exact ⟨le_rfl, Nat.le_succ _⟩
+        dsimp only
+        split_ifs
+        · simp
+        · exact ⟨le_rfl, Nat.le_succ _⟩
+      | _ =>
+        simp only [support_pure, Set.mem_singleton_iff] at hp
+        subst hp; exact ⟨le_rfl, Nat.le_succ _⟩
   · dsimp only [bhE2EDrvImplGenWith] at hp
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind, support_bind, support_pure,

@@ -24,15 +24,17 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.Xpl.PrefixReach
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2 -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptRelPureA
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptTie
 
 /-!
 # `session_initiate` Frame and History Invariants
@@ -60,16 +62,13 @@ open Symbolic.Swarm.COMPOSED
 
 theorem b2_quietPost {r : ProtocolSetup} {ms₀ pre post : List Move} {m : Move}
     (hpost : MovesFrom InvisibleNoEffect (m.next (runMoves pre (runTraceMoves r ms₀)).1) post) :
-    XplQuiet.QuietExt (runTraceMoves r (ms₀ ++ pre ++ [m])) (runTraceMoves r (ms₀ ++ (pre ++ m :: post))) := by
-  rw [show ms₀ ++ (pre ++ m :: post) = ms₀ ++ pre ++ [m] ++ post by simp,
-    TR.runTrace_append (ms₁ := ms₀ ++ pre ++ [m]), TR.runTrace_snoc, TR.runTrace_append]
-  exact XplQuiet.quietExt_of_movesFrom _ post (movesFrom_mono (fun _ _ h => h.2) _ _ hpost)
+    XplQuiet.QuietExt (runTraceMoves r (ms₀ ++ pre ++ [m])) (runTraceMoves r (ms₀ ++ (pre ++ m :: post))) :=
+  Symbolic.Swarm.CREF.CliPure.b2_quietPost hpost
 
 theorem b2_quietPre {r : ProtocolSetup} {ms₀ pre : List Move}
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) :
-    XplQuiet.QuietExt (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ pre)) := by
-  rw [TR.runTrace_append]
-  exact XplQuiet.quietExt_of_movesFrom _ pre (movesFrom_mono (fun _ _ h => h.2) _ _ hpre)
+    XplQuiet.QuietExt (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ pre)) :=
+  Symbolic.Swarm.CREF.CliPure.b2_quietPre hpre
 
 @[expose] def b2NsInv (n : Nat) (tr : ExecTrace) : Prop :=
   ∀ (p : Participant) (stateIdx : Nat) (st : TRState),
@@ -78,45 +77,29 @@ theorem b2_quietPre {r : ProtocolSetup} {ms₀ pre : List Move}
 
 theorem b2NsInv_iff (n : Nat) (tr : ExecTrace) :
     b2NsInv n tr ↔ ∀ (i : Nat) (e : CompTrace.TRStEntry),
-      (tr.at? i : Option CompTrace.TRStEntry) = some e → e.st.state.ns.toNat ≤ n := by
-  constructor
-  · intro h i ⟨⟨p, st⟩⟩ he
-    refine h p i st ?_
-    rw [CompTrace.getLocalState_tr_fst, he]; simp
-  · intro h p i st hget
-    rw [CompTrace.getLocalState_tr_fst] at hget
-    rcases he : (tr.at? i : Option CompTrace.TRStEntry) with _ | ⟨⟨q, st'⟩⟩
-    · rw [he] at hget; cases hget
-    · rw [he] at hget; dsimp only at hget; split_ifs at hget; cases hget; exact h i _ he
+      (tr.at? i : Option CompTrace.TRStEntry) = some e → e.st.state.ns.toNat ≤ n :=
+  Symbolic.Swarm.CREF.CliPure.b2NsInv_iff n tr
 
 theorem b2NsInv_append {E : Type} [DY.ExecTraceTypes.Has E] {n : Nat} {tr : ExecTrace} {x : E}
     (hx : ∀ e : CompTrace.TRStEntry,
       (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
         Option CompTrace.TRStEntry) = some e → e.st.state.ns.toNat ≤ n)
-    (h : b2NsInv n tr) : b2NsInv n (tr.append x) := by
-  rw [b2NsInv_iff] at h ⊢
-  intro i e he
-  rcases CompTrace.at?_append_cases he with ⟨_, he'⟩ | ⟨_, hp⟩
-  · exact h i e he'
-  · exact hx e hp
+    (h : b2NsInv n tr) : b2NsInv n (tr.append x) :=
+  Symbolic.Swarm.CREF.CliPure.b2NsInv_append hx h
 
 theorem b2NsInv_append_other {E : Type} [DY.ExecTraceTypes.Has E] {n : Nat} {tr : ExecTrace} {x : E}
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
       Option CompTrace.TRStEntry) = none)
     (h : b2NsInv n tr) : b2NsInv n (tr.append x) :=
-  b2NsInv_append (fun _ hp => by rw [hnone] at hp; cases hp) h
+  Symbolic.Swarm.CREF.CliPure.b2NsInv_append_other hnone h
 
 theorem b2NsInv_quiet {n : Nat} {tr tr' : ExecTrace} (h : XplQuiet.QuietExt tr tr')
-    (hI : b2NsInv n tr) : b2NsInv n tr' := by
-  intro p i st hget; rw [XplQuiet.quiet_getLocalState h] at hget; exact hI p i st hget
+    (hI : b2NsInv n tr) : b2NsInv n tr' :=
+  Symbolic.Swarm.CREF.CliPure.b2NsInv_quiet h hI
 
 theorem b2_store {n : Nat} (p : Participant) (st : TRState) (hst : st.ns.toNat ≤ n) :
-    CompTrace.Preserves (b2NsInv n) (DY.PersistentLocalState.storeLocalState p st) := by
-  intro tr h
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
-  exact b2NsInv_append (fun _ hp => by rw [CompTrace.proj_inj_eq] at hp; cases hp; exact hst) h
+    CompTrace.Preserves (b2NsInv n) (DY.PersistentLocalState.storeLocalState p st) :=
+  Symbolic.Swarm.CREF.CliPure.b2_store p st hst
 
 @[expose] def b2BobEv (b : Participant) : TREvent → Prop
   | .SkippedKeyUsed _ _ => False
@@ -130,9 +113,8 @@ theorem b2_store {n : Nat} (p : Participant) (st : TRState) (hst : st.ns.toNat �
       e.st.participant = b) ∧
     (∀ e : CompTrace.TREntry, (tr.at? i : Option CompTrace.TREntry) = some e → b2BobEv b e.ev)
 
-theorem b2Frame_refl (b : Participant) (tr : ExecTrace) : b2Frame b tr tr := by
-  refine ⟨Trace.le_refl tr, fun _ hi => ⟨fun _ he => ?_, fun _ he => ?_⟩⟩ <;>
-    (rw [XplQuiet.at?_none_of_ge hi] at he; cases he)
+theorem b2Frame_refl (b : Participant) (tr : ExecTrace) : b2Frame b tr tr :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_refl b tr
 
 theorem b2Frame_append {E : Type} [DY.ExecTraceTypes.Has E] {b : Participant}
     {tr₀ tr : ExecTrace} {x : E}
@@ -142,14 +124,8 @@ theorem b2Frame_append {E : Type} [DY.ExecTraceTypes.Has E] {b : Participant}
     (hev : ∀ e : CompTrace.TREntry,
       (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
         Option CompTrace.TREntry) = some e → b2BobEv b e.ev)
-    (h : b2Frame b tr₀ tr) : b2Frame b tr₀ (tr.append x) := by
-  refine ⟨Trace.le_trans _ _ _ h.1 (Trace.append_le tr x), fun i hi => ⟨fun e he => ?_, fun e he => ?_⟩⟩
-  · rcases CompTrace.at?_append_cases he with ⟨_, he'⟩ | ⟨_, hp⟩
-    · exact (h.2 i hi).1 e he'
-    · exact hst e hp
-  · rcases CompTrace.at?_append_cases he with ⟨_, he'⟩ | ⟨_, hp⟩
-    · exact (h.2 i hi).2 e he'
-    · exact hev e hp
+    (h : b2Frame b tr₀ tr) : b2Frame b tr₀ (tr.append x) :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_append hst hev h
 
 theorem b2Frame_append_other {E : Type} [DY.ExecTraceTypes.Has E] {b : Participant}
     {tr₀ tr : ExecTrace} {x : E}
@@ -158,108 +134,54 @@ theorem b2Frame_append_other {E : Type} [DY.ExecTraceTypes.Has E] {b : Participa
     (h2 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
       Option CompTrace.TREntry) = none)
     (h : b2Frame b tr₀ tr) : b2Frame b tr₀ (tr.append x) :=
-  b2Frame_append (fun _ hp => by rw [h1] at hp; cases hp)
-    (fun _ hp => by rw [h2] at hp; cases hp) h
+  Symbolic.Swarm.CREF.CliPure.b2Frame_append_other h1 h2 h
 
 theorem b2_at?_lt {EntryT : Type} [DY.TraceEntryHas EntryT ExecTrace.Entry] {tr₀ tr : ExecTrace}
     (hle : tr₀ ≤ tr) {j : Nat} (hj : j < tr₀.length) :
-    (tr.at? j : Option EntryT) = tr₀.at? j := by
-  have hj' : j < tr.length := Nat.lt_of_lt_of_le hj (Trace.length_le tr₀ tr hle)
-  simp only [Trace.at?, hj, hj', dite_true, Trace.at_le tr₀ tr j hj hle]
+    (tr.at? j : Option EntryT) = tr₀.at? j :=
+  Symbolic.Swarm.CREF.CliPure.b2_at?_lt hle hj
 
 theorem b2Frame_getLocalState {b : Participant} {tr₀ tr : ExecTrace} (h : b2Frame b tr₀ tr)
     {p : Participant} {i : Nat} {st : TRState}
     (hget : ((DY.PersistentLocalState.getLocalState p i : Traceful TRState).run tr₀).1 = some st) :
-    ((DY.PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st := by
-  rw [CompTrace.getLocalState_tr_fst] at hget ⊢
-  rcases he : (tr₀.at? i : Option CompTrace.TRStEntry) with _ | e
-  · rw [he] at hget; cases hget
-  · rw [he] at hget; rw [CompTrace.at?_le_some h.1 he]; exact hget
+    ((DY.PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_getLocalState h hget
 
 theorem b2Frame_isCurrentSnapshot {b : Participant} {tr₀ tr : ExecTrace} (h : b2Frame b tr₀ tr)
     {p : Participant} (hp : p ≠ b) {i : Nat} {st : TRState}
     (hget : ((DY.PersistentLocalState.getLocalState p i : Traceful TRState).run tr₀).1 = some st)
     (hcur : TripleRatchet.isCurrentSnapshot tr₀ i = true) :
-    TripleRatchet.isCurrentSnapshot tr i = true := by
-  rw [CompTrace.getLocalState_tr_fst] at hget
-  rcases he : (tr₀.at? i : Option CompTrace.TRStEntry) with _ | ⟨⟨q, st'⟩⟩
-  · rw [he] at hget; cases hget
-  rw [he] at hget
-  have hq : q = p := by dsimp only at hget; split_ifs at hget with hq; exact hq
-  have hlt : i < tr₀.length := by
-    have := Trace.at?_eq_some_implies_length_le (EntryT := CompTrace.TRStEntry) tr₀ i
-    rw [he] at this; exact this
-  have hlen := Trace.length_le tr₀ tr h.1
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
-  rw [CompTrace.at?_le_some h.1 he]; rw [he] at hcur; dsimp only at hcur ⊢
-  rw [show tr.length - (i + 1) = (tr₀.length - (i + 1)) + (tr.length - tr₀.length) by omega,
-    ← List.range'_append_1, List.all_append, Bool.and_eq_true]
-  simp only [show i + 1 + (tr₀.length - (i + 1)) = tr₀.length by omega]
-  refine ⟨Eq.trans (XplQuiet.q_all_congr_mem fun j hj => ?_) hcur, ?_⟩
-  · rw [List.mem_range'_1] at hj; rw [b2_at?_lt h.1 (by omega : j < tr₀.length)]
-  · rw [List.all_eq_true]; intro j hj; rw [List.mem_range'_1] at hj; try dsimp only
-    rcases hj' : (tr.at? j : Option CompTrace.TRStEntry) with _ | e'
-    · rfl
-    · have hb := (h.2 j (by omega)).1 e' hj'
-      simp only [hb, Bool.or_eq_true, bne_iff_ne, ne_eq]
-      exact Or.inl fun h' => hp (h'.trans hq).symm
+    TripleRatchet.isCurrentSnapshot tr i = true :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_isCurrentSnapshot h hp hget hcur
 
 theorem b2Frame_eventLoggedAt {b : Participant} {tr₀ tr : ExecTrace} (h : b2Frame b tr₀ tr)
-    {ev : TREvent} {i : Nat} (hl : tr₀.EventLoggedAt ev i) : tr.EventLoggedAt ev i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hl ⊢
-  exact CompTrace.at?_le_some h.1 hl
+    {ev : TREvent} {i : Nat} (hl : tr₀.EventLoggedAt ev i) : tr.EventLoggedAt ev i :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_eventLoggedAt h hl
 
 theorem b2Frame_someEventOnTraceB {b : Participant} {tr₀ tr : ExecTrace} (h : b2Frame b tr₀ tr)
     (P : TREvent → Bool) (hP : ∀ ev, b2BobEv b ev → P ev = false)
     (h0 : (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr₀ P = false) :
-    (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr P = false := by
-  simp only [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?] at h0 ⊢
-  rw [List.any_eq_false] at h0 ⊢
-  intro j hj hfj; rw [List.mem_range] at hj; try dsimp only at hfj
-  by_cases hlt : j < tr₀.length
-  · rw [b2_at?_lt h.1 hlt] at hfj; exact h0 j (List.mem_range.mpr hlt) hfj
-  · rcases he : (tr.at? j : Option CompTrace.TREntry) with _ | e
-    · rw [he] at hfj; dsimp only at hfj; cases hfj
-    · rw [he] at hfj; dsimp only at hfj; rw [hP e.ev ((h.2 j (by omega)).2 e he)] at hfj; cases hfj
+    (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr P = false :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_someEventOnTraceB h P hP h0
 
 theorem b2Frame_skippedKeyUsedB {b : Participant} {tr₀ tr : ExecTrace} (h : b2Frame b tr₀ tr)
     {k : Nat} (hsu : (!TripleRatchet.skippedKeyUsedB tr₀ k) = true) :
-    (!TripleRatchet.skippedKeyUsedB tr k) = true := by
-  have h0 : TripleRatchet.skippedKeyUsedB tr₀ k = false := by simpa using hsu
-  have h1 : TripleRatchet.skippedKeyUsedB tr k = false :=
-    b2Frame_someEventOnTraceB h _ (fun ev hev => by cases ev <;> first | rfl | exact False.elim hev) h0
-  simp [h1]
+    (!TripleRatchet.skippedKeyUsedB tr k) = true :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_skippedKeyUsedB h hsu
 
 theorem b2Frame_receiverKeyUsedB {b : Participant} {tr₀ tr : ExecTrace} (h : b2Frame b tr₀ tr)
     {p : Participant} (hp : p ≠ b) {st : TRState} {seed : DY.Bytes} {n : UInt32} {rIdx : Nat}
     (hru : (!TripleRatchet.receiverKeyUsedB tr₀ (st.sessionInfo p) seed n rIdx) = true) :
-    (!TripleRatchet.receiverKeyUsedB tr (st.sessionInfo p) seed n rIdx) = true := by
-  have h0 : TripleRatchet.receiverKeyUsedB tr₀ (st.sessionInfo p) seed n rIdx = false := by simpa using hru
-  have h1 : TripleRatchet.receiverKeyUsedB tr (st.sessionInfo p) seed n rIdx = false := by
-    refine b2Frame_someEventOnTraceB h _ (fun ev hev => ?_) h0
-    cases ev
-    case MessageKey s' dir _ _ _ _ _ =>
-      cases dir
-      · rfl
-      · exact decide_eq_false fun hc => hp ((congrArg SessionInfo.me hc.1).symm.trans hev)
-    all_goals rfl
-  simp [h1]
+    (!TripleRatchet.receiverKeyUsedB tr (st.sessionInfo p) seed n rIdx) = true :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_receiverKeyUsedB h hp hru
 
 theorem b2Frame_trRecordStateInv {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {Z : TR.PureTRSlots} {g : Ghost} {ms ms' : List Move} {records : Participant → Option HwBytes}
     {b : Participant} (h : b2Frame b (runTraceMoves r ms) (runTraceMoves r ms'))
     (hrec : ∀ q bs, records q = some bs → q ≠ b)
     (hrsi : TR.PureTRRecordStateInv interpretation r S Z g ms records) :
-    TR.PureTRRecordStateInv interpretation r S Z g ms' records := by
-  intro q bs hqb
-  have hqb' := hrec q bs hqb
-  obtain ⟨hq_mem, rec, st, stateIdx, hb, hget, hcur, hrel, hsk, hcanon, hks, hnd⟩ := hrsi q bs hqb
-  refine ⟨hq_mem, rec, st, stateIdx, hb, b2Frame_getLocalState h hget,
-    b2Frame_isCurrentSnapshot h hqb' hget hcur, hrel, ?_, hcanon, hks, hnd⟩
-  intro c hc k hk
-  obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, hsu, hru, hgam, hsrk, hfind⟩ := hsk c hc k hk
-  exact ⟨pk, rIdx, srcIdx, skIdx, seed, b2Frame_eventLoggedAt h hlog,
-    b2Frame_skippedKeyUsedB h hsu, b2Frame_receiverKeyUsedB h hqb' hru, hgam, hsrk, hfind⟩
+    TR.PureTRRecordStateInv interpretation r S Z g ms' records :=
+  Symbolic.Swarm.CREF.CliPure.b2Frame_trRecordStateInv h hrec hrsi
 
 theorem ini_no_accept_in_blk (bundle : HwBytes) (ds : List HwBytes) :
     ∀ e ∈ (MachineEvent.recv bundle :: ds.map MachineEvent.rng), eventKind e ≠ .accept := by
@@ -416,34 +338,20 @@ private def rpkT_bdKey (tr : ExecTrace) (i : Nat) : Option DY.Bytes :=
 
 private theorem rpkT_bobDoneBaseKeys_append {E : Type} [DY.ExecTraceTypes.Has E] (tr : ExecTrace)
     (x : E) : bobDoneBaseKeys (tr.append x) =
-      bobDoneBaseKeys tr ++ (rpkT_bdKey (tr.append x) tr.length).toList := by
-  unfold bobDoneBaseKeys
-  have hlen : (tr.append x).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
-  rw [hlen]
-  change (List.range (tr.length + 1)).filterMap (rpkT_bdKey (tr.append x)) =
-    (List.range tr.length).filterMap (rpkT_bdKey tr) ++ _
-  rw [List.range_succ, List.filterMap_append]; congr 1
-  refine List.filterMap_congr fun i hi => ?_
-  (unfold rpkT_bdKey; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]); rw [CompTrace.at?_append_of_lt tr x (List.mem_range.mp hi)]
+      bobDoneBaseKeys tr ++ (rpkT_bdKey (tr.append x) tr.length).toList :=
+  _root_.Symbolic.Swarm.CREF.rpkT_bobDoneBaseKeys_append tr x
 
 private theorem rpkT_bobDoneBaseKeys_append_other {E : Type} [DY.ExecTraceTypes.Has E]
     (tr : ExecTrace) (x : E) (hx : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) = none) :
-    bobDoneBaseKeys (tr.append x) = bobDoneBaseKeys tr := by
-  have hhere : ((tr.append x).at? tr.length :
-      Option (DY.ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) = none := by
-    cases h : ((tr.append x).at? tr.length : Option (DY.ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) with
-    | none => rfl
-    | some _ => exact False.elim (CompTrace.at?_disjoint hx (CompTrace.at?_append_here tr x) h)
-  rw [rpkT_bobDoneBaseKeys_append, show rpkT_bdKey (tr.append x) tr.length = none by
-    (unfold rpkT_bdKey; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]); rw [hhere], Option.toList_none, List.append_nil]
+    bobDoneBaseKeys (tr.append x) = bobDoneBaseKeys tr :=
+  _root_.Symbolic.Swarm.CREF.rpkT_bobDoneBaseKeys_append_other tr x hx
 
 private theorem rpkT_bobDoneBaseKeys_append_pq (tr : ExecTrace) (ev : PQXDH.PQXDHEvent) :
     bobDoneBaseKeys (tr.append (TR.EvE ev)) = bobDoneBaseKeys tr ++
       (match ev with | .BobDone _ _ _ _ _ _ _ ek _ _ => [ek] | _ => []) := by
   rw [rpkT_bobDoneBaseKeys_append]; congr 1
-  (unfold rpkT_bdKey; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]); rw [CompTrace.at?_append_here tr (TR.EvE ev)]; cases ev <;> rfl
+  (unfold rpkT_bdKey; simp only [DY.Trace.getEventAt_eq_1]); rw [CompTrace.at?_append_here tr (TR.EvE ev)]; cases ev <;> rfl
 
 theorem bobDoneBaseKeys_aliceStartTrOfOut (tr : ExecTrace) (a b : DY.Participant)
     (o : PQXDH.AliceHandshakeOut) :

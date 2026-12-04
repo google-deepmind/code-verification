@@ -24,6 +24,7 @@ public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyShallowSims -- p
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyPrfBase
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCost -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
+import Computational.Proofs.GameHop.StateSim
 
 /-!
 # One-Key `PrfHmac` `ReductionDsl` Program
@@ -92,8 +93,9 @@ variable (S : Setup) (K : Nat)
     (fun r => .ret (.pair (.fst (.fst (v r)))
       (.pair (v jt) (.pair (.snd (.fst (v r))) (.snd (v r))))))
     fun c =>
-      bindV (queryHmacEval (hmContX0E (v c))) fun t =>
-      bindV (liftPrimComp (hmPostC K (.pair (v c) (v t)))) fun r =>
+      bindV (caseOptV (.snd (v c)) (queryHmacEval (hmContX0E (.fst (v c)))) fun t => .ret (v t))
+        fun t =>
+      bindV (liftPrimComp (hmPostC K (.pair (.fst (v c)) (v t)))) fun r =>
       .ret (.pair (.fst (.fst (v r)))
         (.pair (v jt) (.pair (.snd (.fst (v r))) (.snd (v r)))))
 
@@ -101,7 +103,7 @@ variable (S : Setup) (K : Nat)
 @[expose] def prfHmacRedProg1Key :
     CostedReduction pqxdhOps pqPrfHmacIface (authSpec S) (authCodec S) .unit .unit .bool .bool where
   σ      := hmStTy
-  init   := hmInitC S
+  init   := hmInitCK S K
   handle := hmHandle1KeyC S K
   finish := hmFinishC K
 
@@ -206,15 +208,23 @@ theorem hmHandle1KeyC_eval (n jt : Nat) (q : AuthQuery S) (hst : AuthHybridState
     fun p hp => ?_
   rcases p with r | c
   · rfl
-  · simp only [hmPreToVal, hmResume, queryHmacEval_eval]
-    have hcB : c.Bounded n := hp
-    rw [hmContX0E_eval _ _ c rfl]
-    simp only [prfHmacEvalQ, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
-    refine bind_congr fun t => ?_
-    rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
-    simp only [embedPrim_pure]
-    erw [pure_bind]
-    rfl
+  · have hcB : c.Bounded n := hp
+    rcases hT : c.enc.tag with _ | t
+    · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
+        HmEncCont.tagQ_of_none _ hT, queryHmacEval_eval]
+      rw [hmContX0E_eval _ _ c rfl]
+      simp only [prfHmacEvalQ, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+      refine bind_congr fun t => ?_
+      rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
+      simp only [embedPrim_pure]
+      erw [pure_bind]
+      rfl
+    · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
+        HmEncCont.tagQ_of_some _ _ hT, map_pure, pure_bind]
+      rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
+      simp only [embedPrim_pure]
+      erw [pure_bind]
+      rfl
 
 end Handle
 
@@ -311,7 +321,7 @@ theorem hm_runBridge1Key (jt : Nat) {α β : Type}
 /-- Shallow `prfHmacReductionAuth1Key` computation parameterized by an adversary computation. -/
 def prfHmacReductionAuthRun1Key (runA : OracleComp (unifSpec + authSpec S) Bool) :
     OracleComp PrfHmacSimSpec Bool := do
-  let j ← prfHmacUnif (RoKem.sampleIndexRange (S.N_send_tot + S.N_recv_tot))
+  let j ← prfHmacUnif (RoKem.sampleIndexRange (min K S.N_send_tot + min K S.N_recv_tot))
   let (_, st) ← prfMuRun j (aeadMuIntReductionAuthRun1Key S ⟨runA⟩) {}
   let hit ← prfHmacFinish j st.pending (st.pending.map (fun e => (e.1, e.2.1))).dedup
   return (st.bad || hit)
@@ -319,14 +329,14 @@ def prfHmacReductionAuthRun1Key (runA : OracleComp (unifSpec + authSpec S) Bool)
 theorem prfHmacRedProg1Key_eval_eq_of_isQueryBoundP
     (A : Unit → OracleComp (unifSpec + authSpec S) Bool)
     (hG : IsQueryBoundP (A ()) (fun q => isGameQuery q = true) K) :
-    (prfHmacRedProg1Key S K).eval A () = prfHmacReductionAuthRun1Key S (A ()) := by
+    (prfHmacRedProg1Key S K).eval A () = prfHmacReductionAuthRun1Key S K (A ()) := by
   unfold CostedReduction.eval prfHmacReductionAuthRun1Key aeadMuIntReductionAuthRun1Key
   change (do
-      let as ← (hmInitC S).eval (.cons () .nil)
+      let as ← (hmInitCK S K).eval (.cons () .nil)
       let bs ← (simulateQ (prfHmacRedProg1Key S K).impl (A as.1)).run as.2
       (hmFinishC K).eval (.cons bs.2 (.cons bs.1 .nil)) :
       OracleComp PrfHmacSimSpec Bool) = _
-  rw [hmInitC_eval]
+  rw [hmInitCK_eval]
   simp only [bind_assoc, pure_bind]
   refine bind_congr fun jt => ?_
   rw [prfMuRun_bind, unifMu, prfMuRun_embedPrimMu]
@@ -348,8 +358,8 @@ theorem prfHmacRedProg1Key_eval_eq (b : QueryBudget) (A : BoundedAdv (AuthAdvers
       (prfHmacReductionAuth1Key S b A).run := by
   rw [prfHmacRedProg1Key_eval_eq_of_isQueryBoundP S b.q_total (fun _ => A.1.run)
     (SignalPqxdh.QueryBounded.auth_total A.2)]
-  simp only [prfHmacReductionAuthRun1Key, prfHmacReductionAuth1Key, prfHmacOfMu, prfHmacOfMuRun,
-    prfHmacOfMuRunAt_eq, aeadMuIntReductionAuth1Key]
+  simp only [prfHmacReductionAuthRun1Key, prfHmacReductionAuth1Key, prfHmacOfMuRun,
+    prfHmacOfMuRunAt_eq, aeadMuIntReductionAuth1KeyC]
   rfl
 
 end Run
@@ -379,30 +389,70 @@ theorem muBounded_stepAuthMuPrim1Key (S : Setup) (q : AuthQuery S) (hst : AuthHy
     exact muBounded_embedPrimMu _ 0 0 _
       ((primBounded_stepAuthOtherPrim1Key_initPrin true S u hst).mono (by omega))
 
-theorem muBounded_aeadMuIntReductionAuthRun1Key (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) :
+theorem muBounded_aeadMuIntReductionAuthRun1Key_of (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) (ns nr : Nat)
+    (hs : IsQueryBoundP A.1.run isAuthSendQuery ns) (hr : IsQueryBoundP A.1.run isAuthRecvQuery nr) :
     SignalPqxdh.Security.MuBounded (aeadMuIntReductionAuthRun1Key S A.1)
-      S.N_send_tot S.N_recv_tot (b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5) := by
+      ns nr (b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5) := by
   unfold aeadMuIntReductionAuthRun1Key
-  refine muBounded_bind_le S.N_send_tot S.N_recv_tot
+  refine muBounded_bind_le ns nr
     (b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5)
     (muBounded_unifMu ($ᵗ Bool) 0 0 0) (fun secb => ?_)
   have hStep : SignalPqxdh.Security.MuBounded
       (runWithMuStep (stepAuthMuPrim1Key S) A.1.run (AuthHybridStateFixed.empty S secb))
-      S.N_send_tot S.N_recv_tot (b.q_total * perQueryAuthPrimBudget S) :=
+      ns nr (b.q_total * perQueryAuthPrimBudget S) :=
     ⟨isQueryBoundP_runWithMuStep_counted isMuEncQuery (fun _ h => by cases h)
       isAuthSendQuery (fun _ h => by cases h) (stepAuthMuPrim1Key S)
       (fun gq st => (muBounded_stepAuthMuPrim1Key S gq st).1)
-      A.1.run S.N_send_tot (QueryBounded.auth_send A.2) (AuthHybridStateFixed.empty S secb),
+      A.1.run ns hs (AuthHybridStateFixed.empty S secb),
      isQueryBoundP_runWithMuStep_counted isMuForgeQuery (fun _ h => by cases h)
       isAuthRecvQuery (fun _ h => by cases h) (stepAuthMuPrim1Key S)
       (fun gq st => (muBounded_stepAuthMuPrim1Key S gq st).2.1)
-      A.1.run S.N_recv_tot (QueryBounded.auth_recv A.2) (AuthHybridStateFixed.empty S secb),
+      A.1.run nr hr (AuthHybridStateFixed.empty S secb),
      isQueryBoundP_runWithMuStep_prim
       (stepAuthMuPrim1Key S) (perQueryAuthPrimBudget S)
       (fun gq st => (muBounded_stepAuthMuPrim1Key S gq st).2.2)
       A.1.run b.q_total (QueryBounded.auth_total A.2) (AuthHybridStateFixed.empty S secb)⟩
   exact muBounded_bind_le 0 0 (S.N_dh * 5) hStep (fun _ => muBounded_pure')
+
+theorem muBounded_aeadMuIntReductionAuthRun1Key (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    SignalPqxdh.Security.MuBounded (aeadMuIntReductionAuthRun1Key S A.1)
+      S.N_send_tot S.N_recv_tot (b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5) :=
+  muBounded_aeadMuIntReductionAuthRun1Key_of S b A _ _
+    (QueryBounded.auth_send A.2) (QueryBounded.auth_recv A.2)
+
+private theorem isGameQuery_of_isAuthSendQuery {S : Setup} (q : Nat ⊕ AuthQuery S)
+    (h : isAuthSendQuery q) :
+    SignalPqxdh.isGameQuery q = true := by
+  rcases q with _ | q
+  · exact absurd h (by simp [isAuthSendQuery])
+  · rfl
+
+private theorem isGameQuery_of_isAuthRecvQuery {S : Setup} (q : Nat ⊕ AuthQuery S)
+    (h : isAuthRecvQuery q) :
+    SignalPqxdh.isGameQuery q = true := by
+  rcases q with _ | q
+  · exact absurd h (by simp [isAuthRecvQuery])
+  · rfl
+
+/-- A per-kind query bound clamped by the total game-query budget. -/
+private theorem isQueryBoundP_min_total {S : Setup} {p : Nat ⊕ AuthQuery S → Prop} [DecidablePred p]
+    (hp : ∀ q, p q → SignalPqxdh.isGameQuery q = true) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b)
+    (n : Nat) (h : IsQueryBoundP A.1.run p n) : IsQueryBoundP A.1.run p (min b.q_total n) := by
+  rcases le_total b.q_total n with hle | hle
+  · rw [min_eq_left hle]
+    exact Computational.Proofs.GameHop.StateSim.isQueryBoundP_of_imp hp (QueryBounded.auth_total A.2)
+  · rw [min_eq_right hle]; exact h
+
+/-- The clamped one-key multi-key INT-CTXT simulator respects its declared query bounds. -/
+theorem aeadMuIntReductionAuth1KeyC_bounded (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    (aeadMuIntReductionAuth1KeyC S b A).Bounded :=
+  muBounded_aeadMuIntReductionAuthRun1Key_of S b A _ _
+    (isQueryBoundP_min_total isGameQuery_of_isAuthSendQuery b A _ (QueryBounded.auth_send A.2))
+    (isQueryBoundP_min_total isGameQuery_of_isAuthRecvQuery b A _ (QueryBounded.auth_recv A.2))
 
 /-- The one-key multi-key INT-CTXT simulator respects its declared query bounds. -/
 theorem aeadMuIntReductionAuth1Key_bounded (S : Setup) (b : QueryBudget)
@@ -413,8 +463,17 @@ theorem aeadMuIntReductionAuth1Key_bounded (S : Setup) (b : QueryBudget)
 /-- The one-key shallow `PrfHmac` simulator respects its declared query bounds. -/
 theorem prfHmacReductionAuth1Key_bounded (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) :
-    (prfHmacReductionAuth1Key S b A).Bounded :=
-  prfHmacOfMu_bounded _ (aeadMuIntReductionAuth1Key_bounded S b A)
+    (prfHmacReductionAuth1Key S b A).Bounded := by
+  obtain ⟨h1, h2⟩ := prfHmacOfMu_bounded _ (aeadMuIntReductionAuth1KeyC_bounded S b A)
+  have hr := min_le_right b.q_total S.N_recv_tot
+  have hs := min_le_right b.q_total S.N_send_tot
+  refine ⟨h1.mono ?_, h2.mono ?_⟩
+  · show min b.q_total S.N_recv_tot + 1 ≤ S.N_recv_tot + 1
+    omega
+  · show b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5 + min b.q_total S.N_send_tot +
+        min b.q_total S.N_recv_tot ≤
+      b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5 + S.N_send_tot + S.N_recv_tot
+    omega
 
 section Adv
 
@@ -452,8 +511,8 @@ theorem prfHmac1KeyDslAdv_bounded (b : QueryBudget) (A : BoundedAdv (AuthAdversa
     (prfHmac1KeyDslAdv S b A).Bounded := by
   obtain ⟨h1, h2⟩ := prfHmacReductionAuth1Key_bounded S b A
   have hq : (prfHmacReductionAuth1Key S b A).q_prim ≤ primQueryBudget S b := by
-    unfold prfHmacReductionAuth1Key prfHmacOfMu aeadMuIntReductionAuth1Key perQueryAuthPrimBudget
-      primQueryBudget Setup.N_sess_tot
+    show (aeadMuIntReductionAuth1Key S b A).q_prim + S.N_send_tot + S.N_recv_tot ≤ _
+    unfold aeadMuIntReductionAuth1Key perQueryAuthPrimBudget primQueryBudget Setup.N_sess_tot
     dsimp only
     nlinarith
   refine ⟨?_, ?_⟩
@@ -481,6 +540,10 @@ theorem hmHandle1KeyC_cost_le : (hmHandle1KeyC S K).cost ≤ (hmHandleC S K).cos
 theorem prfHmacRedProg1Key_totalCost_le (q : Nat) :
     (prfHmacRedProg1Key S K).totalCost q ≤ (prfHmacRedProg S K).totalCost q := by
   have h := hmHandle1KeyC_cost_le S K
+  have hi : (hmInitCK S K).cost ≤ (hmInitC S).cost := by
+    have h0 := hm_init_cost S K
+    simp only [prfHmacRedProg] at h0
+    rw [h0]; exact hmInitCK_cost_le S K
   simp only [CostedReduction.totalCost, prfHmacRedProg1Key, prfHmacRedProg]
   gcongr
   exact h

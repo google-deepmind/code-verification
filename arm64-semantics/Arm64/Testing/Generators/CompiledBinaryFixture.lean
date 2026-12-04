@@ -9,15 +9,18 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Object.Placed
+public import Arm64.Trusted.Linux.Program
+public import Arm64.Trusted.Object.Reloc
 public import Arm64.Trusted.Surface.IncludeBytes
 
 /-!
-# Compiled Binary Test Fixture
+# Checked-In Compiled Rust Fixture (`Arm64.Testing.Generators.CompiledBinaryFixture`)
 
-Static `Obj.PlacedLib` fixture extracted from a compiled `rustc -O` AArch64 object archive
-(`CompiledBinaryFixture.bin`), providing 77 exported subroutines and 7 `.rodata` objects for
-`Arm64.Testing.Generators.CompiledBinary`.
+- **Layer / Role**: Untrusted ISA test fixture (`Lib::Arm64Testing`, `Role::Test`).
+- **Purpose & Key Exports**: Static untrusted test fixture (`fixturePlacedLib`) extracted from a
+  compiled `rustc -O` AArch64 object archive (`CompiledBinaryFixture.bin`), providing 77 exported
+  subroutines and 7 `.rodata` objects for `Arm64.Testing.Generators.CompiledBinary`.
+- **When to build / read**: Imported by `Arm64.Testing.Generators.CompiledBinary`.
 -/
 
 @[expose] public section
@@ -26,19 +29,85 @@ namespace Testing.Generators
 
 open Arm64
 
+/-- Untrusted test-only relocatable text block for `CompiledBinaryFixture` (`D11.A`). -/
+structure FixtureCodeBlock where
+  code : List (BitVec 8)
+  align : Nat := 4
+  symbols : List (String × Nat) := []
+  relocs : List Obj.RelocEntry := []
+  externs : List String := []
+  deriving Inhabited
+
+/-- Untrusted test-only relocatable library fixture for `CompiledBinaryFixture`. -/
+structure FixturePlacedLib where
+  name : String
+  text : FixtureCodeBlock
+  data : List Obj.SymDataInfo := []
+  exports : List String := []
+  deriving Inhabited
+
+/-- Untrusted test-only placement parameters for `FixturePlacedLib`. -/
+structure FixturePlacement where
+  base : BitVec 64
+  ρ : String → BitVec 64
+
+/-- Patch a single relocation word (`call26`/`jump26`/`adrpHi21`/`addLo12`) for test placement. -/
+def FixtureCodeBlock.patchedWord (blk : FixtureCodeBlock) (pl : FixturePlacement) (off : Nat) :
+    BitVec 32 :=
+  let w := Obj.wordOfBytesLE blk.code off
+  match blk.relocs.find? (·.off == off) with
+  | none => w
+  | some r =>
+    let symAddr :=
+      match Obj.lookup r.sym blk.symbols with
+      | some symOff => pl.base + BitVec.ofNat 64 symOff
+      | none => pl.ρ r.sym
+    let target := if r.addend == 0 then symAddr else symAddr + BitVec.ofInt 64 r.addend
+    let place := pl.base + BitVec.ofNat 64 off
+    match r.kind with
+    | .call26 | .jump26 => Obj.branchWord w place target
+    | .adrpHi21 | .adrpHi21Nc | .adrGotPage | .tlsieAdrGottprelPage21 => Obj.adrpWord w place target
+    | .addLo12 | .ldst8Lo12 => Obj.lo12Word 0 w target
+    | .ldst16Lo12 => Obj.lo12Word 1 w target
+    | .ldst32Lo12 => Obj.lo12Word 2 w target
+    | .ldst64Lo12 | .ld64GotLo12Nc | .tlsieLd64GottprelLo12Nc => Obj.lo12Word 3 w target
+    | .ldst128Lo12 => Obj.lo12Word 4 w target
+    | _ => w
+
+/-- Relocated text bytes of `FixtureCodeBlock` under `pl`. -/
+def FixtureCodeBlock.patched (blk : FixtureCodeBlock) (pl : FixturePlacement) : List (BitVec 8) :=
+  (List.range (blk.code.length / 4)).flatMap fun j =>
+    Obj.bytesOfWordLE (blk.patchedWord pl (4 * j))
+
+/-- Materialize `FixturePlacedLib` at `pl` as an `Arm64.Program`. -/
+def FixturePlacedLib.program (lib : FixturePlacedLib) (pl : FixturePlacement) : Program :=
+  { base := pl.base
+    code := lib.text.patched pl
+    symbols := lib.text.symbols
+    stubs := lib.text.externs.map fun e => (e, (pl.ρ e - pl.base).toNat) }
+
 set_option maxHeartbeats 10000000
 set_option maxRecDepth 2000000
 
+/-- The code bytes of the compiled fixture (relocated fields as in the objects). -/
 def fixturePlacedCode : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 0 2272
+/-- The bytes of data object `examples:.rodata..Lanon.0`. -/
 def fixturePlacedData0 : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 2272 24
+/-- The bytes of data object `examples:.rodata.str1.1+0x0`. -/
 def fixturePlacedData1 : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 2296 17
+/-- The bytes of data object `examples:.rodata.str1.1+0x11`. -/
 def fixturePlacedData2 : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 2313 16
+/-- The bytes of data object `examples:.rodata..Lanon.2`. -/
 def fixturePlacedData3 : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 2329 24
+/-- The bytes of data object `examples:.rodata..Lanon.4`. -/
 def fixturePlacedData4 : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 2353 24
+/-- The bytes of data object `examples:.rodata..Lanon.5`. -/
 def fixturePlacedData5 : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 2377 24
+/-- The bytes of data object `examples:.rodata..Lanon.6`. -/
 def fixturePlacedData6 : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 2401 24
 
-def fixtureText : Obj.CodeBlock where
+/-- The text block of the compiled fixture. -/
+def fixtureText : FixtureCodeBlock where
   code := fixturePlacedCode
   align := 4
   symbols := [
@@ -141,6 +210,7 @@ def fixtureText : Obj.CodeBlock where
     "_RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check",
     "_RNvNtCskxtBwYRO61I_4core9panicking5panic"]
 
+/-- The data objects of the compiled fixture. -/
 def fixtureData : List Obj.SymDataInfo := [
   { sym := "examples:.rodata..Lanon.0"
     align := 1
@@ -189,8 +259,8 @@ def fixtureData : List Obj.SymDataInfo := [
       { off := 0, kind := .abs64, sym := "examples:.rodata.str1.1+0x11" }] }
 ]
 
-/-- Static `Obj.PlacedLib` test fixture of compiled Rust routines and read-only data. -/
-def fixturePlacedLib : Obj.PlacedLib where
+/-- The placed library fixture. -/
+def fixturePlacedLib : FixturePlacedLib where
   name := "examples"
   text := fixtureText
   data := fixtureData

@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import DY.Trace.Basic
 import DY.Trace.Monad
@@ -27,14 +28,14 @@ import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 import Symbolic.Proofs.Swarm.UA.Base
 import Symbolic.Proofs.Swarm.UA.PendingPreKey
 import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Refinement.Composed.Cli.LeakRecordsCompat -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredClassical -- proof-setup: allow-public-import
@@ -80,13 +81,15 @@ open Symbolic.Swarm.CREF (CBadSigmaFrame
   bks_lt_length_of_at? bks_getEventAt_of_le bks_lt_length_of_getEventAt
   bks_getLocalState_of_stored bks_stored_of_getLocalState isCurrentSnapshot_of_le_of_lt
   TR.setupTrace_reachable TR.FreshSigma.traceEntriesLt_of_reachable)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs (UAMode MatchesEventsAtM MatchesEventsM ExplainsM
+  ReadCollisionCliM matchesEventsAtM_rec envMatchesM_cls readCollisionCliM_iff)
 open Symbolic.Proofs.Swarm.UA.Defs (AlicePendingKeysOn AliceRecordPendingInSession
   SchedFits callsOf flatEvents failedSend)
 open Symbolic.Proofs.Swarm.UA.Base (callsOf_append callsOf_run_call schedFits_of_append
   flatEvents_append flatEvents_run_call failedSend_runEventOf callStarts_flatEvents_length
   ghostWF_of_append modelRunWF_of_append readCollisionCli_append runSteps_append runTrace_append)
 open Symbolic.Proofs.Swarm.UA.SlotInitTransfer (runSteps_le runSteps_reachable stepsWF_append_iff
-  matchesEvents_visStampsLt matchesEvents_transfer recvCollisionOn_transfer)
+  matchesEventsM_visStampsLt matchesEventsM_transfer recvCollisionOn_transfer)
 
 cref_hide_foreign_instances
 
@@ -177,6 +180,7 @@ theorem bobStartCollision_iff_on {interp : ExternInterpretation} {r : ProtocolSe
   unfold BobSessionStartCollidesOrImplicitRejects BobSessionStartCollidesOrImplicitRejectsOn
   dsimp only
   rw [htr, hsalts]
+  refine or_congr_right ?_
   cases parseTrSignalMsg x.msg with
   | none => exact hmemo _ _
   | some msg => exact or_congr (hmemo _ _) Iff.rfl
@@ -204,15 +208,27 @@ private theorem filter_isNonInv_invisible :
     rw [List.filter_cons_of_neg (by simp [hs])]
     exact filter_isNonInv_invisible fun s' hs' => h s' (List.mem_cons_of_mem s hs')
 
-private theorem matchesEvents_nonInv_length {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+private theorem matchesEventsM_nonInv_length {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step}
     {evs : List CliEvent} {vis : List VisEntry}
-    (hme : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis) :
+    (hme : MatchesEventsAtM mode interp r S g initIds tr ss evs vis) :
     (ss.filter isNonInv).length = activeEvCount evs := by
-  induction hme with
-  | nil hinv =>
+  refine matchesEventsAtM_rec
+    (P := fun _ _ ss evs _ => (ss.filter isNonInv).length = activeEvCount evs)
+    ?_ ?_ ?_ ?_ hme
+  · intro _ _ _ hinv
     simp [filter_isNonInv_invisible hinv, activeEvCount]
-  | @run0 _ _ pre ss' ev evs' _ hpre hrej _ ih =>
+  · intro _ _ pre s ss' ev evs' _ _ hpre hrm _ ih
+    have hs : isNonInv s = true := by
+      unfold isNonInv
+      rw [hrm.1]
+    obtain ⟨out, hexit⟩ := hrm.2.2.2.2.2.1
+    rw [List.filter_append, filter_isNonInv_invisible hpre, List.nil_append,
+      List.filter_cons_of_pos hs, List.length_cons, ih]
+    simp [activeEvCount, hexit]
+    omega
+  · intro _ _ pre ss' ev evs' _ hpre hrej _ ih
     have hex_zero : (match ev.exit with | some (0, _) => 1 | _ => 0) = 0 := by
       rcases hex : ev.exit with _ | ⟨code, out⟩
       · rfl
@@ -222,28 +238,137 @@ private theorem matchesEvents_nonInv_length {interp : ExternInterpretation} {r :
           simp [hne]
     rw [List.filter_append, filter_isNonInv_invisible hpre, List.nil_append, ih]
     simp [activeEvCount, hex_zero]
-  | @run1 _ _ pre s ss' ev evs' _ _ hpre hrm _ ih =>
+  · intro _ _ pre s ss' ev evs' _ _ hpre hem _ ih
     have hs : isNonInv s = true := by
       unfold isNonInv
-      rw [hrm.1]
-    obtain ⟨out, hexit⟩ := hrm.2.2.2.2.2.1
-    rw [List.filter_append, filter_isNonInv_invisible hpre, List.nil_append,
-      List.filter_cons_of_pos hs, List.length_cons, ih]
-    simp [activeEvCount, hexit]
-    omega
-  | @env _ _ pre s ss' ev evs' _ _ hpre hem _ ih =>
-    have hs : isNonInv s = true := by
-      cases ev with
-      | leak _ _ => unfold isNonInv; rw [hem.1]
-      | _ => cases hem
+      rw [envMatchesM_cls hem]
     rw [List.filter_append, filter_isNonInv_invisible hpre, List.nil_append,
       List.filter_cons_of_pos hs, List.length_cons, ih]
     simp [activeEvCount]
     omega
 
-/-- Appending a `recv` event explained by non-decrypting steps `δ` preserves
-`¬ ReadCollisionCliClassical` without requiring `¬ AcceptRecv`, covering both rejected runs
-(`δ = []`) and accepting `Step.bobStart` runs. -/
+private theorem activeEvCount_append :
+    ∀ (a b : List CliEvent), activeEvCount (a ++ b) = activeEvCount a + activeEvCount b
+  | [], _ => by simp [activeEvCount]
+  | .run ev :: a, b => by
+    simp only [List.cons_append, activeEvCount, activeEvCount_append a b]
+    omega
+  | .env _ :: a, b => by
+    simp only [List.cons_append, activeEvCount, activeEvCount_append a b]
+    omega
+
+private theorem filter_length_take_le {α : Type} (p : α → Bool) :
+    ∀ (n : Nat) (xs : List α), ((xs.take n).filter p).length ≤ (xs.filter p).length
+  | 0, _ => by simp
+  | _ + 1, [] => by simp
+  | n + 1, x :: xs => by
+    cases hx : p x <;> simp only [List.take_succ_cons, List.filter_cons, hx, ↓reduceIte,
+      Bool.false_eq_true, List.length_cons]
+    · exact filter_length_take_le p n xs
+    · exact Nat.succ_le_succ (filter_length_take_le p n xs)
+
+/-- Parametric `¬ ReadCollisionCliM` preservation across non-decrypting step extensions. -/
+theorem not_readCollisionCliM_snoc_noDecrypt_any {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g₀ g' : Ghost} {ts : Nat}
+    {ss₀ δ : List Step} {vis₀ : List VisEntry} {evs_pre : List CliEvent} {ev₀ : RunEvent}
+    (hfr : CBadSigmaFrame g₀ g' ts)
+    (hwf₀ : ModelRunWF r ss₀)
+    (hme₀ : MatchesEventsM mode interp r S g₀ (setupTrace r) ss₀ evs_pre vis₀)
+    (hlen₀ : (runTrace r ss₀).length ≤ ts)
+    (hδ : ∀ pre₁ m post₁ vis₁,
+      δ = pre₁ ++ m :: post₁ →
+      ¬ _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp r S g'
+        (runTrace r (ss₀ ++ pre₁)) vis₁ (honestSaltsOf r (ss₀ ++ pre₁)) ev₀.input m)
+    (hnrc₀ : ¬ ReadCollisionCliM mode interp r S g₀ ss₀ evs_pre) :
+    ¬ ReadCollisionCliM mode interp r S g' (ss₀ ++ δ) (evs_pre ++ [.run ev₀]) := by
+  intro hrc
+  obtain ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out,
+    hevs, hss, ⟨peer, hcmd⟩, hexit, hme₁, hcol⟩ := (readCollisionCliM_iff (m := mode)).mp hrc
+  have hm_nonInv : isNonInv m = true := by
+    unfold isNonInv
+    rw [Symbolic.Proofs.Swarm.UA.Base.stepReadsCollisionOn_cls_party hcol]
+  rcases List.eq_nil_or_concat evs₂ with rfl | ⟨evs₂', last, hlast⟩
+  · have hevs_eq : evs_pre = evs₁ := List.append_inj_left' hevs rfl
+    have hrun_eq : [CliEvent.run ev₀] = [CliEvent.run ev] := List.append_inj_right' hevs rfl
+    injection hrun_eq with h1
+    injection h1 with hev_eq
+    subst hevs_eq hev_eq
+    have hle : ss₀.length ≤ ss₁.length := by
+      by_contra hlt'
+      have hilt : ss₁.length < ss₀.length := Nat.lt_of_not_le hlt'
+      obtain ⟨k, hk⟩ : ∃ k, ss₀.length - ss₁.length = k + 1 :=
+        ⟨ss₀.length - ss₁.length - 1, by omega⟩
+      have hss₀ : ss₀ = ss₁ ++ m :: ss₂.take k := by
+        have htake := congrArg (List.take ss₀.length) hss
+        rw [List.take_left, List.take_append,
+          List.take_of_length_le (Nat.le_of_lt hilt), hk, List.take_succ_cons] at htake
+        exact htake
+      have hcnt₀ := matchesEventsM_nonInv_length hme₀
+      have hcnt₁ := matchesEventsM_nonInv_length hme₁
+      rw [hss₀, List.filter_append, List.filter_cons_of_pos hm_nonInv,
+        List.length_append, List.length_cons] at hcnt₀
+      omega
+    have hss₁_eq : ss₁ = ss₀ ++ ss₁.drop ss₀.length := by
+      have htake := congrArg (List.take ss₀.length) hss
+      rw [List.take_left, List.take_append_of_le_length hle] at htake
+      calc ss₁ = ss₁.take ss₀.length ++ ss₁.drop ss₀.length := (List.take_append_drop _ _).symm
+        _ = ss₀ ++ ss₁.drop ss₀.length := by rw [← htake]
+    have hδ_eq : δ = ss₁.drop ss₀.length ++ m :: ss₂ := by
+      have hdrop := congrArg (List.drop ss₀.length) hss
+      rw [List.drop_left, List.drop_append_of_le_length hle] at hdrop
+      exact hdrop
+    rw [hss₁_eq] at hcol
+    exact hδ (ss₁.drop ss₀.length) m ss₂ vis₁ hδ_eq hcol
+  · rw [List.concat_eq_append] at hlast
+    subst hlast
+    have hevs_pre : evs_pre = evs₁ ++ .run ev :: evs₂' := by
+      have hsplit : evs₁ ++ .run ev :: (evs₂' ++ [last]) =
+          (evs₁ ++ .run ev :: evs₂') ++ [last] := by simp [List.append_assoc]
+      exact List.append_inj_left' (hevs.trans hsplit) rfl
+    have hilt : ss₁.length < ss₀.length := by
+      by_contra hge
+      have hle : ss₀.length ≤ ss₁.length := Nat.le_of_not_lt hge
+      have htake := congrArg (List.take ss₀.length) hss
+      rw [List.take_left, List.take_append_of_le_length hle] at htake
+      have hcnt₀ := matchesEventsM_nonInv_length hme₀
+      have hcnt₁ := matchesEventsM_nonInv_length hme₁
+      have hle_cnt : (ss₀.filter isNonInv).length ≤ (ss₁.filter isNonInv).length := by
+        rw [htake]; exact filter_length_take_le isNonInv ss₀.length ss₁
+      rw [hevs_pre, activeEvCount_append] at hcnt₀
+      simp only [activeEvCount, hexit] at hcnt₀
+      omega
+    obtain ⟨k, hk⟩ : ∃ k, ss₀.length - ss₁.length = k + 1 :=
+      ⟨ss₀.length - ss₁.length - 1, by omega⟩
+    have hss₀ : ss₀ = ss₁ ++ m :: ss₂.take k := by
+      have htake := congrArg (List.take ss₀.length) hss
+      rw [List.take_left, List.take_append,
+        List.take_of_length_le (Nat.le_of_lt hilt), hk, List.take_succ_cons] at htake
+      exact htake
+    have hfr_symm : CBadSigmaFrame g' g₀ ts := ⟨fun i hi n => (hfr.1 i hi n).symm, hfr.2.symm⟩
+    have hReach_setup : (setupTrace r).Reachable reachability := TR.setupTrace_reachable r
+    have hwf₁ : StepsWF ss₁ (setupTrace r) := by
+      have hwf_all := hwf₀.2.2.1
+      rw [hss₀] at hwf_all
+      exact ((stepsWF_append_iff ss₁ (m :: ss₂.take k) (setupTrace r)).mp hwf_all).1
+    have hReach₁ : (runTrace r ss₁).Reachable reachability :=
+      runSteps_reachable ss₁ hReach_setup hwf₁
+    have hle_tr : runTrace r ss₁ ≤ runTrace r ss₀ := by
+      rw [hss₀, runTrace_append]
+      exact runSteps_le (m :: ss₂.take k) (runTrace r ss₁)
+    have hlen₁ : (runTrace r ss₁).length ≤ ts :=
+      Nat.le_trans (_root_.DY.Trace.length_le _ _ hle_tr) hlen₀
+    have hme₁_0 : MatchesEventsM mode interp r S g₀ (setupTrace r) ss₁ evs₁ vis₁ :=
+      matchesEventsM_transfer hfr_symm hme₁ hReach_setup hwf₁ hlen₁
+    have htr₁' := TR.FreshSigma.traceEntriesLt_of_reachable interp S g' ts hReach₁ hlen₁
+    have hvis₁' := matchesEventsM_visStampsLt hme₁ hReach_setup hwf₁ hlen₁ htr₁'
+    have hcol_0 := Symbolic.Proofs.Swarm.UA.SlotInitTransfer.stepReadsCollisionOn_transfer
+      hfr_symm hReach₁ hlen₁ hvis₁' hcol
+    exact hnrc₀ ((readCollisionCliM_iff (m := mode)).mpr ⟨evs₁, ev, evs₂', ss₁, ss₂.take k, m,
+      vis₁, out, hevs_pre, hss₀, ⟨peer, hcmd⟩, hexit, hme₁_0, hcol_0⟩)
+
+/-- Appending a `recv` event explained by steps `δ` whose splits avoid `StepReadsCollisionOn`
+preserves `¬ ReadCollisionCliClassical`, covering both rejected runs (`δ = []`) and accepting
+`Step.bobStart` runs. -/
 theorem not_readCollisionCli_snoc_noDecrypt_any {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g₀ g' : Ghost} {ts : Nat} {ss₀ δ : List Step} {vis₀ : List VisEntry}
     {evs_pre : List CliEvent} {ev₀ : RunEvent}
@@ -251,75 +376,18 @@ theorem not_readCollisionCli_snoc_noDecrypt_any {interp : ExternInterpretation} 
     (hwf₀ : ModelRunWF r ss₀)
     (hme₀ : MatchesEventsClassical interp r S g₀ (setupTrace r) ss₀ evs_pre vis₀)
     (hlen₀ : (runTrace r ss₀).length ≤ ts)
-    (hδ : ∀ x ∈ δ, x.decryptMsgIdx? = none)
+    (hδ : ∀ pre₁ m post₁ vis₁,
+      δ = pre₁ ++ m :: post₁ →
+      ¬ _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp r S g'
+        (runTrace r (ss₀ ++ pre₁)) vis₁ (honestSaltsOf r (ss₀ ++ pre₁)) ev₀.input m)
     (hnrc₀ : ¬ ReadCollisionCliClassical interp r S g₀ ss₀ evs_pre) :
-    ¬ ReadCollisionCliClassical interp r S g' (ss₀ ++ δ) (evs_pre ++ [.run ev₀]) := by
-  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t,
-    hevs, hss, ⟨peer, hcmd⟩, hexit, hbody, hme₁, hdec, hsent, hcol⟩
-  have hilt : ss₁.length < ss₀.length := by
-    by_contra hge
-    have hle : ss₀.length ≤ ss₁.length := Nat.le_of_not_lt hge
-    have hget : (ss₀ ++ δ)[ss₁.length]? = (ss₁ ++ m :: ss₂)[ss₁.length]? :=
-      congrArg (·[ss₁.length]?) hss
-    rw [List.getElem?_append_right hle, List.getElem?_append_right (Nat.le_refl _),
-      Nat.sub_self] at hget
-    have hm_in : m ∈ δ := List.mem_of_getElem? hget
-    rw [hδ m hm_in] at hdec
-    cases hdec
-  obtain ⟨k, hk⟩ : ∃ k, ss₀.length - ss₁.length = k + 1 := ⟨ss₀.length - ss₁.length - 1, by omega⟩
-  have hss₀ : ss₀ = ss₁ ++ m :: ss₂.take k := by
-    have htake := congrArg (List.take ss₀.length) hss
-    rw [List.take_left, List.take_append,
-      List.take_of_length_le (Nat.le_of_lt hilt), hk, List.take_succ_cons] at htake
-    exact htake
-  have hevs₂_ne : evs₂ ≠ [] := by
-    intro hnil
-    subst hnil
-    have hevs_eq : evs_pre = evs₁ := List.append_inj_left' hevs rfl
-    subst hevs_eq
-    have hcnt₀ := matchesEvents_nonInv_length hme₀
-    have hcnt₁ := matchesEvents_nonInv_length hme₁
-    have hm_nonInv : isNonInv m = true := by
-      cases m <;> simp [Step.decryptMsgIdx?, isNonInv, Step.cls] at hdec ⊢
-    rw [hss₀, List.filter_append, List.filter_cons_of_pos hm_nonInv,
-      List.length_append, List.length_cons] at hcnt₀
-    omega
-  have hevs_pre : evs_pre = evs₁ ++ .run ev :: evs₂.dropLast := by
-    have hsplit : evs₁ ++ .run ev :: evs₂ =
-        (evs₁ ++ .run ev :: evs₂.dropLast) ++ [evs₂.getLast hevs₂_ne] := by
-      have hlast := (List.dropLast_append_getLast hevs₂_ne).symm
-      calc evs₁ ++ .run ev :: evs₂
-          = evs₁ ++ (.run ev :: (evs₂.dropLast ++ [evs₂.getLast hevs₂_ne])) := by rw [← hlast]
-        _ = (evs₁ ++ .run ev :: evs₂.dropLast) ++ [evs₂.getLast hevs₂_ne] := by simp
-    exact List.append_inj_left' (hevs.trans hsplit) rfl
-  have hfr_symm : CBadSigmaFrame g' g₀ ts := ⟨fun i hi n => (hfr.1 i hi n).symm, hfr.2.symm⟩
-  have hReach_setup : (setupTrace r).Reachable reachability := TR.setupTrace_reachable r
-  have hwf₁ : StepsWF ss₁ (setupTrace r) := by
-    have hwf_all := hwf₀.2.2.1
-    rw [hss₀] at hwf_all
-    exact ((stepsWF_append_iff ss₁ (m :: ss₂.take k) (setupTrace r)).mp hwf_all).1
-  have hReach₁ : (runTrace r ss₁).Reachable reachability :=
-    runSteps_reachable ss₁ hReach_setup hwf₁
-  have hle_tr : runTrace r ss₁ ≤ runTrace r ss₀ := by
-    rw [hss₀, runTrace_append]
-    exact runSteps_le (m :: ss₂.take k) (runTrace r ss₁)
-  have hlen₁ : (runTrace r ss₁).length ≤ ts :=
-    Nat.le_trans (_root_.DY.Trace.length_le _ _ hle_tr) hlen₀
-  have hme₁_0 : MatchesEventsClassical interp r S g₀ (setupTrace r) ss₁ evs₁ vis₁ :=
-    matchesEvents_transfer hfr_symm hme₁ hReach_setup hwf₁ hlen₁
-  have htr₁' := TR.FreshSigma.traceEntriesLt_of_reachable interp S g' ts hReach₁ hlen₁
-  have hvis₁' := matchesEvents_visStampsLt hme₁ hReach_setup hwf₁ hlen₁ htr₁'
-  have ht' := Symbolic.Swarm.CREF.cbadG2_stampsLt_getMessageSentAt_of_entries htr₁' hsent
-  have hcol_0 : RecvCollisionOn interp r S g₀ (runTrace r ss₁) vis₁ (honestSaltsOf r ss₁) t :=
-    recvCollisionOn_transfer hfr_symm hReach₁ hlen₁ hvis₁' ht' hcol
-  exact hnrc₀ ⟨evs₁, ev, evs₂.dropLast, ss₁, ss₂.take k, m, vis₁, msgIdx, out, b, t,
-    hevs_pre, hss₀, ⟨peer, hcmd⟩, hexit, hbody, hme₁_0, hdec, hsent, hcol_0⟩
+    ¬ ReadCollisionCliClassical interp r S g' (ss₀ ++ δ) (evs_pre ++ [.run ev₀]) :=
+  not_readCollisionCliM_snoc_noDecrypt_any (mode := .classical) hfr hwf₀ hme₀ hlen₀ hδ hnrc₀
 
 /-! ## `AliceRecordPendingInSession` Preservation Across Bob `recv` Runs -/
 
-/-- Any clean explanation `(g, ss, vis)` of `evs_pre ++ [.run ev]` for a Bob `recv` call `c`
-preserves `AliceRecordPendingInSession` across `CliTurn.after`. -/
-theorem aliceRecordPendingInSession_bob_recv {interp' : ExternInterpretation}
+/-- Parametric `AliceRecordPendingInSession` preservation across Bob's `recv` calls. -/
+theorem aliceRecordPendingInSession_bob_recvM {mode : UAMode} {interp' : ExternInterpretation}
     {P : PEParams} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {t t_clean t_clean' : CliTurn} {c : CliCall}
     {code : Nat} {out : HwBytes} {files : DirectorySnapshot} {accepted accepted' : List HwBytes}
     {evs_pre : List CliEvent} {peer : Address}
@@ -328,13 +396,13 @@ theorem aliceRecordPendingInSession_bob_recv {interp' : ExternInterpretation}
     (hcmd : c.cmd = .recv peer)
     (hsim : PqTurnSim1A interp' P r t t_clean accepted)
     (hsim' : PqTurnSim1A interp' P r (CliTurn.after t r c code out files) t_clean' accepted')
-    (hpre_pend : ∀ g ss vis, ExplainsClassical interp' r S g ss vis evs_pre →
-      ¬ ReadCollisionCliClassical interp' r S g ss evs_pre →
+    (hpre_pend : ∀ g ss vis, ExplainsM mode interp' r S g ss vis evs_pre →
+      ¬ ReadCollisionCliM mode interp' r S g ss evs_pre →
       AliceRecordPendingInSession interp' r S g (runTrace r ss) (t_clean.leakRecords r)
         (activeBundleIds evs_pre)) :
     let ev := runEventOf c (some (code, out))
-    ∀ g ss vis, ExplainsClassical interp' r S g ss vis (evs_pre ++ [.run ev]) →
-      ¬ ReadCollisionCliClassical interp' r S g ss (evs_pre ++ [.run ev]) →
+    ∀ g ss vis, ExplainsM mode interp' r S g ss vis (evs_pre ++ [.run ev]) →
+      ¬ ReadCollisionCliM mode interp' r S g ss (evs_pre ++ [.run ev]) →
       AliceRecordPendingInSession interp' r S g (runTrace r ss) (t_clean'.leakRecords r)
         (activeBundleIds (evs_pre ++ [.run ev])) := by
   intro ev g ss vis hex hnrc
@@ -359,7 +427,29 @@ theorem aliceRecordPendingInSession_bob_recv {interp' : ExternInterpretation}
     have hparty_ev : ev.party = r.bob := hbob
     exact ⟨fun p d hc => (by rw [hcmd_ev] at hc; cases hc),
       fun ha => absurd (ha.symm.trans hparty_ev) hwf.1⟩
-  exact Symbolic.Proofs.Swarm.UA.PendingPreKey.aliceRecordPendingInSession_of_explains_append
+  exact Symbolic.Proofs.Swarm.UA.PendingPreKey.aliceRecordPendingInSession_of_explainsM_append
     hwf hex hnrc hevs hrec_eq (fun ss₁ vis₁ => hpre_pend g ss₁ vis₁)
+
+/-- Any clean explanation `(g, ss, vis)` of `evs_pre ++ [.run ev]` for a Bob `recv` call `c`
+preserves `AliceRecordPendingInSession` across `CliTurn.after`. -/
+theorem aliceRecordPendingInSession_bob_recv {interp' : ExternInterpretation}
+    {P : PEParams} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {t t_clean t_clean' : CliTurn} {c : CliCall}
+    {code : Nat} {out : HwBytes} {files : DirectorySnapshot} {accepted accepted' : List HwBytes}
+    {evs_pre : List CliEvent} {peer : Address}
+    (hwf : ProtocolSetupWF r)
+    (hbob : c.party = r.bob)
+    (hcmd : c.cmd = .recv peer)
+    (hsim : PqTurnSim1A interp' P r t t_clean accepted)
+    (hsim' : PqTurnSim1A interp' P r (CliTurn.after t r c code out files) t_clean' accepted')
+    (hpre_pend : ∀ g ss vis, ExplainsClassical interp' r S g ss vis evs_pre →
+      ¬ ReadCollisionCliClassical interp' r S g ss evs_pre →
+      AliceRecordPendingInSession interp' r S g (runTrace r ss) (t_clean.leakRecords r)
+        (activeBundleIds evs_pre)) :
+    let ev := runEventOf c (some (code, out))
+    ∀ g ss vis, ExplainsClassical interp' r S g ss vis (evs_pre ++ [.run ev]) →
+      ¬ ReadCollisionCliClassical interp' r S g ss (evs_pre ++ [.run ev]) →
+      AliceRecordPendingInSession interp' r S g (runTrace r ss) (t_clean'.leakRecords r)
+        (activeBundleIds (evs_pre ++ [.run ev])) :=
+  aliceRecordPendingInSession_bob_recvM (mode := .classical) hwf hbob hcmd hsim hsim' hpre_pend
 
 end Symbolic.Proofs.Swarm.UA.SlotRpkNOHelpers

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.QuietTransferPure -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.TripleRatchet.Seeds.Model -- proof-setup: allow-public-import
 public import Symbolic.Proofs.RngG.R3ModelInv -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.BinPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.BobKyberNonePure -- proof-setup: allow-public-import
@@ -21,6 +22,7 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
 import Symbolic.Proofs.SpecLemmas.Model.PQXDH.StateMachine
+import Symbolic.Proofs.Swarm.CREF.RecvWire.HistHwPureA
 
 /-!
 # Post-Move Record State, Receiver-Chain Inclusion, and Record Encoding on Session Promotion
@@ -146,142 +148,31 @@ theorem prom_role_pair_of_roleSnapshots
   rcases (m.run).run s with ⟨r, s'⟩
   cases r <;> rfl
 
-private theorem mem_set_cases_hw {α : Type} {l : List α} {i : Nat} {x y : α}
-    (h : y ∈ l.set i x) : y = x ∨ y ∈ l := by
-  induction l generalizing i with
-  | nil => simp at h
-  | cons a l ih =>
-    cases i with
-    | zero =>
-      simp only [List.set, List.mem_cons] at h
-      rcases h with rfl | h
-      · exact Or.inl rfl
-      · exact Or.inr (List.mem_cons_of_mem a h)
-    | succ i =>
-      simp only [List.set, List.mem_cons] at h
-      rcases h with rfl | h
-      · exact Or.inr List.mem_cons_self
-      · rcases ih h with rfl | h'
-        · exact Or.inl rfl
-        · exact Or.inr (List.mem_cons_of_mem a h')
-
-private theorem mem_of_getElem?_hw {α : Type} {l : List α} {i : Nat} {x : α}
-    (h : l[i]? = some x) : x ∈ l := by
-  induction l generalizing i with
-  | nil => simp at h
-  | cons a l ih =>
-    cases i with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-      subst h
-      exact List.mem_cons_self
-    | succ i =>
-      simp only [List.getElem?_cons_succ] at h
-      exact List.mem_cons_of_mem a (ih h)
-
 private theorem prom_takeSkippedKey_srk_mem (their : PublicKey) (counter : BitVec 32)
     (r : RatchetState) {rc' : ReceiverChain}
     (hrc' : rc' ∈ (Mut.exec (RatchetState.takeSkippedKey their counter) r).2.receiverChains) :
-    ∃ rc₀ ∈ r.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey := by
-  unfold RatchetState.takeSkippedKey at hrc'
-  rcases h1 : r.findReceiverChainIndex their with _ | chainIdx
-  · simp only [h1, ho_exec_bind_hw, ho_exec_get_hw, ho_exec_pure_hw] at hrc'
-    exact ⟨rc', hrc', rfl⟩
-  · rcases h2 : r.receiverChains[chainIdx]? with _ | c
-    · simp only [h1, h2, ho_exec_bind_hw, ho_exec_get_hw] at hrc'
-      exact ⟨rc', hrc', rfl⟩
-    · rcases h3 : c.messageKeys.findIdx? (fun mk => mk.counter == counter) with _ | pos
-      · simp only [h1, h2, h3, ho_exec_bind_hw, ho_exec_get_hw, ho_exec_pure_hw] at hrc'
-        exact ⟨rc', hrc', rfl⟩
-      · rcases h4 : c.messageKeys[pos]? with _ | key
-        · simp only [h1, h2, h3, h4, ho_exec_bind_hw, ho_exec_get_hw] at hrc'
-          exact ⟨rc', hrc', rfl⟩
-        · simp only [h1, h2, h3, h4, ho_exec_bind_hw, ho_exec_get_hw, ho_exec_set_hw, ho_exec_pure_hw] at hrc'
-          rcases mem_set_cases_hw hrc' with rfl | hmem
-          · exact ⟨c, mem_of_getElem?_hw h2, rfl⟩
-          · exact ⟨rc', hmem, rfl⟩
-
-private theorem prom_storeSkippedKey_srk_mem (their : PublicKey) (key : MessageKeyGenerator)
-    (r : RatchetState) {rc' : ReceiverChain}
-    (hrc' : rc' ∈ (Mut.exec (RatchetState.storeSkippedKey their key) r).2.receiverChains) :
-    ∃ rc₀ ∈ r.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey := by
-  unfold RatchetState.storeSkippedKey at hrc'
-  rcases h1 : r.findReceiverChainIndex their with _ | chainIdx
-  · simp only [h1, ho_exec_bind_hw, ho_exec_get_hw] at hrc'
-    exact ⟨rc', hrc', rfl⟩
-  · rcases h2 : r.receiverChains[chainIdx]? with _ | c
-    · simp only [h1, h2, ho_exec_bind_hw, ho_exec_get_hw] at hrc'
-      exact ⟨rc', hrc', rfl⟩
-    · simp only [h1, h2, ho_exec_bind_hw, ho_exec_get_hw, ho_exec_set_hw] at hrc'
-      rcases mem_set_cases_hw hrc' with rfl | hmem
-      · exact ⟨c, mem_of_getElem?_hw h2, rfl⟩
-      · exact ⟨rc', hmem, rfl⟩
+    ∃ rc₀ ∈ r.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.takeSkippedKey_senderRatchetKey_mem their counter r hrc'
 
 private theorem prom_setReceiverChainKey_srk_mem (their : PublicKey) (ck : ChainKey)
     (r : RatchetState) {rc' : ReceiverChain}
     (hrc' : rc' ∈ (Mut.exec (RatchetState.setReceiverChainKey their ck) r).2.receiverChains) :
-    ∃ rc₀ ∈ r.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey := by
-  unfold RatchetState.setReceiverChainKey at hrc'
-  rcases h1 : r.findReceiverChainIndex their with _ | chainIdx
-  · simp only [h1, ho_exec_bind_hw, ho_exec_get_hw] at hrc'
-    exact ⟨rc', hrc', rfl⟩
-  · rcases h2 : r.receiverChains[chainIdx]? with _ | c
-    · simp only [h1, h2, ho_exec_bind_hw, ho_exec_get_hw] at hrc'
-      exact ⟨rc', hrc', rfl⟩
-    · simp only [h1, h2, ho_exec_bind_hw, ho_exec_get_hw, ho_exec_set_hw] at hrc'
-      rcases mem_set_cases_hw hrc' with rfl | hmem
-      · exact ⟨c, mem_of_getElem?_hw h2, rfl⟩
-      · exact ⟨rc', hmem, rfl⟩
+    ∃ rc₀ ∈ r.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.setReceiverChainKey_senderRatchetKey_mem their ck r hrc'
 
 private theorem prom_advanceChain_srk_mem (F : ShaCompress) (their : PublicKey)
     (counter : BitVec 32) (fuel : Nat) (ck : ChainKey) (r : RatchetState) {rc' : ReceiverChain}
     (hrc' : rc' ∈ (Mut.exec (RatchetState.advanceChain F their counter fuel ck) r).2.receiverChains) :
-    ∃ rc₀ ∈ r.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey := by
-  induction fuel generalizing ck r with
-  | zero => exact ⟨rc', hrc', rfl⟩
-  | succ fuel ih =>
-    unfold RatchetState.advanceChain at hrc'
-    split at hrc'
-    · rw [ho_exec_bind_hw] at hrc'
-      rcases hs : Mut.exec (RatchetState.storeSkippedKey their (ck.messageKeys F)) r with
-        ⟨e | _, r1⟩
-      · rw [hs] at hrc'
-        have h1 : rc' ∈ (Mut.exec (RatchetState.storeSkippedKey their (ck.messageKeys F)) r).2.receiverChains := by
-          rw [hs]; exact hrc'
-        exact prom_storeSkippedKey_srk_mem their (ck.messageKeys F) r h1
-      · rw [hs] at hrc'
-        simp only [ho_exec_bind_hw, ho_exec_liftE_hw] at hrc'
-        have h_r1 : ∀ rc1 ∈ r1.receiverChains,
-            ∃ rc₀ ∈ r.receiverChains, rc1.senderRatchetKey = rc₀.senderRatchetKey := by
-          intro rc1 hrc1
-          have h1 : rc1 ∈ (Mut.exec (RatchetState.storeSkippedKey their (ck.messageKeys F)) r).2.receiverChains := by
-            rw [hs]; exact hrc1
-          exact prom_storeSkippedKey_srk_mem their (ck.messageKeys F) r h1
-        rcases hn : ck.nextChainKey F with _ | ck'
-        · rw [hn] at hrc'
-          exact h_r1 rc' hrc'
-        · rw [hn] at hrc'
-          obtain ⟨rc1, hrc1, heq1⟩ := ih ck' r1 hrc'
-          obtain ⟨rc₀, hrc₀, heq0⟩ := h_r1 rc1 hrc1
-          exact ⟨rc₀, hrc₀, heq1.trans heq0⟩
-    · exact ⟨rc', hrc', rfl⟩
+    ∃ rc₀ ∈ r.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.advanceChain_senderRatchetKey_mem F their counter fuel ck r hrc'
 
 private theorem prom_dhRatchetStep_srk_mem {C : Crypto} {their : PublicKey} {coins : BitVec 256}
     {r0 r1 : RatchetState} {ck : ChainKey}
     (hDh : Mut.exec (RatchetState.dhRatchetStep C their coins) r0 = (.ok ck, r1))
     {rc' : ReceiverChain} (hrc' : rc' ∈ r1.receiverChains) :
     (∃ rc₀ ∈ r0.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
-      rc'.senderRatchetKey = their := by
-  obtain ⟨sc, newRootKey, finalRootKey, senderChainKey, _hsc, _hrc1, _hrc2, hr1⟩ :=
-    Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
-  rw [hr1] at hrc'
-  dsimp only [RatchetState.evictReceiverChains] at hrc'
-  have hmem := List.mem_of_mem_drop hrc'
-  rcases List.mem_append.mp hmem with hold | hnew
-  · exact Or.inl ⟨rc', hold, rfl⟩
-  · simp only [List.mem_singleton] at hnew
-    subst hnew
-    exact Or.inr rfl
+      rc'.senderRatchetKey = their :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.dhRatchetStep_senderRatchetKey_mem hDh hrc'
 
 /-- Across a successful `SessionState.tryDecryptWithStateW`, either every receiver chain in `st'`
 shares its `senderRatchetKey` with one in `st.receiverChains`, or `RatchetState.dhRatchetStep`

@@ -35,16 +35,16 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.TR.SpqrSemDef -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix -- proof-setup: allow-public-import
 
@@ -125,19 +125,19 @@ theorem matchedPrefix_decrypt_ratchet_two_attackerSend_at
   let ms_a2 := ms_a1 ++ [Move.attackerSend t]
   have htr_a1 : runTraceMoves r₀ ms_a1 = tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc]
-    simp only [Move.next, Move.act, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-      Symbolic.DYBridge.DY.Traceful.run_eq_1]
+    simp only [Move.next, Move.act, DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
+      DY.Traceful.run_eq_1]
     rfl
   have htr_a2 : runTraceMoves r₀ ms_a2 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc, htr_a1]
-    simp only [Move.next, Move.act, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-      Symbolic.DYBridge.DY.Traceful.run_eq_1]
+    simp only [Move.next, Move.act, DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
+      DY.Traceful.run_eq_1]
     rfl
   have hlen_a2 : (runTraceMoves r₀ ms_a2).length = tr₀.length + 2 := by
     rw [htr_a2]
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, Nat.add_assoc]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_assoc]
   have hmp1 := matchedPrefix_attackerSend hmp hpqSalt_kn
   have ht_kn1 : t.AttackerKnows (runTraceMoves r₀ ms_a1) := by
     rw [htr_a1]; exact attackerKnows_monotonic_fk2 (Trace.append_le tr₀ _) ht_kn
@@ -155,14 +155,14 @@ theorem matchedPrefix_decrypt_ratchet_two_attackerSend_at
     rw [runTrace_snoc, getLocalState_attackerSend, runTrace_snoc, getLocalState_attackerSend]; exact hst
   have hmsg2 : (runTraceMoves r₀ ms_a2).getMessageSentAt (tr₀.length + 1) = some t := by
     have hl1 : tr₀.length + 1 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     rw [runTrace_snoc, htr_a1, hl1]; exact getMessageSentAt_attackerSend _ t
   have hpqSalt2 : ((((runTraceMoves r₀ ms_a2).append (⟨32⟩ : DY.Random.ExecEntryT)).append
       (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr_a2,
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)]
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hcons2 : consumeMessageKey (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms_a2).length).2 msg.counter = some (seed, c') := by
     rw [hlen_a2]; exact hcons
@@ -259,7 +259,7 @@ unseal DY.Bytes in
 private instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_randTerm32_at (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (idx : Nat) :
     gamma interpretation S g (randTerm idx 32) = g.σ idx 32 := by
@@ -472,8 +472,8 @@ theorem ikm_eq_of_peel_at
     obtain ⟨ss₂, a₂, b₂, c₂, d₂, hct₂, rfl, _, ha₂, hb₂, hc₂, hd₂⟩ := hdB
     exact hpeel (hk_of hct₁) (hk_of hct₂) hP ha₁ hb₁ hc₁ hd₁ ha₂ hb₂ hc₂ hd₂
       (kemLeaf_eq_of_alice_bob interpretation S g hreach hσ32
-        (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1])
-        (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]) hct₁ hct₂ hkeysA) h
+        (by rwa [DY.Trace.EventLoggedAt_eq_1])
+        (by rwa [DY.Trace.EventLoggedAt_eq_1]) hct₁ hct₂ hkeysA) h
   · obtain ⟨evB, ⟨jB, ⟨evB'⟩, hatB, rfl⟩, hdB⟩ := hm₁
     obtain ⟨evA, ⟨jA, ⟨evA'⟩, hatA, rfl⟩, hdA⟩ := hm₂
     cases evB' <;> try exact hdB.elim
@@ -482,8 +482,8 @@ theorem ikm_eq_of_peel_at
     obtain ⟨ss₂, a₂, b₂, c₂, d₂, hct₂, rfl, hkeysA, ha₂, hb₂, hc₂, hd₂⟩ := hdA
     exact hpeel (hk_of hct₁) (hk_of hct₂) hP ha₁ hb₁ hc₁ hd₁ ha₂ hb₂ hc₂ hd₂
       (fun hss => (kemLeaf_eq_of_alice_bob interpretation S g hreach hσ32
-        (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1])
-        (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]) hct₂ hct₁ hkeysA hss.symm).symm) h
+        (by rwa [DY.Trace.EventLoggedAt_eq_1])
+        (by rwa [DY.Trace.EventLoggedAt_eq_1]) hct₂ hct₁ hkeysA hss.symm).symm) h
   · cases hp
 
 theorem honestSkelUniq_of_reachable_compat
@@ -527,7 +527,7 @@ open Symbolic.Swarm.CREF.XplSteps
 theorem noAliceDone_of_quiet {α : Type} {x : Traceful α} (hx : XQuiet x) : NoAliceDone x := by
   intro tr i ev hi hev
   have hnone := (hx tr i hi).2.1
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev
+  simp only [DY.Trace.getEventAt_eq_1] at hev
   rw [hnone] at hev; cases hev
 
 theorem noAliceDoneFrom_trans {n : Nat} {t t' : ExecTrace} (hle : t ≤ t')
@@ -535,7 +535,7 @@ theorem noAliceDoneFrom_trans {n : Nat} {t t' : ExecTrace} (hle : t ≤ t')
   intro i ev hi hev
   by_cases hlt : i < t.length
   · refine h1 i ev hi ?_
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev ⊢
+    simp only [DY.Trace.getEventAt_eq_1] at hev ⊢
     rwa [← xat?_le_eq hle hlt]
   · exact h2 i ev (by omega) hev
 
@@ -554,13 +554,13 @@ theorem noAliceDone_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e
     NoAliceDoneFrom tr.length (tr.append e) := by
   intro i ev hi hev
   have hlt : tr.length < (tr.append e).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   rcases Nat.lt_or_ge tr.length i with hgt | hle
   · have hn := (xnone_of_ge (t := tr.append e) (i := i)
-      (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)).2.1
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev; rw [hn] at hev; cases hev
+      (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)).2.1
+    simp only [DY.Trace.getEventAt_eq_1] at hev; rw [hn] at hev; cases hev
   · obtain rfl : i = tr.length := by omega
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev
+    simp only [DY.Trace.getEventAt_eq_1] at hev
     rcases hx : ((tr.append e).at? tr.length :
         Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) with _ | x
     · rw [hx] at hev; cases hev
@@ -578,63 +578,63 @@ theorem noAliceDone_logEvent_pq (ev : DY.Libsignal.PQXDH.PQXDHEvent)
     (h : DY.Libsignal.Composed.Refinement.isAliceDone ev = false) :
     NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1,
+    DY.Traceful.run_eq_1]
   refine noAliceDone_append tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent) fun x hx => ?_
   rw [DY.Trace.at?_append] at hx; injection hx with hx'; cases hx'; exact h
 
 theorem noAliceDone_logEvent_tr (ev : TREvent) :
     NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1,
+    DY.Traceful.run_eq_1]
   refine noAliceDone_append tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent) fun x hx => ?_
   have hlt : tr.length < (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
 
 theorem noAliceDone_logEvent_c (ev : DY.Libsignal.Composed.ComposedEvent) :
     NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1,
+    DY.Traceful.run_eq_1]
   refine noAliceDone_append tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent) fun x hx => ?_
   have hlt : tr.length < (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent)).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
 
 theorem noAliceDone_storeTR (p : Participant) (st : TRState) :
     NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
   unfold NoAliceDone; intro tr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_mk]
   refine noAliceDone_append tr (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
       (DY.PersistentLocalState.LocalState TRState)) fun x hx => ?_
   have hlt : tr.length < (tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
       (DY.PersistentLocalState.LocalState TRState))).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
 
 theorem noAliceDone_storePQ (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState) :
     NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
   unfold NoAliceDone; intro tr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_mk]
   refine noAliceDone_append tr (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
       (DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)) fun x hx => ?_
   have hlt : tr.length < (tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
       (DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState))).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
 
 end AliceCoinsLen32

@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs
+index 28c7ac0..acfd665 100644
+--- a/rust/protocol/src/protocol.rs
++++ b/rust/protocol/src/protocol.rs
+@@ -225,7 +225,7 @@ impl SignalMessage {
+ 
+         mac.update(sender_identity_key.public_key().serialize().as_ref());
+         mac.update(receiver_identity_key.public_key().serialize().as_ref());
+-        mac.update(message);
++        mac.update(&message[1..]);
+         let result = *mac
+             .finalize()
+             .into_bytes()

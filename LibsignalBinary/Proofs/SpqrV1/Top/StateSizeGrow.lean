@@ -14,7 +14,6 @@ public import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeBase
 import LibsignalBinary.Proofs.SpqrV1.Top.StateSize
 import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeStep
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbState
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # SPQR V1: One-Step State Size Growth Bounds for Valid States

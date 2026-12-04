@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 import Computational.Proofs.E2E.Dsl.TablesHonest
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore  -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds

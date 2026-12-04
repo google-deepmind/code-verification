@@ -12,11 +12,14 @@ module
 public import CaseStudies.Hashbrown.Spec.Top
 
 /-!
-# Specifications for `hashbrown` v0.17.1
+# Specifications for `hashbrown` v0.17.1 (`CaseStudies.Hashbrown.Spec`)
 
-Re-exports the whole-binary ELF process specification (`hashbrownCliBytes`, `parseCommand`,
-`splitLines`, `evalLines`, `HashbrownCliPost`, `HashbrownCliUniversalStmt`) from
-[`CaseStudies.Hashbrown.Spec.Top`](Spec/Top.lean).
+- **Role**: `Role::Spec` (trusted specification umbrella, 0 theorems).
+- **Exports**:
+  - [`CaseStudies.Hashbrown.Spec.Top`](Spec/Top.lean): Headline end-to-end whole-binary ELF process
+    specification (`hashbrownCliBytes`, `parseCommand`, `splitLines`, `evalLines`, `HashbrownCliPost`,
+    `HashbrownCliUniversalStmt`), demonstrated with concrete checked examples in
+    [`CaseStudies/Hashbrown/SpecExamples.lean`](SpecExamples.lean).
 -/
 
 @[expose] public section

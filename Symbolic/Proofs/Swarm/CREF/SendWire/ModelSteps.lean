@@ -24,15 +24,16 @@ import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Stage1Wire
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 
 /-!
 # Trace and `ModelRun` Step Lemmas for `SendWire`
@@ -64,7 +65,7 @@ abbrev TREntry := DY.ProtocolEvent.ExecEntryT TREvent
 
 private theorem sw_append_length {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 theorem at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
@@ -82,7 +83,7 @@ theorem at?_append_eq_none {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceType
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i = tr.length)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none) :
     ((tr.append e).at? i : Option E2) = none := by
-  subst hi; simp [Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_2, hnone]
+  subst hi; simp [Trace.at?, DY.Trace.append_eq_1, DY.Trace.at_eq_2, DY.Trace.length_eq_2, hnone]
 
 theorem at?_eq_none_of_not_lt {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) {i : Nat}
     (h : ¬ i < tr.length) : (tr.at? i : Option E) = none := by
@@ -97,28 +98,22 @@ theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTy
   · exact at?_append_of_lt tr e hlt
   · by_cases heq : i = tr.length
     · rw [at?_append_eq_none tr e heq hnone, at?_eq_none_of_not_lt tr hlt]
-    · have h1 : ¬ i < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    · have h1 : ¬ i < (tr.append e).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
       rw [at?_eq_none_of_not_lt _ h1, at?_eq_none_of_not_lt _ hlt]
 
 private theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
-      | none => none := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => none :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_fst x f tr
 
 private theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
-      | none => (x.run tr).2.val := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => (x.run tr).2.val :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd x f tr
 
 theorem run_bind_pure_val {α : Type} (x : Traceful α) (tr : ExecTrace) :
     ((x >>= fun _ => pure ()).run tr).2.val = (x.run tr).2.val := by
@@ -132,9 +127,9 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
       match (tr.at? stH : Option StEntry) with
       | some ⟨⟨p, st⟩⟩ => if p = me then some st else none
       | none => none := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1,
-    Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1,
+    DY.getEntry_eq_1]
   rw [run_bind_fst, run_bind_fst, run_bind_snd, Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
   · rfl
@@ -148,9 +143,9 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
 
 theorem getLocalState_run_eq_self (me : Participant) (stH : Nat) (tr : ExecTrace) :
     ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1,
-    Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1,
+    DY.getEntry_eq_1]
   rw [run_bind_snd, run_bind_fst, run_bind_snd, Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
   · rfl
@@ -170,14 +165,8 @@ private def Fails {α : Type} (x : Traceful α) (tr tr' : ExecTrace) : Prop :=
 
 private theorem Runs.bind {α β : Type} {x : Traceful α} {f : α → Traceful β} {tr tr1 tr2 : ExecTrace}
     {a : α} {b : β} (h1 : Runs x tr a tr1) (h2 : Runs (f a) tr1 b tr2) :
-    Runs (x >>= f) tr b tr2 := by
-  obtain ⟨h1a, h1b⟩ := h1
-  obtain ⟨h2a, h2b⟩ := h2
-  rcases hx : x.run tr with ⟨o, t, ht⟩
-  rw [hx] at h1a h1b; cases h1a; cases h1b
-  rcases hf : (f a).run t with ⟨o', t', ht'⟩
-  rw [hf] at h2a h2b; cases h2a; cases h2b
-  refine ⟨?_, ?_⟩ <;> rw [Traceful.run_bind, hx] <;> dsimp only <;> rw [hf]
+    Runs (x >>= f) tr b tr2 :=
+  _root_.Symbolic.Swarm.CREF.TR.Runs.bind h1 h2
 
 private theorem Fails.bind_left {α β : Type} {x : Traceful α} {f : α → Traceful β}
     {tr tr' : ExecTrace} (h : Fails x tr tr') : Fails (x >>= f) tr tr' := by
@@ -207,7 +196,7 @@ private theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) :
 
 private theorem Runs.appendEntry {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     Runs (DY.appendEntry e) tr tr.length (tr.append e) := by
-  unfold Runs; rw [Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]; exact ⟨rfl, rfl⟩
+  unfold Runs; rw [DY.appendEntry_eq_1, Traceful.run_mk]; exact ⟨rfl, rfl⟩
 
 private theorem Runs.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) :
     Runs (_root_.guard p : Traceful Unit) tr () tr := by
@@ -234,27 +223,27 @@ private theorem Fails.getLocalState {me : Participant} {stH : Nat} {tr : ExecTra
 private theorem Runs.genRand (n : Nat) (tr : ExecTrace) :
     Runs (DY.Random.genRand n : Traceful DY.Bytes) tr (randTerm tr.length n)
       (tr.append (⟨n⟩ : DY.Random.ExecEntryT)) := by
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1]
+  rw [DY.Random.genRand_eq_1]
   exact Runs.bind (Runs.appendEntry tr (⟨n⟩ : DY.Random.ExecEntryT)) (Runs.pure _ _)
 
 private theorem Runs.sendMessage (m : DY.Bytes) (tr : ExecTrace) :
     Runs (Network.sendMessage m : Traceful Nat) tr tr.length
       (tr.append (⟨m⟩ : Network.ExecEntryT)) := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1]
+  rw [DY.Network.sendMessage_eq_1]
   exact Runs.appendEntry tr (⟨m⟩ : Network.ExecEntryT)
 
 private theorem Runs.receiveMessage {idx : Nat} {tr : ExecTrace} {m : DY.Bytes}
     (h : (tr.at? idx : Option Network.ExecEntryT) = some ⟨m⟩) :
     Runs (Network.receiveMessage idx : Traceful DY.Bytes) tr m tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   refine ⟨?_, ?_⟩
-  · rw [run_bind_fst, Traceful.run_mk, h]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
-  · rw [run_bind_snd, Traceful.run_mk, h]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  · rw [run_bind_fst, Traceful.run_mk, h]; (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
+  · rw [run_bind_snd, Traceful.run_mk, h]; (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem Fails.receiveMessage {idx : Nat} {tr : ExecTrace}
     (h : (tr.at? idx : Option Network.ExecEntryT) = none) :
     Fails (Network.receiveMessage idx : Traceful DY.Bytes) tr tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   refine ⟨?_, ?_⟩
   · rw [run_bind_fst, Traceful.run_mk, h]
   · rw [run_bind_snd, Traceful.run_mk, h]
@@ -262,14 +251,14 @@ private theorem Fails.receiveMessage {idx : Nat} {tr : ExecTrace}
 private theorem Runs.logEvent (ev : TREvent) (tr : ExecTrace) :
     Runs (DY.ProtocolEvent.logEvent ev : Traceful Unit) tr ()
       (tr.append (⟨ev⟩ : TREntry)) := by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1]
+  rw [DY.ProtocolEvent.logEvent_eq_1]
   exact Runs.bind (Runs.appendEntry tr (⟨ev⟩ : TREntry)) (Runs.pure () _)
 
 private theorem Runs.storeLocalState (me : Participant) (st : TRState) (tr : ExecTrace) :
     Runs (PersistentLocalState.storeLocalState me st : Traceful Nat) tr tr.length
       (tr.append (⟨⟨me, st⟩⟩ : StEntry)) := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact Runs.appendEntry tr (⟨⟨me, st⟩⟩ : StEntry)
 
 private theorem Runs.logMessageKeyAndStore (me : Participant) (s : SessionInfo)
@@ -619,7 +608,7 @@ theorem encSend_encTr (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : N
   have hm : ((encTr tr me stateIdx coinsLen st).at? (tr.length + 6) : Option Network.ExecEntryT) =
       some ⟨encMsg st coinsLen tr.length⟩ := by
     unfold encTr; exact at?_append_eq_some _ _ (by simp only [sw_append_length])
-  (unfold encSend lastSent; simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1])
+  (unfold encSend lastSent; simp only [DY.Trace.getMessageSentAt_eq_1])
   rw [ite_eq_left_iff.mpr fun h => absurd hlt h, hsub, hm]; rfl
 
 theorem encSend_encTr_some (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat)
@@ -632,7 +621,7 @@ theorem encSend_encTr_some (tr : ExecTrace) (me : Participant) (stateIdx coinsLe
   have hm : ((encTr tr me stateIdx coinsLen st).at? (tr.length + 6) : Option Network.ExecEntryT) =
       some ⟨encMsg st coinsLen tr.length⟩ := by
     unfold encTr; exact at?_append_eq_some _ _ (by simp only [sw_append_length])
-  (unfold encSend lastSent; simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1])
+  (unfold encSend lastSent; simp only [DY.Trace.getMessageSentAt_eq_1])
   rw [ite_eq_left_iff.mpr fun h => absurd hlt h, hsub, hm]
   simp [received, hek, hct]
 
@@ -642,12 +631,12 @@ private theorem getEventAt_append_non_ev (EventT : Type)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT EventT)) = none) (j : Nat) :
     (tr.append e).getEventAt EventT j = tr.getEventAt EventT j := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_non_entry tr e hnone]
+  simp only [DY.Trace.getEventAt_eq_1, at?_append_non_entry tr e hnone]
 
 private theorem pqExposureAt_encTr_ge (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat)
     (st : TRState) {j : Nat} (hj : ¬ j < tr.length) :
     pqExposureAt (encTr tr me stateIdx coinsLen st) j = none := by
-  have hge : tr.getEventAt PQXDH.PQXDHEvent j = none := by simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_eq_none_of_not_lt tr hj]
+  have hge : tr.getEventAt PQXDH.PQXDHEvent j = none := by simp [DY.Trace.getEventAt_eq_1, at?_eq_none_of_not_lt tr hj]
   unfold pqExposureAt encTr; dsimp only
   rw [getEventAt_append_non_ev _ _ _ rfl, getEventAt_append_non_ev _ _ _ rfl,
       getEventAt_append_non_ev _ _ _ rfl, getEventAt_append_non_ev _ _ _ rfl,
@@ -659,7 +648,7 @@ private theorem trExposureAt_encTr_012 (tr : ExecTrace) (me : Participant) (stat
     trExposureAt (encTr tr me stateIdx coinsLen st) j = none := by
   unfold trExposureAt encTr; dsimp only
   rw [getEventAt_append_non_ev _ _ _ rfl, getEventAt_append_non_ev _ _ _ rfl]
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [at?_append_of_lt _ _ (by simp only [sw_append_length]; omega),
       at?_append_of_lt _ _ (by simp only [sw_append_length]; omega),
       at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl,
@@ -669,7 +658,7 @@ private theorem trExposureAt_encTr_3 (tr : ExecTrace) (me : Participant) (stateI
     trExposureAt (encTr tr me stateIdx coinsLen st) (tr.length + 3) = none := by
   unfold trExposureAt encTr; dsimp only
   rw [getEventAt_append_non_ev _ _ _ rfl, getEventAt_append_non_ev _ _ _ rfl]
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [at?_append_of_lt _ _ (by simp only [sw_append_length]; omega),
       at?_append_eq_some _ _ (by simp only [sw_append_length])]
 
@@ -677,7 +666,7 @@ private theorem trExposureAt_encTr_4 (tr : ExecTrace) (me : Participant) (stateI
     trExposureAt (encTr tr me stateIdx coinsLen st) (tr.length + 4) = none := by
   unfold trExposureAt encTr; dsimp only
   rw [getEventAt_append_non_ev _ _ _ rfl, getEventAt_append_non_ev _ _ _ rfl]
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [at?_append_eq_some _ _ (by simp only [sw_append_length])]
 
 private theorem trExposureAt_encTr_56 (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat)
@@ -685,7 +674,7 @@ private theorem trExposureAt_encTr_56 (tr : ExecTrace) (me : Participant) (state
     trExposureAt (encTr tr me stateIdx coinsLen st) j = none := by
   unfold trExposureAt encTr; dsimp only
   rw [getEventAt_append_non_ev _ _ _ rfl, getEventAt_append_non_ev _ _ _ rfl]
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [at?_eq_none_of_not_lt _ (by simp only [sw_append_length]; omega)]
 
 theorem exposures_encTr (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat) (st : TRState) :

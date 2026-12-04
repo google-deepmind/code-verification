@@ -15,7 +15,7 @@ public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Field -- pr
 # Twisted Edwards Curve Completeness, Group Laws, & Extended Coordinates (`LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards`)
 
 Pure `0-sorry` mathematical proofs for the Ed25519 twisted Edwards curve
-$-x^2 + y^2 \equiv 1 + d x^2 y^2 \pmod{p_{25519}}$ (`VerifiedLibraries.Common.Spec.Curve25519`):
+$-x^2 + y^2 \equiv 1 + d x^2 y^2 \pmod{p_{25519}}$ (`LibsignalBinary.Specifications.Curve25519`):
 1. Prime field type `Fp` ($\mathbb{F}_{p_{25519}}$) equipped with `Lean.Grind.CommRing` and
    `Lean.Grind.Field` instances.
 2. Completeness of twisted Edwards addition (`edAdd_denom_add_ne_zero` and `edAdd_denom_sub_ne_zero`)

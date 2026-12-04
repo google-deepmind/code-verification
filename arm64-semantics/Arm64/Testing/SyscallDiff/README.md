@@ -4,7 +4,7 @@
 - **Covers**:
   - [`src/bin/syscall_probe.rs`](src/bin/syscall_probe.rs): Freestanding `#![no_std]` `#![no_main]` static AArch64 (`ET_EXEC`) binary issuing raw `svc #0` probes across all 29 modeled Linux AArch64 syscalls (`include/uapi/asm-generic/unistd.h` in `linux-7.3`).
   - `bin/syscall_probe.elf`: Deterministically compiled static AArch64 ELF binary executed against both `qemu-aarch64` user-mode and Lean's `runElfImageFastMmap` (`Arm64.execSyscall`).
-  - [`../Regression/SyscallDiff.lean`](../Regression/SyscallDiff.lean) (and re-export [`../SyscallDiff.lean`](../SyscallDiff.lean)):
+  - `../Regression/SyscallDiff.lean` (and re-export `../SyscallDiff.lean`):
     - Structured `KNOWN_QEMU_USER_DEVIATIONS` table (`QEMU-DEV-1` .. `QEMU-DEV-13`) documenting every case where `qemu-aarch64` user-mode deviates from real Linux `7.3`.
     - Kernel-checked boundary conformance theorem `all_29_syscalls_boundary_conformance` testing `Arm64.execSyscall` across all 29 modeled syscalls, including the `linux-7.3` edge cases where `qemu-aarch64` deviates.
     - Differential test runner (`checkSyscallProbeVsQemuIO`, `runSyscallDiffSuiteIO`) comparing `syscall_probe.elf` across modes `all`, `exit_one`, `tkill_abrt`, `tgkill_abrt`, and `record-json` between `qemu-aarch64` and `Arm64.execSyscall`.
@@ -19,7 +19,7 @@ prints `label=<raw return>` on `stdout`; when the return differs from the Linux 
 case expects, it also prints a `FAIL` line on `stderr` and exits `1`. Host-dependent values
 (addresses, PIDs, clocks, random bytes) are checked by property and never printed.
 
-`syscallCaseTable` in [`../Regression/SyscallDiff.lean`](../Regression/SyscallDiff.lean) lists every
+`syscallCaseTable` in `../Regression/SyscallDiff.lean` lists every
 case with its expected exit status / signal (and optional `argv` / `stdin`). For each case,
 `unit_tests --syscall-diff` runs the binary under `qemu-aarch64` (`-0 <case>`, fresh empty working
 directory, empty environment) and under `runElfImageFastMmap`, and requires identical exit status,
@@ -42,7 +42,7 @@ divergence and fails once it closes:
 check `fd >= 3`, monotonicity, and lowest-free reuse instead, and use fd `99` / `-1` for `EBADF`.
 
 ```bash
-scripts/syscall-diff-cases build [<case>...]   # rebuild bin/<case>.elf (pinned zig 0.16.0)
+scripts/syscall-diff-cases build [<case>...]   # rebuild bin/<case>.elf (pinned LLVM 22.1.8 clang + ld.lld)
 scripts/syscall-diff-cases check               # fresh rebuild must match the checked-in ELFs
 scripts/syscall-diff-cases probe [--check]     # rebuild or check bin/syscall_probe.elf (Rust 1.98.1)
 scripts/syscall-diff-cases diff <case>         # developer loop: qemu-aarch64 vs `elf_run`
@@ -70,6 +70,5 @@ scripts/syscall-diff-cases probe --check   # fresh rebuild must match the checke
 
 The probe is a freestanding `#![no_std]` binary: one `rustc --target aarch64-unknown-linux-gnu
 -C opt-level=s -C panic=abort -C strip=symbols --emit=obj` with paths remapped, linked by `rust-lld`
-against that target's `libcore` and `compiler_builtins` rlibs. `scripts/build-test-elfs.sh` rebuilds
-it together with every other generated test ELF; see
-[Testing dependencies](../README.md#testing-dependencies) for the toolchains.
+against that target's `libcore` and `compiler_builtins` rlibs. Run `scripts/syscall-diff-cases probe`
+to rebuild it from source; see [Testing dependencies](../README.md) for the toolchains.

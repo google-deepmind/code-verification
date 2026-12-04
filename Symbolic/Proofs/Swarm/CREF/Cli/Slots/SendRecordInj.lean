@@ -14,6 +14,8 @@ public import Symbolic.Proofs.Refinement.LemmasPure -- proof-setup: allow-public
 public import Symbolic.Proofs.Swarm.CREF.TR.RecordBytesInj -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.EncodeWithCovered
 import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureA
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.R3StepExistingPure
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Canonical Session Record Injectivity
@@ -47,101 +49,10 @@ open Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure (sessionToRecordRecPendi
 
 /-! ## Protobuf Field-List Injectivity -/
 
-private theorem readVarint_encodeField_varint_sr (tag : Nat) (n : Nat) (rest : HwBytes) :
-    readVarint (encodeField tag 0 0 (.varint n) ++ rest) =
-      some (tag * 8, paddedVarint n 0 ++ rest) := by
-  rw [encodeField, List.append_assoc, readVarint_paddedVarint]
-
-private theorem readVarint_encodeField_bytes_sr (tag : Nat) (b : HwBytes) (rest : HwBytes) :
-    readVarint (encodeField tag 0 0 (.bytes b) ++ rest) =
-      some (tag * 8 + 2, paddedVarint b.length 0 ++ (b ++ rest)) := by
-  rw [encodeField, List.append_assoc, List.append_assoc, readVarint_paddedVarint]
-
 private theorem pbFields_inj_sr {l₁ l₂ : List (Nat × PbValue)}
     (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x)
-    (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ := by
-  induction l₁ generalizing l₂ with
-  | nil =>
-    cases l₂ with
-    | nil => rfl
-    | cons p₂ rest₂ =>
-      obtain ⟨t₂, v₂⟩ := p₂
-      have hok := h₂ (t₂, v₂) (by simp)
-      cases v₂ with
-      | varint n₂ =>
-        have hr := readVarint_encodeField_varint_sr t₂ n₂ (pbFields rest₂)
-        change [] = encodeField t₂ 0 0 (.varint n₂) ++ pbFields rest₂ at h
-        rw [← h] at hr; nomatch hr
-      | bytes b₂ =>
-        have hr := readVarint_encodeField_bytes_sr t₂ b₂ (pbFields rest₂)
-        change [] = encodeField t₂ 0 0 (.bytes b₂) ++ pbFields rest₂ at h
-        rw [← h] at hr; nomatch hr
-      | unknown _ _ => exact False.elim hok
-  | cons p₁ rest₁ ih =>
-    cases l₂ with
-    | nil =>
-      obtain ⟨t₁, v₁⟩ := p₁
-      have hok := h₁ (t₁, v₁) (by simp)
-      cases v₁ with
-      | varint n₁ =>
-        have hr := readVarint_encodeField_varint_sr t₁ n₁ (pbFields rest₁)
-        change encodeField t₁ 0 0 (.varint n₁) ++ pbFields rest₁ = [] at h
-        rw [h] at hr; nomatch hr
-      | bytes b₁ =>
-        have hr := readVarint_encodeField_bytes_sr t₁ b₁ (pbFields rest₁)
-        change encodeField t₁ 0 0 (.bytes b₁) ++ pbFields rest₁ = [] at h
-        rw [h] at hr; nomatch hr
-      | unknown _ _ => exact False.elim hok
-    | cons p₂ rest₂ =>
-      obtain ⟨t₁, v₁⟩ := p₁
-      obtain ⟨t₂, v₂⟩ := p₂
-      have hok₁ := h₁ (t₁, v₁) (by simp)
-      have hok₂ := h₂ (t₂, v₂) (by simp)
-      change encodeField t₁ 0 0 v₁ ++ pbFields rest₁ =
-        encodeField t₂ 0 0 v₂ ++ pbFields rest₂ at h
-      cases v₁ with
-      | unknown _ _ => exact False.elim hok₁
-      | varint n₁ =>
-        have hr₁ := readVarint_encodeField_varint_sr t₁ n₁ (pbFields rest₁)
-        cases v₂ with
-        | unknown _ _ => exact False.elim hok₂
-        | bytes b₂ =>
-          have hr₂ := readVarint_encodeField_bytes_sr t₂ b₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂
-          injection hr₂ with hp; injection hp with hk; omega
-        | varint n₂ =>
-          have hr₂ := readVarint_encodeField_varint_sr t₂ n₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂
-          injection hr₂ with hp; injection hp with hk hrest'
-          have ht : t₁ = t₂ := by omega
-          have hrp₁ := readVarint_paddedVarint n₁ (pbFields rest₁)
-          have hrp₂ := readVarint_paddedVarint n₂ (pbFields rest₂)
-          rw [hrest'] at hrp₁; rw [hrp₁] at hrp₂
-          injection hrp₂ with hp'; injection hp' with hn hr
-          have hrest_eq := ih (fun x hx => h₁ x (List.mem_cons_of_mem _ hx))
-            (fun x hx => h₂ x (List.mem_cons_of_mem _ hx)) hr
-          subst ht; subst hn; subst hrest_eq; rfl
-      | bytes b₁ =>
-        have hr₁ := readVarint_encodeField_bytes_sr t₁ b₁ (pbFields rest₁)
-        cases v₂ with
-        | unknown _ _ => exact False.elim hok₂
-        | varint n₂ =>
-          have hr₂ := readVarint_encodeField_varint_sr t₂ n₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂
-          injection hr₂ with hp; injection hp with hk; omega
-        | bytes b₂ =>
-          have hr₂ := readVarint_encodeField_bytes_sr t₂ b₂ (pbFields rest₂)
-          rw [h] at hr₁; rw [hr₁] at hr₂
-          injection hr₂ with hp; injection hp with hk hrest'
-          have ht : t₁ = t₂ := by omega
-          have hrp₁ := readVarint_paddedVarint b₁.length (b₁ ++ pbFields rest₁)
-          have hrp₂ := readVarint_paddedVarint b₂.length (b₂ ++ pbFields rest₂)
-          rw [hrest'] at hrp₁; rw [hrp₁] at hrp₂
-          injection hrp₂ with hp'; injection hp' with hlen happ
-          obtain ⟨hb, hr⟩ := List.append_inj happ hlen
-          have hrest_eq := ih (fun x hx => h₁ x (List.mem_cons_of_mem _ hx))
-            (fun x hx => h₂ x (List.mem_cons_of_mem _ hx)) hr
-          subst ht; subst hb; subst hrest_eq; rfl
+    (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj h₁ h₂ h
 
 private def optU32FieldList (tag : Nat) : Option (BitVec 32) → List (Nat × PbValue)
   | none => []
@@ -280,15 +191,8 @@ private theorem remoteIdentity_getD_injective {r₁ r₂ : Option IdentityKey}
       exact congrArg some (identityKey_serialize_injective h)
 
 private theorem keyToBytes32_injective {k₁ k₂ : BitVec 256}
-    (h : CryptoGames.HMAC.keyToBytes32 k₁ = CryptoGames.HMAC.keyToBytes32 k₂) : k₁ = k₂ := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hj : i / 8 < 32 := by omega
-  have hr : i % 8 < 8 := by omega
-  have hbyte := congrArg (fun (l : List (BitVec 8)) => l[i / 8]?.map (fun b => b.getLsbD (i % 8))) h
-  simp only [CryptoGames.HMAC.keyToBytes32, List.getElem?_ofFn, hj, ↓reduceDIte,
-    Option.map_some, Option.some.injEq, BitVec.getLsbD_extractLsb', hr, decide_true,
-    Bool.true_and, Nat.div_add_mod] at hbyte
-  exact hbyte
+    (h : CryptoGames.HMAC.keyToBytes32 k₁ = CryptoGames.HMAC.keyToBytes32 k₂) : k₁ = k₂ :=
+  _root_.Proofs.libsignal.RngG.CliPure.R3.keyToBytes32_inj' h
 
 private theorem senderChainToChainRec_injective {sc₁ sc₂ : SenderChain}
     (h : senderChainToChainRec sc₁ = senderChainToChainRec sc₂) : sc₁ = sc₂ := by

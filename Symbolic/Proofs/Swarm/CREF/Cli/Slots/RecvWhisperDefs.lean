@@ -19,6 +19,7 @@ import Symbolic.Proofs.RngG.R3Canon
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.RecvWire.RcvByPure
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.AddressParamDefs
 
 /-!
 # Whisper Receive Preconditions and Record Canonicality
@@ -54,6 +55,9 @@ open Proofs.libsignal.SR (AesW)
 open Symbolic.Swarm.CREF.TR.Pure (PureRecordRepr slots_SessionScopeP slots_RecordCanonical_Q slots_NonEmptyV1Q slots_DeserializeScopeP_Q slots_RecordScopeP slots_RecordInScopeP)
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv
 open Symbolic.Swarm.CREF.Cli
+open LibsignalBinary.Proofs.Cli.AddressParamDefs
+  (addrOfParty PqxdhPartyInSpecDomainFor addrOfParty_partyAddress
+   pqxdhPartyInSpecDomainFor_partyAddress_iff)
 
 /-! ## CLI Call Events, `CoinSplit` Helpers, and `WhisperSlotPre` -/
 
@@ -62,6 +66,15 @@ open Symbolic.Swarm.CREF.Cli
   | some (.exited code out _) => cliEntryEvents c ++ cliExitEvents c code out
   | _ => cliEntryEvents c
 
+/-- Address-parametric whisper `recv` call over arbitrary protocol addresses `(aA, aB)`. -/
+@[expose] def cliRecvWhisperCallFor (aA aB : Address) (p : Participant) (st : PqParty)
+    (body : HwBytes) (rc : BitVec 256) : CliCall where
+  party  := p
+  cmd    := .recv (addrOfParty aA aB st.party.other)
+  bundle := []
+  stdin  := wireWhisper :: body
+  coins  := HMAC.keyToBytes32 rc
+
 @[expose] def cliRecvWhisperCall (p : Participant) (st : PqParty) (body : HwBytes) (rc : BitVec 256) :
     CliCall where
   party  := p
@@ -69,6 +82,13 @@ open Symbolic.Swarm.CREF.Cli
   bundle := []
   stdin  := wireWhisper :: body
   coins  := HMAC.keyToBytes32 rc
+
+theorem cliRecvWhisperCallFor_partyAddress (p : Participant) (st : PqParty)
+    (body : HwBytes) (rc : BitVec 256) :
+    cliRecvWhisperCallFor (partyAddress .A) (partyAddress .B) p st body rc =
+      cliRecvWhisperCall p st body rc := by
+  unfold cliRecvWhisperCallFor cliRecvWhisperCall
+  rw [addrOfParty_partyAddress]
 
 theorem cliEntryEvents_recvWhisper {c : CliCall} {peer : Address} {body : HwBytes}
     (hcmd : c.cmd = .recv peer) (hstdin : c.stdin = wireWhisperTag :: body) :
@@ -108,6 +128,31 @@ theorem coinSplit_recv_drop_rng_accept (msg coins pt : HwBytes) :
   refine .split (pieces := []) (by simp) List.nil_prefix ?_
   exact .keep (fun _ h => by cases h) .nil
 
+/-- Address-parametric precondition bundle for a whisper `recv` (`wireWhisper :: body`) turn on
+party `p` over arbitrary protocol addresses `(aA, aB)`. -/
+structure WhisperSlotPreFor (interp : ExternInterpretation) (W : PEParams) (aA aB : Address)
+    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
+    (j : Nat) (p : Participant) (st : PqParty)
+    (records : Participant → Option HwBytes)
+    (sent accepted : List HwBytes) (opkUsed : Bool)
+    (acc_hw : List MachineEvent)
+    (body : HwBytes) : Prop where
+  extCli    : ExternContractsHoldCli interp
+  bridge    : ModelHookBridge interp W
+  wfR       : ProtocolSetupWF r
+  semEq     : S = compSemOf interp r
+  partyMem  : p = r.alice ∨ p = r.bob
+  partyTag  : st.party = (if p = r.alice then Party.A else Party.B)
+  wfSt      : PqxdhPartyInSpecDomainFor W aA aB st
+  recSync   : records p = st.session.map (fun xg => encodeRecordUnderExtras (fun _ => xg.1) xg.2)
+  bodyLen   : body.length < 2 ^ 32
+  pqHonest  : st.session ≠ none → PqFromHonest sent body
+  callIdx   : (callStarts acc_hw).length = j
+  whoAt     : who[j]? = some p
+  cleanPre  : ∃ g ms, Clean interp r S who ok g ms acc_hw
+  relPre    : PureCRel interp r S who ok records sent accepted acc_hw
+  opkPre    : COpkRelC interp r S who ok opkUsed acc_hw
+
 /-- Precondition bundle for a whisper `recv` (`wireWhisper :: body`) turn on party `p`. -/
 structure WhisperSlotPre (interp : ExternInterpretation) (W : PEParams)
     (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
@@ -132,6 +177,20 @@ structure WhisperSlotPre (interp : ExternInterpretation) (W : PEParams)
   relPre    : PureCRel interp r S who ok records sent accepted acc_hw
   opkPre    : COpkRelC interp r S who ok opkUsed acc_hw
 
+theorem whisperSlotPreFor_partyAddress_iff {interp : ExternInterpretation} {W : PEParams}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {j : Nat} {p : Participant} {st : PqParty} {records : Participant → Option HwBytes}
+    {sent accepted : List HwBytes} {opkUsed : Bool} {acc_hw : List MachineEvent} {body : HwBytes} :
+    WhisperSlotPreFor interp W (partyAddress .A) (partyAddress .B) r S who ok j p st
+        records sent accepted opkUsed acc_hw body ↔
+      WhisperSlotPre interp W r S who ok j p st records sent accepted opkUsed acc_hw body :=
+  ⟨fun h => ⟨h.extCli, h.bridge, h.wfR, h.semEq, h.partyMem, h.partyTag,
+      pqxdhPartyInSpecDomainFor_partyAddress_iff.mp h.wfSt,
+      h.recSync, h.bodyLen, h.pqHonest, h.callIdx, h.whoAt, h.cleanPre, h.relPre, h.opkPre⟩,
+   fun h => ⟨h.extCli, h.bridge, h.wfR, h.semEq, h.partyMem, h.partyTag,
+      pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr h.wfSt,
+      h.recSync, h.bodyLen, h.pqHonest, h.callIdx, h.whoAt, h.cleanPre, h.relPre, h.opkPre⟩⟩
+
 /-! ## Record Canonicality and Post-Decrypt Scope -/
 
 /-- `TRRecordCanon` without the `pendingPreKey = none` requirement, covering both steady-state and
@@ -143,6 +202,77 @@ theorem ooo_of_trRecordCanonPend {recBytes : HwBytes} {gs : Session HwBytes}
     (hcanonP : TRRecordCanonPend recBytes) (hrc : slots_RecordCanonical_Q slots_NonEmptyV1Q recBytes gs) :
     SpqrOooBounded gs.state.pqRatchetState ∧ gs.state.pqRatchetState.length < 2 ^ 32 :=
   Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.ooo_of_trRecordCanonPend hcanonP hrc
+
+/-- Extracts `TRRecordCanonPend`, `SingleSession`, and `slots_RecordCanonical_Q` from
+`WhisperSlotPreFor` when `st.session = some (x, g_sess)`. -/
+theorem trRecordCanonPend_of_slotPreFor
+    {interp : ExternInterpretation} {W : PEParams} {aA aB : Address}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {j : Nat} {p : Participant} {st : PqParty}
+    {records : Participant → Option HwBytes}
+    {sent accepted : List HwBytes} {opkUsed : Bool}
+    {acc_hw : List MachineEvent} {body : HwBytes}
+    {x : RecordExtras} {g_sess : GhostState HwBytes}
+    (hpre : WhisperSlotPreFor interp W aA aB r S who ok j p st records sent accepted opkUsed acc_hw body)
+    (hsess : st.session = some (x, g_sess)) :
+    let recBytes := encodeRecordUnderExtras (fun _ => x) g_sess
+    let sx := pqSession x g_sess
+    records p = some recBytes ∧
+    recBytes ≠ [] ∧
+    SingleSession recBytes ∧
+    TRRecordCanonPend recBytes ∧
+    (∃ rr : RecordRec, recBytes = recordBytes rr ∧ rr.current.sessionVersion = 4#32) ∧
+    slots_RecordCanonical_Q slots_NonEmptyV1Q recBytes sx ∧
+    recBytes.length < 2 ^ 31 ∧
+    g_sess.party = st.party := by
+  intro recBytes sx
+  have hrec_p : records p = some recBytes := by
+    rw [hpre.recSync, hsess]; rfl
+  obtain ⟨⟨_, hseeds, hrcLe, _, _, hrep, _, hts, _, habk, hkyb⟩, hg_party, hlen31⟩ :=
+    reachPqInvPure_of_wfPqFor hpre.wfSt hsess
+  have hscopeP : slots_RecordInScopeP ⟨some sx⟩ := by
+    intro s hs; injection hs with hs'; subst hs'
+    refine ⟨hseeds, by dsimp [sx, pqSession]; unfold maxReceiverChains at hrcLe; omega, fun k hk => ?_⟩
+    simp only [sx, pqSession_pendingKyberPreKey] at hk
+    split at hk
+    · have := hkyb k hk; omega
+    · cases hk
+  have hrecScopeP : slots_RecordScopeP slots_NonEmptyV1Q ⟨some sx⟩ :=
+    recordScopeP_of_encodeRecordX_length x g_sess (by omega)
+  have hrecRepr : PureRecordRepr ⟨some sx⟩ := by
+    intro s hs; injection hs with hs'; subst hs'
+    refine ⟨hrep.1, hrep.2, ?_, by simp only [sx, pqSession_aliceBaseKey]; omega⟩
+    dsimp [Session.Wf, sx, pqSession]; cases g_sess.session.pendingPreKey <;> rfl
+  have hsessScopeP : slots_SessionScopeP sx := by
+    refine ⟨hrcLe, fun p hp => ?_, fun k hk => ?_,
+      Or.inr (by simpa only [sx, pqSession_aliceBaseKey] using habk)⟩
+    · simp only [sx, pqSession_pendingPreKey] at hp
+      split at hp
+      · injection hp with hp'; subst hp'; exact hts
+      · cases hp
+    · simp only [sx, pqSession_pendingKyberPreKey] at hk
+      split at hk
+      · exact hkyb k hk
+      · cases hk
+  have hdeser : slots_DeserializeScopeP_Q slots_NonEmptyV1Q ⟨some sx⟩ :=
+    ⟨⟨hscopeP, hrecScopeP, hrecRepr⟩, sx, rfl, hsessScopeP⟩
+  have henc := encodeRecordX_eq_encodeRecord_pqSession x g_sess
+  have hrcq_sx : slots_RecordCanonical_Q slots_NonEmptyV1Q recBytes sx :=
+    ⟨henc, hdeser, pureBinCanonSession_of_deserializeScopeP_Q_any hdeser⟩
+  have hlen63 : (CryptoVerification.E2E.Record.encodeRecord ⟨some sx⟩).length < 2 ^ 63 := by
+    rw [← henc]; omega
+  have hss : SingleSession recBytes :=
+    ⟨Symbolic.Swarm.CREF.Cli.sessionToRecordRecPending sx,
+      by rw [show recBytes = encodeRecordUnderExtras (fun _ => x) g_sess from rfl, henc,
+        ← recordBytes_sessionToRecordRecPending_of_encodeRecord_lt sx hlen63], rfl⟩
+  have ⟨hcanonP, hrec4⟩ :=
+    Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.rcv_canonPend_of_pureCRel interp hpre.cleanPre hpre.relPre
+      hrec_p hss (by dsimp [recBytes]; omega)
+  have hrec_ne : recBytes ≠ [] := by
+    obtain ⟨rr, hrr, _⟩ := hrec4
+    rw [hrr]
+    exact Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.rcv_recordBytes_ne_nil₂ rr
+  exact ⟨hrec_p, hrec_ne, hss, hcanonP, hrec4, hrcq_sx, hlen31, hg_party⟩
 
 /-- Extracts `TRRecordCanonPend`, `SingleSession`, and `slots_RecordCanonical_Q` from
 `WhisperSlotPre` when `st.session = some (x, g_sess)`. -/
@@ -165,24 +295,8 @@ theorem trRecordCanonPend_of_slotPre
     (∃ rr : RecordRec, recBytes = recordBytes rr ∧ rr.current.sessionVersion = 4#32) ∧
     slots_RecordCanonical_Q slots_NonEmptyV1Q recBytes sx ∧
     recBytes.length < 2 ^ 31 ∧
-    g_sess.party = st.party := by
-  intro recBytes sx
-  have hrec_p : records p = some recBytes := by
-    rw [hpre.recSync, hsess]; rfl
-  obtain ⟨_, hg_party, hlen31⟩ := reachPqInvPure_of_wfPq hpre.wfSt hsess
-  have hrcq_sx : slots_RecordCanonical_Q slots_NonEmptyV1Q recBytes sx :=
-    recordCanonical_Q_of_wfPq hpre.wfSt hsess
-  have hss : SingleSession recBytes :=
-    ⟨Symbolic.Swarm.CREF.Cli.sessionToRecordRecPending sx,
-      encodeRecordX_eq_recordBytesPending_of_wfPq hpre.wfSt hsess, rfl⟩
-  have ⟨hcanonP, hrec4⟩ :=
-    Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.rcv_canonPend_of_pureCRel interp hpre.cleanPre hpre.relPre
-      hrec_p hss (by dsimp [recBytes]; omega)
-  have hrec_ne : recBytes ≠ [] := by
-    obtain ⟨rr, hrr, _⟩ := hrec4
-    rw [hrr]
-    exact Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.rcv_recordBytes_ne_nil₂ rr
-  exact ⟨hrec_p, hrec_ne, hss, hcanonP, hrec4, hrcq_sx, hlen31, hg_party⟩
+    g_sess.party = st.party :=
+  trRecordCanonPend_of_slotPreFor (whisperSlotPreFor_partyAddress_iff.mpr hpre) hsess
 
 theorem deserializeScopeP_Q_storedSession_of_decryptW {PQC : Type}
     {C : Crypto} {W_aes : AesW} {spqr : Spqr HwBytes PQC}

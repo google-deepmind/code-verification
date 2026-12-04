@@ -21,7 +21,7 @@ public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase
 public import Computational.Proofs.ReductionDsl.SM.DeliverForge -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.QuerySubsumes -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalBound -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed  -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.CKA.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRNG.CostedTables -- proof-setup: allow-public-import
 

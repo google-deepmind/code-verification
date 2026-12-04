@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 public import Computational.Proofs.ReductionDsl.MacroLift -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.FSAEAD.PubCosted

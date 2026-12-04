@@ -312,8 +312,8 @@ def main() -> int:
         # P1: Statement and pure model roots pass under deny sets A (minus group 5) and C.
         bridges_txt = tmp_dir / "p1_bridges.txt"
         bridges_txt.write_text(
-            "DY.Libsignal.Composed.Refinement.Cli.CompRefinesCli : root statement\n"
-            "DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliR : generic CLI refinement\n"
+            "DY.Libsignal.Composed.Refinement.Keygen.CompRefinesCliKeygen : root statement\n"
+            "DY.Libsignal.Composed.Refinement.Keygen.ExplainsKeygen : generic CLI refinement explanation\n"
             "Nat.add_comm : not in root cone sample\n",
             encoding="utf-8",
         )
@@ -331,11 +331,9 @@ def main() -> int:
                 "--summary-only",
                 "Symbolic.Specifications.Refinement.Statement",
                 "--import",
-                "Symbolic.Specifications.Refinement.CliSetup",
+                "Symbolic.Specifications.Refinement.CliAddresses",
                 "--import",
                 "Symbolic.Specifications.Security.AsmSecure",
-                "--import",
-                "Symbolic.Specifications.Refinement.RefinementPreservation",
             ],
             0,
             ["SUMMARY_STATUS=PASS", "SUMMARY_MACHINE_FREE=yes", "SUMMARY_ROOTS_FAILING=0"],
@@ -355,7 +353,7 @@ def main() -> int:
                 "--bridges-file",
                 str(bridges_txt),
                 "Symbolic.Specifications.Refinement.Statement",
-                "DY.Libsignal.Composed.Refinement.Cli.CompRefinesCli",
+                "DY.Libsignal.Composed.Refinement.Keygen.CompRefinesCliKeygen",
             ],
             0,
             [
@@ -419,7 +417,7 @@ def main() -> int:
             1,
             [
                 "SUMMARY_STATUS=FAIL",
-                "ScratchFixture.P3Wrapper.WrappedStatePred -> Arm64.State [Arm64.Trusted.ISA.State]",
+                "ScratchFixture.P3Wrapper.WrappedStatePred -> Arm64.State [Arm64.Trusted.Linux.State]",
             ],
         )
 
@@ -936,7 +934,7 @@ def main() -> int:
         pn1_orig_txt = pn1_c.read_text(encoding="utf-8")
         pn1a_c = tmp_dir / "pn1a_stale_clean_c.txt"
         pn1a_c.write_text(
-            pn1_orig_txt + "Symbolic.Specifications.Refinement.CliSetup\n",
+            pn1_orig_txt + "Symbolic.Specifications.Refinement.CliAddresses\n",
             encoding="utf-8",
         )
         run_case(
@@ -955,7 +953,7 @@ def main() -> int:
             ],
             1,
             [
-                "STALE_COVERED_CLEAN_MODULE: Symbolic.Specifications.Refinement.CliSetup",
+                "STALE_COVERED_CLEAN_MODULE: Symbolic.Specifications.Refinement.CliAddresses",
                 "SUMMARY_CHECK_PROOFDEPS=FAIL",
             ],
         )
@@ -1088,7 +1086,7 @@ def main() -> int:
                 "--gate",
                 "--root-report",
                 "Symbolic.Specifications.Refinement.Statement",
-                "DY.Libsignal.Composed.Refinement.Cli.CompRefinesCli",
+                "DY.Libsignal.Composed.Refinement.Keygen.CompRefinesCliKeygen",
             ],
             2,
             ["--gate --root-report requires --expected-root-type-file <PATH>"],
@@ -1173,7 +1171,7 @@ def main() -> int:
 
         pf4c_bad_type = tmp_dir / "pf4c_bad_expected_type.txt"
         pf4c_bad_type.write_text(
-            "DY.Libsignal.Composed.Refinement.Cli.CompRefinesCli : False\n",
+            "DY.Libsignal.Composed.Refinement.Keygen.CompRefinesCliKeygen : False\n",
             encoding="utf-8",
         )
         run_case(
@@ -1190,7 +1188,7 @@ def main() -> int:
                 "--expected-root-type-file",
                 str(pf4c_bad_type),
                 "Symbolic.Specifications.Refinement.Statement",
-                "DY.Libsignal.Composed.Refinement.Cli.CompRefinesCli",
+                "DY.Libsignal.Composed.Refinement.Keygen.CompRefinesCliKeygen",
             ],
             1,
             [
@@ -1386,7 +1384,7 @@ def main() -> int:
             [
                 "UNCOVERED_MACHINE_MODULE: ScratchFixture.PF5Caller",
                 "UNCOVERED_MACHINE_MODULE: ScratchFixture.PF5Realizer",
-                "ScratchFixture.PF5DeniedParent.parentFn.eq_1 -> Arm64.State [Arm64.Trusted.ISA.State]",
+                "ScratchFixture.PF5DeniedParent.parentFn.eq_1 -> Arm64.State [Arm64.Trusted.Linux.State]",
                 "SUMMARY_CHECK_PROOFDEPS=FAIL",
             ],
         )
@@ -1409,7 +1407,7 @@ def main() -> int:
             [
                 "UNCOVERED_MACHINE_MODULE: ScratchFixture.PF5Caller",
                 "UNCOVERED_MACHINE_MODULE: ScratchFixture.PF5Realizer",
-                "ScratchFixture.PF5DeniedParent.parentFn.eq_1 -> Arm64.State [Arm64.Trusted.ISA.State]",
+                "ScratchFixture.PF5DeniedParent.parentFn.eq_1 -> Arm64.State [Arm64.Trusted.Linux.State]",
                 "SUMMARY_CHECK_PROOFDEPS=FAIL",
             ],
         )
@@ -1431,7 +1429,7 @@ def main() -> int:
             1,
             [
                 "MACHINE_FREE=no",
-                "ScratchFixture.PF5Caller.pf5_caller -> ScratchFixture.PF5DeniedParent.parentFn.eq_1 -> Arm64.State [Arm64.Trusted.ISA.State]",
+                "ScratchFixture.PF5Caller.pf5_caller -> ScratchFixture.PF5DeniedParent.parentFn.eq_1 -> Arm64.State [Arm64.Trusted.Linux.State]",
                 "SUMMARY_STATUS=FAIL",
             ],
         )
@@ -1587,7 +1585,7 @@ def main() -> int:
             1,
             [
                 "UNCOVERED_MACHINE_MODULE: ScratchFixture.PRow87CallerBadVal",
-                "Classical.not_not._simp_8703 -> Arm64.State [Arm64.Trusted.ISA.State]",
+                "Classical.not_not._simp_8703 -> Arm64.State [Arm64.Trusted.Linux.State]",
                 "SUMMARY_CHECK_PROOFDEPS=FAIL",
             ],
         )
@@ -1609,7 +1607,7 @@ def main() -> int:
             1,
             [
                 "UNCOVERED_MACHINE_MODULE: ScratchFixture.PRow87CallerBadVal",
-                "Classical.not_not._simp_8703 -> Arm64.State [Arm64.Trusted.ISA.State]",
+                "Classical.not_not._simp_8703 -> Arm64.State [Arm64.Trusted.Linux.State]",
                 "SUMMARY_CHECK_PROOFDEPS=FAIL",
             ],
         )
@@ -1631,7 +1629,7 @@ def main() -> int:
             1,
             [
                 "MACHINE_FREE=no",
-                "Classical.not_not._simp_8703 -> Arm64.State [Arm64.Trusted.ISA.State]",
+                "Classical.not_not._simp_8703 -> Arm64.State [Arm64.Trusted.Linux.State]",
                 "SUMMARY_STATUS=FAIL",
             ],
         )

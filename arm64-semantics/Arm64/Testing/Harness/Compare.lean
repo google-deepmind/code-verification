@@ -175,9 +175,10 @@ def evalTestCase (tcJson : Json) : EvalOutcome := Id.run do
   let outcomeClass : TestOutcomeClass :=
     if !decodeErrors.isEmpty then .unmodeledDecode
     else if sf.status != .Running then .execException
-    else match tc.skipSail with
-      | some reason => .skippedOracle reason
-      | none => .executed
+    else match tc.skipSail, tc.skipUnicorn with
+      | some reason, _ => .skippedOracle reason
+      | none, some reason => .skippedOracle reason
+      | none, none => .executed
 
   let passed := mismatches.isEmpty
   let resJson := Json.mkObj [

@@ -30,104 +30,120 @@ elab "include_lake_file " rel:str : command => do
 
 include_lake_file "../scripts/LakeExports.lean"
 
-def mallocngExportSpecs : Array ExportTargetSpec := #[
-  { name := "mallocng"
-    config := "Mallocng/Implementation/translation.toml"
-    inputs := #[
-      "Mallocng/Implementation/translation.toml",
-      "Mallocng/Implementation/build.sh",
-      "Mallocng/Implementation/common_bss.s"
-    ]
-    outputs := #[
-      "Mallocng/Generated/MallocngPlacedObj.lean",
-      "Mallocng/Generated/MallocngPlacedObj.bin"
+structure SubLibExport where
+  subDir : String
+  stampName : String
+  genModPrefix : String
+  specs : Array ExportTargetSpec
+
+def subLibExports : Array SubLibExport := #[
+  { subDir := "Musl"
+    stampName := "rustExports"
+    genModPrefix := "VerifiedLibraries.Musl.Generated"
+    specs := #[
+      { name := "musl"
+        config := "Implementation/translation.toml"
+        inputs := #[
+          "Implementation/translation.toml",
+          "Implementation/build.sh"
+        ]
+        outputs := #[
+          "Generated/MuslAtoms.lean",
+          "Generated/MuslAtoms.bin"
+        ] }
+    ] },
+  { subDir := "MuslRust"
+    stampName := "rustExports_musl_rust"
+    genModPrefix := "VerifiedLibraries.MuslRust.Generated"
+    specs := #[
+      { name := "musl_rust"
+        config := "Implementation/translation.toml"
+        inputs := #[
+          "Implementation/translation.toml",
+          "Implementation/build.sh"
+        ]
+        outputs := #[
+          "Generated/MuslRustAtoms.lean",
+          "Generated/MuslRustAtoms.bin"
+        ] }
+    ] },
+  { subDir := "Mallocng"
+    stampName := "rustExports_mallocng"
+    genModPrefix := "VerifiedLibraries.Mallocng.Generated"
+    specs := #[
+      { name := "mallocng"
+        config := "Implementation/translation.toml"
+        inputs := #[
+          "Implementation/translation.toml",
+          "Implementation/build.sh"
+        ]
+        outputs := #[
+          "Generated/MallocngAtoms.lean",
+          "Generated/MallocngAtoms.bin"
+        ] }
+    ] },
+  { subDir := "RustStd"
+    stampName := "rustExports_rust_std"
+    genModPrefix := "VerifiedLibraries.RustStd.Generated"
+    specs := #[
+      { name := "rust_std"
+        config := "Implementation/translation.toml"
+        inputs := #[
+          "Implementation/translation.toml",
+          "Implementation/build.sh"
+        ]
+        outputs := #[
+          "Generated/RustStdAtoms.lean",
+          "Generated/RustStdAtoms.bin"
+        ] }
+    ] },
+  { subDir := "FrcCli"
+    stampName := "rustExports_frc_cli"
+    genModPrefix := "VerifiedLibraries.FrcCli.Generated"
+    specs := #[
+      { name := "frc_cli"
+        config := "Implementation/translation.toml"
+        inputs := #[
+          "Implementation/translation.toml",
+          "Implementation/build.sh",
+          "Implementation/frc_cli.c",
+          "Implementation/frc_cli.h"
+        ]
+        outputs := #[
+          "Generated/FrcCliAtoms.lean",
+          "Generated/FrcCliAtoms.bin"
+        ] }
+    ] },
+  { subDir := "CxxAbi"
+    stampName := "rustExports_cxx_abi"
+    genModPrefix := "VerifiedLibraries.CxxAbi.Generated"
+    specs := #[
+      { name := "cxx_abi"
+        config := "Implementation/translation.toml"
+        inputs := #[
+          "Implementation/translation.toml",
+          "Implementation/cxx_abi.cc"
+        ]
+        outputs := #[
+          "Generated/CxxAbiAtoms.lean"
+        ] }
+    ] },
+  { subDir := "Libcxx"
+    stampName := "rustExports_libcxx"
+    genModPrefix := "VerifiedLibraries.Libcxx.Generated"
+    specs := #[
+      { name := "libcxx"
+        config := "Implementation/translation.toml"
+        inputs := #[
+          "Implementation/translation.toml",
+          "Implementation/build.sh"
+        ]
+        outputs := #[
+          "Generated/LibcxxAtoms.lean",
+          "Generated/LibcxxAtoms.bin"
+        ] }
     ] }
 ]
-
-def muslExportSpecs : Array ExportTargetSpec := #[
-  { name := "musl-string"
-    config := "Musl/Implementation/translation.toml"
-    inputs := #[
-      "Musl/Implementation/translation.toml",
-      "Musl/Implementation/build.sh"
-    ]
-    outputs := #[
-      "Musl/Generated/MuslStringPlacedObj.lean",
-      "Musl/Generated/MuslStringPlacedObj.bin"
-    ] }
-]
-
-def mallocngExportOutputs : Array String :=
-  mallocngExportSpecs.foldl (fun acc s => acc ++ s.outputs) #[]
-
-def muslExportOutputs : Array String :=
-  muslExportSpecs.foldl (fun acc s => acc ++ s.outputs) #[]
-
-def rustStdExportSpecs : Array ExportTargetSpec := #[
-  { name := "rust-core-os-fn"
-    config := "RustStd/Implementation/core_os_fn.toml"
-    inputs := #[
-      "RustStd/Implementation/core_os_fn.toml",
-      "RustStd/Implementation/build.sh"
-    ]
-    outputs := #[
-      "RustStd/Generated/RustCoreOsFnPlacedObj.lean",
-      "RustStd/Generated/RustCoreOsFnPlacedObj.bin"
-    ] },
-  { name := "rust-std-io"
-    config := "RustStd/Implementation/translation.toml"
-    inputs := #[
-      "RustStd/Implementation/translation.toml",
-      "RustStd/Implementation/build.sh"
-    ]
-    outputs := #[
-      "RustStd/Generated/RustStdIoPlacedObj.lean",
-      "RustStd/Generated/RustStdIoPlacedObj.bin"
-    ] },
-  { name := "rust-core"
-    config := "RustStd/Implementation/core.toml"
-    inputs := #[
-      "RustStd/Implementation/core.toml",
-      "RustStd/Implementation/build.sh"
-    ]
-    outputs := #[
-      "RustStd/Generated/CorePlacedObj.lean",
-      "RustStd/Generated/CorePlacedObj.bin"
-    ] },
-  { name := "rust-core-fmt"
-    config := "RustStd/Implementation/core_fmt.toml"
-    inputs := #[
-      "RustStd/Implementation/core_fmt.toml",
-      "RustStd/Implementation/build.sh"
-    ]
-    outputs := #[
-      "RustStd/Generated/CoreFmtPlacedObj.lean",
-      "RustStd/Generated/CoreFmtPlacedObj.bin"
-    ] },
-  { name := "rust-alloc"
-    config := "RustStd/Implementation/alloc.toml"
-    inputs := #[
-      "RustStd/Implementation/alloc.toml",
-      "RustStd/Implementation/build.sh"
-    ]
-    outputs := #[
-      "RustStd/Generated/AllocPlacedObj.lean",
-      "RustStd/Generated/AllocPlacedObj.bin"
-    ] },
-  { name := "rust-time"
-    config := "RustStd/Implementation/time.toml"
-    inputs := #[
-      "RustStd/Implementation/time.toml",
-      "RustStd/Implementation/build.sh"
-    ]
-    outputs := #[
-      "RustStd/Generated/TimePlacedObj.lean",
-      "RustStd/Generated/TimePlacedObj.bin"
-    ] },
-]
-
-def rustStdExportOutputs : Array String :=
-  rustStdExportSpecs.foldl (fun acc s => acc ++ s.outputs) #[]
 
 package «verified-libraries» where
   version := v!"0.1.0"
@@ -137,93 +153,85 @@ package «verified-libraries» where
   weakLeanArgs := leanMemoryCapArgs
   moreGlobalServerArgs := leanMemoryCapArgs
 
+require arm64 from "../Arm64"
 require prooflib from "../ProofLib"
-
-meta if get_config? env = some "dev" then
-require «doc-gen4» from git
-  "https://github.com/leanprover/doc-gen4" @ "v4.35.0"
 
 target rustExports pkg : Array FilePath := Job.async do
   setTraceCaption "rustExports"
   let repoRoot := pkg.dir / ".."
-  let (depTrace1, outFiles1) ←
-    ensureRustExports pkg.dir mallocngExportSpecs "rustExportsMallocng" #["none"]
-      repoRoot "Mallocng/Generated" "VerifiedLibraries.Mallocng.Generated"
-  addTrace depTrace1
-  cleanupStaleGeneratedFiles (pkg.dir / "Mallocng" / "Generated")
-    "Mallocng/Generated" mallocngExportOutputs
-  let (depTrace2, outFiles2) ←
-    ensureRustExports pkg.dir muslExportSpecs "rustExportsMusl" #["none"]
-      repoRoot "Musl/Generated" "VerifiedLibraries.Musl.Generated"
-  addTrace depTrace2
-  cleanupStaleGeneratedFiles (pkg.dir / "Musl" / "Generated")
-    "Musl/Generated" muslExportOutputs
-  let (depTrace3, outFiles3) ←
-    ensureRustExports pkg.dir rustStdExportSpecs "rustExportsRustStd" #["none"]
-      repoRoot "RustStd/Generated" "VerifiedLibraries.RustStd.Generated"
-  addTrace depTrace3
-  cleanupStaleGeneratedFiles (pkg.dir / "RustStd" / "Generated")
-    "RustStd/Generated" rustStdExportOutputs
-  let outTrace ←
-    computeRelativeFilesTrace pkg.dir "outputs"
-      (mallocngExportOutputs ++ muslExportOutputs ++ rustStdExportOutputs)
-  addTrace outTrace
-  return (outFiles1 ++ outFiles2 ++ outFiles3)
+  let genRelDir := "Generated"
+  let buildDir := pkg.dir / ".lake" / "build"
+  let mut allOutFiles : Array FilePath := #[]
+  for entry in subLibExports do
+    let libDir := pkg.dir / entry.subDir
+    let libOutputs := entry.specs.foldl (fun acc s => acc ++ s.outputs) #[]
+    let (depTrace, outFiles) ←
+      ensureRustExports libDir entry.specs entry.stampName #["none"] repoRoot genRelDir entry.genModPrefix buildDir
+    addTrace depTrace
+    cleanupStaleGeneratedFiles (libDir / "Generated") genRelDir libOutputs
+    let outTrace ← computeRelativeFilesTrace libDir s!"outputs:{entry.subDir}" libOutputs
+    addTrace outTrace
+    allOutFiles := allOutFiles ++ outFiles
+  return allOutFiles
 
 @[«module_facet»] def generatedInputFacet : ModuleFacetDecl :=
-  mkGeneratedInputFacet `VerifiedLibraries.Mallocng.Generated
+  mkGeneratedInputFacet `VerifiedLibraries.Musl.Generated
 
 lean_lib Generated where
-  roots := #[`VerifiedLibraries.Mallocng.Generated.MallocngPlacedObj,
-             `VerifiedLibraries.Musl.Generated.MuslStringPlacedObj,
-             `VerifiedLibraries.RustStd.Generated.RustCoreOsFnPlacedObj,
-             `VerifiedLibraries.RustStd.Generated.RustStdIoPlacedObj,
-             `VerifiedLibraries.RustStd.Generated.CorePlacedObj,
-             `VerifiedLibraries.RustStd.Generated.CoreFmtPlacedObj,
-             `VerifiedLibraries.RustStd.Generated.AllocPlacedObj,
-             `VerifiedLibraries.RustStd.Generated.TimePlacedObj]
-  globs := #[.one `VerifiedLibraries.Mallocng.Generated.MallocngPlacedObj,
-             .one `VerifiedLibraries.Musl.Generated.MuslStringPlacedObj,
-             .one `VerifiedLibraries.RustStd.Generated.RustCoreOsFnPlacedObj,
-             .one `VerifiedLibraries.RustStd.Generated.RustStdIoPlacedObj,
-             .one `VerifiedLibraries.RustStd.Generated.CorePlacedObj,
-             .one `VerifiedLibraries.RustStd.Generated.CoreFmtPlacedObj,
-             .one `VerifiedLibraries.RustStd.Generated.AllocPlacedObj,
-             .one `VerifiedLibraries.RustStd.Generated.TimePlacedObj]
-  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
-
-@[default_target]
-lean_lib «VerifiedLibraries.Common» where
-  roots := #[]
-  globs := #[.one `VerifiedLibraries.Common.Spec.Curve25519]
-  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
-
-@[default_target]
-lean_lib «VerifiedLibraries.Mallocng» where
-  roots := #[]
-  globs := #[.one `VerifiedLibraries.Mallocng,
-             .andSubmodules `VerifiedLibraries.Mallocng.Spec,
-             .submodules `VerifiedLibraries.Mallocng.Proofs]
+  roots := #[`VerifiedLibraries.Musl.Generated.MuslAtoms,
+             `VerifiedLibraries.MuslRust.Generated.MuslRustAtoms,
+             `VerifiedLibraries.Mallocng.Generated.MallocngAtoms,
+             `VerifiedLibraries.RustStd.Generated.RustStdAtoms,
+             `VerifiedLibraries.FrcCli.Generated.FrcCliAtoms,
+             `VerifiedLibraries.CxxAbi.Generated.CxxAbiAtoms,
+             `VerifiedLibraries.Libcxx.Generated.LibcxxAtoms]
+  globs := #[.submodules `VerifiedLibraries.Musl.Generated,
+             .submodules `VerifiedLibraries.MuslRust.Generated,
+             .submodules `VerifiedLibraries.Mallocng.Generated,
+             .submodules `VerifiedLibraries.RustStd.Generated,
+             .submodules `VerifiedLibraries.FrcCli.Generated,
+             .submodules `VerifiedLibraries.CxxAbi.Generated,
+             .submodules `VerifiedLibraries.Libcxx.Generated]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
 
 @[default_target]
 lean_lib «VerifiedLibraries.Musl» where
-  roots := #[]
-  globs := #[.andSubmodules `VerifiedLibraries.Musl.Spec,
-             .submodules `VerifiedLibraries.Musl.Proofs]
+  roots := #[`VerifiedLibraries.Musl]
+  globs := #[.one `VerifiedLibraries.Musl, .submodules `VerifiedLibraries.Musl.Proofs]
+  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
+
+@[default_target]
+lean_lib «VerifiedLibraries.MuslRust» where
+  roots := #[`VerifiedLibraries.MuslRust]
+  globs := #[.one `VerifiedLibraries.MuslRust, .submodules `VerifiedLibraries.MuslRust.Proofs]
+  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
+
+@[default_target]
+lean_lib «VerifiedLibraries.Mallocng» where
+  roots := #[`VerifiedLibraries.Mallocng]
+  globs := #[.one `VerifiedLibraries.Mallocng, .submodules `VerifiedLibraries.Mallocng.Proofs]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
 
 @[default_target]
 lean_lib «VerifiedLibraries.RustStd» where
-  roots := #[]
-  globs := #[.andSubmodules `VerifiedLibraries.RustStd.Spec,
-             .submodules `VerifiedLibraries.RustStd.Proofs]
+  roots := #[`VerifiedLibraries.RustStd]
+  globs := #[.one `VerifiedLibraries.RustStd, .submodules `VerifiedLibraries.RustStd.Proofs]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
 
 @[default_target]
-lean_lib «VerifiedLibraries.SwissTable» where
-  roots := #[]
-  globs := #[.one `VerifiedLibraries.SwissTable,
-             .one `VerifiedLibraries.SwissTable.Spec,
-             .submodules `VerifiedLibraries.SwissTable.Proofs]
+lean_lib «VerifiedLibraries.FrcCli» where
+  roots := #[`VerifiedLibraries.FrcCli]
+  globs := #[.one `VerifiedLibraries.FrcCli, .submodules `VerifiedLibraries.FrcCli.Proofs]
+  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
+
+@[default_target]
+lean_lib «VerifiedLibraries.CxxAbi» where
+  roots := #[`VerifiedLibraries.CxxAbi]
+  globs := #[.one `VerifiedLibraries.CxxAbi, .submodules `VerifiedLibraries.CxxAbi.Proofs]
+  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
+
+@[default_target]
+lean_lib «VerifiedLibraries.Libcxx» where
+  roots := #[`VerifiedLibraries.Libcxx]
+  globs := #[.one `VerifiedLibraries.Libcxx, .submodules `VerifiedLibraries.Libcxx.Proofs]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]

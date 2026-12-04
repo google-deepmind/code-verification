@@ -26,15 +26,15 @@ import Symbolic.Proofs.SpecLemmas.Refinement.Composed.MatchedPrefix
 import Symbolic.Proofs.Swarm.CREF.BobRecBaseKeyFrame
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Bob's Session Base-Key Invariant Across Session Start
@@ -60,7 +60,7 @@ theorem bksS_getEventAt_append_self (EventT : Type)
     [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT EventT)] (tr : ExecTrace) (ev : EventT) :
     (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT EventT)).getEventAt EventT tr.length =
       some ev := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [DY.Trace.at?_append]
 
 theorem bksS_mem_sbkOf_link {E₁ E₂ : Type} [ExecTraceTypes.Has E₁] [ExecTraceTypes.Has E₂]
@@ -73,14 +73,14 @@ theorem bksS_mem_sbkOf_link {E₁ E₂ : Type} [ExecTraceTypes.Has E₁] [ExecTr
   set X₂ := X₁.append x₁ with hX₂
   set X₃ := X₂.append x₂ with hX₃
   have hl₁ : X₁.length = t.length + 1 := by
-    simp only [hX₁, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [hX₁, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hl₂ : X₂.length = t.length + 2 := by
-    simp only [hX₂, hl₁, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [hX₂, hl₁, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hl₃ : X₃.length = t.length + 3 := by
-    simp only [hX₃, hl₂, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [hX₃, hl₂, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   unfold sbkOf
   refine List.mem_filterMap.mpr ⟨X₃.length,
-    List.mem_range.mpr (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega), ?_⟩
+    List.mem_range.mpr (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega), ?_⟩
   rw [bksS_getEventAt_append_self ComposedEvent]
   show (if s = s then _ else none) = some ek
   simp only [ ↓reduceIte]
@@ -123,10 +123,10 @@ theorem bksS_length_preSkip (tr : ExecTrace) (b a : Participant)
   dsimp only
   cases o.opk with
   | none =>
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     omega
   | some opkPk =>
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     omega
 
 /-- After a successful `bobStart`, if every Bob snapshot on `bobStartTr` has `initiator = false`,
@@ -161,8 +161,8 @@ theorem bksS_bobStartTr {interpretation : ExternInterpretation} {S : OpaqueSymbo
           ((DY.Libsignal.TripleRatchet.logSkippedKeys (st_r.sessionInfo b) w.msg.ratchetKey
             c.rIdx childIdx c.chainKey c.index skipped).run tr_hs).2.property)
           (by
-            simp only [tr_mk, tr_recv, tr_skip, Symbolic.DYBridge.DY.Trace.append_eq_1,
-              Symbolic.DYBridge.DY.Trace.length_eq_2]
+            simp only [tr_mk, tr_recv, tr_skip, DY.Trace.append_eq_1,
+              DY.Trace.length_eq_2]
             omega))
     exact ⟨tr_mk.length, rpkR_finalSt w, hle,
       DY.Trace.at?_append tr_mk (Symbolic.Swarm.COMPOSED.CompTrace.TRStE b (rpkR_finalSt w))⟩

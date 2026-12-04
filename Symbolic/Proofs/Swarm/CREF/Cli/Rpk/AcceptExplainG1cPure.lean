@@ -23,7 +23,8 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.RatchetDHRkSwapPeelTR
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkK
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk
-import Symbolic.DYBridge.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Own-Key MAC Branch Exclusion for Pre-Key Session Start
@@ -175,10 +176,8 @@ private theorem peel_stepAK_bob {i : ExternInterpretation} {S : OpaqueSymbolSema
 
 private theorem at?_some_of_le {E : Type} [ExecTraceTypes.Has E] {t T : ExecTrace}
     (hle : t ≤ T) {j : Nat} {x : E} (h : (t.at? j : Option E) = some x) :
-    (T.at? j : Option E) = some x := by
-  by_cases hj : j < t.length
-  · rw [← h, at?_of_le hle hj]
-  · simp [DY.Trace.at?, hj] at h
+    (T.at? j : Option E) = some x :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_le_some hle h
 
 local macro "peel_setup_at" : tactic => `(tactic|
   (simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
@@ -202,8 +201,8 @@ private theorem runTrace_at?_20 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (m
   cases r.withOpk <;>
     (simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
      repeat (first
-       | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-       | exact TR.at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+       | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+       | exact TR.at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
 private theorem ikmHolesKemK_bobPreKeyIkm
     (interpretation : ExternInterpretation) (r : ProtocolSetup) (hne : r.alice ≠ r.bob)

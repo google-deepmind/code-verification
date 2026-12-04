@@ -1,0 +1,125 @@
+{
+  "bug_id": "synthetic-signal-msg-canonical-mac",
+  "impl_subdir": "SignalMsgCanonicalMac",
+  "spec_ident": "smSpec",
+  "valid_thm": "smSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "smRunK0",
+      "real_inp_expr": "smFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf smKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "smFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "smKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "smFastKgInpA",
+        "smKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "smRunK1",
+      "real_inp_expr": "smFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf smKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "smFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "smKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "smFastKgInpB",
+        "smKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "smRun0",
+      "real_inp_expr": "smFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf smFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "smFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "smFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "smFastInp0",
+        "smFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "smRun1",
+      "real_inp_expr": "smFastInp1",
+      "real_out_expr": ".exited 0 smFastOut1 (filesOf smFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "smFastInp1",
+      "default_fast_stdout": "smFastOut1",
+      "default_out_files": "smFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "smFastInp1",
+        "smFastOut1",
+        "smFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "smRun2",
+      "real_inp_expr": "smFastInp2",
+      "real_out_expr": ".exited 0 smFastOut2 (filesOf smFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "smFastInp2",
+      "default_fast_stdout": "smFastOut2",
+      "default_out_files": "smFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "smFastInp2",
+        "smFastOut2",
+        "smFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "smRun3",
+      "real_inp_expr": "smFastInp3",
+      "real_out_expr": ".exited 0 smFastOut3 (filesOf smFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "smFastInp3",
+      "default_fast_stdout": "smFastOut3",
+      "default_out_files": "smFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "smFastInp3",
+        "smFastOut3",
+        "smFiles3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "smRun4",
+      "real_inp_expr": "smFastInp4",
+      "real_out_expr": ".exited 0 smFastOut4 (filesOf smFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "smFastInp4",
+      "default_fast_stdout": "smFastOut4",
+      "default_out_files": "smFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "smFastInp4",
+        "smFastOut4",
+        "smFiles4"
+      ],
+      "exit_code": 0
+    }
+  }
+}

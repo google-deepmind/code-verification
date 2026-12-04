@@ -17,9 +17,8 @@ public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Defs
 /-!
 # The Signal-based SM scheme (ACD19 Fig. 8)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use only the types `Header` and
-`PartyState` from this file: read them. `initParty`, `send`, `receive`, `scheme` and the theorems
-here are checked by Lean. See `Computational/docs/TRUSTED_BASE.md`.
+**Trusted in part.** The theorems of `Computational/Theorems/` use `Header` from this file: read it.
+Everything else here is checked by Lean. See `Computational/docs/TRUSTED_BASE.md`.
 
 Generic secure-messaging scheme of ACD19 §5.1 (Alwen, Coretti, Dodis, ePrint 2018/1037) built from a
 continuous key agreement scheme `cka`, a root PRF-PRNG `prng`, and a per-epoch FS-AEAD scheme `fs`

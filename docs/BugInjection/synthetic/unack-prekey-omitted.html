@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #02: Omitting the Initial PreKeySignalMessage Envelope (unack-prekey-omitted) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How pendingPreKey and RunMatches in SignalSessionSecure catch synthetic-unack-prekey-omitted when Alice&#x27;s initial send omits the 0x03 PreKeySignalMessage wrapper.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Omitted PreKey Envelope</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link active" href="unack-prekey-omitted.html" aria-current="page"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link active" href="unack-prekey-omitted.html" aria-current="page"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #02: unack-prekey-omitted</div>
+        <h1>Mutant #02: Omitting the Initial <code>PreKeySignalMessage</code> Envelope (<code>unack-prekey-omitted</code>)</h1>
+        <p class="lead">
+          When Alice starts a new Signal conversation from Bob&rsquo;s pre-key bundle, Bob does not yet have a session with Alice—so every message Alice sends <em>until Bob replies</em> must be wrapped in an outer <code>0x03</code> <code>PreKeySignalMessage</code> envelope carrying Alice&rsquo;s ephemeral base key <code>ek_A</code>, her 1,568-byte ML-KEM-1024 ciphertext, and the IDs of Bob&rsquo;s pre-keys. This mutant forgets to record that unacknowledged pre-key state during <code>init</code>, causing Alice&rsquo;s first <code>send</code> to emit a bare <code>0x02</code> whisper message—and is caught immediately by our session-acknowledgment framing invariant.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-unack-prekey-omitted</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/session.rs:267&ndash;280</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug02/witness.json</code><br>(2 CLI calls)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-verified">pendingPreKey Framing</span><br><span class="tag tag-verified">Comp Lemma 4</span></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          In <code>process_prekey_bundle</code> (<code>rust/protocol/src/session.rs</code>), clean <code>libsignal v0.105.4</code> derives the hybrid PQXDH root key and then marks the fresh session as having an <em>unacknowledged pre-key message</em> by storing <code>our_base_key_pair.public_key</code>, Bob&rsquo;s pre-key IDs, and the Kyber pre-key ID inside the <code>SessionState</code>. Until Alice decrypts a reply from Bob (which clears that flag), <code>session_encrypt</code> wraps every outgoing whisper ciphertext in a <code>PreKeySignalMessage</code> (wire tag <code>0x03</code>).
+        </p>
+        <p>
+          The <code>synthetic-unack-prekey-omitted</code> patch deletes both <code>set_unacknowledged_pre_key_message</code> and <code>set_unacknowledged_kyber_pre_key_id</code>:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/session.rs (lines 267–280)</strong><span>synthetic-unack-prekey-omitted: drops unacknowledged pre-key envelope state in process_prekey_bundle</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">        their_one_time_prekey_id.map_or_else(|| &quot;&lt;none&gt;&quot;.to_string(), |id| id.to_string())</span><span class="code-line">    );</span><span class="code-line"></span><span class="code-line diff-del">-    session.set_unacknowledged_pre_key_message(</span><span class="code-line diff-del">-        their_one_time_prekey_id,</span><span class="code-line diff-del">-        bundle.signed_pre_key_id()?,</span><span class="code-line diff-del">-        &amp;our_base_key_pair.public_key,</span><span class="code-line diff-del">-        now,</span><span class="code-line diff-del">-    );</span><span class="code-line diff-del">-    session.set_unacknowledged_kyber_pre_key_id(bundle.kyber_pre_key_id()?);</span><span class="code-line"></span><span class="code-line">    session.set_local_registration_id(identity_store.get_local_registration_id().await?);</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security &amp; Protocol Impact: Broken Handshake Establishment</div>
+          <div class="callout-body">
+            <p>
+              Because Alice&rsquo;s session begins life thinking Bob has already acknowledged the handshake, Alice&rsquo;s very first <code>send</code> emits a 106-byte <code>0x02</code> whisper <code>SignalMessage</code> instead of a 1,797-byte <code>0x03</code> <code>PreKeySignalMessage</code>. Alice&rsquo;s ephemeral Curve25519 key <code>ek_A</code> and 1,568-byte Kyber ciphertext never appear on the wire, leaving Bob completely unable to establish the session (<code>NoSessionForUser</code>).
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          The bug manifests immediately on Alice&rsquo;s first <code>send</code> after <code>init</code>:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>2-Call CLI Witness Trace (BugInjection/Mutants/Synthetic/Bug02/witness.json)</strong><span>Clean v0.105.4 emits 1,797B 0x03 PreKeySignalMessage · Mutant emits bare 106B 0x02 SignalMessage</span></div>
+          <pre><code><span class="code-line"># Call 0: Alice initializes session from Bob&#x27;s PQXDH pre-key bundle</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin     # exit 0</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 1: Alice sends her opening message (&#x27;hello bob&#x27;) before Bob has ever replied</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello bob&quot; &gt; m0.wire</span>
+<span class="code-line">#   Clean libsignal v0.105.4: 1,797 bytes starting with 0x03 (PreKeySignalMessage carrying ek_A + kyber_ct)</span>
+<span class="code-line">#   Mutant binary:            106 bytes starting with 0x02 (bare whisper SignalMessage — Bob cannot start!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>CLI Command</th>
+                <th>Clean <code>v0.105.4</code> Output</th>
+                <th>Mutant Binary Output</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev0</code></td>
+                <td><code>alice init</code></td>
+                <td>Writes session with <code>unacknowledged_pre_key</code> set</td>
+                <td>Writes session with <code>unacknowledged_pre_key = None</code></td>
+              </tr>
+              <tr>
+                <td><strong><code>ev1</code></strong></td>
+                <td><strong><code>alice send</code></strong></td>
+                <td><span class="tag tag-verified">0x03 PreKey (1,797 B)</span> Includes <code>ek_A</code> + <code>kyber_ct</code></td>
+                <td><span class="tag tag-universal">0x02 Whisper (106 B)</span> Handshake envelope missing!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
+        <p>
+          In the symbolic model, Alice&rsquo;s session tracks a boolean flag <code>pendingPreKey</code> that starts as <code>true</code> when <code>aliceStart</code> initializes a session from Bob&rsquo;s bundle and only flips to <code>false</code> once Alice successfully decrypts a message from Bob. Our trace-refinement layer couples that symbolic state flag directly to the wire framing byte (<code>0x03</code> vs. <code>0x02</code>):
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 232" role="img" aria-label="Diagram showing Alice symbolic state pendingPreKey = true requiring wirePrekeyTag 0x03 while Mutant #02 outputs 0x02 whisper framing, failing RunMatches on Call 1">
+            <title>How pendingPreKey and runWrapped Catch unack-prekey-omitted</title>
+            <defs>
+              <marker id="upo-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="212" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <!-- Left: Mutant Wire Frame -->
+            <rect x="24" y="36" width="250" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="149" y="58" text-anchor="middle" font-family="sans-serif" font-size="11.8" font-weight="700" fill="#0f172a">Mutant Alice Send (ev1)</text>
+            <rect x="40" y="74" width="218" height="48" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="149" y="94" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="#9f1239">out.head? = some 0x02</text>
+            <text x="149" y="110" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#be123c">runWrapped ev1 = false (106 B)</text>
+            <text x="149" y="146" text-anchor="middle" font-family="sans-serif" font-size="9.8" fill="#475569">No Bob reply received yet</text>
+            <text x="149" y="164" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#64748b">(&rArr; pendingPreKey = true)</text>
+
+            <path d="M 274 92 L 326 68" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#upo-red)"/>
+            <path d="M 274 148 L 326 164" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#upo-red)"/>
+
+            <!-- Top Right: Gate 1A -->
+            <rect x="332" y="26" width="464" height="82" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="564" y="48" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Gate 1A: Symbolic Step View (RunMatches + SendMatches)</text>
+            <text x="564" y="67" text-anchor="middle" font-family="sans-serif" font-size="10.2" fill="#065f46">While <tspan font-family="monospace">pendingPreKey = true</tspan>, <tspan font-family="monospace">aliceSend</tspan> requires <tspan font-family="monospace">runWrapped ev = true</tspan> (<tspan font-family="monospace">0x03</tspan>)</text>
+            <text x="564" y="84" text-anchor="middle" font-family="monospace" font-size="9.6" font-weight="700" fill="#047857">0x02 whisper output &ne; .preKeySend layout &rarr; RunMatches FAILS</text>
+
+            <!-- Bottom Right: Gate 1B -->
+            <rect x="332" y="122" width="464" height="82" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="564" y="144" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Gate 1B: Collision Filter (NextEventCollides on .send)</text>
+            <text x="564" y="163" text-anchor="middle" font-family="sans-serif" font-size="10.2" fill="#1e3a8a">Excuses <tspan font-family="monospace">.send</tspan> only on a fresh plaintext <tspan font-family="monospace">MemoCollisionOn</tspan> subterm collision</text>
+            <text x="564" y="180" text-anchor="middle" font-family="monospace" font-size="9.6" font-weight="700" fill="#1d4ed8">No collision on &quot;hello bob&quot; &rarr; SignalSessionSecure REJECTED</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 2.1:</strong> Before Bob replies, Alice&rsquo;s symbolic session holds <code>pendingPreKey = true</code>, forcing every honest send to emit the <code>0x03</code> <code>PreKeySignalMessage</code> wrapper carrying <code>bundlePreKeyIds</code>, <code>ek_A</code>, and <code>kyber_ct</code>.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Unacknowledged Sessions Must Emit <code>0x03</code> <code>.preKeySend</code> Packets</span>
+              <span class="tag tag-verified">Rejected on Call 1</span>
+            </div>
+            <p>
+              In <code>RunMatches</code>, the expected visibility layout of a CLI call is computed by <code>stepView</code> using <code>runWrapped ev</code>, which checks whether the output starts with <code>wirePrekeyTag</code> (<code>0x03</code>). Because Call 0 was <code>alice init</code> and Alice has received zero messages from Bob, her symbolic state has <code>pendingPreKey = true</code>. On an unacknowledged session, <code>SendMatches</code> requires a full <code>.preKeySend</code> envelope containing Bob&rsquo;s pre-key IDs (<code>bundlePreKeyIds</code>), Alice&rsquo;s identity and ephemeral public keys, and the 1,568-byte Kyber ciphertext—so a 106-byte <code>0x02</code> whisper frame fails <code>RunMatches</code> immediately.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. No Cryptographic Collision Excuse Applies</span>
+              <span class="tag tag-accent">No Memo Collision</span>
+            </div>
+            <p>
+              Just as in <a href="addr-key-leak.html">Mutant #01</a>, <code>NextEventCollides</code> on an outgoing <code>send</code> checks <code>MemoCollisionOn</code> for the fresh plaintext draw. Dropping the outer <code>PreKeySignalMessage</code> header is a deterministic framing bug, not a hash collision, so Gate 1B rejects the trace too.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p><code>RunMatches</code> / <code>SendMatches</code> reject the bare <code>0x02</code> frame on Call 1 while <code>pendingPreKey = true</code>.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p>Fails already on Call 0 (<code>init</code> persisted session lacks unacknowledged pre-key fields) and Call 1 (<code>send</code> outputs <code>0x02</code> instead of <code>0x03</code>).</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification &amp; Disproof References (<code>unack-prekey-omitted</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Framing &amp; envelope predicates:</strong> <code>runWrapped</code>, <code>SendMatches</code>, and <code>RunMatches</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code> couple <code>pendingPreKey</code> in <code>Symbolic/Specifications/Model/Composed.lean</code> to <code>0x03</code> <code>PreKeySignalMessage</code> framing and <code>bundlePreKeyIds</code>.</li>
+              <li><strong>Specification-level refutation:</strong> <code>BugInjection/Proofs/Spec/SyntheticUnackPrekeyOmitted/Top.lean</code> (<code>0 sorry</code>).</li>
+              <li><strong>Bug-injection artifacts:</strong> Witness <code>BugInjection/Mutants/Synthetic/Bug02/Witness.lean</code>, non-vacuity proof <code>BugInjection/Mutants/Synthetic/Bug02/NonVacuity.lean</code>, and disproof target <code>BugInjection/Mutants/Synthetic/Bug02/DisproofSymbolic.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="addr-key-leak.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#01: Leaking the MAC Key in Wire Metadata (addr-key-leak)</span></a>
+          <a class="pager-link next" href="recv-chain-priv-retained.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#03: Retaining Rotated-Out Ratchet Private Keys on Disk (recv-chain-priv-retained)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

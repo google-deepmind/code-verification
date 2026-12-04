@@ -15,9 +15,8 @@ public import VCVio.CryptoFoundations.PRG
 /-!
 # FS-AEAD from AEAD and PRG: the symmetric ratchet (ACD19 Fig. 6, corrected)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use only the state types
-`RatchetSenderState` and `RatchetReceiverState` from this file: read them. `fromAEADPRG`,
-`skipKeys` and the theorems here are checked by Lean. See `Computational/docs/TRUSTED_BASE.md`.
+**Checked by Lean.** No promoted theorem of `Computational/Theorems/` or `Symbolic/Theorems/`
+unfolds definitions from this file. See `Computational/docs/TRUSTED_BASE.md`.
 
 Corrected symmetric ratchet of ACD19 Fig. 6 built from an `AEADScheme`, a position-indexed PRG
 family `G p` (DEV-FS10), and skip window `maxSkip` (DEV-FS7, DEV-FS8, DEV-FS9).

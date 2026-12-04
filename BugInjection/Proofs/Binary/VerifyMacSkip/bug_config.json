@@ -1,0 +1,91 @@
+{
+  "bug_id": "synthetic-verify-mac-skip",
+  "impl_subdir": "VerifyMacSkip",
+  "spec_ident": "vmsSpec",
+  "valid_thm": "vmsSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticVerifyMacSkip.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "vmsRunK0",
+      "real_inp_expr": "vmsFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf vmsKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "vmsFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "vmsKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "vmsFastKgInpA",
+        "vmsKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "vmsRunK1",
+      "real_inp_expr": "vmsFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf vmsKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "vmsFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "vmsKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "vmsFastKgInpB",
+        "vmsKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "vmsRun0",
+      "real_inp_expr": "vmsFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf vmsFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "vmsFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "vmsFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "vmsFastInp0",
+        "vmsFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "vmsRun1",
+      "real_inp_expr": "vmsFastInp1",
+      "real_out_expr": ".exited 0 vmsFastOut1 (filesOf vmsFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "vmsFastInp1",
+      "default_fast_stdout": "vmsFastOut1",
+      "default_out_files": "vmsFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "vmsFastInp1",
+        "vmsFastOut1",
+        "vmsFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "vmsRun2",
+      "real_inp_expr": "vmsFastInp2",
+      "real_out_expr": ".exited 0 vmsFastOut2 (filesOf vmsFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "vmsFastInp2",
+      "default_fast_stdout": "vmsFastOut2",
+      "default_out_files": "vmsFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "vmsFastInp2",
+        "vmsFastOut2",
+        "vmsFiles2"
+      ],
+      "exit_code": 0
+    }
+  }
+}

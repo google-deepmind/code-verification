@@ -263,6 +263,13 @@ def Kyber1024EncapsTerminates (pk : List (BitVec 8)) : Prop :=
 def Kyber1024DecapsTerminates (sk : List (BitVec 8)) : Prop :=
   Shake128MatrixTerminates ((sk.drop 3072).take 32) 4
 
+/-- Exact `SampleNTT` termination condition for Round-3
+`mlkem1024::kyber::generate_key_pair(seed)` (`SHA3-512(d)` without the FIPS 203
+domain-separation byte `k = 4`, matching `Kyber1024KeyGen.lean`). -/
+def Kyber1024KeyGenTerminates (seed : List.Vector (BitVec 8) 64) : Prop :=
+  let rho := (sha3_512List (seed.toList.take 32)).take 32
+  Shake128MatrixTerminates rho 4
+
 /-- Unbounded FIPS 203 Algorithm 6 `SampleNTT` using `Classical.choose` when `Shake128SeedTerminates`
 holds (since 168 is a multiple of 3, every `extra` with `≥ 256` accepted candidates yields the
 exact same first 256 coefficients). -/

@@ -10,141 +10,79 @@ limitations under the License.
 module
 
 public import ProofLib.Testing.AxiomAudit.Core
-public import ProofLib.Testing.AxiomAudit.Fixtures
-import all ProofLib.Testing.AxiomAudit.Fixtures
-public import ProofLib.TrustedClosure
-public import ProofLib.VCGen
+public meta import ProofLib.Testing.AxiomAudit.Core
+import ProofLib.Testing.AxiomAudit.Fixtures
 
 /-!
-# Regression Tests for `#axiom_audit`
+# Regression Tests for `ProofLib.Testing.AxiomAudit`
 
-Tests `#axiom_audit`, `#axiom_audit_module`, `#axiom_audit_modules`, and
-`#trusted_closure_modules_batch!`. Verifies that kernel-only proofs (including `reduceDecode`) pass
-cleanly, and that `sorry`, custom `axiom`, `native_decide`, and `bv_decide` fixtures in
-`ProofLib.Testing.AxiomAudit.Fixtures` are flagged with blame attributed to the introducing lemma.
+Verifies both positive clean-module auditing (including automatic `.Fixtures` exclusion during
+prefix sweeps) and fail-closed negative detection with transitive blame attribution.
 -/
 
-@[expose] public section
+set_option autoImplicit false
 
-namespace Testing.AxiomAudit.Tests
+public section
 
-/-- info: [axiom_audit] scope=explicit theorems=1 clean=1 dirty=0 culprits=0 -/
-#guard_msgs in #axiom_audit Testing.AxiomAudit.Tests.clean_thm
+namespace ProofLib.Testing.AxiomAudit.Tests
 
-#guard_msgs(drop info) in #axiom_audit! Testing.AxiomAudit.Tests.clean_thm
+/-- Clean baseline theorem using zero non-standard axioms. -/
+theorem alphaAddZero (n : Nat) : n + 0 = n :=
+  Nat.add_zero n
 
+/-- Classical theorem depending legitimately on `Classical.choice` / `propext`. -/
+theorem widgetExcludedMiddle (P : Prop) : P ∨ ¬ P :=
+  Classical.em P
+
+-- Exact single-module audit passes on clean declarations.
 /--
-info: [axiom_audit] scope=explicit theorems=5 clean=0 dirty=5 culprits=4
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_bv_decide kind=bv_decide dependents=2
-[axiom_audit] blame Testing.AxiomAudit.Tests.custom_ax kind=axiom dependents=1
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_native kind=native dependents=1
-[axiom_audit] blame sorryAx kind=sorry dependents=1
-[axiom_audit] dirty Testing.AxiomAudit.Tests.downstream <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.sorry_thm <- [sorryAx]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_bv_decide <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_custom <- [Testing.AxiomAudit.Tests.custom_ax]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_native <- [Testing.AxiomAudit.Tests.uses_native]
+info: axiom-audit: 2 declaration(s) across 1 module(s) clean (only [propext, Quot.sound, Classical.choice]).
 -/
 #guard_msgs in
-#axiom_audit Testing.AxiomAudit.Tests.sorry_thm Testing.AxiomAudit.Tests.uses_custom
-  Testing.AxiomAudit.Tests.uses_native Testing.AxiomAudit.Tests.uses_bv_decide
-  Testing.AxiomAudit.Tests.downstream
+#axiom_audit_module! ProofLib.Testing.AxiomAudit
 
-/-- error: [axiom_audit] scope=explicit theorems=1 clean=0 dirty=1 culprits=1
-[axiom_audit] blame sorryAx kind=sorry dependents=1
-[axiom_audit] dirty Testing.AxiomAudit.Tests.sorry_thm <- [sorryAx]
--/
-#guard_msgs in #axiom_audit! Testing.AxiomAudit.Tests.sorry_thm
+-- Prefix audit passes on `ProofLib.Testing.AxiomAudit` (auditing `Core` + `AxiomAudit` while
+-- skipping `ProofLib.Testing.AxiomAudit.Fixtures` unless explicitly targeted).
+#guard_msgs (drop info) in
+#axiom_audit_modules! ProofLib.Testing.AxiomAudit
 
-/-- `ProofLib.reduceDecode` emits a kernel-checked `decide` proof with no native-evaluation axioms. -/
-theorem reduceDecode_kernel :
-    (Arm64.decode (BitVec.ofNat 32 0xd65f03c0)).isSome = true := by
-  simp only [ProofLib.reduceDecode, Option.isSome_some]
-
-/-- info: [axiom_audit] scope=explicit theorems=1 clean=1 dirty=0 culprits=0 -/
-#guard_msgs in #axiom_audit Testing.AxiomAudit.Tests.reduceDecode_kernel
-
+-- Explicit audit of `ProofLib.Testing.AxiomAudit.Fixtures` fails closed, detecting module-sealed
+-- theorem dependencies via `exportedAxiomsExt` (`fixtureSealedThm`) as well as direct and
+-- transitive definition dependencies (`fixtureDefCaller` -> `fixtureDef`).
 /--
-info: [axiom_audit] scope=ProofLib.Testing.AxiomAudit.Fixtures theorems=7 clean=1 dirty=6 culprits=4
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_bv_decide kind=bv_decide dependents=2
-[axiom_audit] blame sorryAx kind=sorry dependents=2
-[axiom_audit] blame Testing.AxiomAudit.Tests.custom_ax kind=axiom dependents=1
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_native kind=native dependents=1
-[axiom_audit] dirty Testing.AxiomAudit.Tests.downstream <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.sorry_thm <- [sorryAx]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_bv_decide <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_custom <- [Testing.AxiomAudit.Tests.custom_ax]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_native <- [Testing.AxiomAudit.Tests.uses_native]
-[axiom_audit] dirty _private.ProofLib.Testing.AxiomAudit.Fixtures.0.Testing.AxiomAudit.Tests.priv_sorry <- [sorryAx]
+error: axiom-audit: 5 non-standard axiom dependency(ies) across 5 declaration(s):
+  - ProofLib.Testing.AxiomAudit.Fixtures: `ProofLib.Testing.AxiomAudit.Fixtures.fixtureCustomAx` depends on custom axiom (ProofLib.Testing.AxiomAudit.Fixtures.fixtureCustomAx) (introduced directly)
+  - ProofLib.Testing.AxiomAudit.Fixtures: `ProofLib.Testing.AxiomAudit.Fixtures.fixtureDef` depends on custom axiom (ProofLib.Testing.AxiomAudit.Fixtures.fixtureNatAx) (introduced directly)
+  - ProofLib.Testing.AxiomAudit.Fixtures: `ProofLib.Testing.AxiomAudit.Fixtures.fixtureDefCaller` depends on custom axiom (ProofLib.Testing.AxiomAudit.Fixtures.fixtureNatAx) (introduced by `ProofLib.Testing.AxiomAudit.Fixtures.fixtureDef` in `ProofLib.Testing.AxiomAudit.Fixtures`)
+  - ProofLib.Testing.AxiomAudit.Fixtures: `ProofLib.Testing.AxiomAudit.Fixtures.fixtureNatAx` depends on custom axiom (ProofLib.Testing.AxiomAudit.Fixtures.fixtureNatAx) (introduced directly)
+  - ProofLib.Testing.AxiomAudit.Fixtures: `ProofLib.Testing.AxiomAudit.Fixtures.fixtureSealedThm` depends on custom axiom (ProofLib.Testing.AxiomAudit.Fixtures.fixtureCustomAx) (via module-sealed proof)
 -/
-#guard_msgs in #axiom_audit_modules ProofLib.Testing.AxiomAudit.Fixtures
+#guard_msgs in
+#axiom_audit_module! ProofLib.Testing.AxiomAudit.Fixtures
 
-/-! `#axiom_audit_module M` audits exactly module `M`: the same fixtures as the prefix form above. -/
-#guard_msgs (drop info) in #axiom_audit_module ProofLib.Testing.AxiomAudit.Fixtures
-
+-- Unmatched module target fails closed under `!`.
 /--
-error: [axiom_audit] scope=module ProofLib.Testing.AxiomAudit.Fixtures theorems=7 clean=1 dirty=6 culprits=4
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_bv_decide kind=bv_decide dependents=2
-[axiom_audit] blame sorryAx kind=sorry dependents=2
-[axiom_audit] blame Testing.AxiomAudit.Tests.custom_ax kind=axiom dependents=1
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_native kind=native dependents=1
-[axiom_audit] dirty Testing.AxiomAudit.Tests.downstream <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.sorry_thm <- [sorryAx]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_bv_decide <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_custom <- [Testing.AxiomAudit.Tests.custom_ax]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_native <- [Testing.AxiomAudit.Tests.uses_native]
-[axiom_audit] dirty _private.ProofLib.Testing.AxiomAudit.Fixtures.0.Testing.AxiomAudit.Tests.priv_sorry <- [sorryAx]
+error: axiom-audit: target `ProofLib.Testing.NonExistentAlphaTarget` matched zero loaded modules
 -/
-#guard_msgs in #axiom_audit_module! ProofLib.Testing.AxiomAudit.Fixtures
+#guard_msgs in
+#axiom_audit_module! ProofLib.Testing.NonExistentAlphaTarget
 
-/-! Exact match does not include submodules: the `Init` barrel declares no theorems itself. -/
-/--
-info: [axiom_audit] scope=module Init theorems=0 clean=0 dirty=0 culprits=0
--/
-#guard_msgs in #axiom_audit_module Init
+end ProofLib.Testing.AxiomAudit.Tests
 
-/-! Several modules in one pass: `Init` adds nothing, so the result matches `Fixtures` alone. -/
-/--
-error: [axiom_audit] scope=modules(2) theorems=7 clean=1 dirty=6 culprits=4
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_bv_decide kind=bv_decide dependents=2
-[axiom_audit] blame sorryAx kind=sorry dependents=2
-[axiom_audit] blame Testing.AxiomAudit.Tests.custom_ax kind=axiom dependents=1
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_native kind=native dependents=1
-[axiom_audit] dirty Testing.AxiomAudit.Tests.downstream <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.sorry_thm <- [sorryAx]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_bv_decide <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_custom <- [Testing.AxiomAudit.Tests.custom_ax]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_native <- [Testing.AxiomAudit.Tests.uses_native]
-[axiom_audit] dirty _private.ProofLib.Testing.AxiomAudit.Fixtures.0.Testing.AxiomAudit.Tests.priv_sorry <- [sorryAx]
--/
-#guard_msgs in #axiom_audit_module! Init ProofLib.Testing.AxiomAudit.Fixtures
+meta section
 
-/-! A module that is not imported is an error, not a silent empty audit. -/
-/--
-error: #axiom_audit_module: module ProofLib.Testing.NoSuchModule is not imported
--/
-#guard_msgs in #axiom_audit_module ProofLib.Testing.NoSuchModule
+open Lean Elab Command in
+elab "#check_axiom_audit_labels" : command => do
+  let s1 := ProofLib.Testing.AxiomAudit.describeDisallowedAxiom ``sorryAx
+  unless s1 == "sorry (sorryAx)" do
+    throwError "unexpected sorryAx label: {s1}"
+  let s2 := ProofLib.Testing.AxiomAudit.describeDisallowedAxiom `Lean.trustCompiler
+  unless s2 == "compiler trust / native_decide (Lean.trustCompiler)" do
+    throwError "unexpected trustCompiler label: {s2}"
+  let s3 := ProofLib.Testing.AxiomAudit.describeDisallowedAxiom `Lean.ofReduceBool
+  unless s3 == "kernel reflection certificate (Lean.ofReduceBool)" do
+    throwError "unexpected ofReduceBool label: {s3}"
 
-/-! `#axiom_audit_modules P1 P2 ...` audits multiple module prefixes in one shared `AuditM` pass. -/
-/--
-error: [axiom_audit] scope=prefixes(2) theorems=7 clean=1 dirty=6 culprits=4
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_bv_decide kind=bv_decide dependents=2
-[axiom_audit] blame sorryAx kind=sorry dependents=2
-[axiom_audit] blame Testing.AxiomAudit.Tests.custom_ax kind=axiom dependents=1
-[axiom_audit] blame Testing.AxiomAudit.Tests.uses_native kind=native dependents=1
-[axiom_audit] dirty Testing.AxiomAudit.Tests.downstream <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.sorry_thm <- [sorryAx]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_bv_decide <- [Testing.AxiomAudit.Tests.uses_bv_decide]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_custom <- [Testing.AxiomAudit.Tests.custom_ax]
-[axiom_audit] dirty Testing.AxiomAudit.Tests.uses_native <- [Testing.AxiomAudit.Tests.uses_native]
-[axiom_audit] dirty _private.ProofLib.Testing.AxiomAudit.Fixtures.0.Testing.AxiomAudit.Tests.priv_sorry <- [sorryAx]
--/
-#guard_msgs in #axiom_audit_modules! ProofLib.Testing.AxiomAudit.Core ProofLib.Testing.AxiomAudit.Fixtures
+#check_axiom_audit_labels
 
-/-! `#trusted_closure_modules_batch P1 P2 ...` audits multiple module prefixes in one shared `FastClosureM` pass. -/
-/--
-info: [trusted_closure] scope=prefixes(2) theorems=7 without_alloc=7 with_alloc=0 violations=0
--/
-#guard_msgs in #trusted_closure_modules_batch! ProofLib.Testing.AxiomAudit.Core ProofLib.Testing.AxiomAudit.Fixtures
-
-end Testing.AxiomAudit.Tests
+end

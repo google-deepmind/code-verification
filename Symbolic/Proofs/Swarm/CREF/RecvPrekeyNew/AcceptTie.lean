@@ -33,16 +33,16 @@ import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.Xpl.Steps
 import VCVio.Prelude.Core
 import Symbolic.Proofs.Swarm.CREF.TR.Ghosts -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-public import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-public import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+public import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+public import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Batteries.Lean.Except
 import Batteries.Tactic.SeqFocus
 import DY.ALaCarte.Ordering
@@ -76,6 +76,9 @@ import VCVio.OracleComp.Constructions.SampleableType.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 import VCVio.OracleComp.QueryTracking.QueryBound.Basic
 import VCVio.OracleComp.SimSemantics.Append.Core
+import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `bobStart` Inversion, Base-Key Tie, and Stored Snapshot
@@ -172,16 +175,16 @@ theorem BobStartOk.next_eq {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobK
 
 theorem rpkT_at?_of_getMessageSentAt {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
     (h : tr.getMessageSentAt i = some b) : tr.at? i = some (NetE b) := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at h
+  simp only [DY.Trace.getMessageSentAt_eq_1] at h
   rcases hat : (tr.at? i : Option DY.Network.ExecEntryT) with _ | ⟨m⟩
   · rw [hat] at h; cases h
   · rw [hat] at h; injection h with h; subst h; rfl
 
 theorem rpkT_receiveMessage_fst (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).1 = tr.getMessageSentAt idx := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1, DY.Trace.getMessageSentAt_eq_1]
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_fst, Traceful.run_mk]
-  rcases (tr.at? idx : Option DY.Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases (tr.at? idx : Option DY.Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 theorem rpkT_receiveSignalMsg_some {msgIdx : Nat} {tr : ExecTrace}
     {msg : DY.Libsignal.TripleRatchet.TRSignalMsg}
@@ -255,7 +258,7 @@ theorem rpkT_bobStart_inv {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKe
       receivedPlaintext tr (t.append e) = none := by
     intro E _ t e hle h0 hproj
     rw [receivedPlaintext_append_of_proj hle e hproj, h0]
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine Symbolic.Swarm.COMPOSED.CompTrace.bind_bobHandshake_at
     (Inv := fun t => ∀ pt', receivedPlaintext tr t = some pt' →
       Nonempty (BobStartOk tr b a kh regA mh pqIdx spqrMsgIdx))
@@ -278,7 +281,7 @@ theorem rpkT_bobStart_inv {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKe
         ((DY.Libsignal.TripleRatchet.ensureReceiverChain
         (bobInitSt a (DY.DiffieHellman.dhPk ikB) ikA keys spkSk msg.ratchetKey)
         msg.ratchetKey).run tr).2.val = tr := by
-      simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+      sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
       unfold DY.Libsignal.TripleRatchet.recvChainFor DY.Libsignal.TripleRatchet.findRecvChain
       dsimp only [bobInitSt, List.find?_nil]
       simp only [hlow, ↓reduceIte, DY.Traceful.run_failure]
@@ -293,7 +296,7 @@ theorem rpkT_bobStart_inv {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKe
   erw [hens.1, hens.2] at hpt'
   dsimp only at hpt'
   have hle1 : tr.length ≤ (tr.append (RndE 32)).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   have hr0 : receivedPlaintext tr (tr.append (RndE 32)) = none :=
     hnone tr _ (Nat.le_refl _) (receivedPlaintext_self tr) rfl
   rcases hcons : DY.Libsignal.TripleRatchet.consumeMessageKey
@@ -308,8 +311,8 @@ theorem rpkT_bobStart_inv {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKe
   have hk0 : receivedPlaintext tr ((tr.append (RndE 32)).append (NetE key)) = none :=
     hnone _ _ hle1 hr0 rfl
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk] at hpt'
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk] at hpt'
   dsimp only at hpt'
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd,
     Symbolic.Swarm.COMPOSED.CompTrace.receiveMessage_snd] at hpt'
@@ -329,7 +332,7 @@ theorem rpkT_bobStart_inv {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKe
   rw [hv0] at hpt'; dsimp only at hpt'
   obtain ⟨hmac, hdec⟩ := rpkT_verifyMacAndDecrypt_some hv0
   have hreg' : tr.at? regA = some (EvE (.IdentityRegistered a ikA vkA honest)) := by
-    rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hreg
+    rwa [DY.Trace.EventLoggedAt_eq_1] at hreg
   rcases opkSk with _ | o
   · refine ⟨(BobStartOk.mk ikB spkSk pqsk ikA vkA ek ct raw spqr' key seed pqSalt m none honest
       keys msg c' hik hspk hpq ?_ hreg' hek hct hcan hagree hmsg hparse hver hlow hcons hsp hpqSalt
@@ -483,7 +486,7 @@ theorem rpkT_bdKey_append_other {E : Type} [DY.ExecTraceTypes.Has E] (tr : ExecT
     (hx : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) = none) :
     rpkT_bdKey (tr.append x) tr.length = none := by
-  (unfold rpkT_bdKey; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1])
+  (unfold rpkT_bdKey; simp only [DY.Trace.getEventAt_eq_1])
   rw [at?_append_length, hx]
 
 theorem rpkT_bobDoneBaseKeys_append_other {E : Type} [DY.ExecTraceTypes.Has E] (tr : ExecTrace)
@@ -501,7 +504,7 @@ theorem rpkT_bobDoneBaseKeys_append_pq (tr : ExecTrace) (ev : PQXDH.PQXDHEvent) 
         | _ => []) := by
   rw [rpkT_bobDoneBaseKeys_append]
   congr 1
-  (unfold rpkT_bdKey; simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1])
+  (unfold rpkT_bdKey; simp only [DY.Trace.getEventAt_eq_1])
   rw [at?_append_self']
   cases ev <;> rfl
 
@@ -516,8 +519,8 @@ theorem rpkT_logSkippedKeys_bobDoneBaseKeys (L : List DY.Bytes)
     refine Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind ?_ fun _ =>
       rpkT_logSkippedKeys_bobDoneBaseKeys L s pk rIdx src _ _ k
     intro t ht
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+    simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
       DY.Traceful.run_pure]
     rw [rpkT_bobDoneBaseKeys_append_other t _ rfl, ht]
 
@@ -549,7 +552,7 @@ theorem rpkT_bobDoneBaseKeys_bobStartTr (tr : ExecTrace) (b a : Participant)
 
 theorem rpkT_getMessageSentAt_of_at? {tr : ExecTrace} {i : Nat} {x : DY.Bytes}
     (h : tr.at? i = some (NetE x)) : tr.getMessageSentAt i = some x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Trace.getMessageSentAt_eq_1]
   rw [h]
 
 theorem rpkT_bobStart_shown_pos {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -644,26 +647,15 @@ private theorem rpkT_at?_eq_none_of_le {E : Type} [ExecTraceTypes.Has E] (tr : E
 
 private theorem rpkT_at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
-    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  have hi' : i < (tr.append e).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-  simp only [DY.Trace.at?, hi, hi', ↓reduceDIte]
-  rw [← DY.Trace.at_le tr (tr.append e) i hi (DY.Trace.append_le tr e)]
+    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_append_of_lt tr e hi
 
 private theorem rpkT_at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1]
     [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1)
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
     (i : Nat) :
-    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  by_cases hlt : i < tr.length
-  · exact rpkT_at?_append_of_lt tr e hlt
-  · by_cases heq : i = tr.length
-    · subst heq
-      rw [at?_append_length, hnone, rpkT_at?_eq_none_of_le tr (Nat.le_refl _)]
-    · rw [rpkT_at?_eq_none_of_le (tr.append e)
-            (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-                  Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-          rpkT_at?_eq_none_of_le tr (by omega)]
+    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
+  _root_.Symbolic.Swarm.CREF.TR.RecvDec.at?_append_non_entry tr e hnone i
 
 private theorem rpkT_logSkippedKeys_len_and_stEntry (s : SessionInfo) (pk : DY.Bytes)
     (rIdx src : Nat) (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) :
@@ -680,21 +672,21 @@ private theorem rpkT_logSkippedKeys_len_and_stEntry (s : SessionInfo) (pk : DY.B
     rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
     have hlog1 : ((DY.ProtocolEvent.logEvent
         (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src)).run tr).1 = some () := by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
         DY.Traceful.run_pure]
     have hlog2 : ((DY.ProtocolEvent.logEvent
         (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src)).run tr).2.val =
         tr.append (⟨TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src⟩ : TREntryTie) := by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
         DY.Traceful.run_pure]
     rw [hlog1, hlog2]
     dsimp only
     obtain ⟨hlen, hat⟩ := ih (kdfCk ck).1 (n + 1) _
     refine ⟨?_, fun i => ?_⟩
     · rw [hlen]
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       omega
     · rw [hat i, rpkT_at?_append_non_entry _ _ rfl]
 
@@ -747,8 +739,8 @@ theorem rpkBH_trStateStoredAt_bobStartTr {tr : ExecTrace} {b a : Participant}
     w.msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped tr_hs
   have hlen_skip' : tr_skip.length = tr_hs.length + skipped := hlen_skip
   have hlen_mk : tr_mk.length = childIdx := by
-    simp only [tr_mk, tr_recv, childIdx, Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [tr_mk, tr_recv, childIdx, DY.Trace.append_eq_1,
+      DY.Trace.length_eq_2]
     omega
   change ((tr_mk.append (Symbolic.Swarm.COMPOSED.CompTrace.TRStE b (rpkR_finalSt w))).at? i :
     Option StEntryTie) = some ⟨⟨p, st⟩⟩ at hst
@@ -769,8 +761,8 @@ theorem rpkBH_trStateStoredAt_bobStartTr {tr : ExecTrace} {b a : Participant}
       injection hst with h1; injection h1 with h2; injection h2 with hp hst_eq
       exact ⟨heq.trans hlen_mk, hp.symm, hst_eq.symm⟩
     · rw [rpkT_at?_eq_none_of_le _
-            (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-                  Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at hst
+            (by simp only [DY.Trace.append_eq_1,
+                  DY.Trace.length_eq_2]; omega)] at hst
       cases hst
 
 end Symbolic.Swarm.CREF

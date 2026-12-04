@@ -243,10 +243,11 @@ open _root_.ReductionDsl (IdKey prefixCtxT keyIndQT keyIndQenc keyIndRT keyIndRe
   sidT sidV smQT smQenc smRT GhostStT)
 open CryptoVerification.E2E (BHPrefixCtx BHE2ESmResp BHTargetResp e2eTargetGameCodec bhIdKeyOf
   bhShallowStepPreNonCtl bhShallowFinishPrefix
-  bhDrvKiQueryOk bhNoOpkRespPromoted bhE2EMirror)
+  bhDrvKiQueryOk bhNoOpkRespPromoted bhKiRefusedByInstMeta bhE2EMirror)
 open Computational.Proofs.E2E.Dsl.M3Interfaces
   (e2eDrvStateTy e2eDrvStateEnc DrvMirrorBounded DrvQueryBounded DrvMetaAligned
-   KeyIndReachBounded bhPromoteSlotK bhExtSmStep packSmRespEnc mkTestSessionE mkRevealSpkSkE)
+   KeyIndReachBounded bhPromoteSlotK bhExtSmStep packSmRespEnc mkTestSessionE mkRevealSpkSkE
+   krIsDrKeyRespE eval_krIsDrKeyRespE cost_krIsDrKeyRespE size_krIsDrKeyRespE)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedEval
   (packAtomicSmRespEnc atomicGameRespEnc atomicPrefixCtxEnc)
 open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (bhE2ELocalStartSessionTracked)
@@ -259,19 +260,19 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (bE : Expr (atomicE2EOps ℓ P C K decT encT) Γ .bool) :
     Expr (atomicE2EOps ℓ P C K decT encT) Γ (drvTy S ℓ Pt) :=
   .pair (.pair .nil (.pair .nil (.pair .nil .nil)))
-    (.pair .nil (.pair .nil (.pair .nil (.pair .nil
+    (.pair .nil (.pair (.pair .nil .nil) (.pair .nil (.pair .nil
       (.pair (.pair (.bool false) (.pair .nil (.pair .nil (.pair .nil (.pair .nil
           (.pair .nil (.pair .nil (.pair .nil (.pair .nil (.pair .nil .nil))))))))))
         (.pair bE (.bool false)))))))
 
 theorem emptyDrvStateHaltedE_cost {Γ : List (Ty (atomicSig ℓ Pt))}
     (bE : Expr (atomicE2EOps ℓ P C K decT encT) Γ .bool) :
-    (emptyDrvStateHaltedE (S := S) bE).cost ≤ bE.cost + 40 := by
+    (emptyDrvStateHaltedE (S := S) bE).cost ≤ bE.cost + 42 := by
   simp only [emptyDrvStateHaltedE, Expr.cost]; omega
 
 theorem emptyDrvStateHaltedE_size {Γ : List (Ty (atomicSig ℓ Pt))}
     (bE : Expr (atomicE2EOps ℓ P C K decT encT) Γ .bool) :
-    (emptyDrvStateHaltedE (S := S) bE).size ≤ bE.size + 40 := by
+    (emptyDrvStateHaltedE (S := S) bE).size ≤ bE.size + 42 := by
   simp only [emptyDrvStateHaltedE, Expr.size]; omega
 
 @[simp] theorem emptyDrvStateHaltedE_eval {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -603,10 +604,10 @@ theorem extSmStepHaltedC_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
     (.ret (.pair (.inl (.inl (.fst .v0))) (.snd .v0)))
 
 @[expose] def kiStepHaltedCost (S : SignalPqxdh.Setup) (qStart : ℕ) (b : SignalPqxdh.QueryBudget) : ℕ :=
-  168 * b.q_total + 24 * qStart + PqxdhSim.pqxdh1KeyRealStepCost S b.q_total + 1600
+  168 * b.q_total + 80 * qStart + PqxdhSim.pqxdh1KeyRealStepCost S b.q_total + 2000
 
 @[expose] def kiStepHaltedSize (pqxdhStepSize : ℕ → ℕ) (qStart : ℕ) (b : SignalPqxdh.QueryBudget) : ℕ :=
-  3 * bits b.q_total + bits qStart + pqxdhStepSize b.q_total + 1900
+  3 * bits b.q_total + 2 * bits qStart + pqxdhStepSize b.q_total + 2500
 
 theorem kiStepHaltedC_cost (qStart : ℕ) (b : SignalPqxdh.QueryBudget)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -661,9 +662,7 @@ private theorem atomicLiftP_map {α β : Type} (f : α → β) (p : ProbComp α)
 
 private def kiCorruptPromoted {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (σ : BHE2EDrvState S ℓ) (kq : SignalPqxdh.KeyIndQuery S) : Bool :=
-  match kq with
-  | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u
-  | _ => false
+  bhKiRefusedByInstMeta σ.instMeta kq
 
 private theorem bhShallowStepPreNonCtl_ki
     (qep : ℕ) (σ : BHE2EDrvState S ℓ) (kq : SignalPqxdh.KeyIndQuery S) :
@@ -676,8 +675,7 @@ private theorem bhShallowStepPreNonCtl_ki
       else
         ((SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P kq).run σ.st >>= fun out =>
           pure (.inl (.inl out.1), bhE2EMirror { σ with st := out.2 } kq out.1)) := by
-  dsimp only [bhShallowStepPreNonCtl, kiCorruptPromoted]
-  cases kq <;> rfl
+  dsimp only [bhShallowStepPreNonCtl, kiCorruptPromoted]; rfl
 
 private theorem liftVal_kiBodyNone (σ1 : BHE2EDrvState S ℓ) :
     liftVal (Pt := Pt) (t := .prod CryptoVerification.E2E.Costed.keyIndRT (e2eDrvStateTy S ℓ))
@@ -715,29 +713,32 @@ private theorem size_extractDrKey32E_aux {Γ : List (Ty (e2eSig ℓ))}
         (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) b.q_total
         (StartAndExtSmAux.drvSt (.fst (.var (.succ .zero))))
         (mkTestSessionE (.snd (.var (.succ .zero)))))
-      (.bind
-        ((PqxdhSim.pqxdhSimIface ℓ S P C K decT encT).stepC
-          (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) (b.q_total + 1)
-          (.snd (.var .zero))
-          (mkRevealSpkSkE (.var (.succ .zero))))
+      (.ite (krIsDrKeyRespE (.fst (.var .zero)))
         (.bind
-          (StartAndExtSm.sampleBv256C (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ))
+          ((PqxdhSim.pqxdhSimIface ℓ S P C K decT encT).stepC
+            (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) (b.q_total + 1)
+            (.snd (.var .zero))
+            (mkRevealSpkSkE (.var (.succ .zero))))
           (.bind
-            (StartAndExtSm.finishStartSpkC
-              (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
-              qStart b.q_total b.q_total b.q_total b.q_total
-              (.some (.bool bm))
-              (M3Interfaces.drvSetStE
-                (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
-                (.snd (.var (.succ .zero))))
-              (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
-              (.fst (.var (.succ (.succ .zero))))
-              (.fst (.var (.succ .zero)))
-              (.var .zero))
-            (.ret (.pair (.var .zero)
-              (.caseOpt
-                (StartAndExtSmAux.extractDrKey32E (.fst (.var (.succ (.succ (.succ .zero))))))
-                .none (.some (.snd (.var .zero))))))))))
+            (StartAndExtSm.sampleBv256C (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ))
+            (.bind
+              (StartAndExtSm.finishStartSpkC
+                (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
+                qStart b.q_total b.q_total b.q_total b.q_total
+                (.some (.bool bm))
+                (M3Interfaces.drvSetStE
+                  (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
+                  (.snd (.var (.succ .zero))))
+                (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
+                (.fst (.var (.succ (.succ .zero))))
+                (.fst (.var (.succ .zero)))
+                (.var .zero))
+              (.ret (.pair (.var .zero)
+                (.caseOpt
+                  (StartAndExtSmAux.extractDrKey32E (.fst (.var (.succ (.succ (.succ .zero))))))
+                  .none (.some (.snd (.var .zero)))))))))
+        (.ret (.pair (.pair .none
+          (M3Interfaces.drvSetStE (.fst (.var (.succ (.succ .zero)))) (.snd (.var .zero)))) .none))))
 
 /-- Session-promotion subprogram appending `initKemFailSessionTrackE2EE` on successful promotion. -/
 @[expose] def localStartHaltedC (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm : Bool)
@@ -765,14 +766,14 @@ private theorem size_extractDrKey32E_aux {Γ : List (Ty (e2eSig ℓ))}
                   (initKemFailSessionTrackE2EE (.var .zero)))))))))
 
 @[expose] def localStartHaltedCost (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ :=
-  600 * qStart + 7600 * b.q_total +
+  720 * qStart + 7750 * b.q_total +
     PqxdhSim.pqxdh1KeyRealStepCost S b.q_total +
     PqxdhSim.pqxdh1KeyRealStepCost S (b.q_total + 1) + 100000
 
 @[expose] def localStartHaltedSize (pqxdhStepSize : ℕ → ℕ)
     (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ :=
-  7 * bits qStart + 10 * bits b.q_total +
-    pqxdhStepSize b.q_total + pqxdhStepSize (b.q_total + 1) + 4200
+  9 * bits qStart + 12 * bits b.q_total +
+    pqxdhStepSize b.q_total + pqxdhStepSize (b.q_total + 1) + 5000
 
 theorem localStartHaltedC_cost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm : Bool)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -804,6 +805,10 @@ theorem localStartHaltedC_cost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm 
     (M3Interfaces.drvSetStE (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero))))
     (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
     (.fst (.var (.succ (.succ .zero)))) (.fst (.var (.succ .zero))) (.var .zero)
+  have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.fst (.var .zero))).cost = 20 := by
+    rw [cost_krIsDrKeyRespE]; rfl
+  have hsetFail := M3Interfaces.cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
+    (Γ := [τr, τuj, τ0]) (.fst (.var (.succ (.succ .zero)))) (.snd (.var .zero))
   have hset := M3Interfaces.cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
     (Γ := [CryptoVerification.E2E.Costed.BV256, τr, τr, τuj, τ0])
     (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero)))
@@ -825,11 +830,11 @@ theorem localStartHaltedC_cost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm 
   have hpq2 : (PqxdhSim.pqxdhSimIface ℓ S P C K decT encT).stepCost (b.q_total + 1) =
       PqxdhSim.pqxdh1KeyRealStepCost S (b.q_total + 1) := rfl
   rw [hpq1] at hs1; rw [hpq2] at hs2
-  dsimp only [τ0, τuj, τr, τres, τp0, τout] at hp hs1 hs2 hfin hset hex hsn htr
+  dsimp only [τ0, τuj, τr, τres, τp0, τout] at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr
   simp only [localStartHaltedC, localStartBodyC, localStartHaltedCost, lift1Comp_cost,
     StartAndExtSmAux.drvSt, mkTestSessionE, mkRevealSpkSkE, StartAndExtSm.sampleBv256C_cost,
     StartAndExtSm.finishStartSpkCost, Comp.cost, Expr.cost]
-    at hp hs1 hs2 hfin hset hex hsn htr ⊢
+    at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr ⊢
   omega
 
 theorem localStartHaltedC_size {pqxdhStepSize : ℕ → ℕ}
@@ -867,6 +872,10 @@ theorem localStartHaltedC_size {pqxdhStepSize : ℕ → ℕ}
     (M3Interfaces.drvSetStE (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero))))
     (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
     (.fst (.var (.succ (.succ .zero)))) (.fst (.var (.succ .zero))) (.var .zero)
+  have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.fst (.var .zero))).size = 29 := by
+    rw [size_krIsDrKeyRespE]; rfl
+  have hsetFail := M3Interfaces.size_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
+    (Γ := [τr, τuj, τ0]) (.fst (.var (.succ (.succ .zero)))) (.snd (.var .zero))
   have hset := M3Interfaces.size_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
     (Γ := [CryptoVerification.E2E.Costed.BV256, τr, τr, τuj, τ0])
     (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero)))
@@ -883,11 +892,11 @@ theorem localStartHaltedC_size {pqxdhStepSize : ℕ → ℕ}
     (.snd (.fst (.var (.succ (.succ (.succ .zero)))))) (initKemFailSessionTrackE2EE (.var .zero))
   have htr := initKemFailSessionTrackE2EE_size (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := BV256 :: .nat :: τout :: τp0 :: Γ) (.var .zero)
-  dsimp only [τ0, τuj, τr, τres, τp0, τout] at hp hs1 hs2 hfin hset hex hsn htr
+  dsimp only [τ0, τuj, τr, τres, τp0, τout] at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr
   simp only [localStartHaltedC, localStartBodyC, localStartHaltedSize, lift1Comp_size,
     StartAndExtSmAux.drvSt, mkTestSessionE, mkRevealSpkSkE, StartAndExtSm.sampleBv256C,
     Comp.size, Expr.size]
-    at hp hs1 hs2 hfin hset hex hsn htr ⊢
+    at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr ⊢
   omega
 
 private theorem env_get_zero {S₀ : Sig} {Γ : List (Ty S₀)} {t : Ty S₀}
@@ -951,7 +960,7 @@ theorem localStartHaltedC_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm 
     rw [hσH, hsid, ← liftVal_e2eDrvStateEnc_eq, ← liftVal_sidV_eq]; rfl
   have hMir0 : E2EStateRepr.DrvMirrorBounded b.q_total b.q_total b.q_total b.q_total b.q_total qStart σ :=
     ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-     hMir.insts_le, hMir.instMeta_le⟩
+     hMir.consumedOpks_le, hMir.insts_le, hMir.instMeta_le⟩
   change ((lift1Comp _ (localStartBodyC b qStart bm)).eval ρ1 >>= _) = _
   rw [lift1Comp_eval _ _ ρ1 _ harg]
   dsimp only [localStartBodyC, Comp.eval]
@@ -977,48 +986,73 @@ theorem localStartHaltedC_eval (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm 
       PrefixRedHaltedEval.mem_support_of_atomicSessionLiftP _ hout1
     have hReach1 : KeyIndReachBounded S (b.q_total + 1) st1 :=
       hReach.pqxdhStep (.testSession sid) hout1'
+    clear hout1 hout1'
     dsimp only [Comp.eval]
-    rw [(PqxdhSim.pqxdhSimIface ℓ S P C K decT encT).stepC_eval
-      (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) (b.q_total + 1) _ _ _ st1
-      (.revealSpkSk u j) hP rfl (by simp [M3Interfaces.eval_mkRevealSpkSkE, Expr.eval])
-      hReach1.setup hReach1.advKeys_le, stepALiftP_eq_atomicLiftP Pt]
-    simp only [atomicLiftP_bind, atomicLiftP_pure, map_eq_bind_pure_comp,
-      Function.comp_def, bind_assoc, pure_bind]
-    refine bind_congr fun ⟨kr2, st2⟩ => ?_
-    dsimp only [Comp.eval]
-    rw [StartAndExtSm.sampleBv256C_eval, stepALiftP_eq_atomicLiftP Pt]
-    refine bind_congr fun ac => ?_
-    have hMir2 : DrvMirrorBounded b.q_total b.q_total b.q_total b.q_total b.q_total qStart
-        { σ with st := st2 } :=
-      ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-       hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le⟩
-    rw [StartAndExtSm.finishStartSpkC_eval (Pt := Pt)
-      (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
-      qStart b.q_total b.q_total b.q_total b.q_total b.q_total _ _ _ _ _ _ _
-      { σ with st := st2 } sid kr1 kr2
-      (M3Interfaces.eval_drvSetStE _ _ _ rfl rfl) rfl rfl rfl hMir2 le_rfl]
-    dsimp only [Comp.eval]
-    simp only [pure_bind, Expr.eval, env_get_zero, env_get_succ]
-    rcases hfin : bhE2EFinishStartSpk C K (some bm) { σ with st := st2 } sid kr1 kr2 ac with
-      ⟨_ | idx, σ'⟩
-    · dsimp only
-      rw [liftVal_localStartOut]
-      dsimp only
+    rw [eval_krIsDrKeyRespE]
+    let τ0 : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) (CryptoVerification.E2E.Costed.sidT S)
+    let τuj : Ty (e2eSig ℓ) :=
+      .prod (CryptoVerification.E2E.Costed.FinT S.N_id) (CryptoVerification.E2E.Costed.FinT S.N_recv)
+    let τr : Ty (e2eSig ℓ) :=
+      .prod CryptoVerification.E2E.Costed.keyIndRT (PqxdhSimTypes.e2eKeyIndStateTy ℓ S)
+    have hkr_dec : CryptoVerification.E2E.Costed.keyIndRdec
+        ((Expr.fst (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval
+          (.cons (t := τr) (CryptoVerification.E2E.Costed.keyIndRenc kr1, PqxdhSimTypes.e2eKeyIndStateToVal st1)
+            (.cons (t := τuj) (u, j)
+              (.cons (t := τ0) (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.sidV sid) .nil)))) = kr1 := by
+      simp [Expr.eval, TablesHonest.keyIndRdec_keyIndRenc]
+    dsimp only [τ0, τuj, τr] at hkr_dec
+    rw [hkr_dec]
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [↓reduceIte]
+      rw [(PqxdhSim.pqxdhSimIface ℓ S P C K decT encT).stepC_eval
+        (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) (b.q_total + 1) _ _ _ st1
+        (.revealSpkSk u j) hP rfl (by simp [M3Interfaces.eval_mkRevealSpkSkE, Expr.eval])
+        hReach1.setup hReach1.advKeys_le, stepALiftP_eq_atomicLiftP Pt]
+      simp only [atomicLiftP_bind, atomicLiftP_pure, map_eq_bind_pure_comp,
+        Function.comp_def, bind_assoc, pure_bind]
+      refine bind_congr fun ⟨kr2, st2⟩ => ?_
+      dsimp only [Comp.eval]
+      rw [StartAndExtSm.sampleBv256C_eval, stepALiftP_eq_atomicLiftP Pt]
+      refine bind_congr fun ac => ?_
+      have hMir2 : DrvMirrorBounded b.q_total b.q_total b.q_total b.q_total b.q_total qStart
+          { σ with st := st2 } :=
+        ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
+         hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le, hMir.consumedOpks_le⟩
+      rw [StartAndExtSm.finishStartSpkC_eval (Pt := Pt)
+        (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
+        qStart b.q_total b.q_total b.q_total b.q_total b.q_total _ _ _ _ _ _ _
+        { σ with st := st2 } sid (.drKeyResp dk) kr2
+        (M3Interfaces.eval_drvSetStE _ _ _ rfl rfl) rfl rfl rfl hMir2 le_rfl]
+      dsimp only [Comp.eval]
+      simp only [pure_bind, Expr.eval, env_get_zero, env_get_succ]
+      rcases hfin : bhE2EFinishStartSpk C K (some bm) { σ with st := st2 } sid (.drKeyResp dk) kr2 ac with
+        ⟨_ | idx, σ'⟩
+      · dsimp only
+        rw [liftVal_localStartOut]
+        dsimp only
+        rw [show (σHE.eval ρ).2 = tracks.map sessHEnc from congrArg Prod.snd hσH]
+      · rcases bhE2EFinishStartSpk_some_drKey C K (some bm) { σ with st := st2 } sid (.drKeyResp dk) kr2 ac hfin
+          with ⟨dk', hdkEq, hrk, hck, hpqk⟩
+        injection hdkEq with hdkEq; subst hdkEq
+        rw [StartAndExtSmAux.eval_extractDrKey32E]
+        simp only [Expr.eval, env_get_zero, env_get_succ,
+          TablesHonest.keyIndRdec_keyIndRenc, hrk, hck, hpqk,
+          beq_self_eq_true, ↓reduceIte, Bool.and_self]
+        rw [liftVal_localStartOut]
+        dsimp only
+        congr 1
+        refine Prod.ext rfl (Prod.ext rfl ?_)
+        rw [snocAtomicE_eval qStart _ _ _
+            (by simp [Expr.eval, hσH, hTracks]),
+          initKemFailSessionTrackE2EE_eval]
+        simp [Expr.eval, hσH, List.map_append, bhKeySOf]
+    | _ =>
+      simp only [Bool.false_eq_true, ↓reduceIte, atomicLiftP_pure, pure_bind, Expr.eval,
+        env_get_zero, env_get_succ]
+      rw [M3Interfaces.eval_drvSetStE _ _ _ rfl rfl, liftVal_localStartOut]
+      dsimp only [Expr.eval, Env.get]
       rw [show (σHE.eval ρ).2 = tracks.map sessHEnc from congrArg Prod.snd hσH]
-    · rcases bhE2EFinishStartSpk_some_drKey C K (some bm) { σ with st := st2 } sid kr1 kr2 ac hfin
-        with ⟨dk, rfl, hrk, hck, hpqk⟩
-      rw [StartAndExtSmAux.eval_extractDrKey32E]
-      simp only [Expr.eval, env_get_zero, env_get_succ,
-        TablesHonest.keyIndRdec_keyIndRenc, hrk, hck, hpqk,
-        beq_self_eq_true, ↓reduceIte, Bool.and_self]
-      rw [liftVal_localStartOut]
-      dsimp only
-      congr 1
-      refine Prod.ext rfl (Prod.ext rfl ?_)
-      rw [snocAtomicE_eval qStart _ _ _
-          (by simp [Expr.eval, hσH, hTracks]),
-        initKemFailSessionTrackE2EE_eval]
-      simp [Expr.eval, hσH, List.map_append, bhKeySOf]
 
 /-! ## Clamped halted prefix subprograms -/
 
@@ -1136,15 +1170,15 @@ theorem finishPrefixHaltedClampedC_eval (b : SignalPqxdh.QueryBudget) (qStart : 
 
 @[expose] def kiStepHaltedClampedCost (S : SignalPqxdh.Setup) (qStart : ℕ)
     (b : SignalPqxdh.QueryBudget) : ℕ :=
-  168 * b.q_total + 24 * min qStart (min b.q_total S.N_send_tot) +
-    PqxdhSim.pqxdh1KeyRealStepClampedCost S b.q_total + 1600
+  168 * b.q_total + 80 * min qStart (min b.q_total S.N_send_tot) +
+    PqxdhSim.pqxdh1KeyRealStepClampedCost S b.q_total + 2000
 
 @[expose] def kiStepHaltedClampedSize (S : SignalPqxdh.Setup) (qStart : ℕ)
     (b : SignalPqxdh.QueryBudget) : ℕ :=
-  11 * bits b.q_total + bits (min qStart (min b.q_total S.N_send_tot)) +
+  11 * bits b.q_total + 2 * bits (min qStart (min b.q_total S.N_send_tot)) +
     24 * bits (min b.q_total S.N_id) + 12 * bits (min b.q_total S.N_spk_tot) +
     10 * bits (min b.q_total S.N_opk_tot) + 10 * bits (min b.q_total S.N_send_tot) +
-    12 * bits (min b.q_total S.N_recv_tot) + 21900
+    12 * bits (min b.q_total S.N_recv_tot) + 22500
 
 theorem kiStepHaltedClampedC_cost (qStart : ℕ) (b : SignalPqxdh.QueryBudget)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1235,8 +1269,7 @@ theorem kiStepHaltedClampedC_eval (qStart qep : ℕ) (b : SignalPqxdh.QueryBudge
       (bhDrvKiQueryOk P σ.toModelDriverBase kq && !kiCorruptPromoted σ kq) := by
     rw [E2EStateRepr.eval_kiQueryOkE (Pt := Pt) b.q_total nInst hP
       (.fst .v0) (.snd .v0) _ rfl rfl hPrins hInstMeta]
-    refine congrArg (fun x => bhDrvKiQueryOk P σ.toModelDriverBase kq && !x) ?_
-    clear hkq harg; cases kq <;> rfl
+    rfl
   rw [bhShallowStepPreNonCtl_ki]
   dsimp only [kiStepHaltedClampedC, Comp.eval]
   rw [lift1Comp_eval _ _ ρ _ harg]
@@ -1311,30 +1344,33 @@ theorem kiStepHaltedClampedC_eval (qStart qep : ℕ) (b : SignalPqxdh.QueryBudge
         (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) b.q_total
         (StartAndExtSmAux.drvSt (.fst (.var (.succ .zero))))
         (.snd (.var (.succ .zero))))
-      (.bind
-        (PqxdhSim.pqxdhRevealSpkStepC (Pt := Pt) ℓ S P C K decT encT
-          (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) b.q_total
-          (.snd (.var .zero))
-          (.fst (.var (.succ .zero)))
-          (.snd (.var (.succ .zero))))
+      (.ite (krIsDrKeyRespE (.fst (.var .zero)))
         (.bind
-          (StartAndExtSm.sampleBv256C (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ))
+          (PqxdhSim.pqxdhRevealSpkStepC (Pt := Pt) ℓ S P C K decT encT
+            (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) b.q_total
+            (.snd (.var .zero))
+            (.fst (.var (.succ .zero)))
+            (.snd (.var (.succ .zero))))
           (.bind
-            (StartAndExtSm.finishStartSpkC
-              (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
-              nInst b.q_total nSpk b.q_total b.q_total
-              (.some (.bool bm))
-              (M3Interfaces.drvSetStE
-                (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
-                (.snd (.var (.succ .zero))))
-              (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
-              (.fst (.var (.succ (.succ .zero))))
-              (.fst (.var (.succ .zero)))
-              (.var .zero))
-            (.ret (.pair (.var .zero)
-              (.caseOpt
-                (StartAndExtSmAux.extractDrKey32E (.fst (.var (.succ (.succ (.succ .zero))))))
-                .none (.some (.snd (.var .zero))))))))))
+            (StartAndExtSm.sampleBv256C (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ))
+            (.bind
+              (StartAndExtSm.finishStartSpkC
+                (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
+                nInst b.q_total nSpk b.q_total b.q_total
+                (.some (.bool bm))
+                (M3Interfaces.drvSetStE
+                  (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
+                  (.snd (.var (.succ .zero))))
+                (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
+                (.fst (.var (.succ (.succ .zero))))
+                (.fst (.var (.succ .zero)))
+                (.var .zero))
+              (.ret (.pair (.var .zero)
+                (.caseOpt
+                  (StartAndExtSmAux.extractDrKey32E (.fst (.var (.succ (.succ (.succ .zero))))))
+                  .none (.some (.snd (.var .zero)))))))))
+        (.ret (.pair (.pair .none
+          (M3Interfaces.drvSetStE (.fst (.var (.succ (.succ .zero)))) (.snd (.var .zero)))) .none))))
 
 @[expose] def localStartHaltedClampedC (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm : Bool)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1363,17 +1399,17 @@ theorem kiStepHaltedClampedC_eval (qStart qep : ℕ) (b : SignalPqxdh.QueryBudge
 
 @[expose] def localStartHaltedClampedCost (S : SignalPqxdh.Setup)
     (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ :=
-  600 * min qStart (min b.q_total S.N_send_tot) + 920 * b.q_total +
+  700 * min qStart (min b.q_total S.N_send_tot) + 1020 * b.q_total +
     6600 * min b.q_total S.N_spk_tot +
     PqxdhSim.pqxdhTestStepCost S b.q_total +
     PqxdhSim.pqxdhRevealSpkStepCost S b.q_total + 100000
 
 @[expose] def localStartHaltedClampedSize (S : SignalPqxdh.Setup)
     (b : SignalPqxdh.QueryBudget) (qStart : ℕ) : ℕ :=
-  7 * bits (min qStart (min b.q_total S.N_send_tot)) + 8 * bits b.q_total +
+  9 * bits (min qStart (min b.q_total S.N_send_tot)) + 10 * bits b.q_total +
     4 * bits (min b.q_total S.N_spk_tot) +
     3 * bits (min b.q_total S.N_send_tot) +
-    3 * bits (min b.q_total S.N_recv_tot) + 8300
+    3 * bits (min b.q_total S.N_recv_tot) + 9200
 
 theorem localStartHaltedClampedC_cost (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm : Bool)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1407,6 +1443,10 @@ theorem localStartHaltedClampedC_cost (b : SignalPqxdh.QueryBudget) (qStart : �
     (M3Interfaces.drvSetStE (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero))))
     (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
     (.fst (.var (.succ (.succ .zero)))) (.fst (.var (.succ .zero))) (.var .zero)
+  have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.fst (.var .zero))).cost = 20 := by
+    rw [cost_krIsDrKeyRespE]; rfl
+  have hsetFail := M3Interfaces.cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
+    (Γ := [τr, τuj, τ0]) (.fst (.var (.succ (.succ .zero)))) (.snd (.var .zero))
   have hset := M3Interfaces.cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
     (Γ := [CryptoVerification.E2E.Costed.BV256, τr, τr, τuj, τ0])
     (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero)))
@@ -1423,11 +1463,11 @@ theorem localStartHaltedClampedC_cost (b : SignalPqxdh.QueryBudget) (qStart : �
     (.snd (.fst (.var (.succ (.succ (.succ .zero)))))) (initKemFailSessionTrackE2EE (.var .zero))
   have htr := initKemFailSessionTrackE2EE_cost (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := BV256 :: .nat :: τout :: τp0 :: Γ) (.var .zero)
-  dsimp only [τ0, τuj, τr, τres, τp0, τout, nInst, nSpk] at hp hs1 hs2 hfin hset hex hsn htr
+  dsimp only [τ0, τuj, τr, τres, τp0, τout, nInst, nSpk] at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr
   simp only [localStartHaltedClampedC, localStartBodyClampedC, localStartHaltedClampedCost,
     lift1Comp_cost, StartAndExtSmAux.drvSt, StartAndExtSm.sampleBv256C_cost,
     StartAndExtSm.finishStartSpkCost, Comp.cost, Expr.cost]
-    at hp hs1 hs2 hfin hset hex hsn htr ⊢
+    at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr ⊢
   omega
 
 theorem localStartHaltedClampedC_size (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm : Bool)
@@ -1462,6 +1502,10 @@ theorem localStartHaltedClampedC_size (b : SignalPqxdh.QueryBudget) (qStart : �
     (M3Interfaces.drvSetStE (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero))))
     (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
     (.fst (.var (.succ (.succ .zero)))) (.fst (.var (.succ .zero))) (.var .zero)
+  have hkr : (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.fst (.var .zero))).size = 29 := by
+    rw [size_krIsDrKeyRespE]; rfl
+  have hsetFail := M3Interfaces.size_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
+    (Γ := [τr, τuj, τ0]) (.fst (.var (.succ (.succ .zero)))) (.snd (.var .zero))
   have hset := M3Interfaces.size_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
     (Γ := [CryptoVerification.E2E.Costed.BV256, τr, τr, τuj, τ0])
     (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero)))
@@ -1480,10 +1524,10 @@ theorem localStartHaltedClampedC_size (b : SignalPqxdh.QueryBudget) (qStart : �
     (decT := decT) (encT := encT) (Γ := BV256 :: .nat :: τout :: τp0 :: Γ) (.var .zero)
   dsimp only [τ0, τuj, τr, τres, τp0, τout, nInst, nSpk,
     M3PqxdhSize.pqxdhTestStepSize, M3PqxdhSize.pqxdhRevealSpkStepSize]
-    at hp hs1 hs2 hfin hset hex hsn htr
+    at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr
   simp only [localStartHaltedClampedC, localStartBodyClampedC, localStartHaltedClampedSize,
     lift1Comp_size, StartAndExtSmAux.drvSt, StartAndExtSm.sampleBv256C, Comp.size, Expr.size]
-    at hp hs1 hs2 hfin hset hex hsn htr ⊢
+    at hp hs1 hs2 hfin hkr hsetFail hset hex hsn htr ⊢
   omega
 
 theorem localStartHaltedClampedC_queries (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (bm : Bool)
@@ -1536,7 +1580,7 @@ theorem localStartHaltedClampedC_eval (b : SignalPqxdh.QueryBudget) (qStart : �
     rw [hσH, hsid, ← liftVal_e2eDrvStateEnc_eq, ← liftVal_sidV_eq]; rfl
   have hMir0 : E2EStateRepr.DrvMirrorBounded b.q_total nSpk b.q_total b.q_total b.q_total nInst σ :=
     ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-     hMir.insts_le, hMir.instMeta_le⟩
+     hMir.consumedOpks_le, hMir.insts_le, hMir.instMeta_le⟩
   change ((lift1Comp _ (localStartBodyClampedC (Pt := Pt) b qStart bm)).eval ρ1 >>= _) = _
   rw [lift1Comp_eval _ _ ρ1 _ harg]
   dsimp only [localStartBodyClampedC, Comp.eval]
@@ -1573,56 +1617,75 @@ theorem localStartHaltedClampedC_eval (b : SignalPqxdh.QueryBudget) (qStart : �
       PrefixRedHaltedEval.mem_support_of_atomicSessionLiftP _ hout1
     have hst1 : PqxdhSimTypes.stListBounded S b.q_total st1 :=
       PqxdhSim.stListBounded_of_testSession sid hst hout1'
-    have hu_ev : (Expr.fst (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.var (.succ .zero))).eval
-        (.cons (t := τr) (CryptoVerification.E2E.Costed.keyIndRenc kr1, PqxdhSimTypes.e2eKeyIndStateToVal st1)
-          (.cons (t := τuj) (u, j)
-            (.cons (t := τ0) (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.sidV sid) .nil))) = u := rfl
-    have hj_ev : (Expr.snd (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.var (.succ .zero))).eval
-        (.cons (t := τr) (CryptoVerification.E2E.Costed.keyIndRenc kr1, PqxdhSimTypes.e2eKeyIndStateToVal st1)
-          (.cons (t := τuj) (u, j)
-            (.cons (t := τ0) (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.sidV sid) .nil))) = j := rfl
-    dsimp only [τ0, τuj, τr] at hu_ev hj_ev
+    clear hout1 hout1'
     dsimp only [Comp.eval]
-    rw [PqxdhSim.pqxdhRevealSpkStepC_eval ℓ S (Pt := Pt) P C K decT encT
-      (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) b.q_total _ _ _ _ st1
-      rfl hst1, hu_ev, hj_ev, stepALiftP_eq_atomicLiftP Pt]
-    simp only [atomicLiftP_bind, atomicLiftP_pure, map_eq_bind_pure_comp,
-      Function.comp_def, bind_assoc, pure_bind]
-    refine bind_congr fun ⟨kr2, st2⟩ => ?_
-    dsimp only [Comp.eval]
-    rw [StartAndExtSm.sampleBv256C_eval, stepALiftP_eq_atomicLiftP Pt]
-    refine bind_congr fun ac => ?_
-    have hMir2 : DrvMirrorBounded b.q_total nSpk b.q_total b.q_total b.q_total nInst
-        { σ with st := st2 } :=
-      ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-       hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le⟩
-    rw [StartAndExtSm.finishStartSpkC_eval (Pt := Pt)
-      (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
-      nInst b.q_total nSpk b.q_total b.q_total b.q_total _ _ _ _ _ _ _
-      { σ with st := st2 } sid kr1 kr2
-      (M3Interfaces.eval_drvSetStE _ _ _ rfl rfl) rfl rfl rfl hMir2 le_rfl]
-    dsimp only [Comp.eval]
-    simp only [pure_bind, Expr.eval, env_get_zero, env_get_succ]
-    rcases hfin : bhE2EFinishStartSpk C K (some bm) { σ with st := st2 } sid kr1 kr2 ac with
-      ⟨_ | idx, σ'⟩
-    · dsimp only
-      rw [liftVal_localStartOut]
-      dsimp only
+    rw [eval_krIsDrKeyRespE]
+    have hkr_dec : CryptoVerification.E2E.Costed.keyIndRdec
+        ((Expr.fst (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval
+          (.cons (t := τr) (CryptoVerification.E2E.Costed.keyIndRenc kr1, PqxdhSimTypes.e2eKeyIndStateToVal st1)
+            (.cons (t := τuj) (u, j)
+              (.cons (t := τ0) (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.sidV sid) .nil)))) = kr1 := by
+      simp [Expr.eval, TablesHonest.keyIndRdec_keyIndRenc]
+    rw [hkr_dec]
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [↓reduceIte]
+      have hu_ev : (Expr.fst (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.var (.succ .zero))).eval
+          (.cons (t := τr) (CryptoVerification.E2E.Costed.keyIndRenc (.drKeyResp dk), PqxdhSimTypes.e2eKeyIndStateToVal st1)
+            (.cons (t := τuj) (u, j)
+              (.cons (t := τ0) (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.sidV sid) .nil))) = u := rfl
+      have hj_ev : (Expr.snd (O := e2eOps ℓ P C K decT encT) (Γ := [τr, τuj, τ0]) (.var (.succ .zero))).eval
+          (.cons (t := τr) (CryptoVerification.E2E.Costed.keyIndRenc (.drKeyResp dk), PqxdhSimTypes.e2eKeyIndStateToVal st1)
+            (.cons (t := τuj) (u, j)
+              (.cons (t := τ0) (e2eDrvStateEnc σ, CryptoVerification.E2E.Costed.sidV sid) .nil))) = j := rfl
+      dsimp only [τ0, τuj, τr] at hu_ev hj_ev
+      rw [PqxdhSim.pqxdhRevealSpkStepC_eval ℓ S (Pt := Pt) P C K decT encT
+        (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) b.q_total _ _ _ _ st1
+        rfl hst1, hu_ev, hj_ev, stepALiftP_eq_atomicLiftP Pt]
+      simp only [atomicLiftP_bind, atomicLiftP_pure, map_eq_bind_pure_comp,
+        Function.comp_def, bind_assoc, pure_bind]
+      refine bind_congr fun ⟨kr2, st2⟩ => ?_
+      dsimp only [Comp.eval]
+      rw [StartAndExtSm.sampleBv256C_eval, stepALiftP_eq_atomicLiftP Pt]
+      refine bind_congr fun ac => ?_
+      have hMir2 : DrvMirrorBounded b.q_total nSpk b.q_total b.q_total b.q_total nInst
+          { σ with st := st2 } :=
+        ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
+         hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le, hMir.consumedOpks_le⟩
+      rw [StartAndExtSm.finishStartSpkC_eval (Pt := Pt)
+        (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
+        nInst b.q_total nSpk b.q_total b.q_total b.q_total _ _ _ _ _ _ _
+        { σ with st := st2 } sid (.drKeyResp dk) kr2
+        (M3Interfaces.eval_drvSetStE _ _ _ rfl rfl) rfl rfl rfl hMir2 le_rfl]
+      dsimp only [Comp.eval]
+      simp only [pure_bind, Expr.eval, env_get_zero, env_get_succ]
+      rcases hfin : bhE2EFinishStartSpk C K (some bm) { σ with st := st2 } sid (.drKeyResp dk) kr2 ac with
+        ⟨_ | idx, σ'⟩
+      · dsimp only
+        rw [liftVal_localStartOut]
+        dsimp only
+        rw [show (σHE.eval ρ).2 = tracks.map sessHEnc from congrArg Prod.snd hσH]
+      · rcases bhE2EFinishStartSpk_some_drKey C K (some bm) { σ with st := st2 } sid (.drKeyResp dk) kr2 ac hfin
+          with ⟨dk', hdkEq, hrk, hck, hpqk⟩
+        injection hdkEq with hdkEq; subst hdkEq
+        rw [StartAndExtSmAux.eval_extractDrKey32E]
+        simp only [Expr.eval, env_get_zero, env_get_succ,
+          TablesHonest.keyIndRdec_keyIndRenc, hrk, hck, hpqk,
+          beq_self_eq_true, ↓reduceIte, Bool.and_self]
+        rw [liftVal_localStartOut]
+        dsimp only
+        congr 1
+        refine Prod.ext rfl (Prod.ext rfl ?_)
+        rw [snocAtomicE_eval nInst _ _ _
+            (by dsimp only [nInst]; simp [Expr.eval, hσH, hTracks]),
+          initKemFailSessionTrackE2EE_eval]
+        simp [Expr.eval, hσH, List.map_append, bhKeySOf]
+    | _ =>
+      simp only [Bool.false_eq_true, ↓reduceIte, atomicLiftP_pure, pure_bind, Expr.eval,
+        env_get_zero, env_get_succ]
+      rw [M3Interfaces.eval_drvSetStE _ _ _ rfl rfl, liftVal_localStartOut]
+      dsimp only [Expr.eval, Env.get]
       rw [show (σHE.eval ρ).2 = tracks.map sessHEnc from congrArg Prod.snd hσH]
-    · rcases bhE2EFinishStartSpk_some_drKey C K (some bm) { σ with st := st2 } sid kr1 kr2 ac hfin
-        with ⟨dk, rfl, hrk, hck, hpqk⟩
-      rw [StartAndExtSmAux.eval_extractDrKey32E]
-      simp only [Expr.eval, env_get_zero, env_get_succ,
-        TablesHonest.keyIndRdec_keyIndRenc, hrk, hck, hpqk,
-        beq_self_eq_true, ↓reduceIte, Bool.and_self]
-      rw [liftVal_localStartOut]
-      dsimp only
-      congr 1
-      refine Prod.ext rfl (Prod.ext rfl ?_)
-      rw [snocAtomicE_eval nInst _ _ _
-          (by dsimp only [nInst]; simp [Expr.eval, hσH, hTracks]),
-        initKemFailSessionTrackE2EE_eval]
-      simp [Expr.eval, hσH, List.map_append, bhKeySOf]
 
 end PrefixSubprograms
 

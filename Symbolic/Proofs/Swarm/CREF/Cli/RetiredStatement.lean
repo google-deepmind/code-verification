@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 public import Symbolic.Proofs.SpecLemmas.LeakableSecretProofDefs
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredTraceExplanation -- proof-setup: allow-public-import
 
@@ -41,6 +41,7 @@ open CryptoVerification.SignalSession (Inputs Outcome CliRun Cmd PublicBundle fi
 or `pt` of stdin) followed by `.rng c.coins`. -/
 @[expose] def cliEntryEvents (c : CliCall) : List MachineEvent :=
   (match c.cmd with
+   | .keygen _ _ => [.recv c.stdin]
    | .init _ _ => [.recv (((parseBundleFiles (filesOf c.bundle)).map bundleBlob).getD [])]
    | .send _ => [.pt c.stdin]
    | .recv _ => [.recv c.stdin]) ++
@@ -150,15 +151,14 @@ reselection collision, or some representation is accepted and every accepted rep
       ¬ ReadCollision interp r S g' ms' τ₁' →
       RepresentationsCollideOrAcceptedCollideMoves interp r S who ok τ₁' g' ms' e σ₂ b
 
-/-- Collision or `KyberMismatch` excuse for a new pre-key message `p` after CLI prefix `σ₁`. -/
+/-- Collision excuse for a new pre-key message `p` after CLI prefix `σ₁`. -/
 @[expose] def PreKeyStartCollidesOrRejectsMoves (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
     (σ₁ : List MachineEvent) (b : HwBytes) (p : PreKeyFields) : Prop :=
   (∃ x, x ∈ preKeyRepresentations interp r S g ms b) ∧
-    (KyberMismatch interp r p ∨
-      ∀ τ₁' g' ms', ExplainsCli interp r S who ok σ₁ τ₁' g' ms' →
-        ¬ ReadCollision interp r S g' ms' τ₁' →
-        ∀ x ∈ preKeyRepresentations interp r S g' ms' b, BobSessionStartCollidesOrImplicitRejects interp r S g' ms' p x)
+    ∀ τ₁' g' ms', ExplainsCli interp r S who ok σ₁ τ₁' g' ms' →
+      ¬ ReadCollision interp r S g' ms' τ₁' →
+      ∀ x ∈ preKeyRepresentations interp r S g' ms' b, BobSessionStartCollidesOrImplicitRejects interp r S g' ms' p x
 
 /-- Ghosts sharing `g.σ` that explain some coin split `τ₁'` of `σ₁` under `ms`. -/
 @[expose] def PrefixExplainingGhostsMoves (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)

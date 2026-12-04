@@ -8,38 +8,36 @@
 
 """A-LINK v0.3.2 fail-closed stock-linker checker (`scripts/stock-pin/alink_check.py`).
 
-Implements the A-LINK v0.3.2 linker-provenance checks across
-both stock-link recipes (`scripts/cli-elf-stock` builder and engine `snapshot-link --stock`):
-  1. Computes `X_i = U_i \\ D_i` directly from as-linked Rust objects (incl. sysroot trims) and
+Implements the A-LINK v0.3.2 linker-provenance checks across both stock-link recipes
+(`scripts/cli-elf-stock` builder and engine `snapshot-link --stock`):
+  1. Computes `X_i = U_i \\ D_i` directly from as-linked Rust objects (including sysroot trims) and
      `X = ⋃_i X_i`; cross-checks engine `hookedExterns ⊆ X` (`scripts/cli-elf-stock --verify`
-     checks the 94 `libsignalSessionExterns` in RX); verifies P8-3 `trimmedFrom.keepSet`
-     section sets.
+     checks the 94 `libsignalSessionExterns` in RX); verifies `trimmedFrom.keepSet` section sets.
   2. Enforces Rule (iv) banned `ld.lld` flags, response/arg-file pins, bitcode/thin-archive bans,
      and weak-undefined allowlist outside `X`.
   3. Resolves every retained `ld.lld -Map` `MapInputSection` to its SHA-verified input `.o`/`.a(member)`,
-     identifies `discarded` (`0` surviving relocations), and verifies **exact 1 definer** per
-     surviving `x ∈ X` bound on final ELF `.symtab` VMA + `link.map` + defining input `.symtab`,
+     identifies `discarded` (`0` surviving relocations), and verifies exact single definers per
+     surviving `x ∈ X` bound on final ELF `.symtab` VMA, `link.map`, and defining input `.symtab`,
      classified `R` (archive member), `N` (native object), `S` (sibling image export), or `Z` (zero stub).
-  4. Enforces Rule (i) non-local collision ban (G1), Rule (ii) entry harness `main` weak/weakened
-     + placed `main` VMA check (W3), R/N/S relocation-masked byte equality, and G4 `n_undef_map`.
-  5. Enforces Class `Z` `STB_GLOBAL` + all-zero bytes + whole-archive (`R` + `compiler_builtins.a`
-     + `N` + `S`) non-displacement + Option `α` `displaced_weak == {3 outline atomics}` (`udf #0`
-     at final VMA) + G5 `displaced_weak_referrers ⊆ cliLinkObjs`.
+  4. Enforces Rule (i) non-local collision ban, Rule (ii) entry harness `main` weak/weakened
+     and placed `main` VMA check, R/N/S relocation-masked byte equality, and `n_undef_map`.
+  5. Enforces Class `Z` `STB_GLOBAL`, all-zero bytes, whole-archive (`R`, `compiler_builtins.a`,
+     `N`, `S`) non-displacement, Option `α` `displaced_weak == {3 outline atomics}` (`udf #0`
+     at final VMA), and `displaced_weak_referrers ⊆ cliLinkObjs`.
   6. Enforces Rule (vi) transitive relocation closure from `R`/`N`/`S`-defined `cliHookTablePlaced`
-     keys (G3): fails closed if any `Z` stub outside `failstop_z` is reachable (must-fail on
-     today's M3 2-config link without IO bridge).
+     keys: fails closed if any `Z` stub outside `failstop_z` is reachable.
   7. Enforces Rule (iii) per-config `real_hook_reached` / `real_proved` lists, verifying every
      image-reachable surviving referrer of each `real_hook_reached` symbol lies inside a hook closure.
-  8. Enforces Rule (vii) + GK rows 373–375 + D1 (GK row 372):
-     - `input_binding` read from defining INPUT `.o`/`.lo` `.symtab` (`STB_WEAK` fails);
+  8. Enforces Rule (vii) real-body and extern-data checks:
+     - `input_binding` read from defining input `.o`/`.lo` `.symtab` (`STB_WEAK` fails);
      - `strlen`: `st_size == 0x58` (`88`), `0` relocs, unmasked `[strlen, +88) == muslStrlenWords`;
-     - `memcpy` & `memset`: `0` text relocs on BOTH defining input and `rustc 1.98.1`
+     - `memcpy` and `memset`: `0` text relocs on both defining input and `rustc 1.98.1`
        `self-contained/libc.a` member (`memcpy.lo` / `memset.lo`), unmasked final ELF body equality;
      - `memmove`, `memcmp`, `bcmp`: Class `R` `rustc 1.98.1` `self-contained/libc.a` member
-       (`memmove.lo`, `memcmp.lo`, `bcmp.lo`) SHA + relocation-masked ELF equality + canonical
+       (`memmove.lo`, `memcmp.lo`, `bcmp.lo`) SHA, relocation-masked ELF equality, and canonical
        `relocs` list (`0` relocs on `memcmp.lo`), plus `bcmp` 1-word AArch64 `B` decode targeting
        `memcmp`'s final ELF VMA;
-     - D1 kept `STT_OBJECT` extern-data == `{MAX_LOG_LEVEL_FILTER, ED25519_BASEPOINT_TABLE}`;
+     - kept `STT_OBJECT` extern-data audit against `DEFAULT_TRUSTED_EXTERN_DATA`;
      - `--lock <lock.toml|json>` fail-on-diff verification across all lock rows and exact lists.
 """
 
@@ -254,6 +252,7 @@ class ALinkReport:
     proved_closures: dict[str, dict[str, Any]] = field(default_factory=dict)
     inputs_lock_pin: dict[str, Any] | None = None
     cli_hook_table_placed: list[str] = field(default_factory=list)
+    # Stock-lock `cli_dehooked_syms_placed` holds 73 entries = Lean `cliDehookedSymsPlaced` (55) + the 18 panics.
     cli_dehooked_syms_placed: list[str] = field(default_factory=list)
     cli_panic_symbols_placed: list[str] = field(default_factory=list)
     cli_binary_pq_sha256: str | None = None
@@ -528,7 +527,7 @@ def _verify_k2_inputs_lock(
     repo_root: pathlib.Path | None,
     eff_repo_root: pathlib.Path | None,
 ) -> tuple[list[str], dict[str, Any] | None, bytes | None]:
-    """Enforce GK row 492 condition K2 + SR-62 (1) `--inputs-lock` / `--ci` pin on `--lock`.
+    """Enforce `--inputs-lock` and `--ci` pinning on `--lock`.
 
     Returns `(errors, inputs_lock_pin_summary, lock_raw_bytes_if_read)`.
     """
@@ -742,7 +741,7 @@ def _verify_k2_inputs_lock(
 def _parse_lock_native_objects(
     lock: Mapping[str, Any] | None,
 ) -> tuple[bool, dict[str, dict[str, Any]]]:
-    """Parse `lock["native_objects"]` positive list (GK 458 / SR-31 A2).
+    """Parse `lock["native_objects"]` positive list.
     Returns `(has_valid_mapping, {obj_name: normalized_entry_dict})`."""
     if lock is None:
         return False, {}
@@ -784,7 +783,7 @@ def _is_cargo_dep_rlib_entry(obj_name: str, rlib_path: str, recipe: str) -> bool
 def _parse_lock_rust_extracted(
     lock: Mapping[str, Any] | None,
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Parse and schema-check `lock["rust_extracted"]` entries (`stockpin_exit_list.md` §0f / GK 458 / GK 466)."""
+    """Parse and schema-check `lock["rust_extracted"]` entries."""
     if lock is None or "rust_extracted" not in lock:
         return {}, []
     raw_re = lock["rust_extracted"]
@@ -966,7 +965,7 @@ def _resolve_image_target_triples(
     repo_root: pathlib.Path | None,
     lock_data: Mapping[str, Any] | None,
 ) -> tuple[list[str], list[str]]:
-    """Determine the image target triple(s) for the §0f(vi) sysroot `.rlib` scan (`SR-41 F1`).
+    """Determine the image target triple(s) for the sysroot `.rlib` scan.
     Every linked image in `alink_check` is `EM_AARCH64`, so only `aarch64-*` target triples are valid."""
     errs: list[str] = []
     triples: list[str] = []
@@ -1035,9 +1034,8 @@ def _compare_trimmed_reloc_sections(
     keep_sections: Sequence[str],
     label: str,
 ) -> list[str]:
-    """Verify section-subset fidelity (`stockpin_exit_list.md` §0f(vi) / GK 466 N-b):
-    exact `keep_sections` set, identical section headers/bytes/relocs, and exact symtab fidelity
-    (no added, renamed, dropped, or rebound non-local symbols on kept sections)."""
+    """Verify section-subset fidelity: exact `keep_sections` set, identical section headers/bytes/relocs,
+    and exact symtab fidelity (no added, renamed, dropped, or rebound non-local symbols on kept sections)."""
     errs: list[str] = []
     exp_keep = set(str(s) for s in keep_sections)
     got_alloc = {
@@ -1074,7 +1072,7 @@ def _compare_trimmed_reloc_sections(
                 f"0f(vi): {label} section {sec_name!r} relocs differ from rlib member"
             )
 
-    # GK 466 N-b: exact non-local symbol set & bindings across kept sections (cannot add, drop, or rename symbols)
+    # Exact non-local symbol set and bindings across kept sections (cannot add, drop, or rename symbols)
     expected_kept_defs: dict[str, tuple[int, int, int, int, int, str]] = {}
     for rsym in ref_obj.symbols:
         if rsym.is_local or rsym.is_undefined or rsym.st_shndx >= len(ref_obj.sections):
@@ -1220,7 +1218,7 @@ def verify_report_against_lock(
     *,
     repo_root: pathlib.Path | None = None,
 ) -> list[str]:
-    """Rule (vii) change 5 + GK row 375: fail-on-diff check of `ALinkReport` against lock."""
+    """Rule (vii): fail-on-diff check of `ALinkReport` against lock."""
     errs: list[str] = []
 
     def chk_eq(field_label: str, got: Any, exp: Any) -> None:
@@ -1236,7 +1234,7 @@ def verify_report_against_lock(
             chk_eq(f"x_per_image[{k}]", report.x_per_image.get(str(k)), list(exp_list))
 
     exp_he_sha = lock.get("engine_hooked_externs_sha256")
-    if exp_he_sha and exp_he_sha != "TODO_TEJ_ENGINE_PR_1548" and report.engine_hooked_externs_sha256 is not None:
+    if exp_he_sha and report.engine_hooked_externs_sha256 is not None:
         chk_eq("engine_hooked_externs_sha256", report.engine_hooked_externs_sha256, str(exp_he_sha))
 
     for list_key, got_list in (
@@ -1255,6 +1253,8 @@ def verify_report_against_lock(
     ):
         if list_key in lock:
             chk_eq(list_key, got_list, [str(x) for x in lock[list_key]])
+    if "cli_panic_symbols_placed" not in lock and "cli_dehooked_syms_placed" in lock:
+        chk_eq("cli_panic_symbols_placed", report.cli_panic_symbols_placed, [])
     if (
         "cli_binary_pq_sha256" in lock
         and str(lock["cli_binary_pq_sha256"])
@@ -1614,7 +1614,7 @@ def check_stock_link(
     atomics_mode: str = "alpha",
     raise_on_error: bool = True,
 ) -> ALinkReport:
-    """Run all P8 / A-LINK v0.3.2 / GK row 365–375 / K2 checks and return `ALinkReport`."""
+    """Run all A-LINK v0.3.2 stock-link provenance and lock checks and return `ALinkReport`."""
     errors: list[str] = []
     if atomics_mode not in ("alpha", "beta"):
         raise ValueError(f"unsupported atomics_mode={atomics_mode!r} (expected 'alpha' or 'beta')")
@@ -1628,7 +1628,7 @@ def check_stock_link(
     ):
         eff_repo_root = None
 
-    # GK row 492 K2 + SR-62 (1): validate `--ci` / `--inputs-lock` / `--lock` up front (single-read, fail-closed)
+    # Validate `--ci`, `--inputs-lock`, and `--lock` up front (single-read, fail-closed)
     k2_errs, inputs_lock_pin_summary, lock_raw_bytes = _verify_k2_inputs_lock(
         ci=ci,
         inputs_lock_path=inputs_lock_path,
@@ -1720,7 +1720,7 @@ def check_stock_link(
         raise FileNotFoundError(f"link.map not found under {base_dir} or {eff_work}; pass `--map`")
     map_path = map_path.resolve()
 
-    # Load trusted hook, dehooked, & panic symbol tables (D-C2d: never fall back to `DEFAULT_CLI_HOOK_TABLE_PLACED`)
+    # Load trusted hook, dehooked, and panic symbol tables (never fall back to `DEFAULT_CLI_HOOK_TABLE_PLACED`)
     pq_lean_file = (
         eff_repo_root / "LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean"
         if eff_repo_root is not None
@@ -1742,16 +1742,19 @@ def check_stock_link(
         and not isinstance(lock_data.get("cli_hook_table_placed"), (str, bytes, bytearray))
         and isinstance(lock_data.get("cli_dehooked_syms_placed"), Sequence)
         and not isinstance(lock_data.get("cli_dehooked_syms_placed"), (str, bytes, bytearray))
-        and isinstance(lock_data.get("cli_panic_symbols_placed"), Sequence)
-        and not isinstance(lock_data.get("cli_panic_symbols_placed"), (str, bytes, bytearray))
+        and (
+            "cli_panic_symbols_placed" not in lock_data
+            or (
+                isinstance(lock_data.get("cli_panic_symbols_placed"), Sequence)
+                and not isinstance(lock_data.get("cli_panic_symbols_placed"), (str, bytes, bytearray))
+            )
+        )
     ):
         hook_table_keys = frozenset(str(x) for x in lock_data["cli_hook_table_placed"])
         dehooked_table_keys = frozenset(str(x) for x in lock_data["cli_dehooked_syms_placed"])
-        panic_table_keys = frozenset(str(x) for x in lock_data["cli_panic_symbols_placed"])
+        panic_table_keys = frozenset(str(x) for x in lock_data.get("cli_panic_symbols_placed", ()))
         if lock_data.get("cli_binary_pq_sha256"):
             cli_pq_sha256 = str(lock_data["cli_binary_pq_sha256"])
-        if not panic_table_keys:
-            errors.append("D-C2d: lock `cli_panic_symbols_placed` must be non-empty")
         if (
             (hook_table_keys & dehooked_table_keys)
             or (hook_table_keys & panic_table_keys)
@@ -1956,7 +1959,7 @@ def check_stock_link(
             image_shas_to_role[got_sha] = (f"S:{img_idx}", img_idx, disk_p.name)
 
             expected_kept_secs: set[str] = set()
-            # P8-3: Verify trimmed sysroot/dep object section keepSet
+            # Verify trimmed sysroot/dep object section keepSet
             if isinstance(t_from, Mapping):
                 keep_rows = [str(x) for x in t_from.get("keepSet", [])]
                 expected_kept_secs = {row.split("\t", 1)[-1] for row in keep_rows}
@@ -2059,7 +2062,7 @@ def check_stock_link(
             standalone_by_path[str(r.disk_path)] = r
             standalone_by_path[str(rp)] = r
 
-    # `--lock` was already single-read & validated up front (`lock_data`); enforce positive-list Class N & §0f(i)–(v)
+    # `--lock` was already single-read and validated up front (`lock_data`); enforce positive-list Class N checks
     has_lock_nat_tbl, lock_native_objs = _parse_lock_native_objects(lock_data)
     lock_rust_extracted, lock_re_schema_errs = _parse_lock_rust_extracted(lock_data)
     errors.extend(lock_re_schema_errs)
@@ -2094,7 +2097,7 @@ def check_stock_link(
         if pinned_sha and got_sha != str(pinned_sha):
             errors.append(f"Input {rel_p} sha256 {got_sha} != pinnedSha256 {pinned_sha}")
 
-        # G-F1 (GK row 477): skip `S:<i>` ONLY when BOTH the resolved on-disk path AND computed SHA-256
+        # Skip `S:<i>` only when both the resolved on-disk path and computed SHA-256
         # (and claimed metadata `exp_sha` when present) match the registered image object record.
         img_rec = image_by_resolved_path.get(rp)
         if (
@@ -2380,12 +2383,12 @@ def check_stock_link(
         by_name_all: Mapping[str, Sequence[InputRecord]],
         cache: dict[str, InputRecord | None],
     ) -> InputRecord | None:
-        """G-F1 / SR-42b strict `link.map` path resolver:
+        """Strict `link.map` path resolver:
         1. Resolve `m_raw` against `map_path.parent`, `base_dir`, and `eff_work` exact-path roots;
            if an on-disk file exists at that exact path, require its resolved path to be in `by_path`
-           AND its computed SHA-256 to equal `rec.sha256` (never fall back to basename on mismatch!).
-        2. Basename fallback is allowed ONLY when `m_raw` is an ephemeral absolute path not present
-           on disk, the basename is unique across all link inputs (`len == 1`), AND `rec.disk_path`
+           and its computed SHA-256 to equal `rec.sha256` (never fall back to basename on mismatch).
+        2. Basename fallback is allowed only when `m_raw` is an ephemeral absolute path not present
+           on disk, the basename is unique across all link inputs (`len == 1`), and `rec.disk_path`
            exists with `sha256 == rec.sha256`. A match on basename alone is rejected."""
         if m_raw in cache:
             return cache[m_raw]
@@ -2520,7 +2523,7 @@ def check_stock_link(
                 f"retained unexpected map section {m_sec.sec_name!r} (expected 0 retained sections)"
             )
 
-    # Verify P8-3 retained sections of trimmed objects are subsets of keepSet
+    # Verify retained sections of trimmed objects are subsets of keepSet
     for trim_info in sysroot_trims_report:
         obj_name = str(trim_info["object"])
         kept_set = set(trim_info["kept_sections"])
@@ -2638,7 +2641,7 @@ def check_stock_link(
         if nonlocal_hits:
             elf_cands = nonlocal_hits
         else:
-            # GK row 373 change 1: stock links may localize STV_HIDDEN symbols in `.symtab`
+            # Stock links may localize STV_HIDDEN symbols in `.symtab`
             elf_cands = elf.all_defs_by_name.get(sym_name, [])
 
         winning_pairs: list[tuple[RetainedSecNode, elf_inspect.RelSymbol]] = []
@@ -2993,7 +2996,7 @@ def check_stock_link(
                 )
 
     # ==========================================================================
-    # Step 9: Option `α` (`displaced_weak` & G5 `displaced_weak_referrers`)
+    # Step 9: Option `α` (`displaced_weak` and `displaced_weak_referrers`)
     # ==========================================================================
     expected_displaced_weak = set(elf_inspect.DISPLACED_WEAK_ATOMICS) if atomics_mode == "alpha" else set()
     if actual_displaced_by_z != expected_displaced_weak:
@@ -3006,7 +3009,7 @@ def check_stock_link(
     displaced_weak_ref_set: set[str] = set()
     non_lib0_atomic_relocs_pre_gc = 0
 
-    # Pre-GC scan of all non-`S:0` inputs for any relocation referencing the 3 outline atomics (STOCK-CLASSIFY 2b)
+    # Pre-GC scan of all non-`S:0` inputs for any relocation referencing the 3 outline atomics
     for r in all_inputs:
         if r.role == "S:0":
             continue
@@ -3049,7 +3052,7 @@ def check_stock_link(
     displaced_weak_referrers = sorted(displaced_weak_ref_set)
 
     # ==========================================================================
-    # Step 10: G4 (`n_undef_map` for all Class `N` Native & `rust_extracted` Objects)
+    # Step 10: `n_undef_map` for all Class `N` Native and `rust_extracted` Objects
     # ==========================================================================
     extra_failstop = (
         tuple(str(x) for x in lock_data["failstop_z"])
@@ -3073,8 +3076,8 @@ def check_stock_link(
                 continue
             unode, ursym = wp[0]
             if unode.role == "Z":
-                # GK 458 C3: `rust_extracted` Class N objects may reference `failstop_z` zero stubs;
-                # non-`failstop_z` Z targets (and any Z target from non-`rust_extracted` N) FAIL CLOSED.
+                # `rust_extracted` Class N objects may reference `failstop_z` zero stubs;
+                # non-`failstop_z` Z targets (and any Z target from non-`rust_extracted` N) fail closed.
                 if not (
                     node.source_file in lock_rust_extracted
                     and elf_inspect.is_failstop_z_symbol(
@@ -3095,7 +3098,7 @@ def check_stock_link(
             }
 
     # ==========================================================================
-    # Step 11: Rule (vi) Hooked & `real_proved` Definers Reach No Stub (G3 + GK 459)
+    # Step 11: Rule (vi) Hooked and `real_proved` Definers Reach No Stub
     # ==========================================================================
     observed_failstop_z: set[str] = set()
 
@@ -3193,7 +3196,7 @@ def check_stock_link(
     )
 
     # ==========================================================================
-    # Step 12: Rule (iii) `real_hook_reached` & `real_proved` Lists + GK 459 Closure
+    # Step 12: Rule (iii) `real_hook_reached` and `real_proved` Lists and Relocation Closure
     # ==========================================================================
     actual_unhooked_rns: set[str] = set()
     harness_startup_refs: dict[str, list[str]] = {}
@@ -3261,12 +3264,12 @@ def check_stock_link(
                     )
                 harness_startup_refs[rsym_name] = sorted(non_img_refs)
 
-    # GK 459: Run Rule (vi) relocation-closure check over every `real_proved` definer as well
+    # Run Rule (vi) relocation-closure check over every `real_proved` definer as well
     proved_closure_roots = sorted(set(expected_real_proved) | (actual_unhooked_rns - set(expected_real_hook_reached)))
     proved_closures, _ = _run_rule_vi_closure(proved_closure_roots, kind_label="real_proved")
 
     # ==========================================================================
-    # Step 12bb: C2 `lib2` Placement, `D-C2d` Hooked Set, `D-C2f` (2C) Libc Tail & Retired Stub Slots
+    # Step 12bb: `lib2` Placement, Hooked Set, Libc Tail, and Retired Stub Slots
     # ==========================================================================
     # 0 ld.lld range-extension thunks / synthetic executable sections
     exec_out_secs = {
@@ -3284,7 +3287,7 @@ def check_stock_link(
                 f"in executable output section {m_sec.out_sec!r} at {m_sec.vma:#x}"
             )
 
-    # Hooked / panic ban in `lib2` + `D-C2d` `< e_entry` check when `.text.b_pre` is present
+    # Hooked / panic ban in `lib2` and `< e_entry` check when `.text.b_pre` is present
     lib2_declared_exports = {
         s
         for img_idx in lib2_img_indices
@@ -3357,7 +3360,7 @@ def check_stock_link(
                         f"C2 D-C2d: hooked symbol {hsym!r} resolved at {hes.st_value:#x} >= e_entry {elf.entry:#x}"
                     )
 
-    # D-C2f = 2C: de-hooked `libc.a` string rows (`memmove`, `memcmp`, `bcmp`, `strlen`) in `.text.b_pre` < e_entry
+    # De-hooked `libc.a` string rows (`memmove`, `memcmp`, `bcmp`, `strlen`) in `.text.b_pre` < e_entry
     dehooked_libc_rows = [
         s for s in ("memmove", "memcmp", "bcmp", "strlen") if s in dehooked_table_keys
     ]
@@ -3447,9 +3450,11 @@ def check_stock_link(
         if not lib2_nodes:
             errors.append("C2 placement: active `lib2` config retained 0 sections")
 
-        allowed_lib2_rw_sec = (
-            ".data._RNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes7STORAGE"
-        )
+        allowed_lib2_rw_secs = frozenset({
+            ".data._RNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes7STORAGE",
+            ".data._RNvNtNtCsbvWyylYiyxg_4sha26sha25610sha2_hwcap7STORAGE.0",
+            ".data._RNvNtNtCsbvWyylYiyxg_4sha26sha51210sha3_hwcap7STORAGE.0",
+        })
         lib2_rx_nodes: list[RetainedSecNode] = []
         lib2_ro_nodes: list[RetainedSecNode] = []
         lib2_allowed_rw_nodes: list[RetainedSecNode] = []
@@ -3486,7 +3491,7 @@ def check_stock_link(
                         f"(expected '.text.lib2')"
                     )
             elif (
-                lnode.sec.name == allowed_lib2_rw_sec
+                lnode.sec.name in allowed_lib2_rw_secs
                 and lnode.sec.sh_type == elf_inspect.SHT_PROGBITS
                 and lnode.sec.sh_size == 1
                 and (lnode.sec.sh_flags & elf_inspect.SHF_WRITE) != 0
@@ -3529,7 +3534,7 @@ def check_stock_link(
             ):
                 is_allowed_lib2_rw_map = (
                     m_sec.out_sec == ".data.crate"
-                    and m_sec.sec_name == allowed_lib2_rw_sec
+                    and m_sec.sec_name in allowed_lib2_rw_secs
                     and m_sec.size == 1
                 )
                 if m_sec.out_sec not in (".text.lib2", ".rodata.lib2") and not is_allowed_lib2_rw_map:
@@ -3649,7 +3654,7 @@ def check_stock_link(
             (s.sh_flags & elf_inspect.SHF_ALLOC) != 0
             and (s.sh_flags & elf_inspect.SHF_EXECINSTR) == 0
             and s.sh_size > 0
-            and s.name != allowed_lib2_rw_sec
+            and s.name not in allowed_lib2_rw_secs
             for idx in lib2_img_indices
             for r in image_records[idx]
             if r.obj is not None
@@ -3707,7 +3712,7 @@ def check_stock_link(
                             tsec.sh_flags & elf_inspect.SHF_EXECINSTR
                         ) != 0:
                             continue
-                        if tsec.name == allowed_lib2_rw_sec:
+                        if tsec.name in allowed_lib2_rw_secs:
                             continue
                         rel_vma = lnode.map_sec.vma + (rel.r_offset - p_lo)
                         if rel.r_type == 257:  # R_AARCH64_ABS64
@@ -3995,7 +4000,7 @@ def check_stock_link(
                     )
 
     # ==========================================================================
-    # Step 12c: SC-1 (`rust_extracted`, §0f(vi) Recipe Re-Derive & Disjoint Sections, §0f(vii) SR-35 NB1)
+    # Step 12c: `rust_extracted` Recipe Re-Derivation, Disjoint Sections, and Route-Order Checks
     # ==========================================================================
     lock_rustc_ver = str(lock_data.get("rustc_version") or "").strip() if lock_data is not None else ""
     eff_expected_rustc_ver = lock_rustc_ver or rustc_ver
@@ -4011,7 +4016,7 @@ def check_stock_link(
     rust_extracted_report: dict[str, dict[str, Any]] = {}
     toolchain_sysroot_scan_report: dict[str, Any] = {}
 
-    # §0f(vi): Check that NO section of the SAME `.rlib` member is kept by two objects within the
+    # Check that no section of the same `.rlib` member is kept by two objects within the
     # same `sysroot_trims` image, involving `rust_extracted` kind (a), or defining any non-local
     # (`STB_GLOBAL`/`STB_WEAK`) symbol across images (`STB_LOCAL`-only internal callees have
     # strictly per-`.o` scope in ELF and cannot be resolved across `lib0_*.o` and `lib2_*.o`).
@@ -4104,8 +4109,8 @@ def check_stock_link(
         return rl_sha
 
     if lock_rust_extracted:
-        # G-F2 / SR-41 F1 / STOCK-REV F1: fail closed on missing sysroot, `rustc -V` mismatch,
-        # or missing `lib/rustlib/<image_target_triple>/lib`, and scan ONLY `image_target_triples`.
+        # Fail closed on missing sysroot, `rustc -V` mismatch,
+        # or missing `lib/rustlib/<image_target_triple>/lib`, and scan only `image_target_triples`.
         rlib_counts_by_triple: dict[str, int] = {}
         sysroot_rustc_ver: str | None = None
         if not lock_rustc_ver:
@@ -4238,7 +4243,7 @@ def check_stock_link(
             )
 
         re_kind = str(re_cfg["kind"])
-        # §0f(vi) & §0f(vii) Route-order + SR-35 NB1 ambiguity checks on every symbol defined by `o_rec`
+        # Route-order and ambiguity checks on every symbol defined by `o_rec`
         for dsym in sorted(o_rec.obj.defs_by_name.keys()):
             if dsym in exempted_set:
                 continue
@@ -4299,7 +4304,7 @@ def check_stock_link(
                             f"0f(vi) / GK 458 C1(a): `rust_extracted[{re_name!r}]` re-extracted member {mem_name!r} "
                             f"sha256 {rmem.sha256} != lock {re_cfg['member_sha256']}"
                         )
-                    # §0f(vi) / GK 466 N-b & N-c: Re-derive the WHOLE extracted `.o` by its recipe and compare SHA-256!
+                    # Re-derive the whole extracted `.o` by its recipe and compare SHA-256
                     if keep_secs and recipe_s:
                         try:
                             rederived_bytes = elf_inspect.rederive_rlib_subset_object(
@@ -4370,7 +4375,7 @@ def check_stock_link(
             }
 
         else:
-            # `kind == "alias_stub"` (GK 458 C1(b) + SR-31 A1 & N4)
+            # `kind == "alias_stub"`
             try:
                 asm_disk = _resolve_staged_file(
                     re_cfg["asm_path"], rlib_roots, expected_sha256=re_cfg["asm_sha256"]
@@ -4481,7 +4486,7 @@ def check_stock_link(
             }
 
     # ==========================================================================
-    # Step 13: Rule (vii) + GK Rows 373, 374, 375 Real-Body Checks (`s2_real_body_lock`)
+    # Step 13: Rule (vii) Real-Body Checks (`s2_real_body_lock`)
     # ==========================================================================
     rustc_libc_pair: tuple[pathlib.Path, elf_inspect.ParsedArchive] | None = None
     if rustc_libc_a_path is not None:
@@ -4533,8 +4538,8 @@ def check_stock_link(
         }
 
         if s2_key == "strlen":
-            # GK row 373 change 2 + SR-31 A2: st_size == 0x58 (88), 0 relocs, ELF [strlen, +88) == muslStrlenWords,
-            # AND re-extract `strlen.lo` from pinned rustc `libc.a` and byte-compare full `.o`/`.lo`!
+            # `st_size == 0x58` (88), 0 relocs, ELF [strlen, +88) == `muslStrlenWords`,
+            # and re-extract `strlen.lo` from pinned rustc `libc.a` to byte-compare the full `.o`/`.lo`.
             if sesym.st_size != 0x58:
                 errors.append(f"Rule (vii): `strlen` ELF st_size={sesym.st_size:#x} != 0x58 (88)")
             if len(sec_relocs) != 0:
@@ -4578,7 +4583,7 @@ def check_stock_link(
             definers_table[s2_key]["byte_equal"] = s2_row["byte_equal"]
 
         elif s2_key in ("memcpy", "memset"):
-            # GK rows 374 & 375 + SR-31 A2: 0 relocs on BOTH sides + input `.text` & final ELF == rustc libc.a member `.text`
+            # 0 relocs on both sides; input `.text` and final ELF must match rustc `libc.a` member `.text`
             mem_name = f"{s2_key}.lo"
             if len(sec_relocs) != 0:
                 errors.append(f"GK row 374/375: `{s2_key}` defining input has {len(sec_relocs)} relocs (expected 0)")
@@ -4630,7 +4635,7 @@ def check_stock_link(
                         definers_table[s2_key]["byte_equal"] = eq_ok
 
         else:
-            # `memmove`, `memcmp`, `bcmp`: WP7 Class R `libc.a` (`memmove.lo`, `memcmp.lo`, `bcmp.lo`)
+            # `memmove`, `memcmp`, `bcmp`: Class R `libc.a` (`memmove.lo`, `memcmp.lo`, `bcmp.lo`)
             mem_name = f"{s2_key}.lo"
             if dcls != "R" or snode.source_file != "libc.a" or snode.archive_member != mem_name:
                 errors.append(
@@ -4705,7 +4710,7 @@ def check_stock_link(
                         })
                         definers_table[s2_key]["byte_equal"] = eq_ok
             if s2_key == "memmove":
-                # D-C2f (2C) / GK row 375: verify every relocated branch word in `memmove` decodes
+                # Verify every relocated branch word in `memmove` decodes
                 # word-exact to its resolved target symbol's final ELF VMA (`B memcpy`).
                 sym_hi = srsym.st_value + int(sesym.st_size)
                 for mrel in snode.sec.relocs:
@@ -4739,7 +4744,7 @@ def check_stock_link(
                             f"{hex(mm_tgt) if mm_tgt is not None else None} != `{msym.name}` VMA {exp_mm_vma:#x}"
                         )
             if s2_key == "bcmp":
-                # GK row 375: single word decodes as unconditional `B` targeting `memcmp`'s final ELF VMA
+                # Single word decodes as unconditional `B` targeting `memcmp`'s final ELF VMA
                 if sesym.st_size != 4 or len(elf_body) != 4:
                     errors.append(f"GK row 375: `bcmp` expected 4-byte single instruction, got size={sesym.st_size}")
                 elif "memcmp" not in winning_node_by_x:
@@ -4758,7 +4763,7 @@ def check_stock_link(
         s2_real_body_lock[s2_key] = s2_row
 
     # ==========================================================================
-    # Step 14: D1 Kept `STT_OBJECT` Extern-Data Audit (GK row 372)
+    # Step 14: Kept `STT_OBJECT` Extern-Data Audit
     # ==========================================================================
     # Every non-placed `STT_OBJECT` referenced by a kept `cliLinkObjs` (`S:0`) relocation must be in
     # `DEFAULT_TRUSTED_EXTERN_DATA` (`{MAX_LOG_LEVEL_FILTER, ED25519_BASEPOINT_TABLE, GETRANDOM_FN, WHITESPACE_MAP}`).

@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthStatements
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 
 /-!
 # One-Key `Auth` Proof Compatibility Alias

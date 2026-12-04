@@ -90,7 +90,7 @@ open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep hiding StEntry TREntry
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStepAt
 open Symbolic.Swarm.CREF.TR.G1
 
-private theorem slotG2_skipped_trace_sidecars_and_st_prov_or_bobStart_at (interpretation : ExternInterpretation)
+theorem slotG2_skipped_trace_sidecars_and_st_prov_or_bobStart_at (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) {who : List Participant}
     (p : Participant) (evs acc : List MachineEvent) (g : Ghost) (ms₁ : List Move)
     (st₀ : TRState) (stateIdx₀ : Nat) (g_rw : RecvWireGhost) (m : SignalMessage) (msg₀ : TRSignalMsg)

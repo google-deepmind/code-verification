@@ -22,6 +22,7 @@ import all DY.Actions.Random
 import all DY.Trace.Manipulation
 import Mathlib.Data.List.Basic
 import Mathlib.Data.List.Forall2
+import Symbolic.Proofs.Swarm.CREF.Xpl.InvIni
 
 /-!
 # `send` Move Classification and Coin-Cut Determinism
@@ -54,18 +55,8 @@ open _root_.DY.Libsignal.Composed.Refinement.Cli
     [.pt stdin, .rng (coins.take coinsLen), .send out]
 
 private theorem exposures_kind_leak {tr tr' : ExecTrace} {v : VisEntry}
-    (hv : v ∈ exposures tr tr') : v.kind = .leak := by
-  unfold exposures at hv
-  rw [List.mem_append] at hv
-  rcases hv with hv | hv
-  · rw [List.mem_filterMap] at hv
-    rcases hv with ⟨j, _, hj⟩
-    unfold pqExposureAt at hj
-    split at hj <;> simp at hj <;> cases hj <;> rfl
-  · rw [List.mem_filterMap] at hv
-    rcases hv with ⟨j, _, hj⟩
-    unfold trExposureAt at hj
-    split at hj <;> simp at hj <;> cases hj <;> rfl
+    (hv : v ∈ exposures tr tr') : v.kind = .leak :=
+  _root_.Symbolic.Swarm.CREF.XplIniPrivate.exposures_kind hv
 
 private theorem aliceDraws_kind_rng {done : Option Nat} {rs : List DY.Bytes} {v : VisEntry}
     (hv : v ∈ aliceDraws done rs) : v.kind = .rng := by
@@ -208,9 +199,6 @@ private theorem Runs.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) :
 private theorem Fails.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : ¬ p) :
     Fails (_root_.guard p : DY.Traceful Unit) tr tr := by
   simp only [_root_.guard, h, ↓reduceIte]; exact ⟨rfl, rfl⟩
-
-private theorem Runs.traceLength (tr : ExecTrace) :
-    Runs TripleRatchet.traceLength tr tr.length tr := ⟨rfl, rfl⟩
 
 private theorem Runs.getLocalState {me : Participant} {stH : Nat} {tr : ExecTrace}
     {st : TripleRatchet.TRState}

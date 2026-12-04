@@ -15,7 +15,6 @@ public import Computational.Proofs.E2E.SignedAdv -- proof-setup: allow-public-im
 public import Computational.Specifications.Game.StatementPqOomFlag
 public import Computational.Specifications.Session.StatementIdsModel
 public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Encaps1Total
-import ProofLib.Lemmas
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.Theorem8And12Statements
 
 /-!

@@ -529,7 +529,9 @@ theorem sigKeyInd1KeyDslProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryB
     (sigKeyInd1KeyDslProg S b).totalCost b.q_total ≤
       _root_.SignalPqxdh.LegacyCosted.stepCostBudget S b := by
   have hp := sigKeyInd1KeyProg_totalCost_poly_le S b.q_total b.q_total
-  unfold sigKeyInd1KeyDslProg _root_.SignalPqxdh.LegacyCosted.stepCostBudget
+  unfold sigKeyInd1KeyDslProg
+  refine le_trans ?_ (_root_.SignalPqxdh.LegacyCosted.legacy_le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead S b)
   nlinarith
 
 /-! ## Semantic query bounds -/

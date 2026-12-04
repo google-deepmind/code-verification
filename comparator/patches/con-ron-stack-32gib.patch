@@ -1,0 +1,13 @@
+diff --git a/crates/con-ron/src/driver.rs b/crates/con-ron/src/driver.rs
+index acd8d2bf..2774847a 100644
+--- a/crates/con-ron/src/driver.rs
++++ b/crates/con-ron/src/driver.rs
+@@ -105,7 +105,7 @@ use crate::pool::ParallelError;
+ /// `Driver/Cli.lean`'s `--jobs` note measures at 1 GiB per worker.  The fold's
+ /// recursion depth is the term DAG's, and so is the frontend's
+ /// (`canon_expr_eq_fast`, `occurs_const_go`), so the whole run is on one.
+-pub const STACK_BYTES: usize = 1 << 30;
++pub const STACK_BYTES: usize = 32 << 30;
+ 
+ /// con-leche: none — rendering a `CheckError`'s payload, which `core_types`
+ /// carries as a `Vec<u32>` of code points (DESIGN.md §3.4) where Lean carries

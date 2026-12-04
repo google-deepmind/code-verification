@@ -1,0 +1,805 @@
+# Registry of the 46 spec-blind natural Signal mutants (`BugInjection/Mutants/Natural/README.md`, `TRIAGE.md`).
+# Patch paths (`patch`) are repo-relative inside `third_party/libsignal/bug-injection/patches/`;
+# witness `inputs` paths are relative to `BugInjection/Mutants/Natural/`.
+
+[[bug]]
+id = "natural-01-pqxdh-pqr-chain-key-alias"
+kind = "natural"
+title = "HandshakeKeys::derive_with_label expands 64 bytes instead of 96 and aliases pqr_key to chain_key_bytes"
+source = "Stage-2 natural synthetic bug nsb-syn-01 (inspired by commit-8be00c28-spqr-epoch0-empty-key-and-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/01-pqxdh-pqr-chain-key-alias/v0.105.4.diff"
+patch_sha256 = "4afcbdefa51ac3d22e7016b337f67fe807707f4756d072527fb32b85a17a47aa"
+scope = "out_of_scope"
+scope_category = "computational_only_spqr"
+computational_verdict = "caught_correct"
+scope_justification = "Triaged to Computational (CliPqxdhElfCorrect, inside CliPqxdhBinaryCorrect, proved as Lemma 4 libsignal_cli_pq_binary_correct in Computational/Theorems/Main.lean), which directly enforces byte-exact LibsignalSpqrV1 initialization from hkdfBlock3 prk (prior to RealSpqrMatch pinning S.init = realSpqrInit in SignalSessionSecure, existential OpaqueSymbolSemantics abstracted SPQR V1 key separation)."
+
+[[bug]]
+id = "natural-02-pqxdh-missing-discontinuity-prefix"
+folder = "Bug02"
+kind = "natural"
+title = "pqxdh_initiate and pqxdh_accept omit the 32-byte 0xFF discontinuity prefix from the HKDF secret input"
+source = "Stage-2 natural synthetic bug nsb-syn-02 (inspired by commit-dce9c0d3-x25519-all-zero-shared-secret)"
+patch = "third_party/libsignal/bug-injection/patches/natural/02-pqxdh-missing-discontinuity-prefix/v0.105.4.diff"
+patch_sha256 = "0e5b20ee82b5cdb1091ac66f0daee22f63b01d7b158a4266a6ce7ff086896bb7"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct_and_secure"
+summary = "In `pqxdh_initiate` and `pqxdh_accept`, this mutant omits the 32-byte `0xFF` domain-separation prefix from the PQXDH HKDF input secret. Alice's first `send` therefore derives handshake keys from a 128-byte buffer instead of 160 bytes, producing a different ciphertext and MAC tag than clean `libsignal v0.105.4`."
+
+[[bug]]
+id = "natural-03-pqxdh-canonicality-wrong-key"
+folder = "Bug03"
+kind = "natural"
+title = "pqxdh_accept checks is_canonical() on their_identity_key instead of their_ephemeral_key"
+source = "Stage-2 natural synthetic bug nsb-syn-03 (inspired by commit-5293caa6-non-canonical-torsion-base-key)"
+patch = "third_party/libsignal/bug-injection/patches/natural/03-pqxdh-canonicality-wrong-key/v0.105.4.diff"
+patch_sha256 = "c3b7ce253def973eeff45867e65c45b29df36f522fc4be91b35eaf61a5c0d4ec"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct"
+summary = "In `pqxdh_accept`, this mutant checks `is_canonical()` on `their_identity_key` instead of `their_ephemeral_key`. When an active attacker sets bit 255 on Alice's `base_key`, X25519 ignores the high bit and the mutant Bob accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "natural-04-kem-decapsulate-ciphertext-keytype-dispatch"
+kind = "natural"
+title = "kem::Key<Secret>::decapsulate dispatches on ct.key_type without checking ct.key_type == self.key_type"
+source = "Stage-2 natural synthetic bug nsb-syn-04 (inspired by issue-686-libcrux-secrets-ct-sidechannel, commit-06db6ba1-spqr-unsupported-version-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/04-kem-decapsulate-ciphertext-keytype-dispatch/v0.105.4.diff"
+patch_sha256 = "e2ecd76ab67cd652c5b8ee2ce8c4cc1f63f5d57e544b14d58e661ceb7086a306"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_wrapper"
+computational_verdict = "noop_in_cli"
+scope_justification = "third_party/libsignal/libsignal-session/Cargo.toml leaves optional features kyber768 and mlkem1024 disabled on libsignal-protocol, so kem::KeyType compiles as a single-variant enum {Kyber1024}. Consequently ct.key_type != self.key_type is identically false across all deserialized ciphertexts and the mutant is a behavioral no-op in cliElfBytes."
+
+[[bug]]
+id = "natural-05-kem-ciphertext-prefix-slice"
+folder = "Bug05"
+kind = "natural"
+title = "kem::Ciphertext::deserialize checks value.len() < ct_len + 1 and slices &value[1..=ct_len], ignoring trailing bytes"
+source = "Stage-2 natural synthetic bug nsb-syn-05 (inspired by commit-5293caa6-non-canonical-torsion-base-key)"
+patch = "third_party/libsignal/bug-injection/patches/natural/05-kem-ciphertext-prefix-slice/v0.105.4.diff"
+patch_sha256 = "8608ccf688f524127ef9c9aa44357360c8d3ad0e06ca4608966954d395b9f8c5"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "escapes_prekey_canonical"
+summary = "In `kem::Ciphertext::deserialize`, this mutant checks `value.len() < ct_len + 1` and slices `&value[1..=ct_len]`, silently ignoring trailing bytes. When an active attacker appends an extra byte (`0x42`) to `kyber_ciphertext`, the mutant Bob decapsulates the 1,568-byte prefix and accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "natural-06-bundle-missing-kyber-sig-check"
+kind = "natural"
+title = "process_prekey_bundle omits identity-key signature verification on bundle.kyber_pre_key_public()"
+source = "Stage-2 natural synthetic bug nsb-syn-06 (inspired by commit-98794de7-81afdfe2-missing-address-binding-in-mac)"
+patch = "third_party/libsignal/bug-injection/patches/natural/06-bundle-missing-kyber-sig-check/v0.105.4.diff"
+patch_sha256 = "c3d990a73355f7560a5642ac84c7844f57d8675a749f5d3fb70416515ba122eb"
+scope = "out_of_scope"
+scope_category = "computational_only_precondition"
+computational_verdict = "caught_correct"
+scope_justification = "ValidCall in Symbolic enforces HonestBundleFiles (DEV-PQS-BUNDLE) on every init invocation, restricting bundle files to honestly signed pre-keys so forged kyber_pre_key_signature inputs lie outside SignalSessionSecure's call domain. CliPqxdhElfCorrect in Computational instead quantifies over all b : PreKeyBundleFields and catches the mutant accepting invalid kpkSig."
+
+[[bug]]
+id = "natural-07-bundle-trust-direction-receiving"
+kind = "natural"
+title = "process_prekey_bundle passes Direction::Receiving instead of Direction::Sending to is_trusted_identity"
+source = "Stage-2 natural synthetic bug nsb-syn-07 (inspired by commit-e96e08b2-archived-session-retired-identity-injection)"
+patch = "third_party/libsignal/bug-injection/patches/natural/07-bundle-trust-direction-receiving/v0.105.4.diff"
+patch_sha256 = "fb4021d97fc07178f9b9ecae4ded7784e57cb6c17a9e0ba0fd513f32450e2b59"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_wrapper"
+computational_verdict = "noop_in_cli"
+scope_justification = "IdentityFiles::is_trusted_identity in third_party/libsignal/libsignal-session/cli/src/stores.rs:280 ignores its direction parameter (_: Direction) and enforces symmetric TOFU key pinning for both sending and receiving. Passing Direction::Receiving therefore produces identical execution behavior in libsignal-cli."
+
+[[bug]]
+id = "natural-08-prekey-version-lt-bound"
+folder = "Bug08"
+kind = "natural"
+title = "process_prekey_impl checks message_version() < 3 instead of == 3, accepting downgraded v3 PreKeySignalMessages"
+source = "Stage-2 natural synthetic bug nsb-syn-08 (inspired by commit-06db6ba1-spqr-unsupported-version-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/08-prekey-version-lt-bound/v0.105.4.diff"
+patch_sha256 = "43f3b36af8fc14084b6a92b9f14a1c4f7508b2ce9c1ae9bd759cd291c5cf25bf"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "escapes_prekey_canonical"
+summary = "In `process_prekey_impl`, this mutant checks `message_version() < 3` instead of `== 3`, letting version-3 (`0x33`) outer `PreKeySignalMessage` frames pass through. When an attacker downgrades byte 1 of Alice's `PreKeySignalMessage` from `0x44` to `0x33`, the mutant Bob accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "natural-09-prekey-eager-otpk-removal"
+kind = "natural"
+title = "message_decrypt_prekey calls pre_key_store.remove_pre_key before inner SignalMessage authentication"
+source = "Stage-2 natural synthetic bug nsb-syn-09 (inspired by commit-2f1112c9-prekey-identity-saved-before-aead, commit-cd361186-prekey-trial-decrypt-archived-sessions)"
+patch = "third_party/libsignal/bug-injection/patches/natural/09-prekey-eager-otpk-removal/v0.105.4.diff"
+patch_sha256 = "0ee28d150f0610953e5ab8b3d5c7a39da9dda677e656e24d6d8a7f92f181301a"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_commit_rollback"
+computational_verdict = "noop_in_cli"
+scope_justification = "In libsignal-cli, Dir::put buffers store mutations in memory and Stores::commit (cli/src/stores.rs:87-109) flushes them to disk only after run(...) returns Ok (cli/src/lib.rs:93-96). When inner SignalMessage decryption fails in try_decrypt_from_record, message_decrypt_prekey returns Err and libsignal-cli exits 1 without committing, leaving one-time-pre-keys/<id> untouched on disk."
+
+[[bug]]
+id = "natural-10-prekey-deferred-replay-gate"
+kind = "natural"
+title = "message_decrypt_prekey awaits save_identity and store_session before propagating mark_kyber_pre_key_used replay errors"
+source = "Stage-2 natural synthetic bug nsb-syn-10 (inspired by commit-15af92c9-kyber-last-resort-prekey-replay, commit-2f1112c9-prekey-identity-saved-before-aead)"
+patch = "third_party/libsignal/bug-injection/patches/natural/10-prekey-deferred-replay-gate/v0.105.4.diff"
+patch_sha256 = "5cc47c183a174de06e262935c907bb2116b5221982941aa7fa186d508f0b8464"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_commit_rollback"
+computational_verdict = "noop_in_cli"
+scope_justification = "Although save_identity and store_session are awaited before mark_kyber_result? short-circuits on a reused base_key, message_decrypt_prekey still returns Err at the end of the function. Because libsignal-cli (cli/src/lib.rs:93-96) invokes Stores::commit (cli/src/stores.rs:76-109) only on Ok, all buffered identity and session writes are rolled back on exit 1."
+
+[[bug]]
+id = "natural-11-kyber-store-idempotent-mark-used"
+kind = "natural"
+title = "InMemKyberPreKeyStore::mark_kyber_pre_key_used deduplicates base_keys_seen instead of returning an error on replay"
+source = "Stage-2 natural synthetic bug nsb-syn-11 (inspired by commit-15af92c9-kyber-last-resort-prekey-replay)"
+patch = "third_party/libsignal/bug-injection/patches/natural/11-kyber-store-idempotent-mark-used/v0.105.4.diff"
+patch_sha256 = "cad219f899b70ea4dff474728ee68a0ebe31a2cf7ca823758c9818d91737107e"
+scope = "out_of_scope"
+scope_category = "uncalled_library_api"
+computational_verdict = "dead_in_cli"
+scope_justification = "libsignal-cli implements KyberPreKeyStore via file-backed KyberPreKeyFiles (cli/src/stores.rs:416-446) and never instantiates or calls InMemKyberPreKeyStore (rust/protocol/src/storage/inmem.rs). The mutated method is dead code in cliElfBytes."
+
+[[bug]]
+id = "natural-12-archived-prekey-overwrites-identity"
+kind = "natural"
+title = "message_decrypt_prekey calls save_identity instead of record_received_identity on SessionLocation::Archived hits"
+source = "Stage-2 natural synthetic bug nsb-syn-12 (inspired by commit-e96e08b2-archived-session-retired-identity-injection, commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/12-archived-prekey-overwrites-identity/v0.108.2.diff"
+patch_sha256 = "c6995e69054d65761a828033b5eedce591a0a5bb85a1604e1bc197c0766cd0f7"
+base_version = "v0.108.2"
+scope = "out_of_scope"
+scope_category = "post_v0_105_4_tahini"
+computational_verdict = "post_v0_105_4"
+scope_justification = "crypto-verification pins libsignal v0.105.4 (b2a5c30f32), which predates v0.108.0 commit e96e08b2 and lacks both SessionLocation::Archived and IdentityKeyStore::record_received_identity. Archived-session interactions in v0.105.4 are excluded from the specification domain via BobCallAllowed (Symbolic) and DEV-C-PREV / DEV-CLI11 (Computational)."
+
+[[bug]]
+id = "natural-13-alternate-identity-swapped-signer"
+kind = "natural"
+title = "IdentityKey::verify_alternate_identity verifies other.public_key over self.serialize() instead of self over other"
+source = "Stage-2 natural synthetic bug nsb-syn-13 (inspired by commit-08b7ba68-prekey-duplicate-basekey-identity-mismatch)"
+patch = "third_party/libsignal/bug-injection/patches/natural/13-alternate-identity-swapped-signer/v0.105.4.diff"
+patch_sha256 = "f9d3c2c3045ea8d3c7d9a7c335e7932e289f3bbc3e96385af79b2accb8e669ac"
+scope = "out_of_scope"
+scope_category = "uncalled_library_api"
+computational_verdict = "dead_in_cli"
+scope_justification = "IdentityKey::verify_alternate_identity (rust/protocol/src/identity_key.rs) is an ACI/PNI account-linking helper that is never called in 1:1 session management or libsignal-cli (third_party/libsignal/libsignal-session/cli/src/). The mutated function is unreachable in cliElfBytes."
+
+[[bug]]
+id = "natural-14-same-account-none-service-id-eq"
+kind = "natural"
+title = "IdentityKey::is_same_account compares Option<ServiceId> directly, treating two non-UUID addresses (None == None) as true"
+source = "Stage-2 natural synthetic bug nsb-syn-14 (inspired by commit-202df549-self-session-missing-service-id-check)"
+patch = "third_party/libsignal/bug-injection/patches/natural/14-same-account-none-service-id-eq/v0.105.4.diff"
+patch_sha256 = "e30f89d05ba7c72b39e333f46fd57b61757168f0001f218b684da124ed19ae6e"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_wrapper"
+computational_verdict = "noop_in_cli"
+scope_justification = "Before calling libsignal-protocol, cli::address() (cli/src/lib.rs:137-142) enforces ServiceId::parse_from_service_id_string on both the peer CLI argument and the local on-disk address file. Both parsed options in IdentityKey::is_same_account are therefore always Some(_), making the None == None case dynamically unreachable in libsignal-cli."
+
+[[bug]]
+id = "natural-15-scannable-fingerprint-disjunctive-compare"
+kind = "natural"
+title = "ScannableFingerprint::compare combines local and remote digest checks with || instead of &&"
+source = "Stage-2 natural synthetic bug nsb-syn-15 (inspired by commit-e96e08b2-archived-session-retired-identity-injection)"
+patch = "third_party/libsignal/bug-injection/patches/natural/15-scannable-fingerprint-disjunctive-compare/v0.105.4.diff"
+patch_sha256 = "542966a35413faff529139a8ec4ca4b5316545b1fab22fe504fc6d954f3002ec"
+scope = "out_of_scope"
+scope_category = "uncalled_library_api"
+computational_verdict = "dead_in_cli"
+scope_justification = "ScannableFingerprint::compare (rust/protocol/src/fingerprint.rs) implements QR safety-number comparison and is never called anywhere in libsignal-cli (third_party/libsignal/libsignal-session/cli/src/). Because cliElfBytes exposes only init, send, and recv, the mutant is dead code in the verified binary."
+
+[[bug]]
+id = "natural-16-spqr-message-key-salt-omitted"
+kind = "natural"
+title = "MessageKeyGenerator::generate_keys passes None instead of pqr_key.as_deref() to MessageKeys::derive_keys"
+source = "Stage-2 natural synthetic bug nsb-syn-16 (inspired by commit-8be00c28-spqr-epoch0-empty-key-and-downgrade, commit-06db6ba1-spqr-unsupported-version-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/16-spqr-message-key-salt-omitted/v0.105.4.diff"
+patch_sha256 = "ca55fc13d7ed212e45a301c9e13f63ab3bf19b9042abe9abfce03ddae8929ad6"
+scope = "out_of_scope"
+scope_category = "computational_only_spqr"
+computational_verdict = "caught_correct"
+scope_justification = "Rediscovers spqr-key-drop (documented in BugInjection/Mutants/Synthetic/README.md) and is triaged to Computational's CliPqxdhElfCorrect (Lemma 4 libsignal_cli_pq_binary_correct, Computational/Theorems/Main.lean), which enforces LibsignalSpqrV1 salt mixing on Call 1 (prior to RealSpqrMatch pinning S.sendKey and S.recvKey in SignalSessionSecure, existential OpaqueSymbolSemantics permitted empty SPQR keys)."
+
+[[bug]]
+id = "natural-17-spqr-initial-min-version-v0-downgrade"
+kind = "natural"
+title = "initialize_initiator_session and initialize_recipient_session set SPQR min_version to Version::V0 instead of Version::V1"
+source = "Stage-2 natural synthetic bug nsb-syn-17 (inspired by commit-06db6ba1-spqr-unsupported-version-downgrade, commit-8be00c28-spqr-epoch0-empty-key-and-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/17-spqr-initial-min-version-v0-downgrade/v0.105.4.diff"
+patch_sha256 = "82d90e00cd35775268a72ea024851cd3b48792223ea936c2305452838efbc8bc"
+scope = "out_of_scope"
+scope_category = "computational_only_spqr"
+computational_verdict = "caught_correct"
+scope_justification = "In Symbolic, ValidCall enforces PqFromHonest (DEV-TR-SPQR-MSG) on incoming Whisper messages—preventing an attacker from stripping pq_ratchet to []—and this SPQR initialization mutant is triaged to Computational's CliPqxdhElfCorrect (prior to RealSpqrMatch pinning S.init = realSpqrInit in SignalSessionSecure, existential OpaqueSymbolSemantics absorbed the altered min_version byte in pq_ratchet_state). CliPqxdhElfCorrect catches both the changed init state bytes and acceptance of empty pq_ratchet payloads."
+
+[[bug]]
+id = "natural-18-chain-key-hmac-swapped-key-and-seed"
+folder = "Bug18"
+kind = "natural"
+title = "ChainKey::calculate_base_material swaps HMAC-SHA256 key and input slices (&seed, &self.key)"
+source = "Stage-2 natural synthetic bug nsb-syn-18 (inspired by commit-dce9c0d3-x25519-all-zero-shared-secret)"
+patch = "third_party/libsignal/bug-injection/patches/natural/18-chain-key-hmac-swapped-key-and-seed/v0.105.4.diff"
+patch_sha256 = "e27ae2b6243a12f2fce202ea0f01876856adb35d3d4b9253447c2cf30c536fb0"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct_and_secure"
+summary = "In `ChainKey::calculate_base_material`, this mutant swaps the HMAC-SHA256 key and message arguments (`hmac_sha256(&seed, &self.key)`), keying HMAC with a public 1-byte constant instead of the secret chain key. Alice's first `send` immediately produces a different ciphertext and MAC tag than clean `libsignal v0.105.4`."
+
+[[bug]]
+id = "natural-19-root-key-create-chain-omits-prior-root-salt"
+folder = "Bug19"
+kind = "natural"
+title = "RootKey::create_chain passes None instead of Some(&self.key) as the HKDF-SHA256 salt"
+source = "Stage-2 natural synthetic bug nsb-syn-19 (inspired by commit-dce9c0d3-x25519-all-zero-shared-secret, commit-8be00c28-spqr-epoch0-empty-key-and-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/19-root-key-create-chain-omits-prior-root-salt/v0.105.4.diff"
+patch_sha256 = "acb899c7f4bd37be0c34b85062b8be46785a8db41e240e32c08ce1d6b28dd8ee"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct_and_secure"
+summary = "In `RootKey::create_chain`, this mutant passes `None` instead of `Some(&self.key)` as the HKDF-SHA256 salt, discarding the PQXDH handshake root key when deriving Alice's sending chain. Alice's first `send` immediately produces a different ciphertext and MAC tag than clean `libsignal v0.105.4`."
+
+[[bug]]
+id = "natural-20-skipped-message-key-find-without-remove"
+folder = "Bug20"
+kind = "natural"
+title = "RatchetState::take_skipped_key clones the matching message_keys entry without removing it"
+source = "Stage-2 natural synthetic bug nsb-syn-20 (inspired by commit-15af92c9-kyber-last-resort-prekey-replay)"
+patch = "third_party/libsignal/bug-injection/patches/natural/20-skipped-message-key-find-without-remove/v0.105.4.diff"
+patch_sha256 = "a3362522fb243b59d092b8541bed56f32d3c26924157f9622c53cb6041fdd974"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct_and_secure"
+summary = "In `RatchetState::take_skipped_key`, this mutant clones the matched skipped message key instead of removing it from `receiver_chains[0].message_keys`. After Bob receives counter `1` and then delayed counter `0`, a disk leak exposes the already-consumed skipped key seed on the mutant while clean `libsignal v0.105.4` has erased it."
+
+[[bug]]
+id = "natural-21-receiver-chain-eviction-pop-newest"
+kind = "natural"
+title = "RatchetState::dh_ratchet_step prunes receiver_chains via pop() instead of remove(0), deleting the newest chain"
+source = "Stage-2 natural synthetic bug nsb-syn-21 (inspired by commit-279390b4-incremental-mac-digest-len-panic, commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/21-receiver-chain-eviction-pop-newest/v0.105.4.diff"
+patch_sha256 = "2d1be78cae0a74a4dc5f9517d42b5229fcb0663a1a4127f7ca3ad98c162ae11b"
+scope = "out_of_scope"
+scope_category = "computational_only_totality"
+computational_verdict = "caught_correct"
+scope_justification = "Deleting the newly pushed receiver chain on the 6th DH ratchet turn causes set_receiver_chain_key to expect-panic (SIGABRT, Outcome.aborted with empty stdout). Symbolic treats clean aborts (exit = none) as trace-safe 0-step RunRejected no-ops via MatchesEventsAt.run0 (TraceExplanation.lean:603, 664), whereas CliPqxdhElfCorrect in Computational proves non-abort (exit 0) on valid 6th-epoch messages."
+
+[[bug]]
+id = "natural-22-consume-message-key-off-by-one-chain-update"
+folder = "Bug22"
+kind = "natural"
+title = "RatchetState::consume_message_key persists chain_key.clone() instead of chain_key.next_chain_key()"
+source = "Stage-2 natural synthetic bug nsb-syn-22 (inspired by commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/22-consume-message-key-off-by-one-chain-update/v0.105.4.diff"
+patch_sha256 = "f15852698d2fc9634d62b7c8cbde454697fe5d2e2ba8216ff6019795cbc012f7"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct_and_secure"
+summary = "In `RatchetState::consume_message_key`, this mutant persists `chain_key.clone()` instead of `chain_key.next_chain_key()` after decrypting counter `0`. A disk leak after Bob's first `recv` exposes the already-consumed chain key `ck_0` on the mutant, whereas clean `libsignal v0.105.4` has ratcheted the stored chain key to `ck_1`."
+
+[[bug]]
+id = "natural-23-triple-ratchet-cbc-decrypt-before-mac"
+kind = "natural"
+title = "TripleRatchet::decrypt runs aes_256_cbc_decrypt PKCS#7 unpadding before verify_mac_with_addresses"
+source = "Stage-2 natural synthetic bug nsb-syn-23 (inspired by commit-2f1112c9-prekey-identity-saved-before-aead, issue-686-libcrux-secrets-ct-sidechannel)"
+patch = "third_party/libsignal/bug-injection/patches/natural/23-triple-ratchet-cbc-decrypt-before-mac/v0.105.4.diff"
+patch_sha256 = "7837db6c6fbea53ba70eb65e747be6b88c9624981ec27a70b92a84988cd7948e"
+scope = "out_of_scope"
+scope_category = "timing_side_channel"
+computational_verdict = "escapes_timing"
+scope_justification = "signal_crypto::aes_256_cbc_decrypt never panics and libsignal-cli (cli/src/lib.rs:93-99) collapses both BadCiphertext padding errors and MAC verification failures into identical exit 1 outcomes with empty stdout and unmutated stores. Pre-MAC padding timing differences lie outside the process I/O models of both SignalSessionSecure and libsignal_cli_pq_secure_elf_binary."
+
+[[bug]]
+id = "natural-24-signal-message-mac-non-constant-time-eq"
+kind = "natural"
+title = "SignalMessage::verify_mac compares truncated 8-byte MAC tags with == instead of ConstantTimeEq::ct_eq"
+source = "Stage-2 natural synthetic bug nsb-syn-24 (inspired by issue-686-libcrux-secrets-ct-sidechannel, commit-dce9c0d3-x25519-all-zero-shared-secret)"
+patch = "third_party/libsignal/bug-injection/patches/natural/24-signal-message-mac-non-constant-time-eq/v0.105.4.diff"
+patch_sha256 = "d3c12da3385e3d46c587bff929fa19fe170c3578f0add8bba120d938ddcf903e"
+scope = "out_of_scope"
+scope_category = "timing_side_channel"
+computational_verdict = "escapes_timing"
+scope_justification = "Replacing our_mac.ct_eq(their_mac) with &our_mac == their_mac preserves exact boolean and process I/O outcomes (exit code, stdout, and on-disk files) for every input. Short-circuiting byte-comparison timing leakage is outside both Symbolic's trace model and Computational's execution model (DEV-SM18)."
+
+[[bug]]
+id = "natural-25-signal-message-mac-omits-version-byte"
+folder = "Bug25"
+kind = "natural"
+title = "SignalMessage::compute_mac hashes &message[1..], omitting the leading wire version byte from MAC coverage"
+source = "Stage-2 natural synthetic bug nsb-syn-25 (inspired by commit-98794de7-81afdfe2-missing-address-binding-in-mac, commit-a1e65d04-prekey-rewrap-own-base-key)"
+patch = "third_party/libsignal/bug-injection/patches/natural/25-signal-message-mac-omits-version-byte/v0.105.4.diff"
+patch_sha256 = "a8a4bd96d3180dfa32d89c559c04735e96e7a27c237852311e6563b1f06887fc"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct_and_secure"
+summary = "In `SignalMessage::compute_mac`, this mutant hashes `&message[1..]` instead of `message`, excluding the leading `0x44` wire version byte from HMAC authentication. Alice's first `send` immediately emits a different 8-byte MAC tag than clean `libsignal v0.105.4`."
+
+[[bug]]
+id = "natural-26-serialize-addresses-duplicate-sender-device-id"
+kind = "natural"
+title = "SignalMessage::serialize_addresses pushes sender.device_id() twice instead of recipient.device_id()"
+source = "Stage-2 natural synthetic bug nsb-syn-26 (inspired by commit-98794de7-81afdfe2-missing-address-binding-in-mac, commit-202df549-self-session-missing-service-id-check)"
+patch = "third_party/libsignal/bug-injection/patches/natural/26-serialize-addresses-duplicate-sender-device-id/v0.105.4.diff"
+patch_sha256 = "08f531858bec08c12370af66736ca45afea149671c28938678a5e8dd4490e518"
+scope = "spec_revision_needed"
+scope_category = "hardcoded_device_id_1"
+computational_verdict = "escapes_device_id_1"
+scope_justification = "Duplicating sender.device_id() in SignalMessage::serialize_addresses alters wire protobuf field 6 and MAC binding whenever sender.device_id() != recipient.device_id(). However, both Symbolic (CliSetup.lean:47-49, addrOf/peerOf) and Computational (SmDir.lean:52, partyAddress) hardcode device = 1 for both Alice and Bob, making the mutant observationally identical to clean v0.105.4 until the specification parameterizes distinct endpoint DeviceIds."
+
+[[bug]]
+id = "natural-27-tahini-acked-local-session-prekey-rewrap"
+kind = "natural"
+title = "tahini::may_match_retransmitted_initiation returns true for SessionOrigin::LocalAcked sessions"
+source = "Stage-2 natural synthetic bug nsb-syn-27 (inspired by commit-a1e65d04-prekey-rewrap-own-base-key)"
+patch = "third_party/libsignal/bug-injection/patches/natural/27-tahini-acked-local-session-prekey-rewrap/v0.108.2.diff"
+patch_sha256 = "d71da489539806ec75c11f838c1c80e4a72bab269c2fbcf897a43b4f954bcd41"
+base_version = "v0.108.2"
+scope = "out_of_scope"
+scope_category = "post_v0_105_4_tahini"
+computational_verdict = "post_v0_105_4"
+scope_justification = "crypto-verification pins libsignal v0.105.4 (b2a5c30f32), which predates rust/protocol/src/tahini.rs, SessionOrigin::LocalAcked, and v0.108.0 commit a1e65d04. PreKey re-wrapping against an initiator's own base_key in v0.105.4 is carved out of the theorem domain via DEV-CLI13 (forbidding 0x03 PreKey receives on Alice)."
+
+[[bug]]
+id = "natural-28-session-usability-bitflags-equality"
+kind = "natural"
+title = "SessionState::has_usable_sender_chain compares SessionUsabilityRequirements with == instead of .contains()"
+source = "Stage-2 natural synthetic bug nsb-syn-28 (inspired by commit-8be00c28-spqr-epoch0-empty-key-and-downgrade, commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/28-session-usability-bitflags-equality/v0.105.4.diff"
+patch_sha256 = "51ba79b2e533c5215e0ba1486b4346ef29767e5fc2b66a524f47d3fb2d2c5e2b"
+scope = "out_of_scope"
+scope_category = "uncalled_library_api"
+computational_verdict = "dead_in_cli"
+scope_justification = "SessionState::has_usable_sender_chain (rust/protocol/src/state/session.rs:262) is an external client-readiness query that is never called by process_prekey_bundle, message_encrypt, message_decrypt_*, or libsignal-cli (third_party/libsignal/libsignal-session/cli/src/). The mutated bitflags checks are dead code in cliElfBytes."
+
+[[bug]]
+id = "natural-29-message-encrypt-commit-before-trust-check"
+kind = "natural"
+title = "message_encrypt applies and stores advanced session state before checking Sending identity trust"
+source = "Stage-2 natural synthetic bug nsb-syn-29 (inspired by commit-2f1112c9-prekey-identity-saved-before-aead, commit-e96e08b2-archived-session-retired-identity-injection)"
+patch = "third_party/libsignal/bug-injection/patches/natural/29-message-encrypt-commit-before-trust-check/v0.105.4.diff"
+patch_sha256 = "f7064190776ab3cf567cdaff22955f4369e90a3b21f1ee0c60e5ef75c426e0d7"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_commit_rollback"
+computational_verdict = "noop_in_cli"
+scope_justification = "When identity_store.is_trusted_identity(..., Direction::Sending) returns false in message_encrypt, the function still returns Err(UntrustedIdentity) after calling session_store.store_session. Because libsignal-cli (cli/src/lib.rs:93-96) skips Stores::commit (cli/src/stores.rs:87-109) on Err, the premature in-memory session write is rolled back and never persisted to disk."
+
+[[bug]]
+id = "natural-30-trial-decrypt-mutates-active-session-in-place"
+kind = "natural"
+title = "try_decrypt_from_record mutates current_state in place without cloning, wiping receiver_chains and pq_ratchet_state on archived fallback"
+source = "Stage-2 natural synthetic bug nsb-syn-30 (inspired by commit-cd361186-prekey-trial-decrypt-archived-sessions, commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/30-trial-decrypt-mutates-active-session-in-place/v0.105.4.diff"
+patch_sha256 = "06c5a60a5efa6392eeb8944c6b4262d8cd0148f68a348acac66f9f92b0419a61"
+scope = "out_of_scope"
+scope_category = "documented_single_session_boundary"
+computational_verdict = "escapes_single_session"
+scope_justification = "Borrowing record.session_state_mut() in place persists emptied receiver_chains and pq_ratchet_state only when active-session decryption fails and fallback decryption succeeds (Ok) on a previous_sessions entry (single-session failures return Err and roll back via Stores::commit). Both Symbolic (BobCallAllowed setting bobOff = true after PreKeyNoMatch) and Computational (DEV-C-PREV and DEV-CLI11) explicitly restrict the theorem domain to single-session records (previous_sessions = [])."
+
+[[bug]]
+id = "natural-31-pqxdh-otpk-identity-key-dh"
+folder = "Bug31"
+kind = "natural"
+title = "pqxdh_initiate and pqxdh_accept compute the optional one-time pre-key DH with the initiator IdentityKey instead of ephemeral base_key"
+source = "Stage-2 natural synthetic bug nsb-syn-31 (inspired by commit-dce9c0d3-x25519-all-zero-shared-secret)"
+patch = "third_party/libsignal/bug-injection/patches/natural/31-pqxdh-otpk-identity-key-dh/v0.105.4.diff"
+patch_sha256 = "1612582cc18ddd0f9f91b87ec27950adcb26b3f2f7d92aa78d0886be2803dba3"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct_and_secure"
+summary = "When Bob's bundle includes a one-time pre-key, this mutant computes the fourth PQXDH Diffie-Hellman agreement with Alice's long-term `IdentityKey` (`DH(IK_A, OTPK_B)`) instead of her ephemeral `base_key` (`DH(EK_A, OTPK_B)`). Alice's first `send` therefore derives different handshake keys and emits a different ciphertext and MAC than clean `libsignal v0.105.4`."
+
+[[bug]]
+id = "natural-32-bundle-initiate-store-session-before-save-identity"
+kind = "natural"
+title = "process_prekey_bundle calls session_store.store_session before identity_store.save_identity"
+source = "Stage-2 natural synthetic bug nsb-syn-32 (inspired by commit-e96e08b2-archived-session-retired-identity-injection, commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/32-bundle-initiate-store-session-before-save-identity/v0.105.4.diff"
+patch_sha256 = "cbb67dc031752e6ae2aceec77732da063450ee66efd7136dd48fccdd2989cff5"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_wrapper"
+computational_verdict = "noop_in_cli"
+scope_justification = "Persisting store_session before save_identity alters state only when a client's save_identity implementation reentrantly mutates SessionStore to archive existing sessions. In libsignal-cli (cli/src/stores.rs:87-109, 266-284), IdentityFiles and SessionFiles are independent in-memory Dir buffers with no cross-store callbacks, flushed deterministically by Stores::commit."
+
+[[bug]]
+id = "natural-33-prekey-omitted-otpk-removal"
+folder = "Bug33"
+kind = "natural"
+title = "process_prekey_impl and message_decrypt_prekey omit one_time_ec_pre_key_id removal, leaving consumed one-time pre-keys in PreKeyStore"
+source = "Stage-2 natural synthetic bug nsb-syn-33 (inspired by commit-cd361186-prekey-trial-decrypt-archived-sessions)"
+patch = "third_party/libsignal/bug-injection/patches/natural/33-prekey-omitted-otpk-removal/v0.105.4.diff"
+patch_sha256 = "8c2415bcb0dbecca709e629913f4330dea21dd2928b880bd649e8d7fd270ad7e"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct"
+summary = "This mutant omits `one_time_ec_pre_key_id` from `PreKeysUsed`, so Bob never removes his consumed one-time pre-key from `PreKeyStore`. After Bob decrypts Alice's first OPK handshake, Alice clears her session and initiates a second session reusing the same OPK: the mutant accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "natural-34-initiator-session-ratchet-key-as-base-key"
+kind = "natural"
+title = "initialize_initiator_session records sending_ratchet_key.public_key instead of our_ephemeral_key_pair().public_key as alice_base_key"
+source = "Stage-2 natural synthetic bug nsb-syn-34 (inspired by commit-a1e65d04-prekey-rewrap-own-base-key, commit-5293caa6-non-canonical-torsion-base-key)"
+patch = "third_party/libsignal/bug-injection/patches/natural/34-initiator-session-ratchet-key-as-base-key/v0.105.4.diff"
+patch_sha256 = "a2c6b1b42fef562289c8cbf69b03a64d4db28abc29371fdaf92f1c5d4d18ede8"
+scope = "out_of_scope"
+scope_category = "computational_only_precondition"
+computational_verdict = "caught_correct"
+scope_justification = "Passing sending_ratchet_key.public_key to SessionState::new mutates protobuf field 13 (alice_base_key) while leaving pending_pre_key.base_key and Alice's outgoing wire ciphertexts unchanged. Symbolic misses this mutation because KeyInRecord (SessionRecord.lean:93-100) omits public field 13 and ValidCall (DEV-CLI13) forbids 0x03 PreKey receives on Alice, whereas CliPqxdhElfCorrect (pqInitModel) enforces byte-exact alice/sessions/<bob> state after init."
+
+[[bug]]
+id = "natural-35-prekey-existing-session-skips-trust-check"
+kind = "natural"
+title = "process_prekey_impl skips IdentityKeyStore::is_trusted_identity on the existing-session PreKey fast path"
+source = "Stage-2 natural synthetic bug nsb-syn-35 (inspired by commit-08b7ba68-prekey-duplicate-basekey-identity-mismatch, commit-e96e08b2-archived-session-retired-identity-injection)"
+patch = "third_party/libsignal/bug-injection/patches/natural/35-prekey-existing-session-skips-trust-check/v0.105.4.diff"
+patch_sha256 = "cd3d548a770325ecd4f913fa50d7198ddd20e932e4be0e5ffeb35fb7b16fa263"
+scope = "out_of_scope"
+scope_category = "computational_only_precondition"
+computational_verdict = "caught_correct"
+scope_justification = "The existing-session PreKey path still enforces *message.identity_key() == stored, so skipping is_trusted_identity(..., Direction::Receiving) diverges only when identities/<peer> differs from the session's stored remote_identity_key. Symbolic's initDirs (CliSetup.lean) pins IK_A once at setup without identity rotation, whereas CliPqxdhElfCorrect in Computational quantifies over all PqParty states in PqxdhPartyInSpecDomain including st.peerId != g.session.remoteIdentity."
+
+[[bug]]
+id = "natural-36-alternate-identity-missing-domain-prefix"
+kind = "natural"
+title = "sign_alternate_identity and verify_alternate_identity omit ALTERNATE_IDENTITY_SIGNATURE_PREFIX domain separation"
+source = "Stage-2 natural synthetic bug nsb-syn-36 (inspired by commit-202df549-self-session-missing-service-id-check)"
+patch = "third_party/libsignal/bug-injection/patches/natural/36-alternate-identity-missing-domain-prefix/v0.105.4.diff"
+patch_sha256 = "da8aa5f68ac82113dad150dc80273a58876f67739f537bb66ea866b9754eb324"
+scope = "out_of_scope"
+scope_category = "uncalled_library_api"
+computational_verdict = "dead_in_cli"
+scope_justification = "IdentityKeyPair::sign_alternate_identity and IdentityKey::verify_alternate_identity (rust/protocol/src/identity_key.rs) are PNI/ACI linking APIs that are never called in 1:1 session code or libsignal-cli (third_party/libsignal/libsignal-session/cli/src/). Both functions are dead code in cliElfBytes."
+
+[[bug]]
+id = "natural-37-consume-message-key-unsigned-jump-underflow"
+kind = "natural"
+title = "RatchetState::consume_message_key evaluates (counter - chain_index) before checking chain_index > counter, panicking on underflow"
+source = "Stage-2 natural synthetic bug nsb-syn-37 (inspired by commit-279390b4-incremental-mac-digest-len-panic)"
+patch = "third_party/libsignal/bug-injection/patches/natural/37-consume-message-key-unsigned-jump-underflow/v0.105.4.diff"
+patch_sha256 = "dba4b25e3c4730cbb16005d2e069fc46fad226d4480d2f17ad16b0c9906f20ef"
+scope = "out_of_scope"
+scope_category = "computational_only_totality"
+computational_verdict = "caught_correct"
+scope_justification = "Because third_party/libsignal/libsignal-session/Cargo.toml:43 enables overflow-checks = true and panic = \"abort\" in release builds, any out-of-order or duplicate SignalMessage (counter < chain_index) aborts with SIGABRT. Symbolic treats Outcome.aborted with empty stdout as a trace-safe 0-step RunRejected no-op (TraceExplanation.lean:603, 664), whereas CliPqxdhElfCorrect in Computational requires exit 0 (skipped key) or exit 1 (duplicate), never Outcome.aborted."
+
+[[bug]]
+id = "natural-38-triple-ratchet-decrypt-drops-spqr-state"
+kind = "natural"
+title = "TripleRatchet::decrypt extracts spqr::recv(...)?.key without committing new_pqr_state to self.pqr_state"
+source = "Stage-2 natural synthetic bug nsb-syn-38 (inspired by commit-8be00c28-spqr-epoch0-empty-key-and-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/38-triple-ratchet-decrypt-drops-spqr-state/v0.105.4.diff"
+patch_sha256 = "5322f8e400afe8c298298ee9e03a97352146e9fa4855375c93334118f37e96c3"
+scope = "out_of_scope"
+scope_category = "computational_only_spqr"
+computational_verdict = "caught_correct"
+scope_justification = "Triaged to Computational's CliPqxdhElfCorrect, which pins LibsignalSpqrV1 state transitions and catches the unadvanced pq_ratchet_state bytes after recv (prior to RealSpqrMatch pinning S.recvState = realSpqrRecvState in SignalSessionSecure, existential OpaqueSymbolSemantics absorbed frozen pqr_state while treating later SPQR epoch-mismatch exit 1 failures as RunRejected no-ops)."
+
+[[bug]]
+id = "natural-39-signal-message-version-low-nibble-mask"
+folder = "Bug39"
+kind = "natural"
+title = "SignalMessage::try_from extracts message_version via value[0] & 0x0F instead of value[0] >> 4"
+source = "Stage-2 natural synthetic bug nsb-syn-39 (inspired by commit-06db6ba1-spqr-unsupported-version-downgrade)"
+patch = "third_party/libsignal/bug-injection/patches/natural/39-signal-message-version-low-nibble-mask/v0.105.4.diff"
+patch_sha256 = "5518f4a487f052467a0840154913420675e9b2e36770e1099d0e92356d80cc73"
+scope = "in_scope"
+scope_category = "symbolic_caught"
+computational_verdict = "caught_correct"
+summary = "In `SignalMessage::try_from`, this mutant extracts the message version via `value[0] & 0x0F` instead of `value[0] >> 4`. After leaking Alice's chain and SPQR keys, an attacker crafts a Whisper frame with leading version byte `0x04` (version 0, low nibble 4) and a valid MAC: the mutant Bob accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
+
+[[bug]]
+id = "natural-40-verify-mac-addresses-non-service-id-fail-open"
+kind = "natural"
+title = "SignalMessage::verify_mac_with_addresses returns Ok(true) instead of Ok(false) when serialize_addresses returns None"
+source = "Stage-2 natural synthetic bug nsb-syn-40 (inspired by commit-98794de7-81afdfe2-missing-address-binding-in-mac)"
+patch = "third_party/libsignal/bug-injection/patches/natural/40-verify-mac-addresses-non-service-id-fail-open/v0.105.4.diff"
+patch_sha256 = "2642863a4bda1bd9deaa39085967b4f87c73f4f1329f4a5f1808f5ce189e040b"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_wrapper"
+computational_verdict = "noop_in_cli"
+scope_justification = "SignalMessage::serialize_addresses returns None only when sender or recipient fails ServiceId::parse_from_service_id_string. Because cli::address() (cli/src/lib.rs:137-142) validates ServiceId strings on both local and remote addresses before invoking libsignal-protocol, that fallback branch is dynamically unreachable in libsignal-cli."
+
+[[bug]]
+id = "natural-41-prekey-losing-initiation-omits-inactive-receive"
+kind = "natural"
+title = "message_decrypt_prekey omits tahini::on_receive_inactive when candidate.placement == NewSessionLocation::Archived"
+source = "Stage-2 natural synthetic bug nsb-syn-41 (inspired by commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/41-prekey-losing-initiation-omits-inactive-receive/v0.108.2.diff"
+patch_sha256 = "56113c82a55a096600b4df660f94450999e6f3fb7df8b67107788e6396753c06"
+base_version = "v0.108.2"
+scope = "out_of_scope"
+scope_category = "post_v0_105_4_tahini"
+computational_verdict = "post_v0_105_4"
+scope_justification = "crypto-verification pins libsignal v0.105.4 (b2a5c30f32), which uses Sesame session management and lacks tahini::commit_received_initiation, NewSessionLocation::Archived, and tahini::on_receive_inactive. Concurrent multi-session archiving is also excluded by BobCallAllowed (Symbolic) and DEV-C-PREV / DEV-CLI11 (Computational)."
+
+[[bug]]
+id = "natural-42-tahini-placement-same-identity-conjunction"
+kind = "natural"
+title = "tahini::decide_initiation_placement archives fresh initiations from rotated peer identities instead of activating them"
+source = "Stage-2 natural synthetic bug nsb-syn-42 (inspired by commit-cf148c45-sesame-archived-session-promotion-pcs, commit-e96e08b2-archived-session-retired-identity-injection)"
+patch = "third_party/libsignal/bug-injection/patches/natural/42-tahini-placement-same-identity-conjunction/v0.108.2.diff"
+patch_sha256 = "600e6b087715854f04c72306b7161bad921a7749eeb10f46c2733e205c33e59e"
+base_version = "v0.108.2"
+scope = "out_of_scope"
+scope_category = "post_v0_105_4_tahini"
+computational_verdict = "post_v0_105_4"
+scope_justification = "crypto-verification pins libsignal v0.105.4 (b2a5c30f32), which predates rust/protocol/src/tahini.rs and tahini::decide_initiation_placement (added in v0.106.0). Multi-session placement and identity rotation are outside the single-session domain (BobCallAllowed, DEV-C-PREV, DEV-CLI11) of the v0.105.4 theorems."
+
+[[bug]]
+id = "natural-43-is-known-by-peer-legacy-origin-check"
+kind = "natural"
+title = "SessionState::is_known_by_peer checks self.origin() != SessionOrigin::LocalNew instead of pending_pre_key.is_none()"
+source = "Stage-2 natural synthetic bug nsb-syn-43 (inspired by commit-a1e65d04-prekey-rewrap-own-base-key, commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/43-is-known-by-peer-legacy-origin-check/v0.108.2.diff"
+patch_sha256 = "8f03a3d608de4514954fdb08e22c5c7d02f525f94bf6f4069174dfac540ebd65"
+base_version = "v0.108.2"
+scope = "out_of_scope"
+scope_category = "post_v0_105_4_tahini"
+computational_verdict = "post_v0_105_4"
+scope_justification = "crypto-verification pins libsignal v0.105.4 (b2a5c30f32), which has neither SessionState::is_known_by_peer nor the SessionOrigin protobuf enum. Unacknowledged initiator PreKey re-wrapping in v0.105.4 is instead excluded via DEV-CLI13."
+
+[[bug]]
+id = "natural-44-pending-prekey-timestamp-millis-vs-secs"
+kind = "natural"
+title = "SessionState::set_unacknowledged_pre_key_message writes epoch_millis() instead of as_secs() into pending_pre_key.timestamp"
+source = "Stage-2 natural synthetic bug nsb-syn-44 (inspired by commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/44-pending-prekey-timestamp-millis-vs-secs/v0.105.4.diff"
+patch_sha256 = "05d445dbeaaec5e994670633fe576b75ae53aacef8926615d4da66707aa981da"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_wrapper"
+computational_verdict = "noop_in_cli"
+scope_justification = "libsignal-cli (cli/src/lib.rs:159) fixes now = SystemTime::UNIX_EPOCH on every init and send invocation (DEV-PQ9). At UNIX_EPOCH, as_secs() and epoch_millis() both evaluate to 0u64, leaving pending_pre_key.timestamp identical in cliElfBytes."
+
+[[bug]]
+id = "natural-45-archived-decrypt-on-receive-inactive-index-shift"
+kind = "natural"
+title = "try_decrypt_with_all_sessions calls tahini::on_receive_inactive before update_archived_session, shifting idx on archive"
+source = "Stage-2 natural synthetic bug nsb-syn-45 (inspired by commit-279390b4-incremental-mac-digest-len-panic, commit-cf148c45-sesame-archived-session-promotion-pcs)"
+patch = "third_party/libsignal/bug-injection/patches/natural/45-archived-decrypt-on-receive-inactive-index-shift/v0.108.2.diff"
+patch_sha256 = "ffc98020a241dd2c10d8a68d70d7a8db934802dc8ac01aceca0cbd4508b2c4c2"
+base_version = "v0.108.2"
+scope = "out_of_scope"
+scope_category = "post_v0_105_4_tahini"
+computational_verdict = "post_v0_105_4"
+scope_justification = "crypto-verification pins libsignal v0.105.4 (b2a5c30f32), which promotes archived sessions via Sesame's promote_old_session and lacks both tahini::on_receive_inactive and update_archived_session. Archived-session decryption is also excluded by BobCallAllowed, DEV-C-PREV, and DEV-CLI11."
+
+[[bug]]
+id = "natural-46-trial-decrypt-swallows-duplicated-message-error"
+kind = "natural"
+title = "try_decrypt_from_record swallows DuplicatedMessage into generic multi-session InvalidMessage fallback"
+source = "Stage-2 natural synthetic bug nsb-syn-46 (inspired by commit-cd361186-prekey-trial-decrypt-archived-sessions)"
+patch = "third_party/libsignal/bug-injection/patches/natural/46-trial-decrypt-swallows-duplicated-message-error/v0.105.4.diff"
+patch_sha256 = "f26bbfc9555ae47e465d160c93f084d30e4b565729922c84b16200ec2a40d530"
+scope = "out_of_scope"
+scope_category = "neutralized_by_cli_wrapper"
+computational_verdict = "noop_in_cli"
+scope_justification = "libsignal-cli (cli/src/lib.rs:93-99) maps both SignalProtocolError::DuplicatedMessage and SignalProtocolError::InvalidMessage to exit 1 with empty stdout and rolled-back stores. Under the single-session invariant (BobCallAllowed / DEV-C-PREV, previous_sessions = []), the archived-session loop executes zero iterations, making binary behavior identical."
+
+[[witness]]
+id = "natural-02-pqxdh-missing-discontinuity-prefix-cli"
+bug = "natural-02-pqxdh-missing-discontinuity-prefix"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug02/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural02PqxdhMissingDiscontinuityPrefix/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`.
+Because `pqxdh_initiate` omits the 32-byte `0xFF` discontinuity prefix before calling
+`HandshakeKeys::derive(&secrets)`, Alice derives initial root, chain, and SPQR keys from a 128-byte
+input instead of the 160-byte `discontinuity || dh1 || dh2 || dh3 || ss` transcript, changing Call 1's
+`send` stdout ciphertext and 8-byte MAC relative to clean v0.105.4 (`live`).
+Under a pinned SHA-256/HKDF/AES interpretation (`CliSetupMatchesRealPinned`), transparent `KdfExtract` and
+`DiffieHellman` force any symbolic `aliceStart` step to evaluate `hmac zeroSalt (pqxdhIkm ...)` on an
+off-table 160-byte secret input (`compTag4` propagation across all `S : OpaqueSymbolSemantics`),
+refuting `Explains` at `[ev0, ev1]` while `CollisionAfterExplainedPrefix` reduces to `init` (`False`)
+and `send` (`PtNoCollision`).
+"""
+
+[[witness]]
+id = "natural-03-pqxdh-canonicality-wrong-key-cli"
+bug = "natural-03-pqxdh-canonicality-wrong-key"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug03/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural03PqxdhCanonicalityWrongKey/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`;
+an active network attacker sets bit 255 of `base_key` (`0x12 0x21 0x05` field 2, byte 31 OR `0x80`),
+producing a non-canonical Curve25519 encoding (`u + 2^255 >= p25519`), and Bob runs `recv`. Clean
+v0.105.4 rejects `their_ephemeral_key.is_canonical()` (`exit = 1`); the mutant checks
+`their_identity_key.public_key().is_canonical()` instead, leaving `their_ephemeral_key` unchecked so
+X25519 clears bit 255 and Bob accepts (`exit = 0`, `live`).
+The recorded trace is byte-identical to `cheval26-small-subgroup-high-bit-cli`, so `(S)` at
+`CliSetupMatchesRealPinned` follows directly from `Cheval26SmallSubgroupHighBitComp443` (`bobStart` rejects
+`x25519Variant` via `isCanonicalKey`, and `bobTrials = []` when `leValue ekBytes >= p25519`).
+"""
+
+[[witness]]
+id = "natural-05-kem-ciphertext-prefix-slice-cli"
+bug = "natural-05-kem-ciphertext-prefix-slice"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug05/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural05KemCiphertextPrefixSlice/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`.
+An active network attacker appends trailing byte `0x42` to outer protobuf field 8 (`kyber_ciphertext`,
+updating its varint length from `1569` to `1570` while leaving the inner `SignalMessage` untouched), and
+Bob runs `recv`. Clean v0.105.4 checks `value.len() != ct_len + 1` in `kem::Ciphertext::deserialize` and
+rejects (`exit = 1`); the mutant checks `value.len() < ct_len + 1` and slices `&value[1..=ct_len]`,
+decapsulating the 1568-byte prefix to Alice's shared secret and accepting (`exit = 0`, `live`).
+In `Symbolic`, `ValidCall` and `parsePreKeyWire` admit the 1570-byte `kyber_ciphertext` (`γ ct` of length
+`1569`), while `concretizeKemEncap` produces ciphertexts of length `<= 1568`: `bobStart` falls back to
+`kemRejKey` (`s.ok tr = false` against Alice's `SharedSecret` MAC), `KyberMismatch` is impossible since
+`1569 > 1568`, and `HooksMatchInterpretation` only pins `kyberDecapsSymbol` at length `1568`, allowing
+`compI0` to return `compDefaultKyberSs` (`compTag4`) on length `1569` and refute `bobTrials` excuses.
+"""
+
+[[witness]]
+id = "natural-08-prekey-version-lt-bound-cli"
+bug = "natural-08-prekey-version-lt-bound"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug08/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural08PrekeyVersionLtBound/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`
+wrapped in an outer `0x03 || 0x44` v4 `PreKeySignalMessage`. An active network attacker downgrades outer
+version byte 1 from `0x44` (v4) to `0x33` (v3) while preserving Kyber fields 7 and 8, and Bob runs
+`recv`. Clean v0.105.4 rejects `message_version() == CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION` (`exit = 1`);
+because `PreKeySignalMessage::try_from` already rejects `< 3`, the mutant's `< 3` check accepts v3
+(`exit = 0`, `live`).
+The recorded trace is byte-identical to `synthetic-prekey-start-v3-accept-cli`, where `p.version = 4`
+on `.preKeyRecv`, `.preKeyInner`, and `NextEventCollides` refutes both `Explains` and
+`CollisionAfterExplainedPrefix` at `CliSetupMatchesRealPinned` (`SyntheticPrekeyStartV3Accept.Top`).
+"""
+
+[[witness]]
+id = "natural-18-chain-key-hmac-swapped-key-and-seed-cli"
+bug = "natural-18-chain-key-hmac-swapped-key-and-seed"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug18/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural18ChainKeyHmacSwappedKeyAndSeed/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`.
+In `ChainKey::calculate_base_material`, the mutant calls `crypto::hmac_sha256(&seed, &self.key)` instead
+of `crypto::hmac_sha256(&self.key, &seed)`, keying HMAC-SHA256 with the 1-byte constant `[0x01]` over
+`ck` so Alice's Call 1 `send` stdout ciphertext and 8-byte MAC differ from clean v0.105.4 (`live`).
+Under `CliSetupMatchesRealPinned`, transparent `KdfExtract` evaluates `kdfCk` with `salt = ck` and
+`ikm = [0x01]`, hitting an off-table inner SHA-256 block (`compTag4` propagation across all
+`S : OpaqueSymbolSemantics`) so `[ev0, ev1]` has no `Explains` witness and `CollisionAfterExplainedPrefix`
+reduces to `PtNoCollision`.
+"""
+
+[[witness]]
+id = "natural-19-root-key-create-chain-omits-prior-root-salt-cli"
+bug = "natural-19-root-key-create-chain-omits-prior-root-salt"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug19/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural19RootKeyCreateChainOmitsPriorRootSalt/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`.
+During `initialize_initiator_session`, `RootKey::create_chain` passes `None` instead of `Some(&self.key)`
+as the HKDF-SHA256 salt, discarding the PQXDH handshake root key and deriving Alice's initial sending
+chain key under an all-zero salt so Call 1's `send` stdout differs from clean v0.105.4 (`live`).
+Under `CliSetupMatchesRealPinned`, transparent `KdfExtract` in `createChain` keys HKDF-Extract with
+`salt = keys.rk` (`!= zeroSalt`), tagging Alice's symbolic sending chain key and MAC with `compTag4`
+for all `S : OpaqueSymbolSemantics`, refuting `Explains` at `[ev0, ev1]` while `CollisionAfterExplainedPrefix`
+reduces to `PtNoCollision`.
+"""
+
+[[witness]]
+id = "natural-20-skipped-message-key-find-without-remove-cli"
+bug = "natural-20-skipped-message-key-find-without-remove"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug20/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural20SkippedMessageKeyFindWithoutRemove/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 43`) and sends counter 0
+(`"first"`) and counter 1 (`"second"`). Bob receives counter 1 (establishing his session and caching
+skipped key `(0, seed_0)`) and then receives delayed counter 0 (`exit = 0`). Clean v0.105.4 removes
+`(0, seed_0)` via `keys.remove(pos)`, whereas the mutant clones `key_pb` without removing it; leaking
+`receiver_chains[0].message_keys` at counter 0 together with Bob's `spqr` state before a rejected
+empty-stdin `recv` emits `.env (.leak "bob" seed_0)` on the mutant while emitting nothing for
+`message_keys` on clean v0.105.4 (`live`).
+In `Symbolic`, Call 4's `messageDecryptSkipped` consumes `(pk_A0, 0)` (`receiverKeyUsedB = true`),
+blocking `Step.exposeSkipped`. Because 32-byte `seed_0` differs from Bob's setup and active DR keys,
+Leak 1 is forced to `Step.exposeSpqr "bob"`, pinning `(γ stB.spqr).length = 32`, which immediately
+contradicts Leak 2 (`spqr` state length `!= 32`) across all `S : OpaqueSymbolSemantics`.
+"""
+
+[[witness]]
+id = "natural-22-consume-message-key-off-by-one-chain-update-cli"
+bug = "natural-22-consume-message-key-off-by-one-chain-update"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug22/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural22ConsumeMessageKeyOffByOneChainUpdate/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends counter 0
+(`"hello bob"`), which Bob receives (`exit = 0`). Clean v0.105.4 updates `receiver_chains[0].chain_key`
+to `chain_key.next_chain_key()` (`ck_1`), whereas the mutant stores `chain_key.clone()` (`ck_0`);
+leaking `receiver_chains[0].chain_key` and Bob's `spqr` state before a rejected empty-stdin `recv`
+emits `ck_0` on the mutant versus `ck_1 != ck_0` on clean v0.105.4 (`live`).
+In `Symbolic`, Call 2's `bobStart` stores `c'.chainKey = kdfCk ck_0` (`ck_1`) in Bob's symbolic
+`TRState` with zero skipped keys. Because 32-byte `ck_0` differs from Bob's setup keys and active
+session keys (`rk`, `dhs`, `cks`, `ck_1`, raw and clamped), Leak 1 (`ck_0`) is forced to
+`Step.exposeSpqr "bob"`, pinning `(γ stB.spqr).length = 32` and contradicting Leak 2 (`spqr` length
+`!= 32`) for all `S : OpaqueSymbolSemantics`.
+"""
+
+[[witness]]
+id = "natural-25-signal-message-mac-omits-version-byte-cli"
+bug = "natural-25-signal-message-mac-omits-version-byte"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug25/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural25SignalMessageMacOmitsVersionByte/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`.
+Because `SignalMessage::compute_mac` hashes `&message[1..]` instead of `message`, omitting the leading
+`0x44` wire version byte from the HMAC-SHA256 transcript, Alice's Call 1 `send` stdout carries a
+different trailing 8-byte MAC tag than clean v0.105.4 (`live`).
+Under `CliSetupMatchesRealPinned`, symbolic `computeMac` hashes `ikA_ser || ikB_ser || wire` including byte 0
+(`0x44`), hitting an off-table SHA-256 block (`compTag4` propagation across all `S : OpaqueSymbolSemantics`
+and all SPQR salts), refuting `Explains` at `[ev0, ev1]` while `CollisionAfterExplainedPrefix` reduces to
+`PtNoCollision`.
+"""
+
+[[witness]]
+id = "natural-31-pqxdh-otpk-identity-key-dh-cli"
+bug = "natural-31-pqxdh-otpk-identity-key-dh"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug31/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural31PqxdhOtpkIdentityKeyDh/Top.lean)"
+notes = """
+Provisioned with a one-time EC pre-key (`with_opk = true`, `setup_seed = 23209`, `rng_seed = 41`), Alice
+initiates from Bob's honest OPK bundle and sends `"m1"`. In `pqxdh_initiate`, the mutant computes the
+fourth Diffie-Hellman agreement with `our_identity_key_pair.private_key()` (`DH(IK_A, OTPK_B)`) instead
+of `ephemeral_key.private_key` (`DH(EK_A, OTPK_B)`), altering Alice's derived handshake keys so Call 1's
+`send` stdout differs from clean v0.105.4 (`live`).
+Under `CliSetupMatchesRealPinned setup` and `RealSpqrMatch`, real X25519, SHA-256/HKDF, SPQR V1, and AES-CBC
+primitives evaluate `aliceAgreement` on `agree opkPk ek` (`!= agree opkPk ikA`), refuting `Explains` at
+`[ev0, ev1]` while `CollisionAfterExplainedPrefix` reduces to `PtNoCollisionReal`.
+"""
+
+[[witness]]
+id = "natural-33-prekey-omitted-otpk-removal-cli"
+bug = "natural-33-prekey-omitted-otpk-removal"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug33/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural33PrekeyOmittedOtpkRemoval/Top.lean)"
+notes = """
+Provisioned with a one-time EC pre-key (`with_opk = true`, `setup_seed = 23209`, `rng_seed = 41`), Alice
+initiates session A1 from Bob's honest OPK bundle and sends `"m1"`, which Bob receives. Clean v0.105.4
+removes `bob/one-time-pre-keys/3` via `pre_key_store.remove_pre_key`; the mutant omits `one_time_ec_pre_key_id`
+from `PreKeysUsed`, leaving `bob/one-time-pre-keys/3` on disk. Alice clears her session (`clear`), initiates
+session A2 reusing the same OPK bundle, and sends `"m2"`, which clean v0.105.4 rejects (`exit = 1`) and the
+mutant accepts (`exit = 0`, `live`).
+The recorded trace is byte-identical to `synthetic-keep-opk-cli`; its `(S)` refutation is machine-checked
+at `n33CompFitsRealPinned` (`spec_half_real`) in `BugInjection.Proofs.Spec.Natural33PrekeyOmittedOtpkRemoval.Top`.
+"""
+
+[[witness]]
+id = "natural-39-signal-message-version-low-nibble-mask-cli"
+bug = "natural-39-signal-message-version-low-nibble-mask"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "Bug39/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Natural39SignalMessageVersionLowNibbleMask/Top.lean)"
+notes = """
+Alice initiates from Bob's honest bundle (`setup_seed = 23209`, `rng_seed = 41`) and sends `"hello bob"`,
+which Bob receives to establish his session (`index = 1`). After leaking Alice's `sender_chain_key` and
+`spqr` state via `KeyInRecord`, an active network adversary sends Bob a `0x02` `Whisper` frame whose
+`SignalMessage` leading version byte is `0x04` (high nibble `0`, low nibble `4`) authenticated under the
+leaked counter-1 message MAC key. Clean v0.105.4 shifts `value[0] >> 4 = 0 < 3` in `SignalMessage::try_from`
+and rejects (`exit = 1`); the mutant masks `value[0] & 0x0F = 4`, verifies the MAC, and accepts (`exit = 0`,
+`live`).
+In `Symbolic`, unpatched `SignalMessage.tryFrom` rejects `0x04` so `PqFromHonest` in `ValidCall` holds
+vacuously; any `t` in `recvRepresentationsOn` for `0x04 || ...` has `msg.version != 4` (`messageVersion`),
+so both `messageDecrypt` / `messageDecryptSkipped` (`Explains`) and `whisperTrials = []`
+(`MacTagForgeryOrCollision` in `NextEventCollides`) fail cleanly.
+"""
+

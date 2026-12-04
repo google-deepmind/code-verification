@@ -1,0 +1,141 @@
+{
+  "bug_id": "natural-33-prekey-omitted-otpk-removal",
+  "impl_subdir": "N33PrekeyOmittedOtpkRemoval",
+  "spec_ident": "n33Spec",
+  "valid_thm": "n33Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural33PrekeyOmittedOtpkRemoval.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "n33RunK0",
+      "real_inp_expr": "n33FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n33KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n33KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastKgInpA",
+        "n33KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n33RunK1",
+      "real_inp_expr": "n33FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n33KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n33KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastKgInpB",
+        "n33KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n33Run0",
+      "real_inp_expr": "n33FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n33Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n33Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastInp0",
+        "n33Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n33Run1",
+      "real_inp_expr": "n33FastInp1",
+      "real_out_expr": ".exited 0 n33FastOut1 (filesOf n33Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastInp1",
+      "default_fast_stdout": "n33FastOut1",
+      "default_out_files": "n33Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastInp1",
+        "n33FastOut1",
+        "n33Files1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "n33Run2",
+      "real_inp_expr": "n33FastInp2",
+      "real_out_expr": ".exited 0 n33FastOut2 (filesOf n33Files2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastInp2",
+      "default_fast_stdout": "n33FastOut2",
+      "default_out_files": "n33Files2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastInp2",
+        "n33FastOut2",
+        "n33Files2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "n33Run3",
+      "real_inp_expr": "n33FastInp3",
+      "real_out_expr": ".exited 0 [] (filesOf n33Files3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastInp3",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n33Files3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastInp3",
+        "n33Files3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "n33Run4",
+      "real_inp_expr": "n33FastInp4",
+      "real_out_expr": ".exited 0 n33FastOut4 (filesOf n33Files4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastInp4",
+      "default_fast_stdout": "n33FastOut4",
+      "default_out_files": "n33Files4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastInp4",
+        "n33FastOut4",
+        "n33Files4"
+      ],
+      "exit_code": 0
+    },
+    "5": {
+      "run_thm": "n33Run5",
+      "real_inp_expr": "n33FastInp5",
+      "real_out_expr": ".exited 0 n33FastOut5 (filesOf n33Files5)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n33FastInp5",
+      "default_fast_stdout": "n33FastOut5",
+      "default_out_files": "n33Files5",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n33FastInp5",
+        "n33FastOut5",
+        "n33Files5"
+      ],
+      "exit_code": 0
+    }
+  }
+}

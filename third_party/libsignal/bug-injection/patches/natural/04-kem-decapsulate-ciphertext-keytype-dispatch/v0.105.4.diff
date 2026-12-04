@@ -1,0 +1,19 @@
+diff --git a/rust/protocol/src/kem.rs b/rust/protocol/src/kem.rs
+index 19d192d..ba199ae 100644
+--- a/rust/protocol/src/kem.rs
++++ b/rust/protocol/src/kem.rs
+@@ -372,13 +372,7 @@ impl Key<Secret> {
+     pub fn decapsulate(&self, ct_bytes: &SerializedCiphertext) -> Result<Box<[u8]>> {
+         // deserialization checks that the length is correct for the KeyType
+         let ct = Ciphertext::deserialize(ct_bytes)?;
+-        if ct.key_type != self.key_type {
+-            return Err(SignalProtocolError::WrongKEMKeyType(
+-                ct.key_type.value(),
+-                self.key_type.value(),
+-            ));
+-        }
+-        self.key_type
++        ct.key_type
+             .parameters()
+             .decapsulate(&self.key_data, ct.data)
+     }

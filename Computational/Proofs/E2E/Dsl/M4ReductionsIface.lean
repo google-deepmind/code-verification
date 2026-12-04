@@ -10,9 +10,11 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
-public import Computational.Specifications.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Composition.StatementModel  -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.TablesHonest
+import Computational.Proofs.E2E.Dsl.E2ETablesIoHonest
+public import Computational.Proofs.ReductionDsl.IoHonest -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1 -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.GenericGameModel
 import Computational.Proofs.LibsignalCli.CliPqPrefixBridge
@@ -42,7 +44,7 @@ namespace Computational.Proofs.E2E.Dsl.M4ReductionsIface
 
 open OracleSpec OracleComp
 open ReductionDsl (Sig Ty Ops Samplers Iface GameCodec CostedReduction TwoStageCostedReduction
-  OpsSizeHonest SampSizeHonest bits isGameQuery reductionSizeBudget)
+  OpsSizeHonest SampSizeHonest bits isGameQuery reductionSizeBudget SigIoCapSound OpsNoTbl IoHonest)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.CBC (Plain)
 open CryptoGames.Ratchet (expandPRG extractPRF)
@@ -76,6 +78,8 @@ open CryptoVerification.E2E.Costed (E2ESort e2eSig prefixCtxT sidT sidV keyIndQT
 open Computational.Proofs.E2E.Dsl.TablesHonest (e2eSamplers_sizeHonest
   e2eSamplers_costedSizeHonest e2eAdapterOps_sizeHonest e2eAdapterOps_costedSizeHonest
   e2eOps_sizeHonest e2eOps_costedSizeHonest fits_bytes_iff)
+open Computational.Proofs.E2E.Dsl.E2ETablesIoHonest (e2eSig_ioCapSound e2eOps_noTbl
+  e2eAdapterOps_noTbl e2eKeyInd_ioHonest e2eSession_ioHonest e2eAdapter_ioHonest)
 
 /-! ## Control-Query Projections, `BHPrefixCtx` Codec, and Game-Spec Bridges -/
 
@@ -380,27 +384,19 @@ theorem gRed2Bounded_of_bounds {S0 : Sig} {O : Ops S0} {ι κ : Type}
     (hStage1Q : twoStageTotalQueries₁ R wTag wSamp = 0)
     (hQueries : twoStageTotalQueries₂ R wTag wSamp q ≤ qOut)
     (hO : OpsSizeHonest O)
-    (hS : SampSizeHonest I.smp) :
+    (hS : SampSizeHonest I.smp)
+    (hSig : SigIoCapSound S0) (hNoTbl : OpsNoTbl O) (hIo : IoHonest O I C) :
     GRed2Bounded R wTag wSamp q qOut costBudget dflt := by
   refine ⟨hCost, hSize, hStage1Q, hQueries,
     costedOpsSizeHonest_of_opsSizeHonest hO,
-    costedSampSizeHonest_of_sampSizeHonest hS,
-    fun B _hout A hfit x hx => ?_⟩
-  intro widthB cm hcm
+    costedSampSizeHonest_of_sampSizeHonest hS, hSig, hNoTbl,
+    fun B => R.time_le_timeBudget_of_ioHonest hIo hCost _,
+    fun B _hout _A hfit x hx => ?_⟩
   have hx' : rIn.Fits B x := (costedFits_iff_fits B rIn x).1 hx
-  have hEval1 :=
-    (R.fits_eval1_when hO hS B B B (fun _ => trivial) A hfit q B x hx' dflt cm hcm).1
-  have hNq : R.nq q ≤ costBudget := le_trans (twoStage_nq_le_totalCost R q) hCost
-  have hBound : B + B + q * B + R.totalCost q + R.nq q * B ≤ widthB := by
-    have hMulNq : R.nq q * B ≤ costBudget * B := Nat.mul_le_mul_right B hNq
-    dsimp only [widthB]
-    have hExpand :
-        2 * (costBudget + q + 1) * (B + 1) =
-          2 * (costBudget * B) + 2 * costBudget + 2 * (q * B) + 2 * q + 2 * B + 2 := by
-      ring
-    omega
-  exact ⟨(costedFits_iff_fits widthB ch cm.1).2 (Ty.fits_mono hBound ch cm.1 hEval1),
-    fun _ _ _ _ => trivial⟩
+  refine R.runFits_of_bounds hCost hO hS (fun _ => trivial) hfit hx' dflt ?_
+  have hEq : 2 * costBudget * (B + 1) + 2 * (q + 1) * B + 2 * (q + 1) =
+      2 * (costBudget + q + 1) * (B + 1) := by ring
+  omega
 
 /-- Discharges `CompositionCostedReductionsBoundedHonest` from numeric step, size, and query bounds
 on `R.kindRed` and `R.prefixRed k`. -/
@@ -443,9 +439,13 @@ theorem compositionBoundedHonest_of_bounds {S : SignalPqxdh.Setup} {Pt : Type} {
   refine ⟨?_, fun k hk => ?_⟩
   · exact gRedBounded_of_bounds R.kindRed (fun _ => 1) (fun _ => 0) _ _ _
       hKindCost hKindSize hKindQ (e2eOps_sizeHonest ℓ P C K decT encT) (e2eSamplers_sizeHonest ℓ)
+      (e2eSig_ioCapSound ℓ) (e2eOps_noTbl ℓ P C K decT encT)
+      (e2eKeyInd_ioHonest S ℓ P C K decT encT bhCtlUnStart)
   · exact gRed2Bounded_of_bounds (R.prefixRed k) (fun _ => 1) (fun _ => 0) _ _ _ false
       (hPrefCost k hk) (hPrefSize k hk) (hPrefQ1 k hk) (hPrefQ2 k hk)
       (e2eOps_sizeHonest ℓ P C K decT encT) (e2eSamplers_sizeHonest ℓ)
+      (e2eSig_ioCapSound ℓ) (e2eOps_noTbl ℓ P C K decT encT)
+      (e2eSession_ioHonest S ℓ P C K decT encT bhCtlUnStart)
 
 /-- Discharges `CompositionCostedReductionsBoundedHonestV2` from numeric step, size, and query
 bounds against `bhE2ECostBudget`. -/
@@ -492,9 +492,13 @@ theorem compositionBoundedHonestV2_of_bounds {S : SignalPqxdh.Setup} {Pt : Type}
   refine ⟨?_, fun k hk => ?_⟩
   · exact gRedBounded_of_bounds R.kindRed (fun _ => 1) (fun _ => 0) _ _ _
       hKindCost hKindSize hKindQ (e2eOps_sizeHonest ℓ P C K decT encT) (e2eSamplers_sizeHonest ℓ)
+      (e2eSig_ioCapSound ℓ) (e2eOps_noTbl ℓ P C K decT encT)
+      (e2eKeyInd_ioHonest S ℓ P C K decT encT bhCtlUnStart)
   · exact gRed2Bounded_of_bounds (R.prefixRed k) (fun _ => 1) (fun _ => 0) _ _ _ false
       (hPrefCost k hk) (hPrefSize k hk) (hPrefQ1 k hk) (hPrefQ2 k hk)
       (e2eOps_sizeHonest ℓ P C K decT encT) (e2eSamplers_sizeHonest ℓ)
+      (e2eSig_ioCapSound ℓ) (e2eOps_noTbl ℓ P C K decT encT)
+      (e2eSession_ioHonest S ℓ P C K decT encT bhCtlUnStart)
 
 /-! ## Target-Game Query Bounds, Equivalence Contracts, and Model Security Statements -/
 

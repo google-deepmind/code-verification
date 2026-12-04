@@ -28,6 +28,7 @@ import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
 public import Symbolic.Proofs.Refinement.Composed.Cli.OldShape -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Refinement.RecordBytesBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.OpkRelC
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Per-Call `PureCRel` and `CReadyPure` Preservation on Session Promotion
@@ -170,49 +171,21 @@ end AcceptFacts
 
 /-! ## `BobRecordBaseKeyInAccepted` and `PureBobKyberNone` preservation -/
 
-private theorem prom2_flatten_lenField_ge {α : Type} (tag : Nat) (f : α → HwBytes)
-    (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length := by
-  induction l with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.map_cons, List.flatten_cons, List.length_append]
-    rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
-    · have := ih hmem; omega
-
 private theorem prom2_encSession_length_le (s : Session HwBytes) :
     (CryptoVerification.E2E.Record.encSession s).length ≤
-      (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
-  unfold CryptoVerification.E2E.Record.encodeRecord
-    CryptoVerification.E2E.Record.msgField
-    CryptoVerification.E2E.Record.lenField
-  simp only [Option.map_some, List.length_append]
-  omega
+      (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.encSession_le_encodeRecord s
 
 private theorem prom2_encReceiverChain_length_le (s : Session HwBytes)
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
     (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
-  have h1 := prom2_flatten_lenField_ge 7 CryptoVerification.E2E.Record.encReceiverChain
-    s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession
-  simp only [List.length_append]
-  omega
+      (CryptoVerification.E2E.Record.encSession s).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.encReceiverChain_le_encSession s rc hrc
 
 private theorem prom2_seed_length_le_encReceiverChain (rc : ReceiverChain)
     (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
-    mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length := by
-  have h1 := prom2_flatten_lenField_ge 4 CryptoVerification.E2E.Record.encMessageKey
-    rc.messageKeys mk hmk
-  have h2 : mk.seed.length ≤ (CryptoVerification.E2E.Record.encMessageKey mk).length := by
-    unfold CryptoVerification.E2E.Record.encMessageKey
-      CryptoVerification.E2E.Record.bytesField
-      CryptoVerification.E2E.Record.lenField
-    split <;> simp_all only [List.length_nil, List.length_append] <;> omega
-  unfold CryptoVerification.E2E.Record.encReceiverChain
-  simp only [List.length_append]
-  omega
+    mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.seed_le_encReceiverChain rc mk hmk
 
 /-- Bob's record after an accepting promote call has the same `aliceBaseKey` as his entry record. -/
 theorem prom_bks_rec_accept {interpretation : ExternInterpretation} {r : ProtocolSetup}

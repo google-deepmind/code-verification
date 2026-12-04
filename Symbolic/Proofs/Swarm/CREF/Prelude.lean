@@ -13,7 +13,7 @@ public meta import Lean -- shake: keep
 public meta import Mathlib.Tactic.Basic
 public meta import Mathlib.Tactic.ToDual
 public import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces -- shake: keep -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.TraceExplanation -- shake: keep
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation -- shake: keep
 
 /-!
 # Composed-Refinement Environment Prelude

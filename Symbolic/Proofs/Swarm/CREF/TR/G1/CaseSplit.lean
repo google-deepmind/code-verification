@@ -13,7 +13,7 @@ import Symbolic.Proofs.Swarm.CREF.Stage1Trials -- shake: keep
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj -- proof-setup: allow-public-import
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.G1RepMacTR
 import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTR
@@ -136,13 +136,13 @@ unseal DY.Bytes in
 private instance subKdf0CS (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance subTrunc0CS (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem gamma_trunc8_cs (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (x : DY.Bytes) :
@@ -157,12 +157,8 @@ private theorem gamma_kdfExtract_cs (interpretation : ExternInterpretation) (S :
     gamma interpretation S g (KdfExtract.kdfExtract salt ikm) =
       CryptoGames.HMAC.hmacWith
         (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
-        (gamma interpretation S g salt) (gamma interpretation S g ikm) := by
-  unfold KdfExtract.kdfExtract gamma gamma'
-  show ((({salt := salt, ikm := ikm} : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack).rec
-    (concretizeAll interpretation S g)).bytes = _
-  rw [DY.Bytes.rec_eq (concretizeKdf interpretation) (concretizeAll interpretation S g)]
-  rfl
+        (gamma interpretation S g salt) (gamma interpretation S g ikm) :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.gamma_kdfExtract_tr interpretation S g salt ikm
 
 theorem attackerKnows_mac_of_parseTrSignalMsg
     {tr : ExecTrace} {t : DY.Bytes} {msg : TRSignalMsg}

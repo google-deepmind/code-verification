@@ -26,15 +26,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import VCVio.Prelude.Core
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Skipped-Key Provenance Helper Invariants
@@ -141,16 +142,16 @@ open Symbolic.Swarm.COMPOSED.CompTrace (Preserves) in
 private theorem preserves_sendMessage {Inv : ExecTrace → Prop} (msg : DY.Bytes)
     (h : ∀ tr, Inv tr → Inv (tr.append (Network.ExecEntryT.mk msg))) :
     Preserves Inv (Network.sendMessage msg) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact h tr hInv
 
 open Symbolic.Swarm.COMPOSED.CompTrace (Preserves) in
 private theorem preserves_genRand {Inv : ExecTrace → Prop} (len : Nat)
     (h : ∀ tr, Inv tr → Inv (tr.append (Random.ExecEntryT.mk len))) :
     Preserves Inv (Random.genRand len) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact h tr hInv
 
 open Symbolic.Swarm.COMPOSED.CompTrace (Preserves) in
@@ -158,9 +159,9 @@ private theorem preserves_logEvent {Inv : ExecTrace → Prop} {Ev : Type}
     [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] (ev : Ev)
     (h : ∀ tr, Inv tr → Inv (tr.append (ProtocolEvent.ExecEntryT.mk ev))) :
     Preserves Inv (ProtocolEvent.logEvent ev) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact h tr hInv
 
 open Symbolic.Swarm.COMPOSED.CompTrace (Preserves) in
@@ -168,9 +169,9 @@ private theorem preserves_storeLocalState_tr {Inv : ExecTrace → Prop}
     (p : Participant) (st : TRState)
     (h : ∀ tr, Inv tr → Inv (tr.append (⟨⟨p, st⟩⟩ : StEntry))) :
     Preserves Inv (PersistentLocalState.storeLocalState p st) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact h tr hInv
 
 open Symbolic.Swarm.COMPOSED.CompTrace (Preserves PQStE) in
@@ -178,9 +179,9 @@ private theorem preserves_storeLocalState_pq {Inv : ExecTrace → Prop}
     (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState)
     (h : ∀ tr, Inv tr → Inv (tr.append (PQStE p st))) :
     Preserves Inv (PersistentLocalState.storeLocalState p st) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact h tr hInv
 
 theorem prov_bind_ensureReceiverChain_tr {Inv : ExecTrace → Prop} {α : Type}
@@ -197,7 +198,7 @@ theorem prov_bind_ensureReceiverChain_tr {Inv : ExecTrace → Prop} {α : Type}
         recv := (st₀.recv ++ [c]).drop ((st₀.recv.length + 1) - DY.Libsignal.TripleRatchet.maxReceiverChains) }
       Inv ((f (st, c, true)).run (tr₀.append (Random.ExecEntryT.mk 32))).2.val) :
     Inv (((DY.Libsignal.TripleRatchet.ensureReceiverChain st₀ pk >>= f).run tr₀).2.val) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   cases hfind : findRecvChain st₀.recv pk with
   | some c =>
     dsimp only
@@ -237,7 +238,7 @@ private def TraceInstallInvTR (tr : ExecTrace) : Prop :=
 
 private theorem traceInstallInvTR_nil : TraceInstallInvTR Trace.nil := fun _ _ _ hst => by
   simp only [Symbolic.Swarm.CREF.TR.G1.TRStateStoredAt, DY.Trace.at?,
-    Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at hst
+    DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at hst
 
 private theorem traceInstallInvTR_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
     (hnone_st : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option StEntry) = none)
@@ -274,9 +275,9 @@ private theorem PreservesInstallFromTR.storeLocalState {tr₀ : ExecTrace} (me :
     (hst : ∀ c ∈ st.recv, HasInstallOnTR tr₀ c.ratchetKey ∨ ∃ rk1, st.rk = (createChain rk1 c.ratchetKey st.dhs).1) :
     PreservesInstallFromTR tr₀ (PersistentLocalState.storeLocalState me st) :=
   fun tr hle hInv => by
-    simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, Traceful.run_mk]
     exact traceInstallInvTR_append_st (fun c hc => (hst c hc).elim (fun h => Or.inl (h.mono hle)) Or.inr) hInv
 private theorem PreservesInstallFromTR.logMessageKeyAndStore {tr₀ : ExecTrace}
     (me : Participant) (s : SessionInfo) (dir : KeyDir) (mk pqSalt : DY.Bytes) (n : UInt32) (rIdx par : Nat) (st : TRState)
@@ -300,7 +301,7 @@ private theorem setRecvChain_ratchetKey_mem {recv : List RecvChain} {c' d : Recv
 private theorem installTR_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves TraceInstallInvTR (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine traceInstallInvTR_inertOnNonTR.bind_aliceHandshake a b idStateIdx regIdxB bh tr₀ hInv₀ fun o => ?_
   refine (?_ : Preserves TraceInstallInvTR _) _ (traceInstallInvTR_append_other rfl (traceInstallInvTR_append_other rfl hInv₀))
   exact Preserves.bind (preserves_genRand _ fun _ => traceInstallInvTR_append_other rfl) fun _ =>
@@ -315,7 +316,7 @@ private theorem installTR_aliceStart (a b : Participant) (idStateIdx regIdxB : N
 private theorem installTR_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
     (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves TraceInstallInvTR (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine Symbolic.Swarm.COMPOSED.CompRatchet.TrDHS.InertOnNonTR.bind_bobHandshake b a kh regIdxA mh.ek mh.ct tr₀ hInv₀ fun o => ?_
   refine (PreservesInstallFromTR.bind (PreservesInstallFromTR.of_preserves (Preserves.receiveSignalMsg _))
     fun msg tr₁ hle₁ hInv₁ => ?_) tr₀ (Trace.le_refl tr₀) hInv₀
@@ -395,7 +396,7 @@ private theorem installTR_messageEncrypt (me : Participant) (stH coinsLen pqIdx 
       fun _ => PreservesInstallFromTR.of_preserves (preserves_sendMessage _ fun _ => traceInstallInvTR_append_other rfl)
 private theorem installTR_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves TraceInstallInvTR (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine prov_bind_getLocalState_tr me stH fun st₀ tr₀ hInv₀ hst₀ => ?_
   have hst := hInv₀ me st₀ stH hst₀
   refine (PreservesInstallFromTR.bind (PreservesInstallFromTR.of_preserves (Preserves.receiveSignalMsg _))
@@ -531,7 +532,7 @@ private theorem not_hasRegisteredIk_of_not_isRegisteredB {tr : ExecTrace} {p : P
     (h : (!DY.Libsignal.PQXDH.isRegisteredB tr p) = true) {ikPk : DY.Bytes}
     (hreg : HasRegisteredIk tr p ikPk) : False := by
   obtain ⟨vk, honest, j, hev⟩ := hreg
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev
+  rw [DY.Trace.EventLoggedAt_eq_1] at hev
   have hj_lt : j < tr.length := by
     have h1 := Trace.at?_eq_some_implies_length_le (EntryT := PQXDHEntry) tr j
     change (tr.at? j : Option PQXDHEntry) = _ at hev; rw [hev] at h1; exact h1
@@ -556,17 +557,17 @@ private structure TraceIkInv (tr : ExecTrace) : Prop where
 
 private theorem traceIkInv_nil : TraceIkInv Trace.nil where
   regUniq := fun _ _ _ ⟨_, _, _, h⟩ _ => by
-    simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-      Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+    simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
+      DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
   regKnows := fun _ _ ⟨_, _, _, h⟩ => by
-    simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-      Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+    simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
+      DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
   pqxIdReg := fun _ _ _ h _ => by
     simp only [PQXDHStoredAt, DY.Trace.at?,
-      Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+      DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
   trStOK := fun _ _ _ h => by
     simp only [Symbolic.Swarm.CREF.TR.G1.TRStateStoredAt, DY.Trace.at?,
-      Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+      DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
 private theorem hasRegisteredIk_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option PQXDHEntry) = none)
@@ -663,11 +664,11 @@ private theorem ikInv_registerIdentity (p : Participant) :
   let tr₂ := tr₁.append (PQEvE ev); let tr₃ := tr₂.append (NetE (dhPk ik))
   let tr₄ := tr₃.append (NetE (DY.Signature.vk ik))
   let tr₅ := tr₄.append (PQStE p { kind := .identity, sk := ik })
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   change TraceIkInv tr₅
   have hle₃₅ : tr₃ ≤ tr₅ := Trace.le_trans _ _ _ (Trace.append_le tr₃ _) (Trace.append_le tr₄ _)
@@ -728,9 +729,9 @@ private theorem ikInv_registerCorruptIdentity (p : Participant) (skIdx : Nat) :
       · exact DY.Bytes.AttackerKnows_le _ _ _ hle₀₁ (DiffieHellman.attacker_knows_dhPk sk tr₀ hsk_knows)
     · obtain ⟨⟨ikMe, hMe, hmy⟩, ⟨ikPeer, hPeer, hpeer⟩⟩ := hInv₀.trStOK p' st j (trStateStoredAt_append_other rfl hst)
       exact ⟨⟨ikMe, hMe.mono hle₀₁, hmy⟩, ⟨ikPeer, hPeer.mono hle₀₁, hpeer⟩⟩
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact traceIkInv_append_pqEv_nonReg (by rintro _ _ _ _ h; nomatch h) hInv₁
 
 private theorem ikInv_getKey (p : Participant) (stateIdx : Nat) (kind : DY.Libsignal.PQXDH.KeyKind) :
@@ -755,9 +756,9 @@ private theorem PreservesIkFromTR.logMessageKeyAndStore {tr₀ : ExecTrace}
     PreservesIkFromTR tr₀ (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir mk pqSalt n rIdx par st) := by
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   exact PreservesIkFromTR.bind (PreservesIkFromTR.of_preserves (preserves_logEvent _ fun _ h => ikO rfl rfl rfl h)) fun _ tr hle hInv => by
-    simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, Traceful.run_mk]
     exact traceIkInv_append_trSt ⟨let ⟨ik, hr, hm⟩ := hst.1; ⟨ik, hr.mono hle, hm⟩, let ⟨ik, hr, hp⟩ := hst.2; ⟨ik, hr.mono hle, hp⟩⟩ hInv
 private theorem ikInv_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
     ∀ (ck : DY.Bytes) (n : UInt32) (k : Nat), Preserves TraceIkInv (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k)
@@ -800,7 +801,7 @@ private theorem bind_bobHandshake_ik {α : Type}
 private theorem ikInv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves TraceIkInv (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_ik a b idStateIdx regIdxB bh tr₀ hInv₀ fun o hMe₀ hPeer₀ => ?_
   let tr₁ := (tr₀.append (RndE 32)).append (RndE 32)
   have hInv₁ : TraceIkInv tr₁ := ikO rfl rfl rfl (ikO rfl rfl rfl hInv₀)
@@ -813,15 +814,15 @@ private theorem ikInv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     PreservesIkFromTR.bind (PreservesIkFromTR.of_preserves (preserves_logEvent _ fun _ h => traceIkInv_append_pqEv_nonReg (by rintro _ _ _ _ h; nomatch h) h)) fun _ =>
     PreservesIkFromTR.bind (PreservesIkFromTR.of_preserves (preserves_logEvent _ fun _ h => ikO rfl rfl rfl h)) fun _ =>
     PreservesIkFromTR.bind (PreservesIkFromTR.of_preserves (preserves_logEvent _ fun _ h => ikO rfl rfl rfl h)) fun _ tr hle hInv => by
-      simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-        Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+      simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+        DY.PersistentGlobalState.storeGlobalState_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_mk]
       exact traceIkInv_append_trSt ⟨⟨o.ikA, hMe₀.mono hle, rfl⟩, ⟨o.ikB, hPeer₀.mono hle, rfl⟩⟩ hInv
 
 private theorem ikInv_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
     (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves TraceIkInv (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_ik b a kh regIdxA mh.ek mh.ct tr₀ hInv₀ fun o hMe₀ hPeer₀ => ?_
   refine (PreservesIkFromTR.bind (PreservesIkFromTR.of_preserves (Preserves.receiveSignalMsg _))
     fun msg tr₁ hle₁ hInv₁ => ?_) tr₀ (Trace.le_refl tr₀) hInv₀
@@ -904,7 +905,7 @@ private theorem ikInv_messageEncrypt (me : Participant) (stH coinsLen pqIdx : Na
 
 private theorem ikInv_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves TraceIkInv (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine prov_bind_getLocalState_tr me stH fun st₀ tr₀ hInv₀ hst₀ => ?_
   have hst := hInv₀.trStOK me st₀ stH hst₀
   refine (PreservesIkFromTR.bind (PreservesIkFromTR.of_preserves (Preserves.receiveSignalMsg _))

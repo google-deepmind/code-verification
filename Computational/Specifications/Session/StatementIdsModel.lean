@@ -9,14 +9,14 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Specifications.Session.SpkModelNative
 public import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
 
 /-!
 # Session parameters at arbitrary identity keys and the leaked-pre-key session scheme
 
-**Trusted: definitions used by the statement.** The theorems of `Computational/Theorems/` use
-`idsOf`, `paramsIdsWithSpqr` and `sessionSchemeFixedSpk`. The statements `SessionSecureIds`,
+**Trusted in part.** The word-RAM headline statements unfold `paramsIdsWithSpqr` and
+`sessionSchemeFixedSpk` (2 of 3 definitions; `idsOf` is checked by Lean). The statements `SessionSecureIds`,
 `SessionSecureUIds`, `SessionSecureSpkIds` and `SessionSecureSpkIdsWithSpqr`, and `paramsIds`, are
 in `Computational/Proofs/SpecLemmas/Session/StatementIdsModel.lean`, checked by Lean. See
 `Computational/docs/TRUSTED_BASE.md`.

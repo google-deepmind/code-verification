@@ -45,18 +45,19 @@ import Symbolic.Proofs.Swarm.CREF.TR.TrStateRkCkIk
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.Xpl.SkippedHit
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.CBad -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Cross-Branch Exclusion for Promote Chain-Step vs Model `decryptSkipped`
@@ -116,18 +117,8 @@ inspect only `.sess` and `.stateBytes`. -/
     wireBytes := [], cur := 0, rest := [], tlsInit := none }
 
 private theorem prom_tryFrom_serialized_eq {body : HwBytes} {m : SignalMessage}
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body := by
-  simp only [SignalMessage.tryFrom, bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
-    MonadExceptOf.throw] at htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  rfl
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.tryFrom_serialized_eq htry
 
 section X2
 variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -345,7 +336,7 @@ theorem prom_not_decryptSkipped_of_binStep
       srcIdx hst hc₀_mem hcons hsk hseq
   have hlog : (runTraceMoves r (ms₀ ++ pre)).EventLoggedAt
       (TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s c₀.rIdx srcIdx) skIdx := by
-    rw [← hr, Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact hsk
+    rw [← hr, DY.Trace.EventLoggedAt_eq_1]; exact hsk
   have hlt : msg.counter < c₀.index :=
     ((hat.fresh p stateIdx st hp_mem hst hcurR.1).1.1 c₀ hc₀_mem).2 _ _ _ _ _ hlog
   exact UInt32.not_lt.mpr hle' hlt

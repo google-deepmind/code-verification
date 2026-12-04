@@ -27,17 +27,17 @@ import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptProv
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Record-Relation Glue Instantiation for Pre-Key Session Start
@@ -78,10 +78,10 @@ private theorem rpkT1_newRandoms_logSkippedKeys (s : DY.Libsignal.TripleRatchet.
     unfold newRandoms; rw [newIndices_self]; rfl
   | k + 1, ck, idx, tr => by
     unfold DY.Libsignal.TripleRatchet.logSkippedKeys
-    rw [DY.Traceful.run_bind, Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      DY.Traceful.run_bind, Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    rw [DY.Traceful.run_bind, DY.ProtocolEvent.logEvent_eq_1,
+      DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     dsimp only
-    rw [Symbolic.DYBridge.DY.Traceful.run_eq_1 (pure ())]
+    rw [DY.Traceful.run_eq_1 (pure ())]
     let tr₁ := tr.append (Symbolic.Swarm.COMPOSED.CompTrace.TREvE
       (.SkippedKeyStored s pk idx (DY.Libsignal.TripleRatchet.kdfCk ck).2 rIdx srcIdx))
     change newRandoms tr ((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx srcIdx
@@ -227,7 +227,7 @@ unseal DY.Bytes in
 private instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 private theorem rpkT1_gamma_spqrRecvState (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics)
@@ -377,12 +377,12 @@ theorem rpkT1_rel0_of_rep {interpretation : ExternInterpretation}
     (hparse : parsePreKeyWire b = some p)
     (hopk_ok : p.preKeyId = none ∨
       (r.withOpk = true ∧ used = false ∧ p.preKeyId = some r.opkId))
-    (hkm : ¬ KyberMismatch interpretation r p)
     (hB : XplBlock interpretation r S who g ms₀
       (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post) acc
       [.recv b, .rng d, .accept pt])
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (w : BobStartOk (runTraceMoves r (ms₀ ++ pre)) r.bob r.alice kh regA mh pqIdx spqrMsgIdx)
+    (hkm : ¬ KyberMismatchOn interpretation r S g p ⟨w.ek, w.ct, w.raw⟩)
     (hrep : ⟨w.ek, w.ct, w.raw⟩ ∈ preKeyRepresentations interpretation r S g (ms₀ ++ pre) b)
     (s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8)))
     (hinv : AcceptSt0ModelInvs interpretation r p s.state) :
@@ -424,12 +424,12 @@ theorem rpkT1_glue_of_rep {interpretation : ExternInterpretation}
     (hdLen : d.length = 32)
     (hopk_ok : p.preKeyId = none ∨
       (r.withOpk = true ∧ used = false ∧ p.preKeyId = some r.opkId))
-    (hkm : ¬ KyberMismatch interpretation r p)
     (hB : XplBlock interpretation r S who g ms₀
       (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post) acc
       [.recv b, .rng d, .accept pt])
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (w : BobStartOk (runTraceMoves r (ms₀ ++ pre)) r.bob r.alice kh regA mh pqIdx spqrMsgIdx)
+    (hkm : ¬ KyberMismatchOn interpretation r S g p ⟨w.ek, w.ct, w.raw⟩)
     (hrep : ⟨w.ek, w.ct, w.raw⟩ ∈ preKeyRepresentations interpretation r S g (ms₀ ++ pre) b)
     (hfresh : ∀ j < w.msg.counter.toNat,
       DY.Libsignal.TripleRatchet.receiverKeyUsedB (runTraceMoves r (ms₀ ++ pre))
@@ -438,7 +438,7 @@ theorem rpkT1_glue_of_rep {interpretation : ExternInterpretation}
           (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
         (UInt32.ofNat j) 2 = false) :
     RpkT1Glue interpretation r S g p d (ms₀ ++ pre) r.alice kh regA mh pqIdx spqrMsgIdx w := by
-  have hrel0 := rpkT1_rel0_of_rep hEq hwf hSeq hparse hopk_ok hkm hB hpre w hrep
+  have hrel0 := rpkT1_rel0_of_rep hEq hwf hSeq hparse hopk_ok hB hpre w hkm hrep
   obtain ⟨_, _, _, _, p', hp1, hF⟩ := hrep
   rw [hparse] at hp1; cases hp1
   obtain ⟨_, htheir, hpkLen, hctr⟩ := rpkT1_msgTie_of_faithfulInner w.hparse hF

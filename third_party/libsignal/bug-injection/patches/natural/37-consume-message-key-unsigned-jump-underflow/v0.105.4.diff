@@ -1,0 +1,43 @@
+diff --git a/rust/protocol/src/double_ratchet.rs b/rust/protocol/src/double_ratchet.rs
+index aa49bfe..43362d6 100644
+--- a/rust/protocol/src/double_ratchet.rs
++++ b/rust/protocol/src/double_ratchet.rs
+@@ -210,19 +210,6 @@ impl RatchetState {
+         remote_address_for_logging: &str,
+     ) -> Result<MessageKeyGenerator> {
+         let chain_index = chain_key.index();
+-
+-        if chain_index > counter {
+-            // Counter is in the past — look up a cached key.
+-            return self
+-                .take_skipped_key(their_ephemeral, counter)?
+-                .ok_or_else(|| {
+-                    log::info!(
+-                        "{remote_address_for_logging} Duplicate message for counter: {counter}"
+-                    );
+-                    SignalProtocolError::DuplicatedMessage(chain_index, counter)
+-                });
+-        }
+-
+         let jump = (counter - chain_index) as usize;
+         if jump > self.max_forward_jumps {
+             log::error!(
+@@ -240,6 +227,18 @@ impl RatchetState {
+             );
+         }
+ 
++        if chain_index > counter {
++            // Counter is in the past — look up a cached key.
++            return self
++                .take_skipped_key(their_ephemeral, counter)?
++                .ok_or_else(|| {
++                    log::info!(
++                        "{remote_address_for_logging} Duplicate message for counter: {counter}"
++                    );
++                    SignalProtocolError::DuplicatedMessage(chain_index, counter)
++                });
++        }
++
+         // Advance the chain to the target counter, caching skipped keys.
+         while chain_key.index() < counter {
+             self.store_skipped_key(their_ephemeral, chain_key.message_keys());

@@ -26,7 +26,7 @@ and differentially tested against `qemu-aarch64` in
 | [`Fs/Ioctl.lean`](Fs/Ioctl.lean) | `fs/ioctl.c` | `ioctl` (`29`) | `execIoctl` |
 | [`Fs/Select.lean`](Fs/Select.lean) | `fs/select.c` | `ppoll` (`73`) | `POLLNVAL`, `evalPpollEntries`, `execPpoll` |
 | [`Mm/Mmap.lean`](Mm/Mmap.lean) | `mm/mmap.c`, `mm/vma.c` | `brk` (`214`), `munmap` (`215`), `mmap` (`222`) | `PAGE_SIZE`, `USER_VA_LIMIT`, `pageAlignUp`, `MMAP_*`, `findMappedByte`, `findUnmappedArea`, `sanitizeMmapAddr`, `execMmap`, `execMunmap`, `execBrk` |
-| [`Mm/Mprotect.lean`](Mm/Mprotect.lean) | `mm/mprotect.c` | `mprotect` (`226`) | `execMprotect` |
+| [`Mm/Mprotect.lean`](Mm/Mprotect.lean) | `mm/mprotect.c` | `mprotect` (`226`) | `MMAP_PROT_RX`, `execMprotect` |
 | [`Mm/Mremap.lean`](Mm/Mremap.lean) | `mm/mremap.c` | `mremap` (`216`) | `MREMAP_MAYMOVE`, `Memory.remapRw`, `execMremap` |
 | [`Mm/Madvise.lean`](Mm/Madvise.lean) | `mm/madvise.c` | `madvise` (`233`) | `MADV_*`, `Memory.zeroNonFrozen`, `Memory.madvFreeNonFrozen`, `execMadvise` |
 | [`Kernel/Exit.lean`](Kernel/Exit.lean) | `kernel/exit.c` | `exit` (`93`), `exit_group` (`94`) | `execExit` |
@@ -77,10 +77,12 @@ restrict their domain) so that any unexpected dynamic reachability fails closed 
   (invoked unconditionally on one-time initialization completion such as `std::sync::Once`).
   Blocking `FUTEX_WAIT` and all other `futex` operations remain unreachable without thread
   contention and fail closed with `.Exception "unmodeled futex op"`.
-- **`tkill` (`130`) / `tgkill` (`131`) (outside `abort()`)**: `tkill` is linked via musl `raise` /
-  `abort`. Normal execution paths compiled with `-Cpanic=immediate-abort` emit `brk` / `udf` traps
-  on panic rather than calling `abort()`, and `execTkill` / `execTgkill` remain fail-closed outside
-  `tid = 1, sig = SIGABRT`.
+- **`tkill` (`130`) / `tgkill` (`131`) (outside `SIGABRT` on `tid = 1`)**: `tkill` is linked via
+  musl `raise` / `abort` (which blocks application signals via `rt_sigprocmask`, sends `SIGABRT` via
+  `tkill(1, 6)`, and unblocks via `rt_sigprocmask` to deliver `.Signaled 6#7`). `execTkill` and
+  `execTgkill` model `sig = 0` probes and `sig = SIGABRT` (`SIG_DFL` / `SIG_IGN`, including queueing
+  into `State.sigPending` while blocked) on `tid = 1`, and fail closed with `.Exception` on all
+  other `(tid, sig)` pairs or custom `SIGABRT` handlers.
 - **`rt_sigreturn` (`139`)**: linked as `__restore_rt` (`sa_restorer` trampoline referenced by
   `__libc_sigaction`). Because asynchronous signals are never delivered, hardware faults in
   `ISA/Eval.lean` fail closed with `.Exception` rather than invoking recorded `SIGSEGV` / `SIGBUS`

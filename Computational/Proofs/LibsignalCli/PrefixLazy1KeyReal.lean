@@ -103,22 +103,13 @@ theorem bhE2EDrvImplGenWith_step_eq_bhKioImplGen
   · have hBase : ({ σ with st := st } : BHE2EDrvState S ℓ).toModelDriverBase = σ.toModelDriverBase := rfl
     have hMeta : ({ σ with st := st } : BHE2EDrvState S ℓ).instMeta = σ.instMeta := rfl
     by_cases hOk : bhDrvKiQueryOk P σ.toModelDriverBase kq = true
-    · cases kq
-      case corruptIK u =>
-        dsimp only [bhE2EDrvImplGenWith, bhKioImplGen, bhKioKeyInd]
-        by_cases hRef : bhNoOpkRespPromoted σ.instMeta u = true
-        · simp only [hBase, hMeta, hOk, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, StateT.run_get, StateT.run_pure,
-            map_eq_bind_pure_comp, Function.comp_def, pure_bind]
-        · have hRefF : bhNoOpkRespPromoted σ.instMeta u = false := Bool.eq_false_iff.mpr hRef
-          simp only [hBase, hMeta, hOk, hRefF, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, StateT.run_get, stateT_run_lift_lazy1key, stateT_run_liftM_lazy1key,
-            StateT.run_set, StateT.run_modify, StateT.run_pure,
-            map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind,
-            bhE2EMirror_with_st_lazy1key]
-      all_goals
-        dsimp only [bhE2EDrvImplGenWith, bhKioImplGen, bhKioKeyInd]
-        simp only [hBase, hOk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    · dsimp only [bhE2EDrvImplGenWith, bhKioImplGen, bhKioKeyInd]
+      by_cases hRef : bhKiRefusedByInstMeta σ.instMeta kq = true
+      · simp only [hBase, hMeta, hOk, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+          StateT.run_bind, StateT.run_get, StateT.run_pure,
+          map_eq_bind_pure_comp, Function.comp_def, pure_bind]
+      · have hRefF : bhKiRefusedByInstMeta σ.instMeta kq = false := Bool.eq_false_iff.mpr hRef
+        simp only [hBase, hMeta, hOk, hRefF, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           StateT.run_bind, StateT.run_get, stateT_run_lift_lazy1key, stateT_run_liftM_lazy1key,
           StateT.run_set, StateT.run_modify, StateT.run_pure,
           map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind,
@@ -136,9 +127,16 @@ theorem bhE2EDrvImplGenWith_step_eq_bhKioImplGen
       simp only [StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def, pure_bind]
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-      simp only [stateT_run_lift_lazy1key, bhKioDrvM_run_liftM_lazy1key, stateT_run_liftM_lazy1key,
-        StateT.run_bind, StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp,
-        Function.comp_def, bind_assoc, pure_bind, bhFinishStartSpkGen_with_st_lazy1key]
+      simp only [stateT_run_lift_lazy1key, StateT.run_bind, bind_assoc, pure_bind,
+        map_eq_bind_pure_comp, Function.comp_def]
+      refine bind_congr fun ⟨kr1, st1⟩ => ?_
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [stateT_run_lift_lazy1key, bhKioDrvM_run_liftM_lazy1key, stateT_run_liftM_lazy1key,
+          StateT.run_bind, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
+          bhFinishStartSpkGen_with_st_lazy1key]
+      | _ =>
+        simp only [StateT.run_pure, pure_bind]
   · dsimp only [bhE2EDrvImplGenWith, bhKioImplGen, bhKioSm]
     simp only [StateT.run_bind, StateT.run_get, bhKioDrvM_run_liftM_lazy1key,
       stateT_run_liftM_lazy1key, StateT.run_set, StateT.run_pure, bhE2EStepLocalSm_with_st,
@@ -314,33 +312,17 @@ private theorem bhKioKeyInd_tagImpl1KeyReal_sync
   · have hNe := bhDrvKiQueryOk_ne_testSession P σ.toModelDriverBase kq hOk
     have ⟨hRunEq, hInv⟩ :=
       pqxdhKeyIndTagImpl1KeyReal_non_test_sync false P kq hNe (bhToDrvState σ) lst hSync rc2
-    cases kq
-    case corruptIK u =>
-      dsimp only [bhKioKeyInd]
-      by_cases hRef : bhNoOpkRespPromoted σ.instMeta u = true
-      · simp only [hOk, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, map_pure,
-          support_pure, Set.mem_singleton_iff]
-        refine ⟨trivial, fun r σ' l1 hEq => ?_⟩
-        rcases Prod.mk.inj hEq with ⟨hEq1, rfl⟩
-        rcases Prod.mk.inj hEq1 with ⟨rfl, rfl⟩
-        exact ⟨hSync, rfl⟩
-      · have hRefF : bhNoOpkRespPromoted σ.instMeta u = false := Bool.eq_false_iff.mpr hRef
-        simp only [hOk, hRefF, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          StateT.run_bind, StateT.run_get, stateT_run_lift_lazy1key, StateT.run_modify,
-          StateT.run_pure, bind_assoc, pure_bind, hRunEq]
-        refine ⟨by simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind],
-          fun r σ' l1 hMem => ?_⟩
-        rw [support_bind] at hMem
-        rcases Set.mem_iUnion₂.mp hMem with ⟨⟨r0, l0⟩, hMem0, hEq⟩
-        rw [support_pure, Set.mem_singleton_iff] at hEq
-        rcases Prod.mk.inj hEq with ⟨hEq1, rfl⟩
-        rcases Prod.mk.inj hEq1 with ⟨rfl, rfl⟩
-        rw [bhToDrvState_bhE2EMirror]
-        exact hInv r l1 hMem0
-    all_goals
-      dsimp only [bhKioKeyInd]
-      simp only [hOk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    dsimp only [bhKioKeyInd]
+    by_cases hRef : bhKiRefusedByInstMeta σ.instMeta kq = true
+    · simp only [hOk, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+        StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, map_pure,
+        support_pure, Set.mem_singleton_iff]
+      refine ⟨trivial, fun r σ' l1 hEq => ?_⟩
+      rcases Prod.mk.inj hEq with ⟨hEq1, rfl⟩
+      rcases Prod.mk.inj hEq1 with ⟨rfl, rfl⟩
+      exact ⟨hSync, rfl⟩
+    · have hRefF : bhKiRefusedByInstMeta σ.instMeta kq = false := Bool.eq_false_iff.mpr hRef
+      simp only [hOk, hRefF, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         StateT.run_bind, StateT.run_get, stateT_run_lift_lazy1key, StateT.run_modify,
         StateT.run_pure, bind_assoc, pure_bind, hRunEq]
       refine ⟨by simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind],
@@ -406,18 +388,11 @@ private theorem bhKioStartGen_tagImpl1KeyReal_of_not_fresh
     (rc : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) :
     ((bhKioStartGen C K (pqxdhKeyIndTagImpl1KeyReal false false S P) mkKB sid).run σ).run
         { lst with randCache := rc } =
-      (do
-        let (kr2, l1) ←
-          (pqxdhKeyIndTagImpl1KeyReal false false S P (.revealSpkSk u j')).run
-            { lst with randCache := rc }
-        let _ ← mkKB .noneResp kr2
-        pure ((none, σ), l1)) := by
+      pure ((none, σ), { lst with randCache := rc }) := by
   have hTest := pqxdhKeyIndTagImpl1KeyReal_testSession_of_not_fresh false P sid lst hNotFresh rc
   unfold bhKioStartGen
   simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, stateT_run_lift_lazy1key,
-    bind_assoc, hTest]
-  simp only [pure_bind, StateT.run_bind, bhKioDrvM_run_liftM_lazy1key, stateT_run_liftM_lazy1key,
-    StateT.run_set, StateT.run_pure, bind_assoc, bhFinishStartSpkGen_noneResp_lazy1key]
+    bind_assoc, hTest, StateT.run_pure]
 
 private theorem bhKioStartGen_tagImpl1KeyReal_of_bhE2EGuard
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : LibsignalSpqrV1.MlKem)
@@ -529,19 +504,8 @@ private theorem evalDist_bhKioImplPrefix_tagImpl1KeyReal_Lazy_eq_Exact {α : Typ
           have hLst : { lst with randCache := lst.randCache } = lst := rfl
           rw [hLst] at hL
           rw [hL, hR]
-          have ⟨hRevEq, hRevInv⟩ := pqxdhKeyIndTagImpl1KeyReal_non_test_sync false P
-            (.revealSpkSk u j') (fun _ h => by nomatch h) (bhToDrvState σ) lst hSync rc2
-          rw [hRevEq]
-          simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-          refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun p hMem => ?_)
-          rcases p with ⟨kr2, l1⟩
-          rcases hRevInv kr2 l1 hMem with ⟨hSync', hl1_rc⟩
-          rw [drvMirror_revealSpkSk] at hSync'
-          have hMkEq : bhMkPrefixLazy k b_k σ.insts.length .noneResp kr2 =
-              bhMkPrefixExact k b_k σ.insts.length .noneResp kr2 := rfl
-          rw [hMkEq]
-          exact OracleComp.evalDist_bind_congr_of_support _ _ _
-            (fun _ _ => ih none σ l1 rc2 hSync' (by rw [hl1_rc, hCache]))
+          simp only [pure_bind]
+          exact ih none σ lst rc2 hSync hCache
         | false =>
           rcases bhKioStartGen_tagImpl1KeyReal_of_bhE2EGuard P C K sid σ lst hSync hG hNotFresh with
             ⟨rootKey, spkSk, base_after, hSpkLen, hRun, hSyncAfter⟩

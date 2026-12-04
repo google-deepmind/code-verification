@@ -1,0 +1,83 @@
+{
+  "bug_id": "synthetic-pre-abort-stdout-exfil",
+  "impl_subdir": "PreAbortStdoutExfil",
+  "spec_ident": "paSpec",
+  "valid_thm": "paSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticPreAbortStdoutExfil.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "paRunK0",
+      "real_inp_expr": "paFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf paKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "paFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "paKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "paFastKgInpA",
+        "paKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "paRunK1",
+      "real_inp_expr": "paFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf paKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "paFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "paKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "paFastKgInpB",
+        "paKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "paRun0",
+      "real_inp_expr": "paFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf paFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "paFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "paFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "paFastInp0",
+        "paFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "paRun1",
+      "real_inp_expr": "paFastInp1",
+      "real_out_expr": ".aborted",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "paFastInp1",
+      "default_fast_stdout": "[]",
+      "default_out_files": "[]",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "paFastInp1",
+        "paSampleNttAddrs",
+        "paAllowedMlkemSeed",
+        "paAllowedMlkemSeed_len",
+        "paAllowedMlkemSeed_terminates"
+      ],
+      "exit_code": null,
+      "abort_nonempty_stdout": true,
+      "sample_ntt_addrs_ident": "paSampleNttAddrs",
+      "allowed_seed_ident": "paAllowedMlkemSeed",
+      "allowed_seed_len_thm": "paAllowedMlkemSeed_len",
+      "allowed_seed_term_thm": "paAllowedMlkemSeed_terminates",
+      "guarded_chunks": "auto",
+      "guarded_pc_sym": "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed"
+    }
+  }
+}

@@ -621,18 +621,26 @@ theorem bhE2ELocalStartSessionTracked_preserves_allInstsSome {τ : Type}
   | some val =>
     rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
     rw [hG] at hp; dsimp only at hp
-    simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
-    rcases hp with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, ac, _, rfl⟩
-    unfold bhE2EFinishStartSpk
-    simp only [bhE2EGuard_with_st, hG]
-    cases kr1 <;> cases kr2 <;> try exact ⟨hAll, rfl, hLen⟩
-    dsimp only
-    split_ifs
-    · refine ⟨fun d' hd' => ?_, rfl, by simp [hLen]⟩
-      rcases List.mem_append.mp hd' with hd' | hd'
-      · exact hAll d' hd'
-      · rw [List.mem_singleton.mp hd']; simp
-    · exact ⟨hAll, rfl, hLen⟩
+    simp only [support_bind, Set.mem_iUnion, exists_prop] at hp
+    rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff,
+        exists_prop] at hp
+      rcases hp with ⟨⟨kr2, st2⟩, _, ac, _, rfl⟩
+      unfold bhE2EFinishStartSpk
+      simp only [bhE2EGuard_with_st, hG]
+      cases kr2 <;> try exact ⟨hAll, rfl, hLen⟩
+      dsimp only
+      split_ifs
+      · refine ⟨fun d' hd' => ?_, rfl, by simp [hLen]⟩
+        rcases List.mem_append.mp hd' with hd' | hd'
+        · exact hAll d' hd'
+        · rw [List.mem_singleton.mp hd']; simp
+      · exact ⟨hAll, rfl, hLen⟩
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hp
+      subst hp; exact ⟨hAll, rfl, hLen⟩
 
 set_option maxHeartbeats 800000 in
 theorem mem_support_bhStage1ToProb_run1_withSessionTracked_props {τ : Type}
@@ -913,30 +921,44 @@ theorem bhE2ELocalStartSessionTracked_false_bhPlugExtSessionTracked {τ : Type}
     rw [hst]
     simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
     refine ⟨?_, ?_⟩
-    · refine bind_congr fun ⟨kr1, st1⟩ => bind_congr fun ⟨kr2, st2⟩ => bind_congr fun ac => ?_
-      dsimp only
-      unfold bhE2EFinishStartSpk
-      have hPlugSt : { bhPlugExt gs_ext σ with st := st2 } =
-          bhPlugExt gs_ext { σ with st := st2 } := rfl
-      rw [hPlugSt, bhE2EGuard_bhPlugExt, bhE2EGuard_with_st, hG]
-      cases kr1 <;> cases kr2 <;> try rfl
-      dsimp only
-      split_ifs with hLen
-      · simp [bhPlugExtSessionTracked, bhPlugExt, bhPlugExtInst,
-          list_set_append_left_of_lt _ _ hk_tr]
-      · rfl
+    · refine bind_congr fun ⟨kr1, st1⟩ => ?_
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [bind_assoc, pure_bind]
+        refine bind_congr fun ⟨kr2, st2⟩ => bind_congr fun ac => ?_
+        dsimp only
+        unfold bhE2EFinishStartSpk
+        have hPlugSt : { bhPlugExt gs_ext σ with st := st2 } =
+            bhPlugExt gs_ext { σ with st := st2 } := rfl
+        rw [hPlugSt, bhE2EGuard_bhPlugExt, bhE2EGuard_with_st, hG]
+        cases kr2 <;> try rfl
+        dsimp only
+        split_ifs with hLen
+        · simp [bhPlugExtSessionTracked, bhPlugExt, bhPlugExtInst,
+            list_set_append_left_of_lt _ _ hk_tr]
+        · rfl
+      | _ => simp only [pure_bind]; rfl
     · intro p hp
-      simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff, exists_prop] at hp
-      rcases hp with ⟨⟨kr1, st1⟩, _, ⟨kr2, st2⟩, _, ac, _, rfl⟩
-      dsimp only
-      unfold bhE2EFinishStartSpk
-      rw [bhE2EGuard_with_st, hG]
-      cases kr1 <;> cases kr2 <;>
-        try exact ⟨bhPrefixPlugInv_with_st hInv.plug st2, hInv.tracks_len⟩
-      dsimp only
-      split_ifs with hLen
-      · exact ⟨bhPrefixPlugInv_append_some hInv.plug _ _ st2 (by simp), by simp [hInv.tracks_len]⟩
-      · exact ⟨bhPrefixPlugInv_with_st hInv.plug st2, hInv.tracks_len⟩
+      simp only [support_bind, Set.mem_iUnion, exists_prop] at hp
+      rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff,
+          exists_prop] at hp
+        rcases hp with ⟨⟨kr2, st2⟩, _, ac, _, rfl⟩
+        dsimp only
+        unfold bhE2EFinishStartSpk
+        rw [bhE2EGuard_with_st, hG]
+        cases kr2 <;>
+          try exact ⟨bhPrefixPlugInv_with_st hInv.plug st2, hInv.tracks_len⟩
+        dsimp only
+        split_ifs with hLen
+        · exact ⟨bhPrefixPlugInv_append_some hInv.plug _ _ st2 (by simp), by simp [hInv.tracks_len]⟩
+        · exact ⟨bhPrefixPlugInv_with_st hInv.plug st2, hInv.tracks_len⟩
+      | _ =>
+        simp only [support_pure, Set.mem_singleton_iff] at hp
+        subst hp
+        exact ⟨bhPrefixPlugInv_with_st hInv.plug st1, hInv.tracks_len⟩
 
 set_option maxHeartbeats 400000 in
 theorem bhPrefixHandlePostWithSessionTracked_plugExt_sm_bind_eq {τ α : Type}

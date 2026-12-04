@@ -43,7 +43,7 @@ open OracleSpec OracleComp
 
 /-- The context-generic `a1gStepC` bounds consumed by the sig program bounds. -/
 structure A1gStepBounds (S : Setup) (K : Nat) : Prop where
-  cost : A1gStepCostUB S K (80000 + 30000 * K + 10000 * S.N_dh)
+  cost : A1gStepCostUB S K (365000 + 30000 * K + 10000 * S.N_dh)
   sig  : A1gStepQueries S K SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight 2
   ddh  : A1gStepQueries S K SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight (5 * K)
   prim : A1gStepQueries S K SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight (174 + S.N_dh * 30)
@@ -126,21 +126,6 @@ theorem a1gStepBounds (S : Setup) (K : Nat) : A1gStepBounds S K where
 theorem sigAuth1KeyDslAdv_bounded (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) : (sigAuth1KeyDslAdv S b A).Bounded :=
   sigAuth1KeyDslAdv_bounded_of S b A (a1gStepBounds S b.q_total)
-
-section ClampedStepCost
-set_option allowUnsafeReducibility true in
-attribute [local implicit_reducible] sigAndDdhOracle gapDhDdhOracle
-
-private theorem a1sDelegate2C_costUB_le_v2 (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] (s : Var Γ₁ a1sStTy) (q : Var Γ₂ authQueryTy) :
-    (a1sDelegate2C S K (Δ := Δ) s q).costUB ≤ 80500 + 30000 * K + 10000 * min K S.N_dh := by
-  have hG := a1gStep2C_costUB_le S K (Γ₁ := a1g2StTy :: Δ) (Γ₂ := Γ₂) (Δ := a1g2StTy :: Δ) Var.vz q
-  simp only [a1sDelegate2C, a1sCaseAPa2, bindV, letV, Comp.letC,
-    a1sG, a1sMk, a1sTp, a1sTpk, a1sFg, v, Comp.costUB, Expr.costUB]
-  generalize min K S.N_dh = md at hG ⊢
-  omega
-
-end ClampedStepCost
 
 section Auth1KeySigSizeAndWhen
 
@@ -276,7 +261,7 @@ end A1sAtomicSizeSimp
 
 set_option linter.unusedSimpArgs false in
 private theorem a1s_firstMsgADE_size {Γ : List (Ty pqSig)}
-    (ikA ikB eph pq : Expr pqxdhOps Γ (B 32)) :
+    (ikA ikB eph : Expr pqxdhOps Γ (B 32)) (pq : Expr pqxdhOps Γ (B authMaxWireLen)) :
     (firstMsgADE ikA ikB eph pq).size = ikA.size + ikB.size + eph.size + 3 * pq.size + 36 := by
   have hb0 : bits 0 = 1 := rfl
   simp only [firstMsgADE, pbBytesField, encEC, Expr.bytesAppend, Expr.bytesCons, Expr.litBytes,
@@ -361,18 +346,21 @@ set_option linter.unusedSimpArgs false in
 private theorem a1sPreC_size_le_clamped (S : Setup) (K : Nat) {Γs Γq Δ : List (Ty pqSig)}
     [Ext Γs Δ] [Ext Γq Δ] (s : Var Γs a1sStTy) (q : Var Γq authQueryTy) :
     (a1sPreC S K (Δ := Δ) s q).size ≤ 8 * bits K + 4 * bits (min K S.N_dh) + 900 := by
+  have hb32 : bits 32 = 6 := by decide
+  have hb64 : bits 64 = 7 := by decide
+  have hb1568 : bits 1568 = 11 := by decide
   simp only [a1sPreC, a1sSendCheckC, a1sTp, a1sTpk, a1sBase, a1sG, a1sMk, fsBase,
-    a1s_liftBase_size, AuthHs.extractC, honestPeerC, findHonestC,
+    a1s_liftBase_size, AuthHs.extractB5C, AuthHs.bundleLenOkE, AuthHs.extractC, honestPeerC, findHonestC,
     stPrin, stSpks, peIkAPk, peCorrupted, sbSpkPk, sbPqspkPk,
     buIkB, buSpkB, buSpkSig, buPqspkB, buPqspkSig,
     natEq, isSomeE, aNone,
-    Expr.litUnit, Expr.litBool, Expr.noneE, Expr.someE, Expr.boolNot, Expr.boolAnd,
-    Expr.bytesWiden, Expr.bytesCons, encEC, encKEM, Comp.iteC,
+    Expr.litUnit, Expr.litBool, Expr.litNat, Expr.noneE, Expr.someE, Expr.boolNot, Expr.boolAnd,
+    Expr.bytesWiden, Expr.bytesCons, Expr.bytesLen, encEC, encKEM, Comp.iteC,
     a1s_v_size, a1s_letC_size, a1s_bindV_size, a1s_letV_size, a1s_caseSumV_size, a1s_findMV_size,
-    a1s_eCaseOpt_size, a1s_eAny_size, a1s_bytesWiden_size, a1s_bytesBeq_size,
+    a1s_eCaseOpt_size, a1s_eAny_size, a1s_bytesWiden_size, a1s_bytesBeq_size, a1s_bytesLen_size,
     a1s_queryPrim_size, a1s_encEC_size, a1s_encKEM_size, v, Comp.size, Expr.size,
     a1s_ops_sum_opSize_inl, a1s_ops_sum_opSize_inr,
-    a1s_pqBytesOps_opSize, a1s_pqU32Ops_opSize, a1s_pqxdhOps_opSize, bits_0, bits_1]
+    a1s_pqBytesOps_opSize, a1s_pqU32Ops_opSize, a1s_pqxdhOps_opSize, bits_0, bits_1, hb32, hb64, hb1568]
   dsimp only [pqxdhOps, Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]
   have hEq : bits (K.min S.N_dh) = bits (min K S.N_dh) := rfl
   omega
@@ -436,7 +424,8 @@ theorem sigAuth1KeyDslProg_size_le_stepCostBudget (S : Setup) (b : QueryBudget) 
   have hP := sigAuth1KeyProg_size_le_v2 S b.q_total
   have hq : bits b.q_total ≤ bits (_root_.SignalPqxdh.Security.stepCostBudget S b) := by
     apply bits_mono
-    unfold _root_.SignalPqxdh.Security.stepCostBudget; dsimp only
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
     have hmul : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
       Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
     omega

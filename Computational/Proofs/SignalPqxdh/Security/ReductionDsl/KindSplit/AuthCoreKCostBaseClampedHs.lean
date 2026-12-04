@@ -100,7 +100,7 @@ theorem genOpkKB_queries_prim_le (F : AuthKindFuels)
 
 theorem registerKB_cost_le
     (st : Var Γ₁ authStateTy) (sk : Var Γ₂ (_root_.SignalPqxdh.LegacyCosted.B 32)) :
-    (registerKB (Δ := Δ) st sk).cost ≤ 350 :=
+    (registerKB (Δ := Δ) st sk).cost ≤ 352 :=
   (Comp.cost_le_costUB _).trans (le_of_eq (registerB_costUB st sk))
 
 theorem registerKB_r64_le

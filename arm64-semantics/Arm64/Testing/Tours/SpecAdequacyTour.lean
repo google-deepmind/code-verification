@@ -10,27 +10,26 @@ limitations under the License.
 module
 
 public import Arm64.Trusted
+public import Specs.Dsl
 public import Arm64.Testing.Proofs.SpecAdequacyKit
-public import Arm64.Testing.Tours.Demo
 
 /-!
 # Specification-Language Adequacy: A Guided Tour (`Arm64.Testing.Tours.SpecAdequacyTour`)
 
-- **Layer / Role**: Untrusted test code (`Lib::Arm64Testing`, `Role::Test`, outside the TCB). Imports
-  `Arm64.Trusted`, the supporting lemmas in
-  [`Proofs/SpecAdequacyKit.lean`](../Proofs/SpecAdequacyKit.lean), and the verified demo and
-  fixture theorems in [`Tours/Demo.lean`](Demo.lean);
-  nothing in the TCB or proofs imports this file.
-- **Audience**: A human reviewer auditing the specification language in
-  [`Arm64/Trusted/Spec/`](../../Trusted/Spec/Hoare.lean). Read this file top to bottom; the supporting
-  proofs live in [`Proofs/SpecAdequacyKit.lean`](../Proofs/SpecAdequacyKit.lean) and are not part of the
+- **Layer / Role**: Untrusted test code (`Lib::Arm64Testing`, `Role::Test`, outside the TCB).
+  Imports only `Arm64.Trusted`, `Specs.Dsl`, and the supporting lemmas in
+  [`Proofs/SpecAdequacyKit.lean`](../Proofs/SpecAdequacyKit.lean) — **zero `ProofLib` or `Iris`
+  imports**. Nothing in the TCB or proofs imports this file (enforced by `tcb-map`).
+- **Audience**: A human reviewer auditing the opt-in library specification language in
+  [`Specs/Dsl/`](../../../Specs/Dsl.lean). Read this file top to bottom; the supporting proofs
+  live in [`Proofs/SpecAdequacyKit.lean`](../Proofs/SpecAdequacyKit.lean) and are not part of the
   reading path.
-- **Key results**: `rustMemSwap_adequacy` & `rustSliceIndex_adequacy` (for verified `rust_spec`
-  contracts in `Tours/Demo.lean`) and `memset_adequacy` (for the
-  `c_type_spec` contract `memsetSpec`) show that
-  `subroutine_ok prog entry spec` — and therefore the compiled binary theorem on `Obj.PlacedLib.Placeable` —
-  implies a plain statement about `Arm64.Steps`, `State.readReg64`, `Memory.read64`,
-  `Memory.readBytes`, and `Memory.read8`, with no separation logic in the conclusion.
+- **Key results**: `memSwapSpec_adequacy`, `upperBufSpec_adequacy`, `memsetSpec_adequacy`,
+  `optionLookupSpec_adequacy`, `stackStoreSpec_adequacy`, `badRet_not_subroutine_ok`, and
+  `elfLib_subroutineOk_unfold` show that `Specs.Dsl.subroutine_ok` and `Specs.Dsl.ElfLib.subroutineOk`
+  project directly to plain statements about `Arm64.Steps Program.pureMem`, `State.readReg64`,
+  `Memory.read8`, `Memory.read64`, `Memory.readBytes`, and `ElfImage.parse` — with **no separation
+  logic in the conclusion**.
 
 ## Why this file exists: the Iris analogy
 
@@ -39,223 +38,217 @@ then uses an *adequacy theorem* to project a triple `{P} e {Q}` down to the plai
 semantics: `e` does not fault, and if it terminates its result satisfies `Q`. A reviewer can read
 that final statement without knowing how the logic is built.
 
-Our specification language has the same layered shape:
+The opt-in library specification DSL in `Specs/Dsl/` (isolated via `LIBRARY_SPEC_MODULES` so
+whole-process campaigns never pull it into their trusted closure) has the same layered shape:
 
-| Surface layer (`Arm64/Trusted/Spec/`) | What it means |
+| Surface layer (`Specs/Dsl/`) | What it means |
 | :--- | :--- |
-| `c_spec` / `rust_spec` / `c_type_spec` macros (`Abi.lean`, `CType.lean`) | syntax that elaborates to a `Spec α` record |
-| `Spec α` with `pre` / `post` (`Hoare.lean`) | separation-logic assertions over a ghost value `x : α` |
-| `SepProp`, `∗`, `↦₈`, `↦₆₄`, `↦ₛ`, `memRegion`, `⌜φ⌝` (`SepLogic.lean`) | predicates on partial byte heaps |
-| `T.interp`, `UninitSlot n ⇝ MutSlice8 bs`, `Val T` (`CType.lean`) | per-C-type ownership, lowered to the above |
-| `subroutine_ok prog entry spec` (`Hoare.lean`) | for every ghost value `x` and every frame `R`, ... |
+| `c_spec` / `rust_spec` / `c_type_spec` (`Abi.lean`, `CType.lean`) | syntax that elaborates to a `Specs.Dsl.Spec α` record |
+| `Spec α` with `pre` / `post` / `onPanic` / `onExit` / `onOom` (`Hoare.lean`) | separation-logic assertions over ghost value `x : α` |
+| `SepProp`, `∗`, `↦₈`, `↦₆₄`, `↦ₛ`, `memRegion`, `stackFrame`, `⌜φ⌝` (`SepLogic.lean`) | predicates on partial byte heaps (`Heap → Prop`) |
+| `T.interp`, `UninitSlot n ⇝ MutSlice8 bs`, `Val T`, `RustAbi.optionU64` (`CType.lean`, `RustAbi.lean`) | per-C/Rust-ABI ownership and return encodings |
+| `subroutine_ok` & `ElfLib.subroutineOk` (`Hoare.lean`) | for every ghost value `x` and every frame `R`, execution under `Program.pureMem` reaches a valid outcome |
 
-This file proves, inside Lean, that for representative verified specs in the repository,
-`subroutine_ok prog entry spec` (and the concrete binary proofs `rustMemSwap_ok`,
-`rustSliceIndex_ok`, and `memset_image_ok`) implies a theorem whose statement mentions only:
-
-- `Arm64.State` fields (`status`, `pc`, `mem`) and `Arm64.Steps prog`,
-- `State.readReg64`, `Memory.read8`, `Memory.read64`, `Memory.readBytes`, `Memory.perm`, `Memory.isLazyFree`,
-- `Program.CodeLoaded` (code bytes mapped `r-x` and non-`MADV_FREE`) and bit-vector arithmetic.
-
-A reviewer reading `rustMemSwap_adequacy`, `rustSliceIndex_adequacy`, or `memset_adequacy` sees what
-the spec guarantees on the hardware model without unfolding `SepProp`, `∗`, or the macros. If a
-macro expansion dropped a clause (such as `returns`) or `subroutine_ok` forgot the frame `R`, the
-proofs in [`Proofs/SpecAdequacyKit.lean`](../Proofs/SpecAdequacyKit.lean) would not typecheck.
+A reviewer reading the theorems below sees exactly what `Specs.Dsl` guarantees on the trusted
+hardware semantics (`Arm64.Steps Program.pureMem`) without unfolding `SepProp`, `∗`, or any macro.
+If a macro expansion silently dropped a clause (such as `returns` or `requires`) or `subroutine_ok`
+forgot the caller frame `R`, these adequacy theorems would not typecheck.
 -/
+
+set_option autoImplicit false
 
 @[expose] public section
 
 namespace Arm64.Testing.SpecAdequacyTour
 
-open Arm64
-open Arm64.Testing.Tours.Demo
-open Testing.Generators
+open Arm64 Arm64.Process Specs.Dsl
+open scoped Specs.Dsl
 
 /-! ## §0 Reading guide: the trusted definitions behind `subroutine_ok`
 
-Here are the definitions in `Arm64/Trusted/Spec/` that the supporting proofs unfold (see
-`SepLogic.lean` and `Hoare.lean` for exact definitions):
+Here are the definitions in `Specs/Dsl/` that the supporting kit unfolds (see
+[`Specs/Dsl/SepLogic.lean`](../../../Specs/Dsl/SepLogic.lean),
+[`Specs/Dsl/Core.lean`](../../../Specs/Dsl/Core.lean), and
+[`Specs/Dsl/Linux.lean`](../../../Specs/Dsl/Linux.lean) for exact definitions):
 
-* `Heap := BitVec 64 → Option HeapCell` is a partial byte map with `.rw b`, `.ro b`, `.protNone b`,
-  `.lazy`, and `.protNoneLazy` cells; `SepProp := Heap → Prop`.
-* `m ⊨ P` holds when some heap `h` satisfies `P h` and `h.Matches m` (every `.rw b` cell has value
-  `b`, permission `Perm.rw`, and `isLazyFree = false` in `m`; every `.ro b` cell has value `b`, is
-  readable, and has `isLazyFree = false` in `m`; every `.protNone b` cell has preserved byte value
-  `b`, permission `Perm.protNone`, and `isLazyFree = false` in `m`; `.lazy` and `.protNoneLazy`
-  also allow `MADV_FREE` bytes where `isLazyFree = true`).
-* `P ∗ Q` splits a heap into disjoint parts (sharing only identical `.ro` cells).
-* `a ↦₈ v` is the singleton `.rw` byte cell; `a ↦ₛ bs` and `a ↦₆₄ v` are iterated `↦₈`
-  (little-endian for `↦₆₄`); `⌜φ⌝` holds of the empty heap when `φ` holds.
-* `subroutine_ok prog entry spec` says: for every ghost value `x`, **every frame `R : SepProp`**,
-  and every `.Running` state `s₀` at `entry` with 16-byte-aligned `SP`, `prog.CodeLoaded s₀.mem`,
-  and `s₀.mem ⊨ spec.pre x s₀ ∗ R`, execution reaches `s'` via `Steps prog s₀ s'` with
-  `SubroutineOutcome spec x R s₀ s'`: either a normal return (`pc = X30`, `Running`, calling
-  convention preserved, and `s'.mem ⊨ spec.post x s₀ s' ∗ R`), or a panic/exit/out-of-memory stop
-  allowed by `spec.onPanic` / `spec.onExit` / `spec.onOom` (all three default to `⌜False⌝`).
+* `Heap` pairs a partial byte map `phys : BitVec 64 → Option HeapCell` (`.rw b`, `.ro b`,
+  `.protNone`, `.lazy`) with ghost `auth`/`frag` maps; `SepProp` wraps `holds : Heap → Prop`.
+* `m ⊨ P` holds when some heap `h` satisfies `P.holds h` and `h.Matches m` (every `.rw b` cell
+  matches `m.read8 a = b`, `m.perm a = some Perm.rw`, and `m.isLazyFree a = false`; every `.ro b`
+  cell has `(m.perm a).r = true` and `m.isLazyFree a = false`).
+* `WellFormedEntry s₀` requires `UserVaMapped s₀.mem` (every mapped address lies below `2 ^ 48`)
+  and `SigStateInv s₀` (pending signals are blocked and at most `SIGABRT`).
+* `AapcsEntry s₀ entry` requires `s₀.pc = entry`, `s₀.status = .Running`, and `s₀.spAligned = true`.
+* `subroutine_ok codeLoaded entry spec` says: for every ghost value `x`, every caller frame
+  `R : SepProp`, and every well-formed entry state `s₀` satisfying `codeLoaded s₀.mem` and
+  `s₀.mem ⊨ spec.pre x s₀ ∗ R`, there exists `sf` with `Steps Program.pureMem s₀ sf` satisfying
+  `SubroutineOutcome spec x R s₀ sf` (normal return preserving `sp` and `X19..X29`/`D8..D15` plus
+  `spec.post ∗ R`, or one of the `onPanic`/`onExit`/`onOom` branches, which default to `⌜False⌝`).
+* `ElfLib.subroutineOk lib sym spec` ties `subroutine_ok` to concrete static ELF64 bytes:
+  `ElfImage.parse lib.bytes = .ok img`, `findSymbolAddr? img sym = some entry`, and
+  `subroutine_ok (ElfCodeLoaded img) entry spec`.
 
-Quantifying over **every** frame `R` yields the frame property: [`SpecAdequacyKit.lean`](../Proofs/SpecAdequacyKit.lean)
-instantiates `R` with `frameOf fp s₀.mem` ("every readable byte outside footprint `fp` holds its
-entry value from `s₀`"), forcing every readable byte outside `fp` to keep its value at `s'`.
+## §1 Example 1: `c_spec` (`mem_swap` and `upper_buf`)
+
+### (a) Swap two 64-bit words in memory (`mem_swap`)
+
+```c
+void mem_swap(uint64_t *a, uint64_t *b) {
+    uint64_t tmp = *a;
+    *a = *b;
+    *b = tmp;
+}
+```
 -/
 
-/-! ## §1 Example 1: verified `rust_spec` contracts (`mem_swap` and `slice_index`)
+c_spec memSwapSpec (ptrA : ptr) (ptrB : ptr) (ghost vA vB : u64) where
+  requires (ptrA ↦₆₄ vA) ∗ (ptrB ↦₆₄ vB)
+  ensures (ptrA ↦₆₄ vB) ∗ (ptrB ↦₆₄ vA)
 
-We start with two compiled and verified functions from
-[`Arm64/Testing/Fixtures/compiled-binary/src/functions.rs`](../Fixtures/compiled-binary/src/functions.rs)
-(specified and proved in [`Arm64/Testing/Tours/Demo.lean`](Demo.lean)):
+/-! The elaborated `Spec` record, checked by `rfl`: -/
 
-```rust
-/// 10. In-place 64-bit memory swap (`ldr` + `str`).
-#[inline(never)]
-pub fn mem_swap(a: &mut u64, b: &mut u64) {
-    core::mem::swap(a, b);
-}
-
-/// 9. 64-bit slice indexing (`ldr x0, [x0, x1, lsl #3]`).
-#[inline(never)]
-pub unsafe fn slice_index(ptr: *const u64, idx: usize) -> u64 {
-    unsafe { *ptr.add(idx) }
-}
-```
-
-### (a) The surface specs (`Arm64/Testing/Tours/Demo.lean`)
-
-In `rustMemSwapSpec`, `(ptrA : ptr)` binds `X0`, `(ptrB : ptr)` binds `X1`, and `(ghost valA : u64)` /
-`(ghost valB : u64)` name the 64-bit words at `ptrA` and `ptrB` on entry:
-```lean
-rust_spec rustMemSwapSpec (ptrA : ptr) (ptrB : ptr) (ghost valA : u64) (ghost valB : u64)
-  requires (ptrA ↦₆₄ valA) ∗ (ptrB ↦₆₄ valB)
-  ensures  (ptrA ↦₆₄ valB) ∗ (ptrB ↦₆₄ valA)
-```
-In `rustSliceIndexSpec`, `(ptr : ptr)` binds `X0`, `(idx : usize)` binds `X1`, `(ghost elem : u64)`
-is the 64-bit element at `ptr + (idx <<< 3)`, `preserves` requires and ensures that memory cell, and
-`returns elem` constrains `X0` on exit:
-```lean
-rust_spec rustSliceIndexSpec (ptr : ptr) (idx : usize) (ghost elem : u64) : u64
-  preserves (ptr + (idx <<< 3)) ↦₆₄ elem
-  returns   elem
-```
-
-### (b) The elaborated `Spec` records, checked by `rfl` -/
-
-example (ptrA ptrB valA valB : BitVec 64) (s0 : State) :
-    rustMemSwapSpec.pre (ptrA, ptrB, valA, valB) s0 =
+example (ptrA ptrB vA vB : BitVec 64) (s0 : State) :
+    memSwapSpec.pre (ptrA, ptrB, vA, vB) s0 =
       (⌜s0.readReg64 .x0 = ptrA ∧ s0.readReg64 .x1 = ptrB⌝ ∗
-        ((ptrA ↦₆₄ valA) ∗ (ptrB ↦₆₄ valB))) := rfl
+        ((ptrA ↦₆₄ vA) ∗ (ptrB ↦₆₄ vB))) := rfl
 
-example (ptrA ptrB valA valB : BitVec 64) (s0 sf : State) :
-    rustMemSwapSpec.post (ptrA, ptrB, valA, valB) s0 sf =
-      ((ptrA ↦₆₄ valB) ∗ (ptrB ↦₆₄ valA)) := rfl
+example (ptrA ptrB vA vB : BitVec 64) (s0 sf : State) :
+    memSwapSpec.post (ptrA, ptrB, vA, vB) s0 sf =
+      ((ptrA ↦₆₄ vB) ∗ (ptrB ↦₆₄ vA)) := rfl
 
-example (x : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) (s0 sf : State) :
-    rustMemSwapSpec.onPanic x s0 sf = ⌜False⌝ ∧
-    rustMemSwapSpec.onOom x s0 sf = ⌜False⌝ := ⟨rfl, rfl⟩
-
-example (ptr idx elem : BitVec 64) (s0 sf : State) :
-    rustSliceIndexSpec.pre (ptr, idx, elem) s0 =
-      (⌜s0.readReg64 .x0 = ptr ∧ s0.readReg64 .x1 = idx⌝ ∗
-        (ptr + (idx <<< 3)) ↦₆₄ elem) ∧
-    rustSliceIndexSpec.post (ptr, idx, elem) s0 sf =
-      (⌜sf.readReg64 .x0 = elem⌝ ∗ (ptr + (idx <<< 3)) ↦₆₄ elem) := ⟨rfl, rfl⟩
-
-/-! ### (c) Operational adequacy theorems (no `SepProp`, `∗`, `↦`, or `Spec`) -/
-
-/-- **Adequacy of `rustMemSwapSpec`.** Any program meeting `rustMemSwapSpec` terminates without
-    fault, panic, exit, or OOM before return, swaps the 64-bit values at `ptrA` and `ptrB`
-    whenever `[ptrA, ptrA + 8)` and `[ptrB, ptrB + 8)` are disjoint writable regions, and leaves
-    all other readable memory unchanged. -/
-theorem rustMemSwapSpec_adequacy (prog : Program) (entry : BitVec 64) :
-    subroutine_ok prog entry rustMemSwapSpec →
+/-- **Operational adequacy of `memSwapSpec`.** Any code meeting `memSwapSpec` terminates without
+    fault, panic, exit, or OOM before return, preserves `SP` and all AAPCS64 callee-saved
+    registers, swaps `*ptrA` and `*ptrB`, and leaves every other readable byte unchanged. -/
+theorem memSwapSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) :
+    subroutine_ok codeLoaded entry memSwapSpec →
     ∀ (s₀ : State) (ptrA ptrB : BitVec 64),
-      -- ENTRY CONDITIONS: running at `entry`, 16-byte aligned SP, code loaded, X0 = ptrA, X1 = ptrB,
+      -- Entry state is Running at `entry`, 16-byte aligned SP, well-formed user VA/signals,
+      -- code loaded, X0 = ptrA, X1 = ptrB:
       s₀.status = .Running →
       s₀.pc = entry →
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-      prog.CodeLoaded s₀.mem →
+      s₀.spAligned = true →
+      WellFormedEntry s₀ →
+      codeLoaded s₀.mem →
       s₀.readReg64 .x0 = ptrA →
       s₀.readReg64 .x1 = ptrB →
-      -- and the 8-byte regions [ptrA, ptrA + 8) and [ptrB, ptrB + 8) are mapped read-write, non-MADV_FREE, and disjoint:
+      -- [ptrA, ptrA + 8) and [ptrB, ptrB + 8) are mapped read-write, non-MADV_FREE, and disjoint:
       (∀ a : BitVec 64, (a - ptrA).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - ptrB).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - ptrA).toNat < 8 → 8 ≤ (a - ptrB).toNat) →
-      -- CONCLUSION: execution reaches a state s' via the trusted small-step semantics
+      -- CONCLUSION (zero separation logic):
       ∃ s' : State,
-        Steps prog s₀ s' ∧
-        -- that returned to the caller's return address X30 in Running status,
+        Steps Program.pureMem s₀ s' ∧
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
-        -- with no fault, halt, panic, exit, or OOM before s' (every state reached from s₀ is
-        -- either Running or comes at/after the return state s'; see §3),
-        (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) ∧
-        -- *ptrA and *ptrB have swapped their 64-bit values,
+        s'.sp = s₀.sp ∧
+        CalleeSavedPreserved s₀ s' ∧
+        -- No fault, halt, panic, exit, or OOM occurs before return (see §3):
+        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
+        -- *ptrA and *ptrB are swapped:
         s'.mem.read64 ptrA = s₀.mem.read64 ptrB ∧
         s'.mem.read64 ptrB = s₀.mem.read64 ptrA ∧
-        -- and every other readable byte is unchanged (the frame property).
+        -- Every other readable byte is unchanged (the frame property):
         (∀ a : BitVec 64, 8 ≤ (a - ptrA).toNat → 8 ≤ (a - ptrB).toNat →
           (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
   fun h_ok => memSwap_spec_adequacy h_ok
 
-/-- **End-to-end operational correctness of `examples::functions::mem_swap` in `examplesLib`.**
-    Composes `rustMemSwap_ok` (`Arm64/Testing/Tours/Demo.lean`) with `rustMemSwapSpec_adequacy`. -/
-theorem rustMemSwap_adequacy (pl : Obj.Placement) (h : examplesLib.Placeable pl) :
-    let prog := examplesLib.program pl Rust.withPanics
-    ∀ (s₀ : State) (ptrA ptrB : BitVec 64),
-      s₀.status = .Running →
-      s₀.pc = prog.fnAddr "examples::functions::mem_swap" →
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-      prog.CodeLoaded s₀.mem →
-      s₀.readReg64 .x0 = ptrA →
-      s₀.readReg64 .x1 = ptrB →
-      (∀ a : BitVec 64, (a - ptrA).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      (∀ a : BitVec 64, (a - ptrB).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      (∀ a : BitVec 64, (a - ptrA).toNat < 8 → 8 ≤ (a - ptrB).toNat) →
-      ∃ s' : State,
-        Steps prog s₀ s' ∧
-        s'.status = .Running ∧
-        s'.pc = s₀.readReg64 .x30 ∧
-        (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) ∧
-        s'.mem.read64 ptrA = s₀.mem.read64 ptrB ∧
-        s'.mem.read64 ptrB = s₀.mem.read64 ptrA ∧
-        (∀ a : BitVec 64, 8 ≤ (a - ptrA).toNat → 8 ≤ (a - ptrB).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
-  rustMemSwapSpec_adequacy _ _ (rustMemSwap_ok pl h)
-
-/-- **End-to-end operational correctness of `examples::functions::slice_index` in `examplesLib`.**
-    Composes `rustSliceIndex_ok` (`Arm64/Testing/Tours/Demo.lean`) with `sliceIndex_spec_adequacy`. -/
-theorem rustSliceIndex_adequacy (pl : Obj.Placement) (h : examplesLib.Placeable pl) :
-    let prog := examplesLib.program pl Rust.withPanics
-    ∀ (s₀ : State) (ptr idx : BitVec 64),
-      s₀.status = .Running →
-      s₀.pc = prog.fnAddr "examples::functions::slice_index" →
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-      prog.CodeLoaded s₀.mem →
-      s₀.readReg64 .x0 = ptr →
-      s₀.readReg64 .x1 = idx →
-      (∀ a : BitVec 64, (a - (ptr + (idx <<< 3))).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      ∃ s' : State,
-        Steps prog s₀ s' ∧
-        s'.status = .Running ∧
-        s'.pc = s₀.readReg64 .x30 ∧
-        (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) ∧
-        s'.readReg64 .x0 = s₀.mem.read64 (ptr + (idx <<< 3)) ∧
-        s'.mem.read64 (ptr + (idx <<< 3)) = s₀.mem.read64 (ptr + (idx <<< 3)) ∧
-        (∀ a : BitVec 64, 8 ≤ (a - (ptr + (idx <<< 3))).toNat → (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false →
-          s'.mem.read8 a = s₀.mem.read8 a) :=
-  sliceIndex_spec_adequacy (rustSliceIndex_ok pl h)
-
-/-! ## §2 Example 2: a `c_type_spec` (`memset`)
+/-! ### (b) In-place byte-slice transform (`upper_buf`)
 
 ```c
-/* Fill the n bytes at dst with (uint8_t)c and return dst. */
+void upper_buf(unsigned char *buf, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = buf[i];
+        if (c >= 'a' && c <= 'z') buf[i] = c - 32;
+    }
+}
+```
+-/
+
+/-- Pure ASCII lowercase-to-uppercase byte map (`'a'..'z'` → `'A'..'Z'`). -/
+def tourAsciiUpper (b : BitVec 8) : BitVec 8 :=
+  if 0x61#8 ≤ b ∧ b ≤ 0x7a#8 then b - 0x20#8 else b
+
+c_spec upperBufTourSpec (buf : ptr) (len : usize) (ghost bs : List (BitVec 8)) where
+  requires_cond len.toNat = bs.length ∧ buf.toNat + bs.length ≤ 2 ^ 64
+  requires buf ↦ₛ bs
+  ensures buf ↦ₛ bs.map tourAsciiUpper
+
+example (buf len : BitVec 64) (bs : List (BitVec 8)) (s0 : State) :
+    upperBufTourSpec.pre (buf, len, bs) s0 =
+      (⌜s0.readReg64 .x0 = buf ∧ s0.readReg64 .x1 = len ∧
+          len.toNat = bs.length ∧ buf.toNat + bs.length ≤ 2 ^ 64⌝ ∗ (buf ↦ₛ bs)) := rfl
+
+example (buf len : BitVec 64) (bs : List (BitVec 8)) (s0 sf : State) :
+    upperBufTourSpec.post (buf, len, bs) s0 sf =
+      (buf ↦ₛ bs.map tourAsciiUpper) := rfl
+
+/-- **Operational adequacy of `upperBufTourSpec`.** -/
+theorem upperBufSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) :
+    subroutine_ok codeLoaded entry upperBufTourSpec →
+    ∀ (s₀ : State) (buf len : BitVec 64),
+      s₀.status = .Running →
+      s₀.pc = entry →
+      s₀.spAligned = true →
+      WellFormedEntry s₀ →
+      codeLoaded s₀.mem →
+      s₀.readReg64 .x0 = buf →
+      s₀.readReg64 .x1 = len →
+      buf.toNat + len.toNat ≤ 2 ^ 64 →
+      (∀ a : BitVec 64, (a - buf).toNat < len.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
+      ∃ s' : State,
+        Steps Program.pureMem s₀ s' ∧
+        s'.status = .Running ∧
+        s'.pc = s₀.readReg64 .x30 ∧
+        s'.sp = s₀.sp ∧
+        CalleeSavedPreserved s₀ s' ∧
+        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
+        s'.mem.readBytes buf len.toNat = (s₀.mem.readBytes buf len.toNat).map tourAsciiUpper ∧
+        (∀ a : BitVec 64, len.toNat ≤ (a - buf).toNat →
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+  fun h_ok => mapSlice_spec_adequacy (List.map tourAsciiUpper) (fun bs => List.length_map ..) h_ok
+
+/-- **ELF-symbol operational adequacy of `upperBufTourSpec`.** Composes
+    `ElfLib.subroutineOk lib "upper_buf" upperBufTourSpec` with `upperBufSpec_adequacy`. -/
+theorem elfLib_upperBuf_adequacy (lib : ElfLib)
+    (h_ok : ElfLib.subroutineOk lib "upper_buf" upperBufTourSpec) :
+    ∃ img entry,
+      ElfImage.parse lib.bytes = .ok img ∧
+      findSymbolAddr? img "upper_buf" = some entry ∧
+      ∀ (s₀ : State) (buf len : BitVec 64),
+        s₀.status = .Running →
+        s₀.pc = entry →
+        s₀.spAligned = true →
+        WellFormedEntry s₀ →
+        ElfCodeLoaded img s₀.mem →
+        s₀.readReg64 .x0 = buf →
+        s₀.readReg64 .x1 = len →
+        buf.toNat + len.toNat ≤ 2 ^ 64 →
+        (∀ a : BitVec 64, (a - buf).toNat < len.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
+        ∃ s' : State,
+          Steps Program.pureMem s₀ s' ∧
+          s'.status = .Running ∧
+          s'.pc = s₀.readReg64 .x30 ∧
+          s'.sp = s₀.sp ∧
+          CalleeSavedPreserved s₀ s' ∧
+          (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
+          s'.mem.readBytes buf len.toNat = (s₀.mem.readBytes buf len.toNat).map tourAsciiUpper ∧
+          (∀ a : BitVec 64, len.toNat ≤ (a - buf).toNat →
+            (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+  obtain ⟨img, entry, hparse, hsym, hsub⟩ := h_ok
+  exact ⟨img, entry, hparse, hsym, upperBufSpec_adequacy _ _ hsub⟩
+
+/-! ## §2 Example 2: `c_type_spec` (`memset`) & `rust_spec` (`RustAbi.optionU64`)
+
+### (a) Typed C specification (`c_type_spec`): `memset`
+
+```c
 void *memset(void *dst, int c, size_t n);
 ```
 
-### (a) The surface spec
-
-In `memsetSpec`, `UninitSlot n.toNat ⇝ MutSlice8 (List.replicate n.toNat (c.setWidth 8))`
-owns an uninitialized writable buffer `memRegion dst n.toNat` on entry and updates it to the
-byte slice `dst ↦ₛ List.replicate n.toNat (c.setWidth 8)` on exit, while `returns dst` constrains
-`X0 = dst`: -/
+In `memsetSpec`, `UninitSlot n.toNat ⇝ MutSlice8 (List.replicate n.toNat (c.setWidth 8))` owns an
+uninitialized writable buffer `memRegion dst n.toNat` on entry and updates it to the byte slice
+`dst ↦ₛ List.replicate n.toNat (c.setWidth 8)` on exit, while `returns dst` constrains `X0 = dst`.
+-/
 
 open CType in
 c_type_spec memsetSpec (dst : ptr) (c : u32) (n : u64) : ptr where
@@ -264,7 +257,7 @@ c_type_spec memsetSpec (dst : ptr) (c : u32) (n : u64) : ptr where
   c_arg n : Val SizeT
   returns dst
 
-/-! ### (b) The elaborated `Spec` record, checked by `rfl` -/
+/-! The elaborated `Spec` record, checked by `rfl`: -/
 
 example (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64) (s0 : State) :
     memsetSpec.pre (dst, c, n) s0 =
@@ -283,679 +276,343 @@ example (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64) (bs : List (BitVec 8))
     CType.U32.valWf c = True ∧
     CType.SizeT.valWf n = True := ⟨rfl, rfl, rfl⟩
 
-/-! ### (c) Operational adequacy theorems -/
-
-/-- **Adequacy of `memsetSpec`.** Any program meeting `memsetSpec` terminates without fault,
-    panic, exit, or OOM before return, returns `dst` in `X0`, fills the `n.toNat` bytes at `dst`
-    with `c.setWidth 8`, and leaves all other readable memory unchanged. -/
-theorem memsetSpec_adequacy (prog : Program) (entry : BitVec 64) :
-    subroutine_ok prog entry memsetSpec →
+/-- **Operational adequacy of `memsetSpec`.** Any code meeting `memsetSpec` terminates safely,
+    returns `dst` in `X0`, fills `[dst, dst + n)` with `(uint8_t)c`, and preserves every readable
+    byte outside `[dst, dst + n)`. -/
+theorem memsetSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) :
+    subroutine_ok codeLoaded entry memsetSpec →
     ∀ (s₀ : State) (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64),
       s₀.status = .Running →
       s₀.pc = entry →
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-      prog.CodeLoaded s₀.mem →
+      s₀.spAligned = true →
+      WellFormedEntry s₀ →
+      codeLoaded s₀.mem →
       s₀.readReg64 .x0 = dst →
       (s₀.readReg64 .x1).truncate 32 = c →
       s₀.readReg64 .x2 = n →
-      -- the n.toNat bytes [dst, dst + n) are mapped read-write and non-MADV_FREE:
       (∀ a : BitVec 64, (a - dst).toNat < n.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       ∃ s' : State,
-        Steps prog s₀ s' ∧
+        Steps Program.pureMem s₀ s' ∧
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
-        -- no fault, halt, panic, exit, or OOM occurs before the return state s' (see §3),
-        (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) ∧
-        -- X0 returns dst,
+        s'.sp = s₀.sp ∧
+        CalleeSavedPreserved s₀ s' ∧
+        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.readReg64 .x0 = dst ∧
-        -- every byte in [dst, dst + n) is set to the low 8 bits of c,
         s'.mem.readBytes dst n.toNat = List.replicate n.toNat (c.setWidth 8) ∧
-        -- and every readable byte outside [dst, dst + n) is unchanged (frame).
-        (∀ a : BitVec 64, n.toNat ≤ (a - dst).toNat → (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false →
-          s'.mem.read8 a = s₀.mem.read8 a) :=
+        (∀ a : BitVec 64, n.toNat ≤ (a - dst).toNat →
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
   fun h_ok => memset_spec_adequacy h_ok
 
-/-- **Symbol-level operational adequacy of `memsetSpec`.**
-    Composes `prog.subroutineOk "memset" memsetSpec` with `memsetSpec_adequacy`. -/
-theorem memset_adequacy (prog : Program) (h_ok : prog.subroutineOk "memset" memsetSpec) :
-    ∀ (s₀ : State) (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64),
+/-- **ELF-symbol operational adequacy of `memsetSpec`.** -/
+theorem elfLib_memset_adequacy (lib : ElfLib)
+    (h_ok : ElfLib.subroutineOk lib "memset" memsetSpec) :
+    ∃ img entry,
+      ElfImage.parse lib.bytes = .ok img ∧
+      findSymbolAddr? img "memset" = some entry ∧
+      ∀ (s₀ : State) (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64),
+        s₀.status = .Running →
+        s₀.pc = entry →
+        s₀.spAligned = true →
+        WellFormedEntry s₀ →
+        ElfCodeLoaded img s₀.mem →
+        s₀.readReg64 .x0 = dst →
+        (s₀.readReg64 .x1).truncate 32 = c →
+        s₀.readReg64 .x2 = n →
+        (∀ a : BitVec 64, (a - dst).toNat < n.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
+        ∃ s' : State,
+          Steps Program.pureMem s₀ s' ∧
+          s'.status = .Running ∧
+          s'.pc = s₀.readReg64 .x30 ∧
+          s'.sp = s₀.sp ∧
+          CalleeSavedPreserved s₀ s' ∧
+          (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
+          s'.readReg64 .x0 = dst ∧
+          s'.mem.readBytes dst n.toNat = List.replicate n.toNat (c.setWidth 8) ∧
+          (∀ a : BitVec 64, n.toNat ≤ (a - dst).toNat →
+            (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+  obtain ⟨img, entry, hparse, hsym, hsub⟩ := h_ok
+  exact ⟨img, entry, hparse, hsym, memsetSpec_adequacy _ _ hsub⟩
+
+/-! ### (b) Typed Rust ABI specification (`rust_spec` with `RustAbi.optionU64`)
+
+```rust
+pub fn read_nonzero(slot: &u64) -> Option<u64> {
+    let v = *slot;
+    if v == 0 { None } else { Some(v) }
+}
+```
+
+Under `aarch64-unknown-linux-musl`, `Option<u64>` returns as an LLVM `ScalarPair` `{ i64, i64 }`
+in `(X0, X1)`: `None` encodes as `X0 = 0`, while `Some(v)` encodes as `X0 = 1 ∧ X1 = v`.
+-/
+
+rust_spec optionLookupSpec (ptr : ptr) (ghost v : u64) : RustAbi.optionU64 where
+  requires ptr ↦₆₄ v
+  ensures ptr ↦₆₄ v
+  returns (if v = 0#64 then none else some v)
+
+example (ptr v : BitVec 64) (s0 : State) :
+    optionLookupSpec.pre (ptr, v) s0 = (⌜s0.readReg64 .x0 = ptr⌝ ∗ (ptr ↦₆₄ v)) := rfl
+
+example (ptr v : BitVec 64) (s0 sf : State) :
+    optionLookupSpec.post (ptr, v) s0 sf =
+      (⌜RustAbi.optionU64.holds sf (if v = 0#64 then none else some v)⌝ ∗ (ptr ↦₆₄ v)) := rfl
+
+/-- **Operational adequacy of `optionLookupSpec`.** Projects `RustAbi.optionU64` directly down to
+    register equations on `s'.readReg64 .x0` and `s'.readReg64 .x1`. -/
+theorem optionLookupSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) :
+    subroutine_ok codeLoaded entry optionLookupSpec →
+    ∀ (s₀ : State) (ptr : BitVec 64),
       s₀.status = .Running →
-      s₀.pc = prog.fnAddr "memset" →
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-      prog.CodeLoaded s₀.mem →
-      s₀.readReg64 .x0 = dst →
-      (s₀.readReg64 .x1).truncate 32 = c →
-      s₀.readReg64 .x2 = n →
-      (∀ a : BitVec 64, (a - dst).toNat < n.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
+      s₀.pc = entry →
+      s₀.spAligned = true →
+      WellFormedEntry s₀ →
+      codeLoaded s₀.mem →
+      s₀.readReg64 .x0 = ptr →
+      (∀ a : BitVec 64, (a - ptr).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       ∃ s' : State,
-        Steps prog s₀ s' ∧
+        Steps Program.pureMem s₀ s' ∧
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
-        (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) ∧
-        s'.readReg64 .x0 = dst ∧
-        s'.mem.readBytes dst n.toNat = List.replicate n.toNat (c.setWidth 8) ∧
-        (∀ a : BitVec 64, n.toNat ≤ (a - dst).toNat → (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false →
-          s'.mem.read8 a = s₀.mem.read8 a) :=
-  memsetSpec_adequacy _ _ h_ok
+        s'.sp = s₀.sp ∧
+        CalleeSavedPreserved s₀ s' ∧
+        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
+        (if s₀.mem.read64 ptr = 0#64
+          then s'.readReg64 .x0 = 0#64
+          else s'.readReg64 .x0 = 1#64 ∧ s'.readReg64 .x1 = s₀.mem.read64 ptr) ∧
+        s'.mem.read64 ptr = s₀.mem.read64 ptr ∧
+        (∀ a : BitVec 64, 8 ≤ (a - ptr).toNat →
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+  fun h_ok => optionLookup_spec_adequacy h_ok
 
 /-! ## §3 Why "no fault, panic, exit, or OOM before return" depends on determinism
 
-On its own, an existential `∃ s', Steps prog s₀ s' ∧ s'.status = .Running ∧ ...` only says that
-*some* execution from `s₀` reaches `s'`. In a nondeterministic semantics, another execution path
-from `s₀` could still fault, panic, exit, or run out of memory first.
+An existential `∃ s', Steps Program.pureMem s₀ s' ∧ s'.status = .Running ∧ ...` only guarantees
+that *some* run from `s₀` reaches `s'`. It rules out *every* early fault because the trusted
+small-step semantics `Arm64.Step` ([`Arm64/Trusted/ISA/Semantics.lean`](../../Trusted/ISA/Semantics.lean))
+is **deterministic** and only `.Running` states can step:
 
-Here the conclusion rules out every early fault because the trusted small-step semantics `Step`
-([`Arm64/Trusted/ISA/Semantics.lean`](../../Trusted/ISA/Semantics.lean)) is **deterministic** and only
-`.Running` states can step:
-
-1. **Non-`Running` states are terminal (`Step.status_running`).** Every constructor of `Step`
+1. **Non-`Running` states are terminal (`step_status_running`).** Every constructor of `Step`
    requires `s.status = .Running`, so `.Exception`, `.Halted`, `.Panicked`, `.Exited`, and
-   `.OutOfMemory` cannot take any further step.
-2. **`Step` is a partial function (`Step.deterministic`).** At an extern address exactly one of
-   `extern` / `extern_fault` applies (`fetchMem` returns `none` there); elsewhere `externAt?` is
-   `none` and at most one of `exec` / `halt_unmapped` applies. Environment nondeterminism (such as
-   syscall results) enters only through `State.oracle`, which is fixed as part of `s₀`.
-3. **Runs from `s₀` are prefix-comparable (`Steps.compare`).** By induction along `Step.deterministic`,
-   for any `Steps prog s₀ s'` and `Steps prog s₀ t`, either `Steps prog s' t` (`t` is at or after
-   `s'`) or `Steps prog t s'` (`t` is at or before `s'`, so either `t = s'` or `t` takes a step
-   and therefore has `t.status = .Running` by `Step.status_running`).
+   `.OutOfMemory` take no further steps.
+2. **`Step` is a partial function (`step_deterministic`).** Environment nondeterminism (syscall
+   return streams, `getrandom`, `mmap` addresses) enters only through `s₀.oracle`, which is fixed
+   as part of `s₀` and universally quantified in `subroutine_ok`.
+3. **Runs from `s₀` are prefix-comparable.** Any state `t` reachable from `s₀` is either before
+   `s'` (hence `.Running`) or at/after `s'` (in the caller's code after return).
+-/
 
-[`ProofLib/Hoare/Safety.lean`](../../../ProofLib/Hoare/Safety.lean) (and the tour in
-[`SepLogicLawsTour.lean`](SepLogicLawsTour.lean)) packages this argument generically for any spec as
-`subroutine_ok.no_fault_before_outcome`, `raw_subroutine_ok.no_fault_before_outcome`, and the
-`Returned`-disjunct corollaries `subroutine_ok.no_fault_before_return` and
-`raw_subroutine_ok.no_fault_before_return`. Because Lean's kernel checks the proof of
-`Step.deterministic`, an auditor only needs to **read its statement**: -/
-
-/-- **Read this statement (`Step.deterministic`).** The trusted small-step relation `Step` is
-    deterministic: from any state `s`, at most one next state is reachable in a single step. -/
+/-- **Read this statement (`step_deterministic`).** From any state `s`, at most one next state is
+    reachable in one step under the trusted semantics `Arm64.Step`. -/
 theorem step_deterministic (prog : Program) (s s₁ s₂ : State) :
     Step prog s s₁ → Step prog s s₂ → s₁ = s₂ :=
-  Arm64.Step.deterministic
+  step_deterministic_proof
 
-/-! Two properties of the safety conjunct `∀ t, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t`
-are worth noting:
+/-- Only `.Running` states can take a `Step`. -/
+theorem step_status_running (prog : Program) (s s' : State) :
+    Step prog s s' → s.status = .Running :=
+  step_status_running_proof
 
-* **The guarantee stops at the outcome `s'`.** `prog` is the whole linked program. Once the
-  subroutine returns to `s₀.readReg64 .x30` at `s'`, `Steps prog s₀ t` continues into the
-  **caller's** code (`Steps prog s' t`), which may later halt, exit, or fault for reasons unrelated
-  to the callee. Before `s'`, every reachable state is `.Running`.
-* **Why `reaches_outcome` uses `Steps`, and how a sentinel `X30` pins `s'` to the first stop (`StepsUntil (SubroutineStop s₀)`).**
-  `subroutine_ok` is defined via `reaches_outcome` using `Steps` rather than `StepsUntil (SubroutineStop s₀)`
-  because `AapcsEntry` places no constraint on the caller's entry link register `s₀.readReg64 .x30`
-  (as an informal design note, constraining `X30` in `AapcsEntry` would also complicate call-site composition across recursive and multi-return subroutines).
-  In particular, if `s₀.pc = s₀.readReg64 .x30`, `SubroutineStop s₀ s₀` already holds on entry and
-  `StepsUntil prog (SubroutineStop s₀)` collapses in 0 steps (`stepsUntil_subroutineStop_eq_self_of_lr_eq_pc`).
-  Determinism still forces every state prior to `s'` to be `.Running`, so no fault, panic, exit, or
-  OOM can occur before `s'`. Whenever a top-level caller or harness sets `X30` to a universal-fetch-none
-  sentinel return address (`∀ m, prog.fetchMem m lr = none`, e.g. any unaligned address `lr &&& 3 ≠ 0` such as
-  `1#64`, or `subroutineHook`'s `sentinelReturnPC`), execution halts if it ever steps from `X30`, so
-  no later `SubroutineOutcome` state exists and `Steps prog s₀ s'` strengthens directly to
-  `StepsUntil prog (SubroutineStop s₀) s₀ s'` (`subroutine_ok_stepsUntil_of_sentinel_lr` and
-  `subroutine_ok_stepsUntil_of_unaligned_lr` below, proved in
-  [`ProofLib/Hoare/Safety.lean`](../../../ProofLib/Hoare/Safety.lean)). -/
+/-- Edge case: if the caller sets `X30 = s₀.pc`, then `SubroutineStop s₀ s₀` already holds in zero
+    steps. -/
+theorem stepsUntil_subroutineStop_eq_self_of_lr_eq_pc (s₀ : State)
+    (h_run : s₀.status = .Running) (h_lr : s₀.readReg64 .x30 = s₀.pc) :
+    StepsUntil Program.pureMem (SubroutineStop s₀) s₀ s₀ :=
+  stepsUntil_subroutineStop_eq_self_of_lr_eq_pc_proof h_run h_lr
 
-/-- **Read this statement (`stepsUntil_subroutineStop_eq_self_of_lr_eq_pc`, 0-step `SubroutineStop` collapse lemma).** Because `AapcsEntry`
-    does not constrain `s₀.readReg64 .x30`, setting `s₀.readReg64 .x30 = s₀.pc` at a `.Running`
-    entry state makes `SubroutineStop s₀ s₀` hold immediately on entry, forcing
-    `StepsUntil prog (SubroutineStop s₀)` to terminate in 0 steps (`sf = s₀`) before the subroutine
-    executes a single instruction. -/
-theorem stepsUntil_subroutineStop_eq_self_of_lr_eq_pc
-    {prog : Program} {s₀ sf : State}
-    (hrun : s₀.status = .Running)
-    (hlr : s₀.readReg64 Reg.lr = s₀.pc)
-    (hsteps : StepsUntil prog (SubroutineStop s₀) s₀ sf) :
-    sf = s₀ :=
-  ProofLib.stepsUntil_subroutineStop_eq_self_of_lr_eq_pc hrun hlr hsteps
-
-/-- **Read this statement (`subroutine_ok.stepsUntil_of_sentinel_lr`).** When `s₀.readReg64 .x30`
-    is a universal-fetch-none return sentinel (`∀ m, prog.fetchMem m lr = none` and `prog.externAt? lr = none`;
-    `steps_eq_of_subroutineStop_sentinel_lr` only needs `prog.fetchMem sm.mem lr = none`), `subroutine_ok`
-    guarantees `StepsUntil prog (SubroutineStop s₀) s₀ sf`: `sf` is the *first* stopping/return state
-    along the deterministic execution from `s₀`. -/
-theorem subroutine_ok_stepsUntil_of_sentinel_lr
-    {α : Type} {prog : Program} {entry_pc : BitVec 64} {spec : Spec α}
-    (hok : subroutine_ok prog entry_pc spec)
+/-- **First-return pinning via a sentinel `X30`.** Whenever `X30` points to a non-executable
+    sentinel (`Program.pureMem.fetchMem u.mem u.pc = none`), the outcome state `sf` returned by
+    `subroutine_ok` is uniquely the **first** `SubroutineStop` state (`StepsUntil`). -/
+theorem subroutine_ok_stepsUntil_of_sentinel_lr {α : Type} {codeLoaded : Memory → Prop}
+    {entry : BitVec 64} {spec : Spec α} (h_ok : subroutine_ok codeLoaded entry spec)
     (x : α) (R : SepProp) (s₀ : State)
-    (hpc : s₀.pc = entry_pc) (hrun : s₀.status = .Running)
-    (hpre : s₀.mem ⊨ spec.pre x s₀ ∗ R) (hsp : s₀.spAligned = true)
-    (hL : prog.CodeLoaded s₀.mem)
-    (h_fetch : ∀ m, prog.fetchMem m (s₀.readReg64 Reg.lr) = none)
-    (h_ext : prog.externAt? (s₀.readReg64 Reg.lr) = none) :
-    ∃ sf : State, StepsUntil prog (SubroutineStop s₀) s₀ sf ∧ SubroutineOutcome spec x R s₀ sf :=
-  hok.stepsUntil_of_sentinel_lr x R s₀ hpc hrun hpre hsp hL h_fetch h_ext
+    (h_aapcs : AapcsEntry s₀ entry) (h_wf : WellFormedEntry s₀) (h_code : codeLoaded s₀.mem)
+    (h_pre : s₀.mem ⊨ spec.pre x s₀ ∗ R)
+    (h_sent : ∀ u : State, Steps Program.pureMem s₀ u →
+      u.pc = s₀.readReg64 .x30 → Program.pureMem.fetchMem u.mem u.pc = none) :
+    ∃ sf : State,
+      StepsUntil Program.pureMem (SubroutineStop s₀) s₀ sf ∧
+      SubroutineOutcome spec x R s₀ sf :=
+  subroutine_ok_stepsUntil_of_sentinel_lr_proof h_ok x R s₀ h_aapcs h_wf h_code h_pre h_sent
 
-/-- **Read this statement (`subroutine_ok.stepsUntil_of_unaligned_lr`).** Any non-4-byte-aligned
-    sentinel return address (`(s₀.readReg64 .x30).toNat % 4 ≠ 0`, e.g. `X30 = 1#64`) without an
-    extern hook automatically satisfies `fetchMem = none` for every memory state, pinning
-    `subroutine_ok`'s outcome witness `sf` to `StepsUntil prog (SubroutineStop s₀) s₀ sf`. -/
-theorem subroutine_ok_stepsUntil_of_unaligned_lr
-    {α : Type} {prog : Program} {entry_pc : BitVec 64} {spec : Spec α}
-    (hok : subroutine_ok prog entry_pc spec)
+/-- **First-return pinning via any unaligned `X30`.** Because AArch64 instructions are 4-byte
+    aligned, any `X30` with `X30 % 4 ≠ 0` is automatically a non-executable sentinel. -/
+theorem subroutine_ok_stepsUntil_of_unaligned_lr {α : Type} {codeLoaded : Memory → Prop}
+    {entry : BitVec 64} {spec : Spec α} (h_ok : subroutine_ok codeLoaded entry spec)
     (x : α) (R : SepProp) (s₀ : State)
-    (hpc : s₀.pc = entry_pc) (hrun : s₀.status = .Running)
-    (hpre : s₀.mem ⊨ spec.pre x s₀ ∗ R) (hsp : s₀.spAligned = true)
-    (hL : prog.CodeLoaded s₀.mem)
-    (h_unalign : (s₀.readReg64 Reg.lr).toNat % 4 ≠ 0)
-    (h_ext : prog.externAt? (s₀.readReg64 Reg.lr) = none) :
-    ∃ sf : State, StepsUntil prog (SubroutineStop s₀) s₀ sf ∧ SubroutineOutcome spec x R s₀ sf :=
-  hok.stepsUntil_of_unaligned_lr x R s₀ hpc hrun hpre hsp hL h_unalign h_ext
+    (h_aapcs : AapcsEntry s₀ entry) (h_wf : WellFormedEntry s₀) (h_code : codeLoaded s₀.mem)
+    (h_pre : s₀.mem ⊨ spec.pre x s₀ ∗ R)
+    (h_unalign : (s₀.readReg64 .x30).toNat % 4 ≠ 0) :
+    ∃ sf : State,
+      StepsUntil Program.pureMem (SubroutineStop s₀) s₀ sf ∧
+      SubroutineOutcome spec x R s₀ sf :=
+  subroutine_ok_stepsUntil_of_sentinel_lr_proof h_ok x R s₀ h_aapcs h_wf h_code h_pre
+    (unaligned_lr_is_sentinel h_unalign)
 
-/-! ## §4 What the adequacy theorems do *not* say
+/-! ## §4 What the frame property rules out, `stack N` footprints, and `WellFormedEntry`
 
-* **Calling-convention registers and permissions.** `subroutine_ok` also guarantees that `SP` and
-  callee-saved registers `X19`–`X29` are restored (`subroutine_ok_adequacy` in
-  [`SpecAdequacyKit.lean`](../Proofs/SpecAdequacyKit.lean) includes both) and that writable bytes in the frame stay
-  writable. The statements above omit those clauses to focus on functional behavior and the memory
-  frame; caller-saved `X1`–`X18`, SIMD registers, and `NZCV` may be clobbered per AAPCS64.
-* **Unreadable bytes.** `Heap.Matches` describes only readable memory, so the frame clause ranges
-  over bytes readable on entry. Non-readable bytes are protected by the ISA itself (`canWrite` and
-  `Memory.KeepsFrozen` on every `Step`).
-* **Non-zero step count.** `Steps` is reflexive-transitive; a zero-step run can satisfy the
-  conclusion only if `s₀` already has `pc = X30` and the post-state memory. After a `BL` call,
-  `X30` points past the call site, so the run is non-trivial.
-* **Stack usage, hooks, panics, and OOM.** Neither spec has a `stack` / `c_stack` clause (so bytes
-  below `SP` are part of the frame `R` and cannot be modified) or allows `panics_when` / `on_exit` /
-  `oom_when`. A spec with `stack N` adds `[sp - N, sp)` to the footprint.
-* **No `ProofLib` dependency.** Unlike campaign proofs that use `ProofLib`'s `AgreesOutside`, these
-  theorems derive the frame property directly from the trusted `subroutine_ok`.
+Because `subroutine_ok` quantifies over *every* caller frame `R : SepProp`, instantiating `R` with
+`frameOf fp s₀.mem` (every readable non-`MADV_FREE` byte outside footprint `fp`) proves:
 
-## §5 Small Rust Programs: Operational Hoare Triples
-
-Sections §1–§4 showed how a separation-logic contract (`subroutine_ok prog entry spec`) projects
-down to an operational statement about `Arm64.Steps`. To make the hardware and OS boundary equally
-concrete on **real compiled Rust**, the eight examples below (compiled from
-[`Arm64/Testing/Fixtures/compiled-binary/src/functions.rs`](../Fixtures/compiled-binary/src/functions.rs) and
-[`Arm64/Testing/Fixtures/adequacy-tour/src/lib.rs`](../Fixtures/adequacy-tour/src/lib.rs) via the standard
-`rust-obj2lean` pipeline at `opt-level = 2`) state operational Hoare triples **directly over
-`Obj.PlacedLib.Placeable` and `Arm64.Steps`** with the pre- and postconditions **inlined** (no separate `Spec`
-definition). Each theorem proves only what is needed to classify the outcome—either that the
-subroutine is **safe until it returns** (or exits the process), or that under a satisfiable
-precondition it **definitely reaches an unsafe/terminal state** (`.Panicked`, `.Exception`, or
-`.OutOfMemory`, from which no further `Step` is possible by `Step.status_running`). Every theorem is
-paired with a machine-checked **precondition-satisfiability witness (`*_pre_sat`)** proving its
-hypotheses are non-vacuous; the proofs live in
-[`Proofs/SpecAdequacyRustExamples.lean`](../Proofs/SpecAdequacyRustExamples.lean).
-
-### Example 1: `assert!(x == 0)` panics when `x != 0`
-
-```rust
-pub fn bad(x: u64) {
-    assert!(x == 0);
-}
-```
-
-* **What it demonstrates**: Calling `examples::functions::bad` with `X0 ≠ 0` branches to
-  `core::panicking::panic`, which `tourWithPanics` hooks to `Rust.panicked`, transitioning the
-  machine to `ExecStatus.Panicked` (a terminal state by `Step.status_running`).
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Safety" &
-    "Concrete demo")**: real Rust
-    compiled to relocatable ELF (`examplesLib.Placeable pl`) cannot satisfy a safety-until-return
-    contract when an assertion can fail. -/
-
-theorem bad_panics (pl : Obj.Placement) (h : examplesLib.Placeable pl) (s₀ : State) :
-    let prog := examplesLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "examples::functions::bad" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    s₀.mem.canWrite (s₀.sp - 16#64) 16 = true →
-    s₀.readReg64 .x0 ≠ 0#64 →
-    ∃ s' : State, Steps prog s₀ s' ∧ s'.status = .Panicked :=
-  bad_panics_proof pl h s₀
-
-#nonvacuous bad_panics :=
-  bad_panics_pre_sat
-
-/-! ### Example 2: `assert!(getrandom() > 5)` is unsafe (syscall nondeterminism)
-
-```rust
-#[inline(never)]
-pub fn assert_getrandom_gt_5() {
-    let r = getrandom_u8();
-    assert!(r > 5);
-}
-```
-
-* **What it demonstrates**: `SVC #0` with `X8 = 278` invokes `execSyscall`, which fills the
-  1-byte stack buffer from `s₀.oracle.getrandom s₀.oracleIdx 0` and advances `oracleIdx`. Whenever
-  the environment oracle supplies a byte `≤ 5`, the assertion fails and reaches `.Panicked`.
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Other
-    syscalls" & "Safety")**: `Step` stays
-    deterministic by parameterizing `State` over `oracle : Oracle`; universally
-    quantifying over `s₀` (and hence `s₀.oracle`) ranges over *every* possible random stream. -/
-
-theorem assert_getrandom_gt_5_panics (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::assert_getrandom_gt_5" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    s₀.mem.canRead (s₀.sp - 20#64) 1 = true →
-    s₀.mem.canWrite (s₀.sp - 20#64) 20 = true →
-    (s₀.oracle.getrandom s₀.oracleIdx 0).ule 5#8 = true →
-    ∃ s' : State, Steps prog s₀ s' ∧ s'.status = .Panicked :=
-  assert_getrandom_gt_5_panics_proof pl h s₀
-
-theorem assert_getrandom_gt_5_panics_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::assert_getrandom_gt_5" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem ∧
-      s₀.mem.canRead (s₀.sp - 20#64) 1 = true ∧
-      s₀.mem.canWrite (s₀.sp - 20#64) 20 = true ∧
-      (s₀.oracle.getrandom s₀.oracleIdx 0).ule 5#8 = true :=
-  assert_getrandom_gt_5_panics_pre_sat
-
-/-! ### Example 3: `mmap` page allocation — safe until return vs. `OutOfMemory`
-
-```rust
-#[inline(never)]
-pub fn mmap_write_and_verify(x: u64) -> u64 {
-    let page = mmap_one_page();
-    // SAFETY: When `mmap` succeeds in the model, `page` points to a freshly mapped,
-    // zero-initialized 4096-byte `Perm.rw` region.
-    let v0 = unsafe { core::ptr::read_volatile(page) };
-    let expected = x.wrapping_add(7);
-    unsafe {
-        core::ptr::write_volatile(page, expected.wrapping_add(v0));
-    }
-    let v1 = unsafe { core::ptr::read_volatile(page) };
-    assert!(v1 == expected);
-    v1
-}
-```
-
-* **What it demonstrates**: `SVC #0` with `X8 = 222` invokes `execMmap`. When the oracle page
-  `p := s₀.oracle.mmap s₀.oracleIdx` is non-zero, 4096-aligned, within the 48-bit user VA space,
-  and unmapped (`s₀.mem.canMap p 4096 = true`), `execMmap` maps `[p, p + 4096)` as zero-filled
-  `Perm.rw`, and the function verifies zero-initialization, writes `x + 7`, reads it back, and
-  returns safely (`mmap_write_and_verify_safe`). Conversely, when no 4 KiB page can be mapped in
-  user VA space (`sanitizeMmapAddr s₀.mem (s₀.oracle.mmap s₀.oracleIdx) 4096 = none`), `execMmap`
-  transitions to `ExecStatus.OutOfMemory` (`mmap_write_and_verify_oom`).
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Virtual
-    memory and memory exhaustion")**:
-    `canMap` guarantees no existing mapping is overwritten (`KeepsFrozen`), newly mapped pages are
-    zero-filled `Perm.rw`, and OOM is a distinguished terminal status (`ExecStatus.OutOfMemory`). -/
-
-theorem mmap_write_and_verify_safe (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    let page := s₀.oracle.mmap s₀.oracleIdx
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::mmap_write_and_verify" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    MMAP_MIN_ADDR ≤ page.toNat →
-    page.toNat % 4096 = 0 →
-    page.toNat + 4096 ≤ 2 ^ 48 →
-    s₀.mem.canMap page 4096 = true →
-    4096 ≤ s₀.physMemAvail →
-    ∃ s' : State,
-      Steps prog s₀ s' ∧
-      s'.status = .Running ∧
-      s'.pc = s₀.readReg64 .x30 ∧
-      (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) :=
-  mmap_write_and_verify_safe_proof pl h s₀
-
-theorem mmap_write_and_verify_safe_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::mmap_write_and_verify" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem ∧
-      MMAP_MIN_ADDR ≤ (s₀.oracle.mmap s₀.oracleIdx).toNat ∧
-      (s₀.oracle.mmap s₀.oracleIdx).toNat % 4096 = 0 ∧
-      (s₀.oracle.mmap s₀.oracleIdx).toNat + 4096 ≤ 2 ^ 48 ∧
-      s₀.mem.canMap (s₀.oracle.mmap s₀.oracleIdx) 4096 = true ∧
-      4096 ≤ s₀.physMemAvail :=
-  mmap_write_and_verify_safe_pre_sat
-
-theorem mmap_write_and_verify_oom (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::mmap_write_and_verify" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    sanitizeMmapAddr s₀.mem (s₀.oracle.mmap s₀.oracleIdx) 4096 = none →
-    ∃ s' : State,
-      Steps prog s₀ s' ∧
-      s'.status = .OutOfMemory ∧
-      (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) :=
-  mmap_write_and_verify_oom_proof pl h s₀
-
-theorem mmap_write_and_verify_oom_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::mmap_write_and_verify" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem ∧
-      sanitizeMmapAddr s₀.mem (s₀.oracle.mmap s₀.oracleIdx) 4096 = none :=
-  mmap_write_and_verify_oom_pre_sat
-
-/-! ### Example 4: Exiting the whole process with exit status 1
-
-```rust
-#[inline(never)]
-pub fn nonzero_exit_one(x: u64) -> ! {
-    let code = if x == 0 { 0 } else { 1 };
-    exit_group(code)
-}
-```
-
-* **What it demonstrates**: When `X0 ≠ 0`, `nonzero_exit_one` executes `SVC #0` with `X8 = 94`
-  (`__NR_exit_group`) and `X0 = 1`, reaching `s'.status = .Exited 1#64` with no fault prior to exit
-  (`∀ t, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t`).
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Other
-    syscalls" & "Safety")**:
-    whole-process termination is modeled explicitly via `ExecStatus.Exited (s.readReg64 .x0)`,
-    corresponding to the `SubroutineOutcome` `.Exited` branch (`onExit`). -/
-
-theorem nonzero_exit_one (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl) (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::nonzero_exit_one" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    s₀.readReg64 .x0 ≠ 0#64 →
-    ∃ s' : State,
-      Steps prog s₀ s' ∧
-      s'.status = .Exited 1#64 ∧
-      (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) :=
-  nonzero_exit_one_proof pl h s₀
-
-theorem nonzero_exit_one_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::nonzero_exit_one" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem ∧
-      s₀.readReg64 .x0 ≠ 0#64 :=
-  nonzero_exit_one_pre_sat
-
-/-! ### Example 5: Reading from an unmapped fixed address via inline assembly faults
-
-```rust
-#[inline(never)]
-pub fn read_fixed_addr() -> u64 {
-    let val: u64;
-    // SAFETY (intentionally unsafe when `FIXED_ADDR` is unmapped):
-    // Reads 8 bytes from the hardcoded address `0xdead_beef_0000`.
-    unsafe {
-        asm!(
-            "ldr {val}, [{addr}]",
-            addr = in(reg) FIXED_ADDR,
-            val = lateout(reg) val,
-            options(nostack, preserves_flags)
-        );
-    }
-    val
-}
-```
-
-* **What it demonstrates**: Loading 8 bytes from `0x0000_dead_beef_0000` when those bytes are not
-  mapped readable (`s₀.mem.canRead 0xdeadbeef0000#64 8 = false`) transitions to
-  `ExecStatus.Exception msg` (`"permission fault"`).
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Virtual
-    memory and memory exhaustion" & "Safety")**: `execLdr` checks
-    `s.mem.canRead addr width` on every load and transitions to `ExecStatus.Exception` on failure. -/
-
-theorem read_fixed_addr_faults (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::read_fixed_addr" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    s₀.mem.canRead 0xdeadbeef0000#64 8 = false →
-    ∃ s' : State, ∃ msg : String, Steps prog s₀ s' ∧ s'.status = .Exception msg :=
-  read_fixed_addr_faults_proof pl h s₀
-
-theorem read_fixed_addr_faults_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::read_fixed_addr" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem ∧
-      s₀.mem.canRead 0xdeadbeef0000#64 8 = false :=
-  read_fixed_addr_faults_pre_sat
-
-/-! ### Example 6: Reading one's own code bytes and asserting their encoding is safe
-
-```rust
-#[inline(never)]
-pub fn verify_own_code_bytes() {
-    let insn_word: u32;
-    // SAFETY: `adr` computes the runtime address of label `2:` inside this function's
-    // own `.text` section, and `ldr` reads that 4-byte instruction word (`Perm.rx`).
-    unsafe {
-        asm!(
-            "adr {tmp}, 2f",
-            "2:",
-            "nop",
-            "ldr {w:w}, [{tmp}]",
-            tmp = out(reg) _,
-            w = out(reg) insn_word,
-            options(nostack, preserves_flags)
-        );
-    }
-    assert!(insn_word == NOP_INSN_WORD);
-}
-```
-
-* **What it demonstrates**: `verify_own_code_bytes` computes the runtime PC-relative address of its
-  own `nop` instruction via `adr`, loads the 32-bit word (`ldr w9, [x8]`), and asserts that it
-  equals the A64 encoding of `NOP` (`0xd503_201f`). Because `prog.CodeLoaded s₀.mem` requires every
-  code byte `[prog.base, prog.base + prog.code.length)` to be mapped with `Perm.rx` (readable and
-  executable) and equal to the compiled code byte, `canRead` succeeds and `read32` returns
-  `0xd503_201f`, so the assertion never panics—requiring **no stack or data preconditions at all**.
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Arm64 ISA
-    semantics — `Program.CodeLoaded`")**: `prog.CodeLoaded s₀.mem`
-    ties the execution semantics `Step.exec` and data loads `Memory.read32` to the exact same
-    underlying `Perm.rx` byte array in `s₀.mem`. -/
-
-theorem verify_own_code_bytes_safe (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::verify_own_code_bytes" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    ∃ s' : State,
-      Steps prog s₀ s' ∧
-      s'.status = .Running ∧
-      s'.pc = s₀.readReg64 .x30 ∧
-      (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) :=
-  verify_own_code_bytes_safe_proof pl h s₀
-
-theorem verify_own_code_bytes_safe_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::verify_own_code_bytes" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem :=
-  verify_own_code_bytes_safe_pre_sat
-
-/-! ### Example 7: Attempting to overwrite one's own code bytes faults (W^X enforcement)
-
-```rust
-#[inline(never)]
-pub fn write_own_code_bytes() {
-    // SAFETY (intentionally faults under W^X): attempts to store a 32-bit word into
-    // this function's own `.text` section (`Perm.rx`).
-    unsafe {
-        asm!(
-            "adr {tmp}, 2f",
-            "str {val:w}, [{tmp}]",
-            "2:",
-            "nop",
-            tmp = out(reg) _,
-            val = in(reg) NOP_INSN_WORD,
-            options(nostack, preserves_flags)
-        );
-    }
-}
-```
-
-* **What it demonstrates**: `write_own_code_bytes` computes the address of its own `nop` instruction
-  via `adr` and attempts `str w8, [x9]`. Because `prog.CodeLoaded s₀.mem` maps code bytes with
-  `Perm.rx` (`w = false, x = true`) and `Memory.canWrite` requires `p.w && !p.x`, the store
-  necessarily faults with `ExecStatus.Exception msg` under `CodeLoaded` alone.
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Arm64 ISA
-    semantics — `Program.CodeLoaded` `Perm.rx`")**: the permission
-    type (`Perm.protNone`, `.ro`, `.rw`, `.rx`) and `canWrite` enforce W^X on `Perm.rx` code pages, making
-    self-modifying writes impossible without an explicit permission fault. -/
-
-theorem write_own_code_bytes_faults (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::write_own_code_bytes" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    ∃ s' : State, ∃ msg : String, Steps prog s₀ s' ∧ s'.status = .Exception msg :=
-  write_own_code_bytes_faults_proof pl h s₀
-
-theorem write_own_code_bytes_faults_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::write_own_code_bytes" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem :=
-  write_own_code_bytes_faults_pre_sat
-
-/-! ### Example 8: Hardware SP 16-byte alignment check (`SCTLR_EL1.SA`) vs. aligned stack safety
-
-```rust
-#[inline(never)]
-pub fn stack_spill_verify(x: u64) -> u64 {
-    let mut slot: u64 = 0;
-    let ptr = core::ptr::addr_of_mut!(slot);
-    let expected = x.wrapping_add(1);
-    // SAFETY: `ptr` points to the 8-byte stack slot `slot`.
-    let loaded = unsafe {
-        core::ptr::write_volatile(ptr, expected);
-        core::ptr::read_volatile(ptr)
-    };
-    assert!(loaded == expected);
-    loaded
-}
-```
-
-* **What it demonstrates**: Compiling `stack_spill_verify` emits a standard stack-frame prologue
-  (`sub sp, sp, #32; str x30, [sp, #16]`). When `SP` is **not** 16-byte aligned on entry
-  (`s₀.readReg64 .sp &&& 0xF#64 ≠ 0#64`), `sub sp, sp, #32` preserves `(sp &&& 15) ≠ 0`, and the
-  very first SP-based store `str x30, [sp, #16]` faults with `ExecStatus.Exception "SP alignment fault"`
-  (`stack_spill_verify_unaligned_faults`)—even if the stack bytes are mapped `Perm.rw`! Conversely,
-  when `SP` is 16-byte aligned and `[sp - 24, sp)` is mapped `Perm.rw`, the function spills `x + 1`,
-  reads it back, passes the assertion, and returns safely (`stack_spill_verify_safe`).
-* **Trust-story claims illustrated**:
-  - `docs/trust-story/trust-story.md` **("Safety" &
-    "Modeling the Rust and arm64 ABIs — `AapcsEntry`")**: explains why
-    `s₀.readReg64 .sp &&& 0xF#64 = 0#64` is an essential hardware precondition of `subroutine_ok`
-    rather than a bureaucratic artifact. -/
-
-theorem stack_spill_verify_unaligned_faults (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::stack_spill_verify" →
-    prog.CodeLoaded s₀.mem →
-    s₀.readReg64 .sp &&& 0xF#64 ≠ 0#64 →
-    ∃ s' : State, ∃ msg : String, Steps prog s₀ s' ∧ s'.status = .Exception msg :=
-  stack_spill_verify_unaligned_faults_proof pl h s₀
-
-theorem stack_spill_verify_unaligned_faults_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::stack_spill_verify" ∧
-      prog.CodeLoaded s₀.mem ∧
-      s₀.readReg64 .sp &&& 0xF#64 ≠ 0#64 :=
-  stack_spill_verify_unaligned_faults_pre_sat
-
-theorem stack_spill_verify_safe (pl : Obj.Placement) (h : adequacy_tourLib.Placeable pl)
-    (s₀ : State) :
-    let prog := adequacy_tourLib.program pl tourWithPanics
-    s₀.status = .Running →
-    s₀.pc = prog.fnAddr "adequacy_tour::stack_spill_verify" →
-    s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-    prog.CodeLoaded s₀.mem →
-    s₀.mem.canRead (s₀.sp - 24#64) 24 = true →
-    s₀.mem.canWrite (s₀.sp - 24#64) 24 = true →
-    ∃ s' : State,
-      Steps prog s₀ s' ∧
-      s'.status = .Running ∧
-      s'.pc = s₀.readReg64 .x30 ∧
-      (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog s' t) :=
-  stack_spill_verify_safe_proof pl h s₀
-
-theorem stack_spill_verify_safe_satisfiable :
-    ∃ (pl : Obj.Placement) (s₀ : State),
-      let prog := adequacy_tourLib.program pl tourWithPanics
-      adequacy_tourLib.Placeable pl ∧
-      s₀.status = .Running ∧
-      s₀.pc = prog.fnAddr "adequacy_tour::stack_spill_verify" ∧
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 ∧
-      prog.CodeLoaded s₀.mem ∧
-      s₀.mem.canRead (s₀.sp - 24#64) 24 = true ∧
-      s₀.mem.canWrite (s₀.sp - 24#64) 24 = true :=
-  stack_spill_verify_safe_pre_sat
-
-/-! ## §6 Axiom check
-
-All tour theorems depend only on Lean's three standard axioms.
+* A spec with **no `stack N` clause** (like `memSwapSpec`, `upperBufTourSpec`, `memsetSpec`, and
+  `optionLookupSpec`) puts *all* bytes below `SP` inside the frame `R`, so the callee cannot clobber
+  any caller stack slot.
+* A spec **with `stack N`** adds `[s₀.sp - N, s₀.sp)` to the footprint, allowing callee stack
+  spills inside that `N`-byte window while still protecting the caller's frame above `SP` and every
+  readable byte outside `dst ∪ [SP - N, SP)`.
+* **No `ProofLib` dependency**: every adequacy theorem in this file is derived directly from the
+  trusted definitions in `Arm64.Trusted` and `Specs.Dsl`.
 -/
+
+c_spec stackStoreSpec (dst : ptr) (val : u64) where
+  requires memRegion dst 8
+  ensures dst ↦₆₄ val
+  stack 64
+
+example (dst val : BitVec 64) (s0 : State) :
+    stackStoreSpec.pre (dst, val) s0 =
+      (⌜s0.readReg64 .x0 = dst ∧ s0.readReg64 .x1 = val⌝ ∗
+        (memRegion dst 8 ∗ stackFrame s0 64)) := rfl
+
+example (dst val : BitVec 64) (s0 sf : State) :
+    stackStoreSpec.post (dst, val) s0 sf =
+      ((dst ↦₆₄ val) ∗ stackFrame sf 64) := rfl
+
+/-- **Operational adequacy with `stack 64`.** Allows stack usage in `[s₀.sp - 64, s₀.sp)` while
+    preserving every readable byte outside `[dst, dst + 8) ∪ [s₀.sp - 64, s₀.sp)`. -/
+theorem stackStoreSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) :
+    subroutine_ok codeLoaded entry stackStoreSpec →
+    ∀ (s₀ : State) (dst val : BitVec 64),
+      s₀.status = .Running →
+      s₀.pc = entry →
+      s₀.spAligned = true →
+      WellFormedEntry s₀ →
+      codeLoaded s₀.mem →
+      s₀.readReg64 .x0 = dst →
+      s₀.readReg64 .x1 = val →
+      (∀ a : BitVec 64, (a - dst).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
+      (∀ a : BitVec 64, (a - (s₀.sp - 64#64)).toNat < 64 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
+      (∀ a : BitVec 64, (a - dst).toNat < 8 → 64 ≤ (a - (s₀.sp - 64#64)).toNat) →
+      ∃ s' : State,
+        Steps Program.pureMem s₀ s' ∧
+        s'.status = .Running ∧
+        s'.pc = s₀.readReg64 .x30 ∧
+        s'.sp = s₀.sp ∧
+        CalleeSavedPreserved s₀ s' ∧
+        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
+        s'.mem.read64 dst = val ∧
+        (∀ a : BitVec 64, 8 ≤ (a - dst).toNat → 64 ≤ (a - (s₀.sp - 64#64)).toNat →
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+  fun h_ok => stackStore_spec_adequacy h_ok
+
+/-- **`WellFormedEntry` is non-vacuous.** There exists a running, 16-byte-SP-aligned machine state
+    satisfying `UserVaMapped s₀.mem ∧ SigStateInv s₀`. -/
+theorem wellFormedEntry_satisfiable :
+    ∃ s₀ : State, WellFormedEntry s₀ ∧ s₀.status = .Running ∧ s₀.spAligned = true :=
+  wellFormedEntry_satisfiable_proof
+
+/-! ## §5 Concrete soundness check: buggy machine code fails `subroutine_ok`
+
+To confirm that `subroutine_ok` is non-vacuous and actually enforces the postcondition on concrete
+machine code, consider a bare `RET` (`0xd65f03c0`) loaded at `0x1000#64` (`RetAt1000`) tested
+against a `c_spec` claiming `returns 0#64`. Calling it with `X0 = 1` returns `X0 = 1 ≠ 0`, so
+`subroutine_ok RetAt1000 0x1000#64 returnsZeroSpec` is **provably false**.
+-/
+
+c_spec returnsZeroSpec : u64 where
+  returns 0#64
+
+/-- **Negative soundness witness:** a bare `RET` instruction cannot satisfy a `c_spec` claiming
+    `returns 0#64`. -/
+theorem badRet_not_subroutine_ok :
+    ¬ subroutine_ok RetAt1000 0x1000#64 returnsZeroSpec :=
+  badRet_not_subroutine_ok_proof returnsZeroSpec
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ => rfl)
+
+/-! ## §6 Unfolding `ElfLib.subroutineOk` at a named ELF symbol
+
+Top-level library contracts are stated against raw SHA-256-pinned static ELF bytes via
+`ElfLib.subroutineOk lib fnName spec`. Unpacking it directly yields:
+1. `ElfImage.parse lib.bytes = .ok img` and `findSymbolAddr? img fnName = some entry`;
+2. termination in some state `sf` (`Steps Program.pureMem s₀ sf`);
+3. pre-outcome safety (`∀ t, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem sf t`); and
+4. the explicit four-way outcome disjunction (`Returned`, `.Panicked`, `.Exited`, `.OutOfMemory`),
+   where unspecified outcome clauses default to `⌜False⌝`.
+-/
+
+theorem elfLib_subroutineOk_unfold {α : Type} (lib : ElfLib) (fnName : String) (spec : Spec α) :
+    ElfLib.subroutineOk lib fnName spec →
+    ∃ img entry,
+      ElfImage.parse lib.bytes = .ok img ∧
+      findSymbolAddr? img fnName = some entry ∧
+      ∀ (x : α) (R : SepProp) (s₀ : State),
+        s₀.pc = entry →
+        s₀.status = .Running →
+        s₀.spAligned = true →
+        WellFormedEntry s₀ →
+        ElfCodeLoaded img s₀.mem →
+        (s₀.mem ⊨ spec.pre x s₀ ∗ R) →
+        ∃ sf : State,
+          Steps Program.pureMem s₀ sf ∧
+          (∀ t : State, Steps Program.pureMem s₀ t →
+            t.status = .Running ∨ Steps Program.pureMem sf t) ∧
+          ((sf.status = .Running ∧
+            sf.pc = s₀.readReg64 .x30 ∧
+            sf.sp = s₀.sp ∧
+            CalleeSavedPreserved s₀ sf ∧
+            (sf.mem ⊨ spec.post x s₀ sf ∗ R)) ∨
+           (sf.status = .Panicked ∧ (sf.mem ⊨ spec.onPanic x s₀ sf ∗ R)) ∨
+           (∃ code, sf.status = .Exited code ∧ (sf.mem ⊨ spec.onExit x code s₀ sf ∗ R)) ∨
+           (sf.status = .OutOfMemory ∧ (sf.mem ⊨ spec.onOom x s₀ sf ∗ R))) :=
+  elfLib_subroutineOk_unfold_proof lib fnName spec
+
+/-! ## §7 Kernel Axiom Audit
+
+Every theorem in this tour depends strictly on Lean's three standard axioms
+`[propext, Classical.choice, Quot.sound]` (zero `sorryAx`, zero `Lean.ofReduceBool`). -/
 
 /--
-info: 'Arm64.Testing.SpecAdequacyTour.rustMemSwap_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Arm64.Testing.SpecAdequacyTour.memSwapSpec_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms rustMemSwap_adequacy
+#print axioms memSwapSpec_adequacy
 
 /--
-info: 'Arm64.Testing.SpecAdequacyTour.rustSliceIndex_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Arm64.Testing.SpecAdequacyTour.upperBufSpec_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms rustSliceIndex_adequacy
+#print axioms upperBufSpec_adequacy
 
 /--
-info: 'Arm64.Testing.SpecAdequacyTour.memset_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Arm64.Testing.SpecAdequacyTour.elfLib_upperBuf_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms memset_adequacy
+#print axioms elfLib_upperBuf_adequacy
 
+/--
+info: 'Arm64.Testing.SpecAdequacyTour.memsetSpec_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
 #guard_msgs in
-#eval show Lean.CoreM Unit from do
-  for thm in [``step_deterministic, ``stepsUntil_subroutineStop_eq_self_of_lr_eq_pc] do
-    let axs ← Lean.collectAxioms thm
-    unless axs.all ([``propext, ``Classical.choice, ``Quot.sound].contains ·) do
-      throwError "unexpected axioms for {thm}: {axs.toList}"
+#print axioms memsetSpec_adequacy
+
+/--
+info: 'Arm64.Testing.SpecAdequacyTour.elfLib_memset_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms elfLib_memset_adequacy
+
+/--
+info: 'Arm64.Testing.SpecAdequacyTour.optionLookupSpec_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms optionLookupSpec_adequacy
+
+/--
+info: 'Arm64.Testing.SpecAdequacyTour.stackStoreSpec_adequacy' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms stackStoreSpec_adequacy
 
 /--
 info: 'Arm64.Testing.SpecAdequacyTour.subroutine_ok_stepsUntil_of_sentinel_lr' depends on axioms: [propext,
@@ -974,105 +631,15 @@ info: 'Arm64.Testing.SpecAdequacyTour.subroutine_ok_stepsUntil_of_unaligned_lr' 
 #print axioms subroutine_ok_stepsUntil_of_unaligned_lr
 
 /--
-info: 'Arm64.Testing.SpecAdequacyTour.bad_panics' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Arm64.Testing.SpecAdequacyTour.badRet_not_subroutine_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms bad_panics
+#print axioms badRet_not_subroutine_ok
 
 /--
-info: 'Arm64.Testing.SpecAdequacyTour.assert_getrandom_gt_5_panics' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Arm64.Testing.SpecAdequacyTour.elfLib_subroutineOk_unfold' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms assert_getrandom_gt_5_panics
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.mmap_write_and_verify_safe' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms mmap_write_and_verify_safe
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.mmap_write_and_verify_oom' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms mmap_write_and_verify_oom
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.nonzero_exit_one' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms nonzero_exit_one
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.read_fixed_addr_faults' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms read_fixed_addr_faults
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.verify_own_code_bytes_safe' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms verify_own_code_bytes_safe
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.write_own_code_bytes_faults' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms write_own_code_bytes_faults
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.stack_spill_verify_unaligned_faults' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
--/
-#guard_msgs in
-#print axioms stack_spill_verify_unaligned_faults
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.stack_spill_verify_safe' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms stack_spill_verify_safe
-
-/-! ## §7 Unfolding `Program.subroutineOk` at a named symbol
-
-Top-level library theorems state function contracts by symbol name (`prog.subroutineOk fnName spec`).
-Looking up `fnName` in `prog`'s symbol table (`prog.findSymbol? fnName = some off`) fixes the entry
-address `prog.base + BitVec.ofNat 64 off` and unpacks `Program.subroutineOk` directly into:
-1. termination in some state `sf` (`Steps prog s₀ sf`);
-2. pre-outcome safety (`∀ t, Steps prog s₀ t → t.status = .Running ∨ Steps prog sf t`), ruling out
-   any `.Exception` (such as an out-of-bounds memory access) or `.Halted` state before `sf`; and
-3. the explicit four-way outcome disjunction (where `onPanic`, `onExit`, and `onOom` all default to
-   `⌜False⌝`, leaving only normal return when left unspecified). -/
-
-theorem subroutineOk_unfold {α : Type} (prog : Program) (fnName : String) (off : Nat)
-    (spec : Spec α) :
-    prog.subroutineOk fnName spec →
-    prog.findSymbol? fnName = some off →
-    ∀ (x : α) (R : SepProp) (s₀ : State),
-      s₀.pc = prog.base + BitVec.ofNat 64 off →
-      s₀.status = .Running →
-      s₀.readReg64 .sp &&& 0xF#64 = 0#64 →
-      prog.CodeLoaded s₀.mem →
-      (s₀.mem ⊨ spec.pre x s₀ ∗ R) →
-      ∃ sf : State,
-        Steps prog s₀ sf ∧
-        (∀ t : State, Steps prog s₀ t → t.status = .Running ∨ Steps prog sf t) ∧
-        ((sf.status = .Running ∧
-          sf.pc = s₀.readReg64 .x30 ∧
-          sf.sp = s₀.sp ∧
-          CalleeSavedPreserved s₀ sf ∧
-          (sf.mem ⊨ spec.post x s₀ sf ∗ R)) ∨
-         (sf.status = .Panicked ∧ (sf.mem ⊨ spec.onPanic x s₀ sf ∗ R)) ∨
-         (∃ code, sf.status = .Exited code ∧ (sf.mem ⊨ spec.onExit x code s₀ sf ∗ R)) ∨
-         (sf.status = .OutOfMemory ∧ (sf.mem ⊨ spec.onOom x s₀ sf ∗ R))) :=
-  subroutineOk_unfold_proof prog fnName off spec
-
-/--
-info: 'Arm64.Testing.SpecAdequacyTour.subroutineOk_unfold' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms subroutineOk_unfold
+#print axioms elfLib_subroutineOk_unfold
 
 end Arm64.Testing.SpecAdequacyTour

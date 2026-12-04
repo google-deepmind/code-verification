@@ -12,10 +12,11 @@ module
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 public import Symbolic.Specifications.Refinement.Concretization
 public import Symbolic.Specifications.Refinement.ModelTraces
 public import Symbolic.Proofs.SpecLemmas.ImageSymbolsProofDefs
+import Symbolic.Proofs.Swarm.SHARED.HookAuthPure
 
 /-!
 # Concrete SPQR Symbol Semantics
@@ -226,45 +227,8 @@ theorem spqrAuthApiWithMac_hmacFnOfSha (F : ShaCompress) :
       | .ok st => .ok st.into_pb
       | .error _ => .error .v1
 
-private def spqrDepsOfAuth (auth : AuthApi) (K : MlKem) : SpqrApiDeps where
-  V1StatePB := V1State
-  decodeState := fun bs =>
-    match Proto.decodeState bs with
-    | .ok st => .ok (pqRatchetStateToPb st)
-    | .error _ => .error ()
-  encodeState := fun st =>
-    Proto.encodeState (pbToPqRatchetState st)
-  States := States spqrPolyApi auth
-  statesFromPb := fun pb =>
-    liftStatesResult (States.from_pb spqrPolyApi auth pb)
-  statesIntoPb := States.into_pb
-  MessageV1 := Message spqrPolyApi
-  statesSend := fun st tape =>
-    match st.send K tape with
-    | .ok (sOut, tape') => (.ok (sOut.msg, sOut.key, sOut.state), tape')
-    | .error (.err e) => (.error (.err e), tape)
-    | .error (.panic _) => (.error (.panic .v1), tape)
-  statesRecv := fun st msg =>
-    match st.recv K msg with
-    | .ok rOut => .ok (rOut.key, rOut.state)
-    | .error (.err e) => .error (.err e)
-    | .error (.panic _) => .error (.panic .v1)
-  msgSerialize := Message.serialize
-  msgDeserialize := fun ep rem =>
-    match Message.deserialize spqrPolyApi ep rem with
-    | .ok m => .ok m
-    | .error e => .error (.err e)
-  msgEpoch := Message.epoch
-  initV1Inner := fun dir authKey =>
-    match dir with
-    | .a2b =>
-      match States.init_a spqrPolyApi auth authKey with
-      | .ok st => .ok st.into_pb
-      | .error _ => .error .v1
-    | .b2a =>
-      match States.init_b spqrPolyApi auth authKey with
-      | .ok st => .ok st.into_pb
-      | .error _ => .error .v1
+private abbrev spqrDepsOfAuth (auth : AuthApi) (K : MlKem) : SpqrApiDeps :=
+  _root_.Symbolic.Swarm.SHARED.HookAuth.spqrDepsOfAuth auth K
 
 private theorem spqrDepsWithMac_eq_ofAuth (F : ShaCompress) (K : MlKem) (mac : HmacFn) :
     spqrDepsWithMac F K mac = spqrDepsOfAuth (spqrAuthApiWithMac F mac) K := by
@@ -384,39 +348,39 @@ variable (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
 unseal DY.Bytes in
 instance subLit : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subRandom : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subSpqrInit : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subSpqrSendState : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subSpqrSendKey : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subSpqrSendMsg : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subSpqrRecvState : DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subSpqrRecvKey : DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance subSpqrChainKey : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_randTerm32 (t : Nat) : gamma i S g (randTerm t 32) = g.σ t 32 := by
   unfold gamma gamma' randTerm

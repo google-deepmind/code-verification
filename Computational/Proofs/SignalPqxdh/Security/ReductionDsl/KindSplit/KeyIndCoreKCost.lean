@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK -- proof-setup: allow-public-import
-public import Computational.Specifications.Pqxdh.Security.Headline -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.KindedDispatch
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigKemBounds
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost

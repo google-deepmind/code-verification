@@ -25,7 +25,7 @@ import Computational.Proofs.E2E.SessionAuthQueries
 import Computational.Proofs.HeadlineV1.Stage2RouterHelpers
 import VCVio.OracleComp.EvalDist.Measure
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Specifications.Reductions.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 import Computational.Proofs.GameHop.Rnd
 
 /-!

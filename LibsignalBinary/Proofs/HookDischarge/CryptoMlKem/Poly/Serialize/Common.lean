@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 
@@ -26,11 +25,18 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   Poly bitsToBytes byteEncode compressCoeff compressAndEncode
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane16)
+
+private theorem list_ext_getD {xs ys : List (BitVec 8)} (hlen : xs.length = ys.length)
+    (hget : ∀ k, k < xs.length → xs.getD k 0#8 = ys.getD k 0#8) : xs = ys := by
+  apply List.ext_getElem hlen
+  intro k hk1 hk2
+  have hk := hget k hk1
+  rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk1, Option.getD_some,
+       List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk2, Option.getD_some] at hk
 
 /-- AdvSIMD `ADDV Hd, Vn.4H`: sum of the low four 16-bit lanes. -/
 @[expose] def simdAddv4h (v : BitVec 128) : BitVec 16 :=
@@ -183,7 +189,7 @@ theorem eq_byteEncodeHalf_of_bits {d : Nat} {bs : List (BitVec 8)} {lanes : Fin 
         (lanes ⟨(8 * k + b) / d,
           (Nat.div_lt_iff_lt_mul (by omega)).mpr (by omega)⟩).getLsbD ((8 * k + b) % d)) :
     bs = byteEncodeHalf d lanes := by
-  apply ByteSlice.ext_getD
+  apply list_ext_getD
   · simp [hlen]
   · intro k hk
     rw [hlen] at hk
@@ -213,7 +219,7 @@ theorem byteEncodeChunk_eq_append_half (d : Nat) (coeffs : Nat → BitVec 16) :
     byteEncodeChunk d coeffs =
       byteEncodeHalf d (fun j => coeffs j.val) ++
       byteEncodeHalf d (fun j => coeffs (8 + j.val)) := by
-  apply ByteSlice.ext_getD
+  apply list_ext_getD
   · simp [Nat.two_mul]
   · intro k hk
     rw [byteEncodeChunk_length] at hk
@@ -291,7 +297,7 @@ theorem byteEncode_half_slice_eq (d : Nat) (hd16 : d ≤ 16) (poly : Poly) (v : 
       _ ≤ 32 * d := Nat.mul_le_mul_right d (by omega)
   have hlen_lhs : (((byteEncode d poly).drop (d * v)).take d).length = d := by
     rw [List.length_take, List.length_drop, byteEncode_length]; omega
-  apply ByteSlice.ext_getD
+  apply list_ext_getD
   · rw [hlen_lhs, byteEncodeHalf_length]
   · intro k hk
     rw [hlen_lhs] at hk

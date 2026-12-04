@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInstance
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRF.CostedTables -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.ReductionDsl.Samplers
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
 
 /-!
 # WireAEAD and salt/wire reduction tables

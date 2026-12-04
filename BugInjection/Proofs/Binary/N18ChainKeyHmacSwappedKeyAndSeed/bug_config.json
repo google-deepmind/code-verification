@@ -1,0 +1,74 @@
+{
+  "bug_id": "natural-18-chain-key-hmac-swapped-key-and-seed",
+  "impl_subdir": "N18ChainKeyHmacSwappedKeyAndSeed",
+  "spec_ident": "n18Spec",
+  "valid_thm": "n18Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural18ChainKeyHmacSwappedKeyAndSeed.ImplTraceReal",
+  "calls": {
+    "100": {
+      "run_thm": "n18RunK0",
+      "real_inp_expr": "n18FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n18KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n18FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n18KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n18FastKgInpA",
+        "n18KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n18RunK1",
+      "real_inp_expr": "n18FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n18KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n18FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n18KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n18FastKgInpB",
+        "n18KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n18Run0",
+      "real_inp_expr": "n18FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n18Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n18FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n18Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n18FastInp0",
+        "n18Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n18Run1",
+      "real_inp_expr": "n18FastInp1",
+      "real_out_expr": ".exited 0 n18FastOut1 (filesOf n18Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n18FastInp1",
+      "default_fast_stdout": "n18FastOut1",
+      "default_out_files": "n18Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n18FastInp1",
+        "n18FastOut1",
+        "n18Files1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

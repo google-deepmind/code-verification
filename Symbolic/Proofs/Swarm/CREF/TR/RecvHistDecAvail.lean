@@ -20,13 +20,14 @@ import DY.Actions.ProtocolEvent
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Available States Across Whisper Decrypt Moves
@@ -81,7 +82,7 @@ theorem at?_stEntry_append_stEntry_cases_rhda
       injection hat with h1; injection h1 with h2; injection h2 with hq hst
       exact Or.inr ⟨rfl, hq.symm, hst.symm⟩
     · have hgt : (tr.append (⟨⟨me, st'⟩⟩ : StEntry)).length ≤ i := by
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
       rw [at?_eq_none_of_le _ hgt] at hat; cases hat
 
 theorem at?_stEntry_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes)
@@ -96,9 +97,9 @@ theorem at?_stEntry_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes)
 
 theorem receiveMessage_snd_val_rhda (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   rw [run_bind_snd, Traceful.run_mk]
-  rcases (tr.at? idx : Option DY.Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases (tr.at? idx : Option DY.Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 theorem receiveSignalMsg_snd_val_rhda (msgIdx : Nat) (tr : ExecTrace) :
     ((DY.Libsignal.TripleRatchet.receiveSignalMsg msgIdx).run tr).2.val = tr := by
@@ -108,11 +109,11 @@ theorem receiveSignalMsg_snd_val_rhda (msgIdx : Nat) (tr : ExecTrace) :
   · rfl
   · dsimp only
     rcases parseTrSignalMsg t with _ | msg'
-    · (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+    · (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
     · dsimp only [_root_.guard]
       by_cases hv : msg'.version = messageVersion
       · simp only [hv, ↓reduceIte, Traceful.run_bind, Traceful.run_pure]
-      · simp only [hv, ↓reduceIte]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+      · simp only [hv, ↓reduceIte]; (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 theorem verifyMacAndDecrypt_snd_val_rhda (st : TRState) (msg : TRSignalMsg)
     (pqSalt seed : DY.Bytes) (tr : ExecTrace) :
@@ -137,23 +138,23 @@ theorem at?_stEntry_logMessageKeyAndStore_rhda
       (tr.append (⟨TREvent.MessageKey s dir seed pqSalt n rIdx pIdx⟩ : TREntry)).append
         (⟨⟨me, newSt⟩⟩ : StEntry) := by
     unfold logMessageKeyAndStore
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
   rw [hrun] at hat
   rcases at?_stEntry_append_stEntry_cases_rhda hat with hat0 | ⟨hi, hq, hst⟩
   · rw [at?_append_non_entry _ _ rfl] at hat0
     exact Or.inl hat0
-  · rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hi
+  · rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hi
     exact Or.inr ⟨hi, hq, hst⟩
 
 theorem logEvent_run_rhda (ev : TREvent) (tr : ExecTrace) :
     ((DY.ProtocolEvent.logEvent ev).run tr).1 = some () ∧
       ((DY.ProtocolEvent.logEvent ev).run tr).2.val = tr.append (⟨ev⟩ : TREntry) := by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, and_self]
 
 theorem availableStates_move_decrypt_cases
@@ -172,7 +173,7 @@ theorem availableStates_move_decrypt_cases
   revert hat
   unfold m Move.next Move.act
   rw [run_bind_pure_val]
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   rw [run_bind_snd, getLocalState_snd]
   rcases ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr₀).1 with _ | st0
   · exact fun hat => Or.inl (mem_availableStates_iff_rhda.mpr ⟨i, q, hlo, hat⟩)
@@ -191,7 +192,7 @@ theorem availableStates_move_decrypt_cases
           · rw [(RecvDec.ensureReceiverChain_run_ratchet tr₀ hfind hlow).2,
                 at?_append_non_entry _ _ rfl] at h_at
             exact h_at
-          · simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor] at h_at; unfold recvChainFor TRState.toDRState at h_at
+          · sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor] at h_at; unfold recvChainFor TRState.toDRState at h_at
             dsimp only at h_at; rw [hfind] at h_at
             simp only [hlow, ↓reduceIte, Traceful.run_failure] at h_at
             exact h_at
@@ -219,7 +220,7 @@ theorem availableStates_move_decrypt_cases
             let tr_k := tr_ens.val.append (⟨key⟩ : Network.ExecEntryT)
             have hsm : (DY.Network.sendMessage key).run tr_ens.val =
                 (some tr_ens.val.length, ⟨tr_k, Trace.append_le _ _⟩) := by
-              rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+              rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
             rw [hsm]; dsimp only
             rw [run_bind_snd, receiveMessage_snd_val_rhda]
             rcases ((DY.Network.receiveMessage pqIdx).run tr_k).1 with _ | pqSalt
@@ -249,13 +250,13 @@ theorem availableStates_move_decrypt_cases
                   · right
                     have hsub : ∀ (t0 : ExecTrace) (e0 : StEntry), (t0.append e0).length - 1 = t0.length :=
                       fun t0 e0 => by
-                        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+                        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
                           Nat.add_sub_cancel]
                     unfold logMessageKeyAndStore
-                    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                      Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                      Symbolic.DYBridge.DY.appendEntry_eq_1,
+                    simp only [DY.ProtocolEvent.logEvent_eq_1,
+                      DY.PersistentLocalState.storeLocalState_eq_1,
+                      DY.PersistentGlobalState.storeGlobalState_eq_1,
+                      DY.appendEntry_eq_1,
                       Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
                     rw [hsub]
                     exact Trace.at?_append _ _
@@ -280,13 +281,13 @@ theorem availableStates_move_decrypt_cases
                   · right
                     have hsub : ∀ (t0 : ExecTrace) (e0 : StEntry), (t0.append e0).length - 1 = t0.length :=
                       fun t0 e0 => by
-                        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+                        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
                           Nat.add_sub_cancel]
                     unfold logMessageKeyAndStore
-                    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                      Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                      Symbolic.DYBridge.DY.appendEntry_eq_1,
+                    simp only [DY.ProtocolEvent.logEvent_eq_1,
+                      DY.PersistentLocalState.storeLocalState_eq_1,
+                      DY.PersistentGlobalState.storeGlobalState_eq_1,
+                      DY.appendEntry_eq_1,
                       Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
                     rw [hsub]
                     exact Trace.at?_append _ _
@@ -315,7 +316,7 @@ theorem availableStates_move_decryptSkipped_cases
     · exact fun hat => Or.inl (mem_availableStates_iff_rhda.mpr ⟨i, q, hlo, hat⟩)
     · dsimp only; rw [run_bind_snd]
       have hge_val : ((DY.getEntry skIdx : Traceful TREntry).run tr₀).2.val = tr₀ := by
-        rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+        rw [DY.getEntry_eq_1, Traceful.run_mk]
       rw [hge_val]
       rcases ((DY.getEntry skIdx : Traceful TREntry).run tr₀).1 with _ | ⟨⟨ev⟩⟩
       · exact fun hat => Or.inl (mem_availableStates_iff_rhda.mpr ⟨i, q, hlo, hat⟩)
@@ -340,7 +341,7 @@ theorem availableStates_move_decryptSkipped_cases
               · dsimp only; rw [run_bind_snd]
                 let tr_k := tr₀.append (⟨key⟩ : Network.ExecEntryT)
                 have hsm : (DY.Network.sendMessage key).run tr₀ = (some tr₀.length, ⟨tr_k, Trace.append_le _ _⟩) := by
-                  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+                  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
                 rw [hsm]; dsimp only; rw [run_bind_snd, receiveMessage_snd_val_rhda]
                 rcases ((DY.Network.receiveMessage pqIdx).run tr_k).1 with _ | pqSalt
                 · intro hat; rw [at?_append_non_entry _ _ rfl] at hat
@@ -362,13 +363,13 @@ theorem availableStates_move_decryptSkipped_cases
                     · right
                       have hsub : ∀ (t0 : ExecTrace) (e0 : StEntry), (t0.append e0).length - 1 = t0.length :=
                         fun t0 e0 => by
-                          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+                          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
                             Nat.add_sub_cancel]
                       unfold logMessageKeyAndStore
-                      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                        Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                        Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                        Symbolic.DYBridge.DY.appendEntry_eq_1,
+                      simp only [DY.ProtocolEvent.logEvent_eq_1,
+                        DY.PersistentLocalState.storeLocalState_eq_1,
+                        DY.PersistentGlobalState.storeGlobalState_eq_1,
+                        DY.appendEntry_eq_1,
                         Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
                       rw [hsub]
                       exact Trace.at?_append _ _

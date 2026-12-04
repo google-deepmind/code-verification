@@ -14,8 +14,8 @@ import DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.COMPOSED.CompInvDefs
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Prekey Class Secrecy and Encapsulation Coin Unobservability
@@ -52,7 +52,7 @@ theorem proj_inj {E : Type} [ExecTraceTypes.Has E] (e : E) :
 
 theorem evAt_unique {tr : ExecTrace} {ev ev' : PQXDHEvent} {i : Nat}
     (h : tr.EventLoggedAt ev i) (h' : tr.EventLoggedAt ev' i) : ev = ev' := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h h'
+  simp only [DY.Trace.EventLoggedAt_eq_1] at h h'
   rw [h] at h'
   cases h'
   rfl
@@ -67,7 +67,7 @@ theorem randAt_unique {tr : ExecTrace} {t n n' : Nat} (h : RandAt tr t n) (h' : 
 theorem randAt_not_evAt {tr : ExecTrace} {t n : Nat} {ev : PQXDHEvent} (h : RandAt tr t n)
     (h' : tr.EventLoggedAt ev t) : False := by
   unfold RandAt at h
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h'
+  simp only [DY.Trace.EventLoggedAt_eq_1] at h'
   rw [Trace.at?_eq_some] at h h'
   obtain ⟨_, h⟩ := h
   obtain ⟨_, h'⟩ := h'
@@ -79,7 +79,7 @@ theorem randAt_not_evAt {tr : ExecTrace} {t n : Nat} {ev : PQXDHEvent} (h : Rand
 theorem netAt_not_evAt {tr : ExecTrace} {t : Nat} {msg : Bytes} {ev : PQXDHEvent}
     (h : NetAt tr msg t) (h' : tr.EventLoggedAt ev t) : False := by
   unfold NetAt at h
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h'
+  simp only [DY.Trace.EventLoggedAt_eq_1] at h'
   rw [Trace.at?_eq_some] at h h'
   obtain ⟨_, h⟩ := h
   obtain ⟨_, h'⟩ := h'
@@ -103,7 +103,7 @@ theorem randAt_not_netAt {tr : ExecTrace} {t n : Nat} {msg : Bytes}
 theorem netAt_not_trEvAt {tr : ExecTrace} {t : Nat} {msg : Bytes} {ev : TREvent}
     (h : NetAt tr msg t) (h' : tr.EventLoggedAt ev t) : False := by
   unfold NetAt at h
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h'
+  simp only [DY.Trace.EventLoggedAt_eq_1] at h'
   rw [Trace.at?_eq_some] at h h'
   obtain ⟨_, h⟩ := h
   obtain ⟨_, h'⟩ := h'

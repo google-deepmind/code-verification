@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple -- proof-setup: allow-public-import
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple2
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.FSAEAD.HybridLazy
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Start

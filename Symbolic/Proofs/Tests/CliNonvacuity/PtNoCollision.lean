@@ -22,14 +22,14 @@ import Symbolic.Proofs.Swarm.UA.XlateSteps
 import Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionAux
 import Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionBase
 import Symbolic.Proofs.Swarm.UA.HwKnows -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 
 /-!
@@ -101,8 +101,8 @@ private theorem randAt_envMatches {interp : ExternInterpretation} {r : ProtocolS
     have hb : (DY.Libsignal.PQXDH.breakDH.run tr).2.val =
         tr.append ({ ev := PQXDHEvent.BrokenDH } : PQEvEntry) := by
       unfold DY.Libsignal.PQXDH.breakDH
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
         Traceful.run_pure]
     rw [hb] at hrnd
     exact noRandAt_append_nonRnd ({ ev := PQXDHEvent.BrokenDH } : PQEvEntry) rfl hno hrnd
@@ -113,8 +113,8 @@ private theorem randAt_envMatches {interp : ExternInterpretation} {r : ProtocolS
     have hb : (DY.Libsignal.PQXDH.breakKEM.run tr).2.val =
         tr.append ({ ev := PQXDHEvent.BrokenKEM } : PQEvEntry) := by
       unfold DY.Libsignal.PQXDH.breakKEM
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk,
         Traceful.run_pure]
     rw [hb] at hrnd
     exact noRandAt_append_nonRnd ({ ev := PQXDHEvent.BrokenKEM } : PQEvEntry) rfl hno hrnd
@@ -172,13 +172,13 @@ private theorem randAt_envMatches {interp : ExternInterpretation} {r : ProtocolS
 
 private theorem genRand_run_fst (n : Nat) (tr : ExecTrace) :
     ((DY.Random.genRand n).run tr).1 = some (randTerm tr.length n) := by
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, Traceful.run_bind,
+    DY.appendEntry_eq_1, Traceful.run_mk, Traceful.run_pure]
   rfl
 private theorem genRand_run_snd (n : Nat) (tr : ExecTrace) :
     ((DY.Random.genRand n).run tr).2.val = tr.append (DY.Random.ExecEntryT.mk n) := by
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, Traceful.run_bind,
+    DY.appendEntry_eq_1, Traceful.run_mk, Traceful.run_pure]
 private theorem pure_run_fst {α : Type} (a : α) (tr : ExecTrace) :
     ((Pure.pure a : Traceful α).run tr).1 = some a := by
   rw [Traceful.run_pure]
@@ -284,19 +284,19 @@ private theorem aliceStart_ok_newRandoms
       rw [run_bind_snd, hsome, htr_eq]
       dsimp only
       simp only [DY.Libsignal.TripleRatchet.traceLength,
-        Symbolic.DYBridge.DY.Random.genRand_eq_1,
-        Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-        Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-        Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1,
+        DY.Random.genRand_eq_1,
+        DY.Network.sendMessage_eq_1,
+        DY.ProtocolEvent.logEvent_eq_1,
+        DY.PersistentLocalState.storeLocalState_eq_1,
+        DY.PersistentGlobalState.storeGlobalState_eq_1,
+        DY.appendEntry_eq_1,
         Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact ⟨_, _, _, _, _, _, rfl⟩
     obtain ⟨e1, e2, e3, e4, e5, e6, htr1⟩ := htr1
     rw [htr1]
     have hlen_app : ∀ {E : Type} [ExecTraceTypes.Has E] (t : ExecTrace) (x : E),
         (t.append x).length = t.length + 1 := fun _ _ => by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     rw [newRandoms_append_nonRnd_ge (by simp only [hlen_app]; omega) e6 rfl,
       newRandoms_append_nonRnd_ge (by simp only [hlen_app]; omega) e5 rfl,
       newRandoms_append_nonRnd_ge (by simp only [hlen_app]; omega) e4 rfl,

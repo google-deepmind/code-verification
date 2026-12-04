@@ -9,1154 +9,2424 @@ limitations under the License.
 
 module
 
-public import CaseStudies.Hashbrown.Proofs.Lookup
-public import ProofLib.SepLogic.WPFrozen
-public import ProofLib.SepLogic.WPp
-import ProofLib.SepLogic.Entry
-import ProofLib.SepLogic.SymWP
-import ProofLib.SepLogic.LoopTactics
-import ProofLib.BV
-import ProofLib.BV.ReflectROBDD
-import ProofLib.BV.WidthNorm
+public import CaseStudies.Hashbrown.Proofs.RehashInPlace
 
 /-!
-# Verification of `hashbrown_insert`
+# Machine Verification of `hashbrown_insert` (`CaseStudies.Hashbrown.Proofs.Insert`)
 
-Proves functional correctness and safety of the SwissTable insertion entry point
-`hashbrown_insert`.
+Verifies `hashbrown_insert(&mut map, k, v)` (`hbInsertAtom`, `0x225cf8..0x225e78`, 97 instructions)
+against `hbInsertSpec`, parameterized by `hreserve : AbiCallOk ... (reserveRehashOneSpec ...)` so
+`Insert.lean` and `ReserveRehash.lean` compile cleanly in parallel:
+- Prologue (`+0x00..+0x30`) & `growthLeft == 0` slow path (`+0x13c..+0x160`, `bl reserve_rehash`).
+- Shared non-empty body (`+0x34..+0x180`, `entries₁ ≠ []`, `0 < h₁.growthLeft.toNat`):
+  - Triangular 8-byte NEON probe loop (`cmeq` key-tag inner loop, `cmlt` first-special-slot tracker
+    in `(x13, x11)`, and `cmeq + umaxv` `TAG_EMPTY` termination check).
+  - Key-hit overwrite (`+0xdc..+0xe8` via `Pure.SwissTableInv_insert_overwrite`).
+  - Vacant-slot insertion (`+0xec..+0x124`, plus `buckets = 4` padding fallback `+0x164..+0x180`
+    via `Pure.four_fallback_slot_spec` and `Pure.SwissTableInv_insert_vacant`).
 -/
+
 set_option autoImplicit false
+
 @[expose] public section
-namespace CaseStudies.Hashbrown.Proofs
-open Arm64 Arm64.Obj Arm64.Rust ProofLib ProofLib.StdStartup CaseStudies.Hashbrown
-/-- Control-byte array update performed by `RawTableInner::set_ctrl(idx, tag)`. -/
-def setCtrl (bm : BitVec 64) (ctrl : List (BitVec 8)) (idx : Nat) (tag : BitVec 8) : List (BitVec 8) := (ctrl.set idx tag).set (setCtrlMirrorIdx bm idx) tag
-private theorem setCtrlMirrorIdx_eq4 {idx : Nat} (hidx : idx < 4) : setCtrlMirrorIdx 3#64 idx = idx + 8 := by match idx with | 0 | 1 | 2 | 3 => decide | n + 4 => omega
-private theorem setCtrlMirrorIdx_ge8 {bm : BitVec 64} (hbm : ValidBucketMask bm) (hge8 : 8 ≤ bm.toNat + 1) {idx : Nat} (hidx : idx < bm.toNat + 1) :
-    setCtrlMirrorIdx bm idx = if idx < 8 then (bm.toNat + 1) + idx else idx := by
-  obtain ⟨exp, hlo, hhi, hbm_eq⟩ := hbm; have hbkt : bm.toNat + 1 = 2 ^ exp := ValidBucketMask.buckets_eq hlo hhi hbm_eq
-  have hpow_le : 2 ^ exp ≤ 2 ^ 58 := Nat.pow_le_pow_right (by decide) hhi; have hpow64 : 2 ^ 58 < 2 ^ 64 := by decide
-  have h8 : (8 : Nat) % 2 ^ 64 = 8 := by decide
-  unfold setCtrlMirrorIdx; by_cases hlt8 : idx < 8
-  · simp only [hlt8, ↓reduceIte]
-    have hsub_eq : BitVec.ofNat 64 idx - 8#64 = BitVec.ofNat 64 ((bm.toNat + 1) + idx - 8) + BitVec.ofNat 64 (2 ^ 64 - (bm.toNat + 1)) := by
-      apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat]
-      rw [Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64), Nat.mod_eq_of_lt (by omega : (bm.toNat + 1) + idx - 8 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : 2 ^ 64 - (bm.toNat + 1) < 2 ^ 64)]; omega
-    obtain ⟨q, hq⟩ : (bm.toNat + 1) ∣ (2 ^ 64 - (bm.toNat + 1)) := by
-      rw [hbkt, show 2 ^ 64 = 2 ^ exp * 2 ^ (64 - exp) by rw [← Nat.pow_add, show exp + (64 - exp) = 64 by omega]]; exact ⟨2 ^ (64 - exp) - 1, by rw [Nat.mul_sub_one]⟩
-    have hand : ((BitVec.ofNat 64 idx - 8#64) &&& bm).toNat = (bm.toNat + 1) + idx - 8 := by
-      rw [ValidBucketMask.and_toNat_eq_mod ⟨exp, hlo, hhi, hbm_eq⟩, hsub_eq, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : (bm.toNat + 1) + idx - 8 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : 2 ^ 64 - (bm.toNat + 1) < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : ((bm.toNat + 1) + idx - 8) + (2 ^ 64 - (bm.toNat + 1)) < 2 ^ 64), hq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_add, hand, BitVec.toNat_ofNat, h8, Nat.mod_eq_of_lt (by omega)]; omega
-  · simp only [hlt8, ↓reduceIte]
-    have hsub : BitVec.ofNat 64 idx - 8#64 = BitVec.ofNat 64 (idx - 8) := by
-      apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; rw [Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64), Nat.mod_eq_of_lt (by omega : idx - 8 < 2 ^ 64)]; omega
-    have hand : ((BitVec.ofNat 64 idx - 8#64) &&& bm).toNat = idx - 8 := by
-      rw [hsub, ValidBucketMask.and_toNat_eq_mod ⟨exp, hlo, hhi, hbm_eq⟩, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_add, hand, BitVec.toNat_ofNat, h8, Nat.mod_eq_of_lt (by omega)]; omega
-theorem setCtrlMirrorIdx_bounds {bm : BitVec 64} (hbm : ValidBucketMask bm) {idx : Nat} (hidx : idx < bm.toNat + 1) :
-    setCtrlMirrorIdx bm idx < (bm.toNat + 1) + 8 ∧ (setCtrlMirrorIdx bm idx = idx ∨ bm.toNat + 1 ≤ setCtrlMirrorIdx bm idx) := by
-  rcases hbm.buckets_cases with h4 | ⟨hge8, _⟩
-  · have hbm3 : bm = 3#64 := BitVec.eq_of_toNat_eq (by change bm.toNat = 3; omega)
-    subst hbm3; have hm := setCtrlMirrorIdx_eq4 (by change idx < 4; omega); exact ⟨by change setCtrlMirrorIdx 3#64 idx < 4 + 8; omega, Or.inr (by change 4 ≤ _; omega)⟩
-  · rw [setCtrlMirrorIdx_ge8 hbm hge8 hidx]
-    if hlt8 : idx < 8 then simp only [hlt8, ↓reduceIte]; exact ⟨by omega, Or.inr (by omega)⟩ else simp only [hlt8, ↓reduceIte]; exact ⟨by omega, Or.inl trivial⟩
-theorem setCtrl_length {bm : BitVec 64} (ctrl : List (BitVec 8)) (idx : Nat) (tag : BitVec 8) : (setCtrl bm ctrl idx tag).length = ctrl.length := by simp [setCtrl]
-theorem setCtrl_getElem_lt_buckets {bm : BitVec 64} (hbm : ValidBucketMask bm) {ctrl : List (BitVec 8)} (hlen : ctrl.length = (bm.toNat + 1) + 8)
-    {idx i : Nat} (hidx : idx < bm.toNat + 1) (hi : i < bm.toNat + 1) (tag : BitVec 8) :
-    (setCtrl bm ctrl idx tag)[i]'(by rw [setCtrl_length]; omega) = if i = idx then tag else ctrl[i]'(by omega) := by
-  obtain ⟨_, hor⟩ := setCtrlMirrorIdx_bounds hbm hidx
-  have h1 : (setCtrl bm ctrl idx tag)[i]? = some (if i = idx then tag else ctrl[i]'(by omega)) := by
-    unfold setCtrl; rw [List.getElem?_set, List.getElem?_set, List.getElem?_eq_getElem (by omega)]; rcases hor with heq | hge
-    · rw [heq]; if hii : idx = i then subst hii; simp [hlen]; omega else simp [hii, Ne.symm hii]
-    · simp only [show setCtrlMirrorIdx bm idx ≠ i by omega, ↓reduceIte]; if hii : idx = i then subst hii; simp [hlen]; omega else simp [hii, Ne.symm hii]
-  rw [List.getElem?_eq_getElem (by rw [setCtrl_length]; omega)] at h1; exact Option.some.inj h1
-theorem CtrlMirrorInv.setCtrl_preserves {bm : BitVec 64} (hbm : ValidBucketMask bm) {ctrl : List (BitVec 8)}
-    (hm : CtrlMirrorInv (bm.toNat + 1) ctrl) {idx : Nat} (hidx : idx < bm.toNat + 1) {tag : BitVec 8} (htag : ValidTag tag) : CtrlMirrorInv (bm.toNat + 1) (setCtrl bm ctrl idx tag) := by
-  have hlen : ctrl.length = (bm.toNat + 1) + 8 := hm.1
-  refine ⟨by simp [setCtrl, hlen], fun b hb => ?_, fun h4 => ?_, fun hge8 j hj => ?_⟩
-  · unfold setCtrl at hb; exact (List.mem_or_eq_of_mem_set hb).elim (fun hb1 => (List.mem_or_eq_of_mem_set hb1).elim (hm.2.1 b) (· ▸ htag)) (· ▸ htag)
-  · have hbm3 : bm = 3#64 := BitVec.eq_of_toNat_eq (by change bm.toNat = 3; omega)
-    subst hbm3; have hm_idx := setCtrlMirrorIdx_eq4 (by change idx < 4; omega); rcases hm.2.2.1 h4 with ⟨hpad, hmir⟩
-    refine ⟨fun j hj => by unfold setCtrl; rw [hm_idx, List.getElem?_set, List.getElem?_set]; simp only [show idx + 8 ≠ 4 + j by omega, show idx ≠ 4 + j by omega, ↓reduceIte]; exact hpad j hj,
-      fun j hj => ?_⟩
-    unfold setCtrl; rw [hm_idx, List.getElem?_set, List.getElem?_set, List.getElem?_set, List.getElem?_set]; by_cases hji : idx = j
-    · subst idx; have h1 : ¬ (j + 8 = j) := (by omega); have h2 : j + 8 < (ctrl.set j tag).length := by simp [hlen]; omega
-      have h3 : j < ctrl.length := (by omega); have h1' : j + 8 = 8 + j := by omega
-      simp only [h1', ↓reduceIte]; rw [← h1']; simp only [h1, h2, h3, ↓reduceIte]
-    · simp only [show idx + 8 ≠ 8 + j by omega, show idx ≠ 8 + j by omega, show idx + 8 ≠ j by omega, hji, ↓reduceIte]; exact hmir j hj
-  · have hm_idx := setCtrlMirrorIdx_ge8 hbm hge8 hidx; unfold setCtrl; rw [hm_idx, List.getElem?_set, List.getElem?_set, List.getElem?_set, List.getElem?_set]
-    by_cases hlt8 : idx < 8
-    · simp only [hlt8, ↓reduceIte]; by_cases hji : idx = j
-      · subst idx; simp only [show bm.toNat + 1 + j ≠ j by omega, show bm.toNat + 1 + j < (ctrl.set j tag).length by simp [hlen]; omega, show j < ctrl.length by omega, ↓reduceIte]
-      · simp only [show bm.toNat + 1 + idx ≠ bm.toNat + 1 + j by omega, show idx ≠ bm.toNat + 1 + j by omega, show bm.toNat + 1 + idx ≠ j by omega, hji, ↓reduceIte]; exact hm.2.2.2 hge8 j hj
-    · simp only [hlt8, show idx ≠ bm.toNat + 1 + j by omega, show idx ≠ j by omega, ↓reduceIte]; exact hm.2.2.2 hge8 j hj
-private theorem setCtrl_not_mem_empty {bm : BitVec 64} {ctrl : List (BitVec 8)} {idx pos : Nat} {tag : BitVec 8}
-    (hpos : pos + 8 ≤ ctrl.length) (hne : tag ≠ tagEmpty) (hnot : tagEmpty ∉ ctrlGroupAt ctrl pos) : tagEmpty ∉ ctrlGroupAt (setCtrl bm ctrl idx tag) pos := by
-  have hpos' : pos + 8 ≤ (setCtrl bm ctrl idx tag).length := by simp [setCtrl_length, hpos]
-  rw [mem_ctrlGroupAt_iff hpos']; rintro ⟨j, hj, hlane⟩
-  have hget : (setCtrl bm ctrl idx tag)[pos + j]? = some tagEmpty := by rw [List.getElem?_eq_getElem (by omega), ← getLane8_ctrlGroupWord_eq_getElem hpos' hj, hlane]
-  unfold setCtrl at hget; rw [List.getElem?_set, List.getElem?_set] at hget; split at hget
-  · split at hget <;> simp_all
-  · split at hget
-    · split at hget <;> simp_all
-    · rw [List.getElem?_eq_getElem (by omega)] at hget; injection hget with hget'
-      rw [mem_ctrlGroupAt_iff hpos] at hnot; exact hnot ⟨j, hj, (getLane8_ctrlGroupWord_eq_getElem hpos hj).trans hget'⟩
-private theorem ProbeReachable.setCtrl_other {bm : BitVec 64} (hbm : ValidBucketMask bm) {ctrl : List (BitVec 8)}
-    (hm : CtrlMirrorInv (bm.toNat + 1) ctrl) {idx i : Nat} (hidx : idx < bm.toNat + 1) (hi_ne : i ≠ idx) {k' : BitVec 64} {tag : BitVec 8} (htag : ValidTag tag) (hne_emp : tag ≠ tagEmpty)
-    (hreach : ProbeReachable bm ctrl k' i) : ProbeReachable bm (setCtrl bm ctrl idx tag) k' i := by
-  obtain ⟨s0, l0, hs0, hl0, hlane0, hmod0, hprev0⟩ := hreach; have hi_lt : i < bm.toNat + 1 := by rw [← hmod0]; exact Nat.mod_lt _ (by omega)
-  have hm' := CtrlMirrorInv.setCtrl_preserves hbm hm hidx htag; have hlen := hm.1; have hlen' := hm'.1; have hpos_lt := probePos_lt_buckets hbm k' s0
-  refine ⟨s0, l0, hs0, hl0, ?_, hmod0, fun s' hs' => by have hp' := probePos_lt_buckets hbm k' s'; exact setCtrl_not_mem_empty (by omega) hne_emp (hprev0 s' hs')⟩
-  rw [ctrlGroupAt_getElem? (by omega) hl0] at hlane0; injection hlane0 with hlane0_eq
-  have hfull0 : isFullTag (getLane8 (ctrlGroupWord ctrl (probePos bm k' s0)) l0) = true := by rw [hlane0_eq]; exact isFullTag_h2Tag k'
-  rw [ctrlGroupAt_getElem? (by omega) hl0]; congr 1; rcases hbm.buckets_cases with h4 | ⟨hge8, _⟩
-  · have hm4 : CtrlMirrorInv 4 ctrl := h4 ▸ hm; have hm4' : CtrlMirrorInv 4 (setCtrl bm ctrl idx tag) := h4 ▸ hm'
-    have hl4 := CtrlMirrorInv.lane_of_eq4 hm4 (pos := probePos bm k' s0) (j := l0) (by omega) hl0; have hl4' := CtrlMirrorInv.lane_of_eq4 hm4' (pos := probePos bm k' s0) (j := l0) (by omega) hl0
-    by_cases hlt4 : probePos bm k' s0 + l0 < 4
-    · have hm_ne : probePos bm k' s0 + l0 ≠ idx := by have : (probePos bm k' s0 + l0) % (bm.toNat + 1) = probePos bm k' s0 + l0 := Nat.mod_eq_of_lt (by omega); omega
-      simp only [hl4, hl4', hlt4, ↓reduceIte] at hlane0_eq ⊢; rw [setCtrl_getElem_lt_buckets hbm hlen hidx (by omega)]; simp [hm_ne, hlane0_eq]
-    · by_cases hlt8 : probePos bm k' s0 + l0 < 8
-      · simp only [hl4, hlt4, hlt8, ↓reduceIte, isFullTag_tagEmpty] at hfull0; cases hfull0
-      · simp only [hl4, hl4', hlt4, hlt8, ↓reduceIte] at hlane0_eq ⊢; have hmod4 : (probePos bm k' s0 + l0) % 4 = i := by rw [← h4]; exact hmod0
-        simp only [hmod4] at hlane0_eq ⊢; rw [setCtrl_getElem_lt_buckets hbm hlen hidx hi_lt]; simp [hi_ne, hlane0_eq]
-  · rw [CtrlMirrorInv.lane_eq_mod_of_ge8 hm' hge8 hpos_lt hl0]; simp only [hmod0]; rw [setCtrl_getElem_lt_buckets hbm hlen hidx hi_lt]; simp only [hi_ne, ↓reduceIte]
-    rw [CtrlMirrorInv.lane_eq_mod_of_ge8 hm hge8 hpos_lt hl0] at hlane0_eq; simpa only [hmod0] using hlane0_eq
-theorem ProbeReachable.of_setCtrl_eq4 {ctrl : List (BitVec 8)} (hm : CtrlMirrorInv 4 ctrl) {idx : Nat} (hidx : idx < 4) (k : BitVec 64) :
-    ProbeReachable 3#64 (setCtrl 3#64 ctrl idx (h2Tag k)) k idx := by
-  have hbm3 : ValidBucketMask 3#64 := ⟨2, by decide, by decide, rfl⟩
-  have hm' : CtrlMirrorInv 4 (setCtrl 3#64 ctrl idx (h2Tag k)) := CtrlMirrorInv.setCtrl_preserves hbm3 hm hidx (ValidTag.of_h2Tag k)
-  have hlen' : (setCtrl 3#64 ctrl idx (h2Tag k)).length = 12 := hm'.1; let pos := probePos 3#64 k 0; have hpos : pos < 4 := probePos_lt_buckets hbm3 k 0
-  by_cases hle : pos ≤ idx
-  · refine ⟨0, idx - pos, by simp [numGroups], by omega, ?_, by change (pos + (idx - pos)) % 4 = idx; rw [show pos + (idx - pos) = idx by omega, Nat.mod_eq_of_lt hidx], fun _ hs => by omega⟩
-    rw [ctrlGroupAt_getElem? (by omega) (by omega), CtrlMirrorInv.lane_of_eq4 hm' hpos (by omega)]
-    have h1 : pos + (idx - pos) < 4 := (by omega); have heq : pos + (idx - pos) = idx := by omega
-    simp only [h1, ↓reduceIte]; congr 1; simp only [heq]; rw [setCtrl_getElem_lt_buckets hbm3 hm.1 hidx hidx]; simp
-  · refine ⟨0, idx + 8 - pos, by simp [numGroups], by omega, ?_, by change (pos + (idx + 8 - pos)) % 4 = idx; omega, fun _ hs => by omega⟩
-    rw [ctrlGroupAt_getElem? (by omega) (by omega), CtrlMirrorInv.lane_of_eq4 hm' hpos (by omega)]
-    have h1 : ¬ (pos + (idx + 8 - pos) < 4) := (by omega); have h2 : ¬ (pos + (idx + 8 - pos) < 8) := (by omega); have hmod : (pos + (idx + 8 - pos)) % 4 = idx := by omega
-    simp only [h1, h2, ↓reduceIte]; congr 1; simp only [hmod]; rw [setCtrl_getElem_lt_buckets hbm3 hm.1 hidx hidx]; simp
-theorem ProbeReachable.of_setCtrl_ge8 {bm : BitVec 64} (hbm : ValidBucketMask bm) (hge8 : 8 ≤ bm.toNat + 1) {ctrl : List (BitVec 8)} (hm : CtrlMirrorInv (bm.toNat + 1) ctrl)
-    {k : BitVec 64} {s_cand j_cand idx : Nat} (hs : s_cand < numGroups bm) (hj : j_cand < 8) (hmod : (probePos bm k s_cand + j_cand) % (bm.toNat + 1) = idx)
-    (hprev : ∀ s' < s_cand, tagEmpty ∉ ctrlGroupAt ctrl (probePos bm k s')) : ProbeReachable bm (setCtrl bm ctrl idx (h2Tag k)) k idx := by
-  have hidx : idx < bm.toNat + 1 := by rw [← hmod]; exact Nat.mod_lt _ (by omega)
-  have hm' := CtrlMirrorInv.setCtrl_preserves hbm hm hidx (ValidTag.of_h2Tag k); have hlen := hm.1; have hlen' := hm'.1; have hpos_lt := probePos_lt_buckets hbm k s_cand
-  refine ⟨s_cand, j_cand, hs, hj, ?_, hmod, fun s' hs' => by have hp' := probePos_lt_buckets hbm k s'; exact setCtrl_not_mem_empty (by omega) (h2Tag_ne_empty k) (hprev s' hs')⟩
-  rw [ctrlGroupAt_getElem? (by omega) hj, CtrlMirrorInv.lane_eq_mod_of_ge8 hm' hge8 hpos_lt hj]; congr 1; simp only [hmod]; rw [setCtrl_getElem_lt_buckets hbm hlen hidx hidx]; simp
-private theorem countP_set_balance (xs : List (BitVec 8)) {idx : Nat} (hidx : idx < xs.length) (y : BitVec 8) (p : BitVec 8 → Bool) :
-    (xs.set idx y).countP p + (if p xs[idx] then 1 else 0) = xs.countP p + (if p y then 1 else 0) := by
-  induction xs generalizing idx with
-  | nil => simp at hidx
-  | cons x rest ih => cases idx with
-    | zero => simp only [List.set_cons_zero, List.getElem_cons_zero, List.countP_cons]; omega
-    | succ k => have hrec := ih (by simp at hidx; omega : k < rest.length); simp only [List.set_cons_succ, List.getElem_cons_succ, List.countP_cons]; omega
-private theorem take_setCtrl_eq_set {bm : BitVec 64} (hbm : ValidBucketMask bm) {ctrl : List (BitVec 8)} (hlen : ctrl.length = (bm.toNat + 1) + 8) {idx : Nat} (hidx : idx < bm.toNat + 1) (tag : BitVec 8) :
-    (setCtrl bm ctrl idx tag).take (bm.toNat + 1) = (ctrl.take (bm.toNat + 1)).set idx tag := by
-  refine List.ext_getElem (by simp [setCtrl_length, hlen]) fun i hi1 _ => ?_; have hi : i < bm.toNat + 1 := by simp [setCtrl_length, hlen] at hi1; exact hi1
-  rw [List.getElem_take, setCtrl_getElem_lt_buckets hbm hlen hidx hi tag]; if hii : i = idx then subst hii; simp else rw [List.getElem_set_ne (Ne.symm hii), List.getElem_take]; simp [hii]
-theorem SwissTableInv.overwrite_full {bm growthLeft items : BitVec 64} {ctrl : List (BitVec 8)} {slots : List (BitVec 64 × BitVec 64)} {m : Map64}
-    (hinv : SwissTableInv bm growthLeft items ctrl slots m) {idx : Nat} (hidx : idx < bm.toNat + 1) {k v : BitVec 64}
-    (hfull : isFullTag (ctrl[idx]'(by have := hinv.mirror.1; omega)) = true) (hk_eq : (slots[idx]'(by have := hinv.slots_len; omega)).1 = k) :
-    let oldV := (slots[idx]'(by have := hinv.slots_len; omega)).2
-    cliMapLookup k m = some oldV ∧ SwissTableInv bm growthLeft items ctrl (slots.set idx (k, v)) (cliMapInsert k v m) := by
-  have hsl : slots.length = bm.toNat + 1 := hinv.slots_len; obtain ⟨h2_idx, hlook_idx, hreach_idx⟩ := hinv.full_sound idx hidx hfull; rw [hk_eq] at h2_idx hlook_idx hreach_idx
-  have hlen_ins : (cliMapInsert k v m).length = m.length := cliMapInsert_length_of_lookup_some hinv.wf hlook_idx
-  have key_set_eq : ∀ (i : Nat) (hi : i < bm.toNat + 1), ((slots.set idx (k, v))[i]'(by simp [hsl, hi])).1 = (slots[i]'(by omega)).1 :=
-    fun i hi => if hii : i = idx then by subst hii; simp [hk_eq] else by simp [List.getElem_set_ne (Ne.symm hii)]
-  refine ⟨hlook_idx,
-    { validMask := hinv.validMask, wf := hinv.wf.insert k v, slots_len := by simp [hsl], mirror := hinv.mirror, items_eq := by rw [hlen_ins, hinv.items_eq],
-      growth_le := hinv.growth_le, conservation := by rw [hlen_ins]; exact hinv.conservation, countFull_eq := by rw [hlen_ins]; exact hinv.countFull_eq,
-      full_sound := fun i hi hfi => by
-        rw [key_set_eq i hi]; by_cases hii : i = idx
-        · subst hii; simp only [hk_eq, List.getElem_set_self]; exact ⟨h2_idx, cliMapLookup_insert_self k v m, hreach_idx⟩
-        · obtain ⟨h2_i, hlook_i, hreach_i⟩ := hinv.full_sound i hi hfi
-          have hne_k : (slots[i]'(by omega)).1 ≠ k := fun heq => hii (hinv.full_inj i idx hi hidx hfi hfull (heq.trans hk_eq.symm))
-          simp only [List.getElem_set_ne (Ne.symm hii)]; exact ⟨h2_i, (cliMapLookup_insert_ne hne_k v m).trans hlook_i, hreach_i⟩,
-      full_inj := fun i j hi hj hfi hfj heq => by rw [key_set_eq i hi, key_set_eq j hj] at heq; exact hinv.full_inj i j hi hj hfi hfj heq,
-      complete := fun k' v' hlook' => by
-        by_cases hkk : k' = k
-        · subst hkk; rw [cliMapLookup_insert_self] at hlook'; injection hlook' with hv'; subst hv'; exact ⟨idx, hidx, hfull, by simp⟩
-        · rw [cliMapLookup_insert_ne hkk] at hlook'; obtain ⟨i, hi, hfi, hsi⟩ := hinv.complete k' v' hlook'
-          have hii : i ≠ idx := fun he => by subst he; rw [hsi] at hk_eq; exact hkk hk_eq
-          exact ⟨i, hi, hfi, by simpa [List.getElem_set_ne (Ne.symm hii)] using hsi⟩ }⟩
-theorem SwissTableInv.insert_new {bm growthLeft items : BitVec 64} {ctrl : List (BitVec 8)} {slots : List (BitVec 64 × BitVec 64)} {m : Map64}
-    (hinv : SwissTableInv bm growthLeft items ctrl slots m) (hgl_pos : 0 < growthLeft.toNat) {k v : BitVec 64} (hnone : cliMapLookup k m = none)
-    {idx : Nat} (hidx : idx < bm.toNat + 1) (hspec : isSpecialTag (ctrl[idx]'(by have := hinv.mirror.1; omega)) = true) (hreach_new : ProbeReachable bm (setCtrl bm ctrl idx (h2Tag k)) k idx) :
-    let prevTag := ctrl[idx]'(by have := hinv.mirror.1; omega); let dec : BitVec 64 := if prevTag = tagEmpty then 1#64 else 0#64
-    let gl' := growthLeft - dec; let items' := items + 1#64; let ctrl' := setCtrl bm ctrl idx (h2Tag k); let slots' := slots.set idx (k, v)
-    SwissTableInv bm gl' items' ctrl' slots' (cliMapInsert k v m) ∧ (0 < gl'.toNat ∨ prevTag = tagEmpty) := by
-  intro prevTag dec gl' items' ctrl' slots'; have hlen : ctrl.length = (bm.toNat + 1) + 8 := hinv.mirror.1; have hsl : slots.length = bm.toNat + 1 := hinv.slots_len
-  have hmir' := CtrlMirrorInv.setCtrl_preserves hinv.validMask hinv.mirror hidx (ValidTag.of_h2Tag k); have hlen' : ctrl'.length = (bm.toNat + 1) + 8 := hmir'.1
-  have hvt_prev : ValidTag prevTag := hinv.mirror.2.1 _ (List.getElem_mem _); have hprev_cases := hvt_prev.special_cases hspec
-  have hnot_full_prev : isFullTag prevTag = false := by rcases hprev_cases with h | h <;> simp [h]
-  have hlen_ins : (cliMapInsert k v m).length = m.length + 1 := cliMapInsert_length_of_lookup_none hnone
-  have hcap_max : bucketMaskToCapacity bm ≤ MaxHashbrownCapacity := by
-    obtain ⟨exp, hlo, hhi, hbm_eq⟩ := hinv.validMask; have hcap := ValidBucketMask.capacity_eq hlo hhi hbm_eq
-    if he2 : exp = 2 then subst he2; simp at hcap; rw [hcap]; decide
-    else simp [he2] at hcap; rw [hcap]; have : 2 ^ (exp - 3) ≤ 2 ^ 55 := Nat.pow_le_pow_right (by decide) (by omega); unfold MaxHashbrownCapacity; omega
-  have hmax64 : MaxHashbrownCapacity < 2 ^ 64 := (by decide); have hcons0 := hinv.conservation
-  have hitems_eq' : items' = BitVec.ofNat 64 (cliMapInsert k v m).length := by rw [hlen_ins]; dsimp only [items']; rw [hinv.items_eq, ← BitVec.ofNat_add]
-  let pfx := ctrl.take (bm.toNat + 1); have hpfx_len : pfx.length = bm.toNat + 1 := by simp [pfx, hlen]
-  have hpfx_idx : pfx[idx]'(by omega) = prevTag := by simp [pfx, prevTag, List.getElem_take]
-  have htake' : ctrl'.take (bm.toNat + 1) = pfx.set idx (h2Tag k) := take_setCtrl_eq_set hinv.validMask hlen hidx (h2Tag k)
-  have hfull_cnt : (ctrl'.take (bm.toNat + 1)).countP isFullTag = (cliMapInsert k v m).length := by
-    rw [htake', hlen_ins]; have hb := countP_set_balance pfx (by omega : idx < pfx.length) (h2Tag k) isFullTag
-    rw [hpfx_idx, hnot_full_prev, isFullTag_h2Tag, hinv.countFull_eq] at hb; simp only [Bool.false_eq_true, ↓reduceIte] at hb; omega
-  have hcons_and_gl : gl'.toNat ≤ bucketMaskToCapacity bm ∧ (cliMapInsert k v m).length + ((ctrl'.take (bm.toNat + 1)).countP (· == tagDeleted)) + gl'.toNat = bucketMaskToCapacity bm ∧
-      (0 < gl'.toNat ∨ prevTag = tagEmpty) := by
-    rw [htake', hlen_ins]; have hb := countP_set_balance pfx (by omega : idx < pfx.length) (h2Tag k) (· == tagDeleted)
-    have hh2_ndel : (h2Tag k == tagDeleted) = false := beq_eq_false_iff_ne.mpr (h2Tag_ne_deleted k); rw [hpfx_idx, hh2_ndel] at hb
-    change m.length + pfx.countP (· == tagDeleted) + growthLeft.toNat = bucketMaskToCapacity bm at hcons0
-    rcases hprev_cases with hemp | hdel
-    · have hgl_toNat : gl'.toNat = growthLeft.toNat - 1 := by
-        dsimp only [gl', dec]; simp only [hemp, ↓reduceIte]; rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ growthLeft.toNat; omega)]; simp
-      have hp_del : (prevTag == tagDeleted) = false := by rw [hemp]; decide
-      rw [hp_del] at hb; simp only [Bool.false_eq_true, ↓reduceIte] at hb; exact ⟨by omega, by omega, Or.inr hemp⟩
-    · have hne_emp : prevTag ≠ tagEmpty := by rw [hdel]; decide
-      have hgl_toNat : gl'.toNat = growthLeft.toNat := by dsimp only [gl', dec]; simp [hne_emp]
-      have hp_del : (prevTag == tagDeleted) = true := by rw [hdel]; decide
-      rw [hp_del] at hb; simp only [Bool.false_eq_true, ↓reduceIte] at hb; exact ⟨by omega, by omega, Or.inl (by omega)⟩
-  have hctrl'_eq : ∀ (i : Nat) (hi : i < bm.toNat + 1), ctrl'[i]'(by omega) = if i = idx then h2Tag k else ctrl[i]'(by omega) :=
-    fun i hi => setCtrl_getElem_lt_buckets hinv.validMask hlen hidx hi (h2Tag k)
-  refine ⟨
-    { validMask := hinv.validMask, wf := hinv.wf.insert k v, slots_len := by simp [slots', hsl], mirror := hmir',
-      items_eq := hitems_eq', growth_le := hcons_and_gl.1, conservation := hcons_and_gl.2.1, countFull_eq := hfull_cnt,
-      full_sound := fun i hi hfi => by
-        by_cases hii : i = idx
-        · subst hii; have hc_eq : ctrl'[i]'(by omega) = h2Tag k := by rw [hctrl'_eq i hi]; simp
-          have hs_eq : slots'[i]'(by simp [slots', hsl, hi]) = (k, v) := by simp [slots']
-          rw [hc_eq, hs_eq]; exact ⟨rfl, cliMapLookup_insert_self k v m, hreach_new⟩
-        · have hc_eq : ctrl'[i]'(by omega) = ctrl[i]'(by omega) := by rw [hctrl'_eq i hi]; simp [hii]
-          have hs_eq : slots'[i]'(by simp [slots', hsl, hi]) = slots[i]'(by omega) := by simp [slots', List.getElem_set_ne (Ne.symm hii)]
-          rw [hc_eq] at hfi; obtain ⟨h2_i, hlook_i, hreach_i⟩ := hinv.full_sound i hi hfi
-          have hne_k : (slots[i]'(by omega)).1 ≠ k := fun heq => by rw [heq, hnone] at hlook_i; cases hlook_i
-          rw [hc_eq, hs_eq]; exact ⟨h2_i, (cliMapLookup_insert_ne hne_k v m).trans hlook_i, hreach_i.setCtrl_other hinv.validMask hinv.mirror hidx hii (ValidTag.of_h2Tag k) (h2Tag_ne_empty k)⟩,
-      full_inj := fun i j hi hj hfi hfj heq => by
-        by_cases hii : i = idx <;> by_cases hjj : j = idx
-        · omega
-        · subst hii; rw [hctrl'_eq j hj] at hfj; simp only [hjj, ↓reduceIte] at hfj; obtain ⟨_, hlook_j, _⟩ := hinv.full_sound j hj hfj
-          have hk_j : k = (slots[j]'(by omega)).1 := by simpa [slots', List.getElem_set_ne (Ne.symm hjj)] using heq
-          rw [← hk_j, hnone] at hlook_j; cases hlook_j
-        · subst hjj; rw [hctrl'_eq i hi] at hfi; simp only [hii, ↓reduceIte] at hfi; obtain ⟨_, hlook_i, _⟩ := hinv.full_sound i hi hfi
-          have hk_i : (slots[i]'(by omega)).1 = k := by simpa [slots', List.getElem_set_ne (Ne.symm hii)] using heq
-          rw [hk_i, hnone] at hlook_i; cases hlook_i
-        · rw [hctrl'_eq i hi] at hfi; simp only [hii, ↓reduceIte] at hfi; rw [hctrl'_eq j hj] at hfj; simp only [hjj, ↓reduceIte] at hfj
-          exact hinv.full_inj i j hi hj hfi hfj (by simpa [slots', List.getElem_set_ne (Ne.symm hii), List.getElem_set_ne (Ne.symm hjj)] using heq),
-      complete := fun k' v' hlook' => by
-        by_cases hkk : k' = k
-        · subst hkk; rw [cliMapLookup_insert_self] at hlook'; injection hlook' with hv'; subst hv'; exact ⟨idx, hidx, by rw [hctrl'_eq idx hidx]; simp, by simp [slots']⟩
-        · rw [cliMapLookup_insert_ne hkk] at hlook'; obtain ⟨i, hi, hfi, hsi⟩ := hinv.complete k' v' hlook'
-          have hii : i ≠ idx := fun he => by subst he; change isFullTag prevTag = true at hfi; rw [hnot_full_prev] at hfi; cases hfi
-          exact ⟨i, hi, by rw [hctrl'_eq i hi]; simp [hii, hfi], by simpa [slots', List.getElem_set_ne (Ne.symm hii)] using hsi⟩ }, hcons_and_gl.2.2⟩
-private theorem pointsToBytes_focus8_getElem (base : BitVec 64) (bs : List (BitVec 8)) {off : Nat} (h : off < bs.length) :
-    (base ↦ₛ bs) = ((base + BitVec.ofNat 64 off) ↦₈ bs[off]) ∗ ((base ↦ₛ bs.take off) ∗ ((base + BitVec.ofNat 64 (off + 1)) ↦ₛ bs.drop (off + 1))) := by
-  simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h] using pointsToBytes_focus8 base bs off h
-private theorem pointsToBytes_update8 (base : BitVec 64) (bs : List (BitVec 8)) {off : Nat} (v : BitVec 8) (h : off < bs.length) :
-    (((base + BitVec.ofNat 64 off) ↦₈ v) ∗ ((base ↦ₛ bs.take off) ∗ ((base + BitVec.ofNat 64 (off + 1)) ↦ₛ bs.drop (off + 1)))) = (base ↦ₛ bs.set off v) := by
-  rw [← pointsToBytes_merge_at base bs off v h]; ac_rfl
-private theorem setCtrlMirror_addr_eq (ctrlPtr bm : BitVec 64) (hbm : ValidBucketMask bm) {idx : Nat} :
-    (ctrlPtr + ((BitVec.ofNat 64 idx - 8#64) &&& bm)) + 8#64 = ctrlPtr + BitVec.ofNat 64 (setCtrlMirrorIdx bm idx) := by
-  have hmax := hbm.buckets_bounds_dvd.2.1; have hlt : ((BitVec.ofNat 64 idx - 8#64) &&& bm).toNat < bm.toNat + 1 := by rw [hbm.and_toNat_eq_mod]; exact Nat.mod_lt _ (by omega)
-  have h64 : 2 ^ 58 + 8 < 2 ^ 64 := (by decide); have h8 : (8 : Nat) % 2 ^ 64 = 8 := by decide
-  rw [BitVec.add_assoc]; congr 1; unfold setCtrlMirrorIdx; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofNat, BitVec.toNat_add, BitVec.toNat_ofNat, h8, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-section MachineProofs
-arm64_proof_prelude
-private theorem step_str8_perm {prog : Program} {target_pc pc ea : BitVec 64} {s : State} {P P' : SepProp} {post : State → SepProp → Prop} {oom : State → SepProp}
-    {rt : Reg} {addr : AddrMode} {wb : Option (Reg × BitVec 64)} {val : BitVec 8} (hpc : s.pc = pc) (hrun : s.status = .Running)
-    (hfetch : prog.fetch pc = some (.str .B8 rt addr)) (hsp : checkAddrSPAligned s addr = true) (haddr : evalAddrMode s addr = (ea, wb)) (hval : (s.readReg64 rt).truncate 8 = val)
-    (hstore : SepStore8 ea val P P') (hnext : ∀ m' : Memory, m'.perm = s.mem.perm → SepWP prog target_pc (((applyWriteback s wb).setPC (pc + 4#64)).setMem m') P' post oom) :
-    SepWP prog target_pc s P post oom := by
-  apply SepWP.of_reaches_pc; intro R hm; let m' := s.mem.write8 ea val; have hm' := hstore.store hm; have hcan := hstore.writable hm; apply reaches_pc_step hrun (hpc.symm ▸ hfetch)
-  have hstep : prog.evalInst (.str .B8 rt addr) s = ((applyWriteback s wb).setPC (pc + 4#64)).setMem m' := by
-    cases wb <;> simp [Program.evalInst, execInstWithSvc, execStr, Memory.writeSized, applyWriteback, State.advancePC, State.setPC, State.setMem, State.writeReg64, hsp, haddr, hval, hcan, MemWidth.bytes, hpc, m']
-  rw [hstep]; exact SepWP.to_reaches_pc (hnext m' (Memory.perm_write8 s.mem ea val)) hm'
-private theorem step_str64_perm {prog : Program} {target_pc pc ea val : BitVec 64} {s : State} {P P' : SepProp} {post : State → SepProp → Prop} {oom : State → SepProp}
-    {rt : Reg} {addr : AddrMode} {wb : Option (Reg × BitVec 64)} (hpc : s.pc = pc) (hrun : s.status = .Running)
-    (hfetch : prog.fetch pc = some (.str .X64 rt addr)) (hsp : checkAddrSPAligned s addr = true) (haddr : evalAddrMode s addr = (ea, wb)) (hval : s.readReg64 rt = val)
-    (hstore : SepStore64 ea val P P') (hnext : ∀ m' : Memory, m'.perm = s.mem.perm → SepWP prog target_pc (((applyWriteback s wb).setPC (pc + 4#64)).setMem m') P' post oom) :
-    SepWP prog target_pc s P post oom := by
-  apply SepWP.of_reaches_pc; intro R hm; let m' := s.mem.write64 ea val; have hm' := hstore.store hm; have hcan := hstore.writable hm; apply reaches_pc_step hrun (hpc.symm ▸ hfetch)
-  have hstep : prog.evalInst (.str .X64 rt addr) s = ((applyWriteback s wb).setPC (pc + 4#64)).setMem m' := by
-    cases wb <;> simp [Program.evalInst, execInstWithSvc, execStr, Memory.writeSized, applyWriteback, State.advancePC, State.setPC, State.setMem, State.writeReg64, hsp, haddr, hval, hcan, MemWidth.bytes, hpc, m']
-  rw [hstep]; exact SepWP.to_reaches_pc (hnext m' (Memory.perm_write64 s.mem ea val)) hm'
-private theorem step_stp64_perm {prog : Program} {target_pc pc ea ea2 v1 v2 : BitVec 64} {s : State} {P P1 P2 : SepProp} {post : State → SepProp → Prop} {oom : State → SepProp}
-    {rt1 rt2 : Reg} {addr : AddrMode} {wb : Option (Reg × BitVec 64)} (hpc : s.pc = pc) (hrun : s.status = .Running)
-    (hfetch : prog.fetch pc = some (.stp .W64 rt1 rt2 addr)) (hsp : checkAddrSPAligned s addr = true) (haddr : evalAddrMode s addr = (ea, wb)) (hea2 : ea + 8#64 = ea2)
-    (hv1 : s.readReg64 rt1 = v1) (hv2 : s.readReg64 rt2 = v2) (hstore1 : SepStore64 ea v1 P P1) (hstore2 : SepStore64 ea2 v2 P1 P2)
-    (hnext : ∀ m' : Memory, m'.perm = s.mem.perm → SepWP prog target_pc (((applyWriteback s wb).setPC (pc + 4#64)).setMem m') P2 post oom) :
-    SepWP prog target_pc s P post oom := by
-  apply SepWP.of_reaches_pc; intro R hm; let m1 := s.mem.write64 ea v1; let m2 := m1.write64 ea2 v2
-  have hm1 := hstore1.store hm; have hm2 := hstore2.store hm1; have hcan1 := hstore1.writable hm; have hcan2 := hstore2.writable hm1
-  rw [Memory.canWrite_congr (Memory.perm_write64 _ _ _)] at hcan2; apply reaches_pc_step hrun (hpc.symm ▸ hfetch)
-  have hstep : prog.evalInst (.stp .W64 rt1 rt2 addr) s = ((applyWriteback s wb).setPC (pc + 4#64)).setMem m2 := by
-    cases wb <;> simp [Program.evalInst, execInstWithSvc, execStp, Memory.writeSized, applyWriteback, State.advancePC, State.setPC, State.setMem, State.writeReg64, hsp, haddr, hea2, hv1, hv2, hcan1, hcan2, MemWidth.bytes, hpc, m1, m2]
-  rw [hstep]; exact SepWP.to_reaches_pc (hnext m2 ((Memory.perm_write64 m1 ea2 v2).trans (Memory.perm_write64 s.mem ea v1))) hm2
-private def hbInsertFrame (s0 : State) (vPad : BitVec 64) : SepProp :=
-  ((s0.sp - 64#64) ↦₆₄ s0.readReg64 .x29) ∗ ((s0.sp - 56#64) ↦₆₄ s0.readReg64 .x30) ∗ ((s0.sp - 48#64) ↦₆₄ s0.readReg64 .x23) ∗ ((s0.sp - 40#64) ↦₆₄ vPad) ∗
-  ((s0.sp - 32#64) ↦₆₄ s0.readReg64 .x22) ∗ ((s0.sp - 24#64) ↦₆₄ s0.readReg64 .x21) ∗ ((s0.sp - 16#64) ↦₆₄ s0.readReg64 .x20) ∗ ((s0.sp - 8#64) ↦₆₄ s0.readReg64 .x19)
-private def HbUpperSaved (s0 s : State) : Prop :=
-  s.readReg64 (.gpr 24#5) = s0.readReg64 (.gpr 24#5) ∧ s.readReg64 (.gpr 25#5) = s0.readReg64 (.gpr 25#5) ∧ s.readReg64 (.gpr 26#5) = s0.readReg64 (.gpr 26#5) ∧
-  s.readReg64 (.gpr 27#5) = s0.readReg64 (.gpr 27#5) ∧ s.readReg64 (.gpr 28#5) = s0.readReg64 (.gpr 28#5) ∧ calleeSavedVRegs s = calleeSavedVRegs s0
-private theorem HbUpperSaved.trans_cs {s0 s1 s2 : State} (h01 : HbUpperSaved s0 s1) (h12 : CalleeSavedPreserved s1 s2) : HbUpperSaved s0 s2 :=
-  ⟨h12.readReg64_x24.trans h01.1, h12.readReg64_x25.trans h01.2.1, h12.readReg64_x26.trans h01.2.2.1, h12.readReg64_x27.trans h01.2.2.2.1, h12.readReg64_x28.trans h01.2.2.2.2.1, h12.vregs.trans h01.2.2.2.2.2⟩
-private theorem sepWP_seq_frozen {prog : Program} {mid target : BitVec 64} {s : State} {P : SepProp} {post : State → SepProp → Prop} {oom : State → SepProp} {Φ : Memory → Prop}
-    (hst : ∀ m m', Φ m → m.KeepsFrozen m' → Φ m') (hΦ : Φ s.mem) (h : SepWP prog mid s P (fun sm Pm => Φ sm.mem → SepWP prog target sm Pm post oom) oom) : SepWP prog target s P post oom := by
-  apply SepWP.of_reaches_pc; intro R hm hL; rcases SepWP.to_reaches_pc h hm hL with ⟨sm, hst1, ⟨_, _, Pm, hmm, hcont⟩ | hoom⟩
-  · obtain ⟨sf, hst2, hout⟩ := SepWP.to_reaches_pc (hcont (hst _ _ hΦ hst1.keepsFrozen)) hmm (hst1.codeLoaded hL); exact ⟨sf, hst1.trans hst2, hout⟩
-  · exact ⟨sm, hst1, Or.inr hoom⟩
-private theorem hbInsert_prologue (P : HbPlaced) (X : String → Option (State → State)) {target : BitVec 64} {s0 : State} {F : SepProp}
-    {post : State → SepProp → Prop} {oom : State → SepProp} (hpc : s0.pc = P.pl5.base) (hrun : s0.status = .Running) (hsp : s0.spAligned = true)
-    (hcont : ∀ (s1 : State) (vPad : BitVec 64), s1.pc = P.pl5.base + 20#64 → s1.status = .Running → s1.sp = s0.sp - 64#64 → s1.spAligned = true →
-      s1.readReg64 .x0 = s0.readReg64 .x0 → s1.readReg64 .x1 = s0.readReg64 .x1 → s1.readReg64 .x2 = s0.readReg64 .x2 → s1.readReg64 Reg.lr = s0.readReg64 Reg.lr →
-      HbUpperSaved s0 s1 → StdStatePreserved s0 s1 → SepWP ((hbProg5 P).rebase P.pl5.base X) target s1 (hbInsertFrame s0 vPad ∗ F) post oom) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) target s0 (memRegion (s0.sp - 64#64) 64 ∗ F) post oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl; have hsp64 : ((s0.sp - 64#64) &&& 15#64 == 0#64) = true := State.spAligned_sub s0 64 hsp
-  open_cells (s0.sp - 64#64) 64 8; rename_i c0 c1 c2 c3 c4 c5 c6 c7; rw [show s0.sp - 64#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64 = s0.sp - 8#64 by bv_omega]
-  refine step_stp64_perm (rt1 := .x29) (rt2 := .x30) (addr := .PreIndex .sp (-64#64)) (ea := s0.sp - 64#64) (ea2 := s0.sp - 56#64) (wb := some (.sp, s0.sp - 64#64)) hpc hrun (by simp) hsp
-    (by show (s0.sp + -64#64, some (Reg.sp, s0.sp + -64#64)) = _; rw [show s0.sp + -64#64 = s0.sp - 64#64 by bv_omega]) (by bv_omega) rfl rfl (by wp_sep_access) (by wp_sep_access) fun m1 hm1 => ?_
-  refine step_str64_perm (pc := P.pl5.base + 4#64) (rt := .x23) (addr := .Offset .sp 16#64) (ea := s0.sp - 48#64) (wb := none) (val := s0.readReg64 .x23) (by simp) (by simp [hrun]) (by simp)
-    (by dsimp [checkAddrSPAligned, checkRegSPAligned, AddrMode.baseReg, State.spAligned, applyWriteback]; simpa [State.writeReg64_sp] using hsp64)
-    (by show (s0.sp - 64#64 + 16#64, none) = _; rw [show s0.sp - 64#64 + 16#64 = s0.sp - 48#64 by bv_omega]) (by simp) (by wp_sep_access) fun m2 hm2 => ?_
-  refine step_stp64_perm (pc := P.pl5.base + 8#64) (rt1 := .x22) (rt2 := .x21) (addr := .Offset .sp 32#64) (ea := s0.sp - 32#64) (ea2 := s0.sp - 24#64) (wb := none)
-    (v1 := s0.readReg64 .x22) (v2 := s0.readReg64 .x21) (by simp) (by simp [hrun]) (by simp)
-    (by dsimp [checkAddrSPAligned, checkRegSPAligned, AddrMode.baseReg, State.spAligned, applyWriteback]; simpa [State.writeReg64_sp] using hsp64)
-    (by show (s0.sp - 64#64 + 32#64, none) = _; rw [show s0.sp - 64#64 + 32#64 = s0.sp - 32#64 by bv_omega]) (by bv_omega) (by simp) (by simp) (by wp_sep_access) (by wp_sep_access) fun m3 hm3 => ?_
-  refine step_stp64_perm (pc := P.pl5.base + 12#64) (rt1 := .x20) (rt2 := .x19) (addr := .Offset .sp 48#64) (ea := s0.sp - 16#64) (ea2 := s0.sp - 8#64) (wb := none)
-    (v1 := s0.readReg64 .x20) (v2 := s0.readReg64 .x19) (by simp) (by simp [hrun]) (by simp)
-    (by dsimp [checkAddrSPAligned, checkRegSPAligned, AddrMode.baseReg, State.spAligned, applyWriteback]; simpa [State.writeReg64_sp] using hsp64)
-    (by show (s0.sp - 64#64 + 48#64, none) = _; rw [show s0.sp - 64#64 + 48#64 = s0.sp - 16#64 by bv_omega]) (by bv_omega) (by simp) (by simp) (by wp_sep_access) (by wp_sep_access) fun m4 hm4 => ?_
-  dsimp only [applyWriteback]; refine SepWP.weaken_pre (P' := hbInsertFrame s0 c3 ∗ F) (Entails.of_eq (by unfold hbInsertFrame; ac_rfl)) ?_
-  rw [show P.pl5.base + 12#64 + 4#64 = P.pl5.base + 16#64 by simp]; wp_step
-  exact hcont _ c3 (by simp) (by simp [hrun]) (by simp) (by simpa [State.spAligned] using hsp64) (by simp) (by simp) (by simp) (by simp)
-    ⟨by simp, by simp, by simp, by simp, by simp, by simp [calleeSavedVRegs]⟩ ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, fun a => by simpa using congrFun (hm4.trans (hm3.trans (hm2.trans hm1))) a⟩
-private theorem hbInsert_epilogue (P : HbPlaced) (X : String → Option (State → State)) {s0 s : State} {vPad : BitVec 64} {F : SepProp}
-    {post : State → SepProp → Prop} {oom : State → SepProp} (hpc : s.pc = P.pl5.base + 296#64) (hrun : s.status = .Running) (hsp : s.sp = s0.sp - 64#64) (hsp0 : s0.spAligned = true) (hup : HbUpperSaved s0 s)
-    (hcont : ∀ sf : State, sf.pc = s0.readReg64 Reg.lr → sf.status = .Running → sf.sp = s0.sp → sf.readReg64 .x0 = s.readReg64 .x0 →
-      sf.readReg64 .x1 = s.readReg64 .x1 → CalleeSavedPreserved s0 sf → StdStatePreserved s sf → post sf (memRegion (s0.sp - 64#64) 64 ∗ F)) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s (hbInsertFrame s0 vPad ∗ F) post oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  unfold hbInsertFrame
-  wp_sym_steps; refine SepWP.weaken_pre (P' := memRegion (s0.sp - 64#64) 64 ∗ F) ?_ ?_
-  · have hstk64 : hbInsertFrame s0 vPad ⊢ memRegion (s0.sp - 64#64) 64 := by
-      unfold hbInsertFrame
-      rw [show memRegion (s0.sp - 64#64) 64 = cells (s0.sp - 64#64) 8 from memRegion_cells (s0.sp - 64#64) 8 (by decide)]
-      refine cells_sub_succ_entails 64 8 (cells_sub_succ_entails 56 7 (cells_sub_succ_entails 48 6 (cells_sub_succ_entails 40 5 (cells_sub_succ_entails 32 4 (cells_sub_succ_entails 24 3 (cells_sub_succ_entails 16 2 ?_))))))
-      rw [cells_sub_succ s0.sp 8 1 (by decide) (by decide), Nat.sub_self, cells_zero]; exact Entails.sepExists_right _ (by rw [sepConj_emp]; exact Entails.refl _)
-    unfold hbInsertFrame at hstk64
-    exact Entails.trans (Entails.of_eq (by ac_rfl)) (sepConj_mono_left hstk64)
-  · exact SepWP.done (by simp [Reg.lr]) (by simp [hrun]) (hcont _ (by simp [Reg.lr]) (by simp [hrun]) (by simp) (by simp) (by simp)
-      ⟨by simp, by simp, by simp, by simp, by simp, by simpa using hup.1, by simpa using hup.2.1, by simpa using hup.2.2.1, by simpa using hup.2.2.2.1, by simpa using hup.2.2.2.2.1, by simp [Reg.fp], by simpa [calleeSavedVRegs] using hup.2.2.2.2.2⟩
-      ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, fun _ => rfl⟩)
-private def ReadyFrame (s0 sr st : State) : Prop := st.sp = s0.sp - 64#64 ∧ HbUpperSaved s0 st ∧ StdStatePreserved sr st
-@[local simp] private theorem readyFrame_setPC (s0 sr s : State) (pc : BitVec 64) : ReadyFrame s0 sr (s.setPC pc) ↔ ReadyFrame s0 sr s := by simp [ReadyFrame, HbUpperSaved, calleeSavedVRegs, StdStatePreserved]
-@[local simp] private theorem readyFrame_advancePC (s0 sr s : State) : ReadyFrame s0 sr s.advancePC ↔ ReadyFrame s0 sr s := by simp [ReadyFrame, HbUpperSaved, calleeSavedVRegs, StdStatePreserved]
-@[local simp] private theorem readyFrame_setPState (s0 sr s : State) (ps : PState) : ReadyFrame s0 sr (s.setPState ps) ↔ ReadyFrame s0 sr s := by simp [ReadyFrame, HbUpperSaved, calleeSavedVRegs, StdStatePreserved]
-@[local simp] private theorem readyFrame_writeReg64 (s0 sr s : State) (idx : BitVec 5) (val : BitVec 64)
-    (h24 : idx ≠ 24#5 ∧ idx ≠ 25#5 ∧ idx ≠ 26#5 ∧ idx ≠ 27#5 ∧ idx ≠ 28#5 := by decide) : ReadyFrame s0 sr (s.writeReg64 (.gpr idx) val) ↔ ReadyFrame s0 sr s := by
-  have hne : ∀ k : BitVec 5, k ≠ idx → Reg.gpr k ≠ Reg.gpr idx := fun _ h e => by cases e; exact h rfl
-  simp [ReadyFrame, HbUpperSaved, calleeSavedVRegs, StdStatePreserved, hne 24#5 h24.1.symm, hne 25#5 h24.2.1.symm, hne 26#5 h24.2.2.1.symm, hne 27#5 h24.2.2.2.1.symm, hne 28#5 h24.2.2.2.2.symm]
-@[local simp] private theorem readyFrame_writeReg32 (s0 sr s : State) (idx : BitVec 5) (val : BitVec 32) (h24 : idx ≠ 24#5 ∧ idx ≠ 25#5 ∧ idx ≠ 26#5 ∧ idx ≠ 27#5 ∧ idx ≠ 28#5 := by decide) :
-    ReadyFrame s0 sr (s.writeReg32 (.gpr idx) val) ↔ ReadyFrame s0 sr s := readyFrame_writeReg64 s0 sr s idx (val.zeroExtend 64) h24
-@[local simp] private theorem readyFrame_writeVReg128 (s0 sr s : State) (v : BitVec 5) (val : BitVec 128) (hcs : isCalleeSavedVReg v = false := by decide) :
-    ReadyFrame s0 sr (s.writeVReg128 v val) ↔ ReadyFrame s0 sr s := by
-  have hv := (CalleeSavedPreserved_writeVReg128 s s v val hcs).mpr (CalleeSavedPreserved.rfl s) |>.vregs
-  simp [ReadyFrame, HbUpperSaved, hv, StdStatePreserved]
-@[local simp] private theorem readyFrame_writeVReg64 (s0 sr s : State) (v : BitVec 5) (val : BitVec 64) (hcs : isCalleeSavedVReg v = false := by decide) :
-    ReadyFrame s0 sr (s.writeVReg64 v val) ↔ ReadyFrame s0 sr s := readyFrame_writeVReg128 s0 sr s v (val.zeroExtend 128) hcs
-@[local simp] private theorem readyFrame_writeVReg32 (s0 sr s : State) (v : BitVec 5) (val : BitVec 32) (hcs : isCalleeSavedVReg v = false := by decide) :
-    ReadyFrame s0 sr (s.writeVReg32 v val) ↔ ReadyFrame s0 sr s := readyFrame_writeVReg128 s0 sr s v (val.zeroExtend 128) hcs
-local macro "rf_simp" h:term : tactic =>
-  `(tactic| simp (discharger := decide) only [readyFrame_setPC, readyFrame_advancePC, readyFrame_setPState, readyFrame_writeReg64, readyFrame_writeReg32, readyFrame_writeVReg128, readyFrame_writeVReg64, readyFrame_writeVReg32, $h:term])
-private theorem readyFrame_setMem (s0 sr s : State) (m : Memory) (hm : m.perm = s.mem.perm) : ReadyFrame s0 sr (s.setMem m) ↔ ReadyFrame s0 sr s :=
-  ⟨fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, fun a => (congrFun hm a).symm.trans (h.2.2.2.2.2.2.2.2.2 a)⟩,
-   fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, fun a => (congrFun hm a).trans (h.2.2.2.2.2.2.2.2.2 a)⟩⟩
-private def U64MapRepFast (pl : Obj.Placement) (A : HbAlloc)
-    (mapPtr : BitVec 64) (m : Map64) (bm : BitVec 64) (u : Nat) : SepProp :=
-  ⌜mapPtr.toNat % 8 = 0 ∧ mapPtr.toNat + 32 ≤ 2 ^ 64 ∧ Map64Wf m ∧ bm ≠ 0#64⌝ ∗
-  hbRodata pl ∗
-  ∃∗ w : HbHeapMapWitness,
-    ⌜SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m ∧
-     bucketMaskToCapacity bm - w.growthLeft.toNat ≤ u ∧
-     0 < w.growthLeft.toNat ∧
-     w.allocPtr ≠ 0#64 ∧
-     w.allocPtr.toNat % 8 = 0 ∧
-     w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64 ∧
-     w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))⌝ ∗
-    U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗
-    A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗
-    slotsDownFrom w.ctrlPtr w.slots ∗
-    (w.ctrlPtr ↦ₛ w.ctrl)
 
-private theorem U64MapRepReady_entails_U64MapRepFast (pl : Obj.Placement) (A : HbAlloc)
-    (mapPtr : BitVec 64) (m : Map64) (bm : BitVec 64) {u : Nat} (hu : m.length ≤ u) :
-    U64MapRepReady pl A mapPtr m bm ⊢ U64MapRepFast pl A mapPtr m bm u := by
-  unfold U64MapRepReady U64MapRepFast
-  apply Entails.pure_left; rintro ⟨hal, hnw, hwf, hbm⟩
-  refine Entails.pure_right ⟨hal, hnw, hwf, hbm⟩ (sepConj_mono_right ?_)
-  apply Entails.sepExists_elim; intro w
-  apply Entails.pure_left; rintro ⟨hinv, hgl_pos, hgl_eq, ha_ne, ha_al, ha_nw, hctrl⟩
-  have hused : bucketMaskToCapacity bm - w.growthLeft.toNat = m.length :=
-    hinv.used_eq_length_of_sub hgl_eq
-  exact Entails.sepExists_right w
-    (Entails.pure_right ⟨hinv, by omega, hgl_pos, ha_ne, ha_al, ha_nw, hctrl⟩ (Entails.refl _))
+namespace CaseStudies.Hashbrown
 
-private def hbReadyPost (pl : Obj.Placement) (A : HbAlloc) (s0 sr : State) (mapPtr k v bm : BitVec 64) (m : Map64) (u : Nat) (F : SepProp) (sf : State) (Pf : SepProp) : Prop :=
-  (match cliMapLookup k m with | none => sf.readReg64 .x0 = 0#64 | some oldV => sf.readReg64 .x0 = 1#64 ∧ sf.readReg64 .x1 = oldV) ∧
-  sf.sp = s0.sp ∧ CalleeSavedPreserved s0 sf ∧ StdStatePreserved sr sf ∧ (Pf ⊢ U64MapRep pl A mapPtr (cliMapInsert k v m) bm (u + 1) ∗ memRegion (s0.sp - 64#64) 64 ∗ F)
-private theorem pack_U64MapRep_heap {pl : Obj.Placement} {A : HbAlloc} {mapPtr bm allocPtr ctrlPtr gl items : BitVec 64}
-    {ctrl : List (BitVec 8)} {slots : List (BitVec 64 × BitVec 64)} {m' : Map64} {u' : Nat} (hal : mapPtr.toNat % 8 = 0) (hnw : mapPtr.toNat + 32 ≤ 2 ^ 64)
-    (hinv' : SwissTableInv bm gl items ctrl slots m') (hu' : bucketMaskToCapacity bm - gl.toNat ≤ u')
-    (ha_ne : allocPtr ≠ 0#64) (ha_al : allocPtr.toNat % 8 = 0) (ha_nw : allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64)
-    (hctrl : ctrlPtr = allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))) :
-    hbRodata pl ∗ U64MapStruct mapPtr ctrlPtr bm gl items ∗ A.Block allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom ctrlPtr slots ∗ (ctrlPtr ↦ₛ ctrl) ⊢ U64MapRep pl A mapPtr m' bm u' := by
-  unfold U64MapRep
-  simp only [hinv'.validMask.ne_zero, ↓reduceIte]; refine Entails.pure_right ⟨hal, hnw, hinv'.wf⟩ (sepConj_mono_right ?_)
-  exact Entails.sepExists_right ⟨allocPtr, ctrlPtr, gl, items, ctrl, slots⟩ (Entails.pure_right ⟨hinv', hu', ha_ne, ha_al, ha_nw, hctrl⟩ (Entails.refl _))
-private theorem hbInsert_overwrite (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 sr s : State} {mapPtr k v bm vPad : BitVec 64} {m : Map64} {u : Nat} {w : HbHeapMapWitness} {idx : Nat} {F : SepProp} {oom : State → SepProp}
-    (hal : mapPtr.toNat % 8 = 0) (hnw : mapPtr.toNat + 32 ≤ 2 ^ 64) (hsp0 : s0.spAligned = true) (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m)
-    (hu : bucketMaskToCapacity bm - w.growthLeft.toNat ≤ u)
-    (ha_ne : w.allocPtr ≠ 0#64) (ha_al : w.allocPtr.toNat % 8 = 0) (ha_nw : w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64)
-    (hctrl_eq : w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))) (hidx : idx < bm.toNat + 1) (hidx_sl : idx < w.slots.length)
-    (hfull_idx : isFullTag (w.ctrl[idx]'(by have := hinv.mirror.1; omega)) = true) (hkeq : (w.slots[idx]'hidx_sl).1 = k) (hpc : s.pc = P.pl5.base + 220#64)
-    (hrun : s.status = .Running) (hrf : ReadyFrame s0 sr s) (hx2 : s.readReg64 .x2 = v) (hx16 : s.readReg64 (.gpr 16#5) = w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s
-      ((((w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff0#64) ↦₆₄ (w.slots[idx]'hidx_sl).1) ∗ (((w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff8#64) ↦₆₄ (w.slots[idx]'hidx_sl).2) ∗
-       (slotsDownFrom w.ctrlPtr (w.slots.take idx) ∗ slotsDownFrom (slotAddr w.ctrlPtr idx) (w.slots.drop (idx + 1))) ∗
-       hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F)
-      (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl; obtain ⟨hlook, hinv'⟩ := hinv.overwrite_full (v := v) hidx hfull_idx hkeq
-  have hpack := pack_U64MapRep_heap (A := A) (pl := P.pl) hal hnw hinv' (u' := u + 1) (by omega) ha_ne ha_al ha_nw hctrl_eq; clear hctrl_eq; wp_sym_steps 2
-  refine step_str64_perm (pc := P.pl5.base + 228#64) (rt := .x2) (addr := .UnscaledOffset (.gpr 16#5) (-8#64)) (ea := (w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff8#64) (wb := none) (val := v)
-    (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by simp) rfl (by dsimp [evalAddrMode]; simp [wp_norm, arm64_norm, hx16]) (by simp [wp_norm, arm64_norm, hx2]) (by wp_sep_access) fun m1 hm1 => ?_
-  dsimp only [applyWriteback]; rw [show P.pl5.base + 228#64 + 4#64 = P.pl5.base + 232#64 by simp]; wp_step
-  have hsl_upd : (((w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff0#64) ↦₆₄ (w.slots[idx]'hidx_sl).1) ∗ (((w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff8#64) ↦₆₄ v) ∗
-      (slotsDownFrom w.ctrlPtr (w.slots.take idx) ∗ slotsDownFrom (slotAddr w.ctrlPtr idx) (w.slots.drop (idx + 1))) = slotsDownFrom w.ctrlPtr (w.slots.set idx (k, v)) := by
-    rw [hkeq, slotAddr_sub_lsl4_sub16 w.ctrlPtr idx, slotAddr_sub_lsl4_sub8 w.ctrlPtr idx]; simpa [slotPairAt, sepConj_assoc] using slotsDownFrom_update w.ctrlPtr w.slots hidx_sl (k, v)
-  refine SepWP.weaken_pre (P' := hbInsertFrame s0 vPad ∗ ((hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗
-      A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr (w.slots.set idx (k, v)) ∗ (w.ctrlPtr ↦ₛ w.ctrl)) ∗ F)) (by rw [← hsl_upd]; exact Entails.of_eq (by ac_rfl)) ?_
-  have hrf_end : ReadyFrame s0 sr ((((s.writeReg64 (.gpr 1#5) (w.slots[idx]'hidx_sl).2).writeReg64 (.gpr 0#5) 1#64).setPC (P.pl5.base + 296#64)).setMem m1) := by
-    rw [readyFrame_setMem _ _ _ m1 (by simpa using hm1)]; rf_simp hrf
-  refine hbInsert_epilogue P X (by simp) (by simp [wp_norm, arm64_norm, hrun]) hrf_end.1 hsp0 hrf_end.2.1
-    fun sf _ _ hspf hx0f hx1f hcsf hstdf => ⟨?_, hspf, hcsf, StdStatePreserved.trans hrf_end.2.2 hstdf, Entails.trans (Entails.of_eq (by ac_rfl)) (sepConj_mono_left hpack)⟩
-  rw [hlook]; exact ⟨by simpa [wp_norm, arm64_norm] using hx0f, by simpa [wp_norm, arm64_norm] using hx1f⟩
+open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng
+open VerifiedLibraries.RustStd
+open CaseStudies.Hashbrown.Pure
 
-private theorem SwissTableInv.ctrl_len {bm gl items : BitVec 64} {ctrl : List (BitVec 8)} {slots : List (BitVec 64 × BitVec 64)} {m : Map64}
-    (h : SwissTableInv bm gl items ctrl slots m) : ctrl.length = (bm.toNat + 1) + 8 := h.mirror.1
-private theorem hbInsert_commitSlot (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 sr s : State} {mapPtr k v bm vPad : BitVec 64} {m : Map64} {u : Nat} {w : HbHeapMapWitness} {idx : Nat} {F : SepProp} {oom : State → SepProp}
-    (hal : mapPtr.toNat % 8 = 0) (hnw : mapPtr.toNat + 32 ≤ 2 ^ 64) (hsp0 : s0.spAligned = true) (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m)
-    (hu : bucketMaskToCapacity bm - w.growthLeft.toNat ≤ u)
-    (hgl_pos : 0 < w.growthLeft.toNat) (ha_ne : w.allocPtr ≠ 0#64) (ha_al : w.allocPtr.toNat % 8 = 0) (ha_nw : w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64)
-    (hctrl_eq : w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))) (hnone : cliMapLookup k m = none) (hidx : idx < bm.toNat + 1)
-    (hspec : isSpecialTag (w.ctrl[idx]'(by have := hinv.ctrl_len; omega)) = true) (hreach : ProbeReachable bm (setCtrl bm w.ctrl idx (h2Tag k)) k idx)
-    (hpc : s.pc = P.pl5.base + 244#64) (hrun : s.status = .Running) (hrf : ReadyFrame s0 sr s) (hx0 : s.readReg64 .x0 = mapPtr) (hx1 : s.readReg64 .x1 = k)
-    (hx2 : s.readReg64 .x2 = v) (hx8 : (s.readReg64 (.gpr 8#5)).truncate 8 = h2Tag k) (hx9 : s.readReg64 (.gpr 9#5) = w.ctrlPtr) (hx10 : s.readReg64 (.gpr 10#5) = bm)
-    (hx11 : s.readReg64 (.gpr 11#5) = BitVec.ofNat 64 idx) (hx12 : s.readReg64 (.gpr 12#5) &&& 1#64 = if w.ctrl[idx]'(by have := hinv.ctrl_len; omega) = tagEmpty then 1#64 else 0#64) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s
-      (hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F)
-      (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl; have hlen : w.ctrl.length = (bm.toNat + 1) + 8 := hinv.ctrl_len
-  have hidx_sl : idx < w.slots.length := hinv.slots_len ▸ hidx
-  have hmir_lt : setCtrlMirrorIdx bm idx < (w.ctrl.set idx (h2Tag k)).length := by rw [List.length_set, hlen]; exact (setCtrlMirrorIdx_bounds hinv.validMask hidx).1
-  have hinv' := (hinv.insert_new (v := v) hgl_pos hnone hidx hspec hreach).1
-  let dec := if w.ctrl[idx]'(by have := hinv.ctrl_len; omega) = tagEmpty then 1#64 else 0#64; let gl' := w.growthLeft - dec; let items' := w.items + 1#64
-  have hu' : bucketMaskToCapacity bm - gl'.toNat ≤ u + 1 := by
-    dsimp only [gl', dec]
+/-! ## 1. Pure, Address, SIMD, & Stack-Frame Helpers -/
+
+private theorem assocLookup_eq_cliMapLookup (k : BitVec 64) :
+    ∀ m : CliMap, assocLookup k m = cliMapLookup k m
+  | [] => rfl
+  | (k', v') :: rest => by
+    unfold assocLookup cliMapLookup
     split
-    · rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ w.growthLeft.toNat; omega)]; simp; omega
-    · rw [BitVec.sub_zero]; omega
-  have hpack := pack_U64MapRep_heap (A := A) (pl := P.pl) hal hnw hinv' hu' ha_ne ha_al ha_nw hctrl_eq; clear hctrl_eq hinv'; wp_sym_steps 2
-  wp_conv_pre => rw [pointsToBytes_focus8_getElem w.ctrlPtr w.ctrl (off := idx) (by omega)]
-  refine step_str8_perm (pc := P.pl5.base + 252#64) (ea := w.ctrlPtr + BitVec.ofNat 64 idx) (wb := none) (val := h2Tag k)
-    (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by simp; exact ⟨rfl, rfl⟩) rfl
-    (by dsimp [evalAddrMode, extendVal]; simp [wp_norm, arm64_norm, hx9, hx11]) (by simp [wp_norm, arm64_norm, hx8]) (by wp_sep_access) fun m1 hm1 => ?_
-  dsimp only [applyWriteback]
-  wp_conv_pre => rw [show ((w.ctrlPtr + BitVec.ofNat 64 idx) ↦₈ h2Tag k) ∗ ((w.ctrlPtr ↦ₛ w.ctrl.take idx) ∗ ((w.ctrlPtr + BitVec.ofNat 64 (idx + 1)) ↦ₛ w.ctrl.drop (idx + 1))) =
-    (w.ctrlPtr ↦ₛ w.ctrl.set idx (h2Tag k)) from pointsToBytes_update8 w.ctrlPtr w.ctrl (h2Tag k) (by omega)]
-  rw [show P.pl5.base + 252#64 + 4#64 = P.pl5.base + 256#64 by simp]
-  wp_conv_pre => unfold U64MapStruct
-  wp_sym_steps 4
-  wp_conv_pre => rw [pointsToBytes_focus8_getElem w.ctrlPtr (w.ctrl.set idx (h2Tag k)) (off := setCtrlMirrorIdx bm idx) hmir_lt]
-  refine step_str8_perm (pc := P.pl5.base + 272#64) (ea := w.ctrlPtr + BitVec.ofNat 64 (setCtrlMirrorIdx bm idx)) (wb := none) (val := h2Tag k)
-    (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by simp; exact ⟨rfl, rfl⟩) rfl
-    (by dsimp [evalAddrMode]; simp [wp_norm, arm64_norm]; exact setCtrlMirror_addr_eq w.ctrlPtr bm hinv.validMask) (by simp [wp_norm, arm64_norm, hx8]) (by wp_sep_access) fun m2 hm2 => ?_
-  dsimp only [applyWriteback]
-  wp_conv_pre => rw [show ((w.ctrlPtr + BitVec.ofNat 64 (setCtrlMirrorIdx bm idx)) ↦₈ h2Tag k) ∗ ((w.ctrlPtr ↦ₛ (w.ctrl.set idx (h2Tag k)).take (setCtrlMirrorIdx bm idx)) ∗
-      ((w.ctrlPtr + BitVec.ofNat 64 (setCtrlMirrorIdx bm idx + 1)) ↦ₛ (w.ctrl.set idx (h2Tag k)).drop (setCtrlMirrorIdx bm idx + 1))) =
-    (w.ctrlPtr ↦ₛ setCtrl bm w.ctrl idx (h2Tag k)) from pointsToBytes_update8 w.ctrlPtr (w.ctrl.set idx (h2Tag k)) (h2Tag k) hmir_lt]
-  rw [show P.pl5.base + 272#64 + 4#64 = P.pl5.base + 276#64 by simp]; wp_sym_steps 2
-  wp_conv_pre => rw [slotsDownFrom_focus_ldur w.ctrlPtr w.slots hidx_sl]
-  refine step_stp64_perm (pc := P.pl5.base + 284#64) (ea := (w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff0#64)
-    (ea2 := (w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff8#64) (wb := none) (v1 := k) (v2 := v)
-    (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by simp; exact ⟨rfl, rfl, rfl⟩) rfl (by dsimp [evalAddrMode]; simp [wp_norm, arm64_norm])
-    (by bv_omega) (by simp [wp_norm, arm64_norm, hx1]) (by simp [wp_norm, arm64_norm, hx2]) (by wp_sep_access) (by wp_sep_access) fun m3 hm3 => ?_
-  dsimp only [applyWriteback]; rw [show P.pl5.base + 284#64 + 4#64 = P.pl5.base + 288#64 by simp]
-  refine step_stp64_perm (pc := P.pl5.base + 288#64) (ea := mapPtr + 16#64) (ea2 := mapPtr + 24#64) (wb := none) (v1 := gl') (v2 := items')
-    (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by simp; exact ⟨rfl, rfl, rfl⟩) rfl (by dsimp [evalAddrMode]; simp [wp_norm, arm64_norm, hx0])
-    (by bv_omega) (by simp [wp_norm, arm64_norm, gl', dec]) (by simp [wp_norm, arm64_norm, items']) (by wp_sep_access) (by wp_sep_access) fun m4 hm4 => ?_
-  dsimp only [applyWriteback]; rw [show P.pl5.base + 288#64 + 4#64 = P.pl5.base + 292#64 by simp]; wp_step
-  have hsl_upd : (((w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff0#64) ↦₆₄ k) ∗ (((w.ctrlPtr - (BitVec.ofNat 64 idx <<< 4)) + 0xfffffffffffffff8#64) ↦₆₄ v) ∗
-      (slotsDownFrom w.ctrlPtr (w.slots.take idx) ∗ slotsDownFrom (slotAddr w.ctrlPtr idx) (w.slots.drop (idx + 1))) = slotsDownFrom w.ctrlPtr (w.slots.set idx (k, v)) := by
-    rw [slotAddr_sub_lsl4_sub16 w.ctrlPtr idx, slotAddr_sub_lsl4_sub8 w.ctrlPtr idx]; simpa [slotPairAt, sepConj_assoc] using slotsDownFrom_update w.ctrlPtr w.slots hidx_sl (k, v)
-  refine SepWP.weaken_pre (P' := hbInsertFrame s0 vPad ∗ ((hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm gl' items' ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗
-      slotsDownFrom w.ctrlPtr (w.slots.set idx (k, v)) ∗ (w.ctrlPtr ↦ₛ setCtrl bm w.ctrl idx (h2Tag k))) ∗ F)) (by
-      unfold U64MapStruct
-      rw [← hsl_upd]; exact Entails.of_eq (by ac_rfl)) ?_
-  have hp1 : m1.perm = s.mem.perm := (by simpa using hm1); have hp2 : m2.perm = s.mem.perm := by simpa [hp1] using hm2
-  have hp3 : m3.perm = s.mem.perm := (by simpa [hp2] using hm3); have hp4 : m4.perm = s.mem.perm := by simpa [hp3] using hm4
-  refine hbInsert_epilogue P X (by simp) (by simp [wp_norm, arm64_norm, hrun]) (by simp [hrf.1]) hsp0
-    (by suffices hrf4 : ReadyFrame s0 sr _ from hrf4.2.1; rw [readyFrame_setMem _ _ _ m4 (by simp [hp4])]; rf_simp hrf)
-    fun sf _ _ hspf hx0f _ hcsf hstdf => ⟨by rw [hnone]; simpa [wp_norm, arm64_norm] using hx0f, hspf, hcsf,
-      StdStatePreserved.trans (by suffices hrf4 : ReadyFrame s0 sr _ from hrf4.2.2; rw [readyFrame_setMem _ _ _ m4 (by simp [hp4])]; rf_simp hrf) hstdf,
-      Entails.trans (Entails.of_eq (by ac_rfl)) (sepConj_mono_left hpack)⟩
-private theorem hbInsert_selectAndCommit (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 sr s : State} {mapPtr k v bm vPad : BitVec 64} {m : Map64} {u : Nat} {w : HbHeapMapWitness} {candIdx : Nat} {F : SepProp} {oom : State → SepProp}
-    (hal : mapPtr.toNat % 8 = 0) (hnw : mapPtr.toNat + 32 ≤ 2 ^ 64) (hsp0 : s0.spAligned = true) (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m)
-    (hu : bucketMaskToCapacity bm - w.growthLeft.toNat ≤ u)
-    (hgl_pos : 0 < w.growthLeft.toNat) (ha_ne : w.allocPtr ≠ 0#64) (ha_al : w.allocPtr.toNat % 8 = 0) (ha_nw : w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64)
-    (hctrl_eq : w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))) (hnone : cliMapLookup k m = none) (hcand : candIdx < bm.toNat + 1)
-    (hreach : ProbeReachable bm (setCtrl bm w.ctrl candIdx (h2Tag k)) k candIdx) (h4_if_full : isSpecialTag (w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega)) = false → bm = 3#64)
-    (hpc : s.pc = P.pl5.base + 236#64) (hrun : s.status = .Running) (hrf : ReadyFrame s0 sr s) (hx0 : s.readReg64 .x0 = mapPtr) (hx1 : s.readReg64 .x1 = k)
-    (hx2 : s.readReg64 .x2 = v) (hx8 : (s.readReg64 (.gpr 8#5)).truncate 8 = h2Tag k) (hx9 : s.readReg64 (.gpr 9#5) = w.ctrlPtr)
-    (hx10 : s.readReg64 (.gpr 10#5) = bm) (hx11 : s.readReg64 (.gpr 11#5) = BitVec.ofNat 64 candIdx) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s
-      (hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F)
-      (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl; have hlen : w.ctrl.length = (bm.toNat + 1) + 8 := hinv.ctrl_len
-  have hctrl_fn : True → w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1)) := fun _ => hctrl_eq; clear hctrl_eq
-  have htag_v : ValidTag (w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega)) := hinv.mirror.2.1 _ (List.getElem_mem _)
-  wp_conv_pre => rw [pointsToBytes_focus8_getElem w.ctrlPtr w.ctrl (off := candIdx) (by have := hinv.ctrl_len; omega)]
-  set_option proofLib.wpBranchAutoDecide false in wp_sym_steps 2
-  wp_conv_pre => rw [← pointsToBytes_focus8_getElem w.ctrlPtr w.ctrl (off := candIdx) (by have := hinv.ctrl_len; omega)]
-  wp_if htbz
-  · have hnspec : isSpecialTag (w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega)) = false :=
-      htag_v.elim (fun heq => by simp [heq, tagEmpty] at htbz) fun h => h.elim (fun heq => by simp [heq, tagDeleted] at htbz)
-        fun hlt => Bool.eq_false_iff.mpr fun hs => by have := (isSpecialTag_iff_ge_0x80 _).mp hs; omega
-    have hbm3 : bm = 3#64 := h4_if_full hnspec; have hbm4 : bm.toNat + 1 = 4 := by rw [hbm3]; decide
-    obtain ⟨ei, hei_lt, hei_emp⟩ := hinv.exists_empty_slot; have hei4 : ei < 4 := by omega
-    have hsb_ei : (specialBits8 (ctrlGroupWord w.ctrl 0)).getLsbD ei = true := by
-      rw [getLsbD_specialBits8 _ (by omega), getLane8_ctrlGroupWord_eq_getElem (ctrl := w.ctrl) (pos := 0) (j := ei) (by omega) (by omega)]; simp [hei_emp, tagEmpty, isSpecialTag]
-    have hsb_ne : specialBits8 (ctrlGroupWord w.ctrl 0) ≠ 0#8 := fun hz => by rw [hz] at hsb_ei; simp at hsb_ei
-    rcases bv8_ctz_spec hsb_ne with ⟨hfix8, hfix_bit, hfix_lo⟩; obtain ⟨fixIdx, hfix_eq⟩ : ∃ n, (specialBits8 (ctrlGroupWord w.ctrl 0)).ctz.toNat = n := ⟨_, rfl⟩
-    rw [hfix_eq] at hfix8 hfix_bit hfix_lo
-    have hfix4 : fixIdx < 4 := Classical.byContradiction fun hge => Bool.false_ne_true ((hfix_lo ei (by omega)).symm.trans hsb_ei)
-    have hfix_lt : fixIdx < bm.toNat + 1 := by omega
-    have hfix_spec : isSpecialTag (w.ctrl[fixIdx]'(by have := hinv.ctrl_len; omega)) = true := by
-      have hlane := hfix_bit; rw [getLsbD_specialBits8 _ hfix8, getLane8_ctrlGroupWord_eq_getElem (ctrl := w.ctrl) (pos := 0) (j := fixIdx) (by omega) hfix8] at hlane; simpa using hlane
-    have hreach_fix : ProbeReachable bm (setCtrl bm w.ctrl fixIdx (h2Tag k)) k fixIdx := by subst hbm3; exact ProbeReachable.of_setCtrl_eq4 (by simpa using hinv.mirror) hfix4 k
-    wp_conv_pre => rw [pointsToBytes_focus_ctrlGroupWord w.ctrlPtr w.ctrl (pos := 0) (by omega)]
-    wp_sym_steps 2
-    wp_conv_pre => rw [← pointsToBytes_focus_ctrlGroupWord w.ctrlPtr w.ctrl (pos := 0) (by omega)]
-    have hcmlt := simd_cmlt_zero8 (ctrlGroupWord w.ctrl 0)
-    conv at hcmlt => lhs; simp only [wp_norm, arm64_norm]
-    rw [hcmlt]; clear hcmlt; wp_sym_steps 4
-    have htr64 : BitVec.setWidth 64 (BitVec.zeroExtend 128 (byteMaskOfBits (specialBits8 (ctrlGroupWord w.ctrl 0)))) = byteMaskOfBits (specialBits8 (ctrlGroupWord w.ctrl 0)) := by simp [BitVec.zeroExtend]
-    rw [htr64, ProofLib.reverseBits_eq_reverse, byteMaskOfBits_lowestLane, hfix_eq]
-    wp_conv_pre => rw [pointsToBytes_focus8_getElem w.ctrlPtr w.ctrl (off := fixIdx) (by have := hinv.ctrl_len; omega)]
-    wp_sym_steps 2
-    wp_conv_pre => rw [← pointsToBytes_focus8_getElem w.ctrlPtr w.ctrl (off := fixIdx) (by have := hinv.ctrl_len; omega)]
-    refine hbInsert_commitSlot P A X hal hnw hsp0 hinv hu hgl_pos ha_ne ha_al ha_nw (hctrl_fn trivial) hnone hfix_lt hfix_spec hreach_fix
-      (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by rf_simp hrf) (by simp [wp_norm, arm64_norm, hx0]) (by simp [wp_norm, arm64_norm, hx1])
-      (by simp [wp_norm, arm64_norm, hx2]) (by simp [wp_norm, arm64_norm, hx8]) (by simp [wp_norm, arm64_norm, hx9]) (by simp [wp_norm, arm64_norm, hx10]) (by simp [wp_norm, arm64_norm]) ?_
-    rcases ValidTag.special_cases (hinv.mirror.2.1 _ (List.getElem_mem _)) hfix_spec with heq | heq <;> simp [wp_norm, arm64_norm, heq, tagEmpty, tagDeleted]
-  · have hspec : isSpecialTag (w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega)) = true :=
-      htag_v.elim (fun heq => by simp [heq, tagEmpty, isSpecialTag]) fun h => h.elim (fun heq => by simp [heq, tagDeleted, isSpecialTag]) fun hlt => by
-        have hlt8 : w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega) < 0x80#8 := by rw [BitVec.lt_def]; change _ < 128; omega
-        exfalso; apply htbz; bv_robdd
-    refine hbInsert_commitSlot P A X hal hnw hsp0 hinv hu hgl_pos ha_ne ha_al ha_nw (hctrl_fn trivial) hnone hcand hspec hreach
-      (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by rf_simp hrf) (by simp [wp_norm, arm64_norm, hx0]) (by simp [wp_norm, arm64_norm, hx1])
-      (by simp [wp_norm, arm64_norm, hx2]) (by simp [wp_norm, arm64_norm, hx8]) (by simp [wp_norm, arm64_norm, hx9]) (by simp [wp_norm, arm64_norm, hx10]) (by simp [wp_norm, arm64_norm, hx11]) ?_
-    rcases ValidTag.special_cases htag_v hspec with heq | heq <;> simp [wp_norm, arm64_norm, heq, tagEmpty, tagDeleted]
-private theorem extend_probe_prev {ctrl : List (BitVec 8)} {slots : List (BitVec 64 × BitVec 64)} {bm k : BitVec 64} {step : Nat}
-    (hprev : ∀ s < step, ∀ j < 8, getLane8 (ctrlGroupWord ctrl (probePos bm k s)) j = h2Tag k → (h : (probePos bm k s + j) % (bm.toNat + 1) < slots.length) → (slots[(probePos bm k s + j) % (bm.toNat + 1)]'h).1 ≠ k)
-    (hno_h2 : ∀ j < 8, getLane8 (ctrlGroupWord ctrl (probePos bm k step)) j = h2Tag k → (h : (probePos bm k step + j) % (bm.toNat + 1) < slots.length) → (slots[(probePos bm k step + j) % (bm.toNat + 1)]'h).1 ≠ k) :
-    ∀ s < step + 1, ∀ j < 8, getLane8 (ctrlGroupWord ctrl (probePos bm k s)) j = h2Tag k → (h : (probePos bm k s + j) % (bm.toNat + 1) < slots.length) → (slots[(probePos bm k s + j) % (bm.toNat + 1)]'h).1 ≠ k :=
-  fun s hs j hj htag hsl => if hlt : s < step then hprev s hlt j hj htag hsl else by have : s = step := (by omega); subst this; exact hno_h2 j hj htag hsl
-private theorem probe_empty_miss_lookup {bm gl items : BitVec 64} {ctrl : List (BitVec 8)} {slots : List (BitVec 64 × BitVec 64)} {map : Map64}
-    (hinv : SwissTableInv bm gl items ctrl slots map) {k : BitVec 64} {step : Nat} (hemp_ne : eqBits8 (ctrlGroupWord ctrl (probePos bm k step)) tagEmpty ≠ 0#8)
-    (hprev : ∀ s < step, ∀ j < 8, getLane8 (ctrlGroupWord ctrl (probePos bm k s)) j = h2Tag k → (h : (probePos bm k s + j) % (bm.toNat + 1) < slots.length) → (slots[(probePos bm k s + j) % (bm.toNat + 1)]'h).1 ≠ k)
-    (hno_h2 : ∀ j < 8, getLane8 (ctrlGroupWord ctrl (probePos bm k step)) j = h2Tag k → (h : (probePos bm k step + j) % (bm.toNat + 1) < slots.length) → (slots[(probePos bm k step + j) % (bm.toNat + 1)]'h).1 ≠ k) :
-    cliMapLookup k map = none := by
-  rcases (bv8_ne_zero_iff_exists _).1 hemp_ne with ⟨je, hje, hbit_e⟩; rw [getLsbD_eqBits8 _ tagEmpty hje, beq_iff_eq] at hbit_e
-  have hpos_lt := probePos_lt_buckets hinv.validMask k step; have hlen := hinv.ctrl_len
-  exact hinv.lookup_eq_none_of_probe_empty ((mem_ctrlGroupAt_iff (by omega) tagEmpty).2 ⟨je, hje, hbit_e⟩) fun s hs j hj htag => extend_probe_prev hprev hno_h2 s (by omega) j hj htag _
-private theorem probe_nonempty_facts {bm gl items : BitVec 64} {ctrl : List (BitVec 8)} {slots : List (BitVec 64 × BitVec 64)} {map : Map64}
-    (hinv : SwissTableInv bm gl items ctrl slots map) {k : BitVec 64} {step step_end : Nat} (hstep_le : step ≤ step_end)
-    (hemp_end : tagEmpty ∈ ctrlGroupAt ctrl (probePos bm k step_end)) (hemp_eq : eqBits8 (ctrlGroupWord ctrl (probePos bm k step)) tagEmpty = 0#8) :
-    tagEmpty ∉ ctrlGroupAt ctrl (probePos bm k step) ∧ step < step_end := by
-  have hpos_lt := probePos_lt_buckets hinv.validMask k step; have hlen := hinv.ctrl_len
-  have hnot_mem : tagEmpty ∉ ctrlGroupAt ctrl (probePos bm k step) := fun hm => by
-    rcases (mem_ctrlGroupAt_iff (by omega) tagEmpty).1 hm with ⟨je, hje, hlane_e⟩
-    have hbit_e := (bv8_eq_zero_iff_forall _).1 hemp_eq je hje; rw [getLsbD_eqBits8 _ _ hje, beq_eq_false_iff_ne] at hbit_e; exact hbit_e hlane_e
-  exact ⟨hnot_mem, Classical.byContradiction fun hge => hnot_mem ((show step = step_end by omega) ▸ hemp_end)⟩
-private theorem clear_lowest_miss {g bm k : BitVec 64} {slots : List (BitVec 64 × BitVec 64)} {pos : Nat} {b : BitVec 8}
-    {hidx : (pos + b.ctz.toNat) % (bm.toNat + 1) < slots.length} (hk_ne : (slots[(pos + b.ctz.toNat) % (bm.toNat + 1)]'hidx).1 ≠ k)
-    (hmiss_b : ∀ j < 8, getLane8 g j = h2Tag k → b.getLsbD j = false → (h : (pos + j) % (bm.toNat + 1) < slots.length) → (slots[(pos + j) % (bm.toNat + 1)]'h).1 ≠ k) :
-    ∀ j < 8, getLane8 g j = h2Tag k → ((b - 1#8) &&& b).getLsbD j = false → (h : (pos + j) % (bm.toNat + 1) < slots.length) → (slots[(pos + j) % (bm.toNat + 1)]'h).1 ≠ k := fun j hj htag hbf' hsl => by
-  rw [bv8_getLsbD_clear_lowest b hj] at hbf'; by_cases hbj : b.getLsbD j = true
-  · rw [hbj, Bool.true_and, decide_eq_false_iff_not, Classical.not_not] at hbf'; subst hbf'; exact hk_ne
-  · exact hmiss_b j hj htag (Bool.eq_false_iff.2 hbj) hsl
-private def CandInv {bm : BitVec 64} {w : HbHeapMapWitness} {m : Map64} (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m) (k x13 x11 : BitVec 64) : Prop :=
-  x13 = 0#64 ∨ (x13 = 1#64 ∧ 8 ≤ bm.toNat + 1 ∧ ∃ (candIdx : Nat) (_ : candIdx < bm.toNat + 1),
-    x11 = BitVec.ofNat 64 candIdx ∧ isSpecialTag (w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega)) = true ∧ ProbeReachable bm (setCtrl bm w.ctrl candIdx (h2Tag k)) k candIdx)
-private def InsertProbeInv (s0 sr : State) {bm : BitVec 64} {w : HbHeapMapWitness} {m : Map64}
-    (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m) (mapPtr k v : BitVec 64) (step : Nat) (st : State) : Prop :=
-  ReadyFrame s0 sr st ∧ st.readReg64 .x0 = mapPtr ∧ st.readReg64 .x1 = k ∧ st.readReg64 .x2 = v ∧ (st.readReg64 (.gpr 8#5)).truncate 8 = h2Tag k ∧ st.readReg64 (.gpr 9#5) = w.ctrlPtr ∧
-  st.readReg64 (.gpr 10#5) = bm ∧ st.readReg64 (.gpr 12#5) = BitVec.ofNat 64 (8 * step) ∧ (st.readReg64 (.gpr 20#5) &&& bm) = BitVec.ofNat 64 (probePos bm k step) ∧
-  st.readVReg128 0#5 = dupByte8Vec ((k * fxSeed) >>> 57) ∧ st.readVReg128 1#5 = 0xffffffffffffffffffffffffffffffff#128 ∧ CandInv hinv k (st.readReg64 (.gpr 13#5)) (st.readReg64 (.gpr 11#5)) ∧
-  (∀ s < step, tagEmpty ∉ ctrlGroupAt w.ctrl (probePos bm k s)) ∧ (∀ s < step, ∀ j < 8, getLane8 (ctrlGroupWord w.ctrl (probePos bm k s)) j = h2Tag k →
-    (h : (probePos bm k s + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(probePos bm k s + j) % (bm.toNat + 1)]'h).1 ≠ k)
-private def InsertInnerInv (s0 sr : State) {bm : BitVec 64} {w : HbHeapMapWitness} {m : Map64}
-    (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m) (mapPtr k v : BitVec 64) (step : Nat) (b : BitVec 8) (st : State) : Prop :=
-  let pos := probePos bm k step; let g := ctrlGroupWord w.ctrl pos
-  b ≠ 0#8 ∧ ReadyFrame s0 sr st ∧ st.readReg64 .x0 = mapPtr ∧ st.readReg64 .x1 = k ∧ st.readReg64 .x2 = v ∧
-  (st.readReg64 (.gpr 8#5)).truncate 8 = h2Tag k ∧ st.readReg64 (.gpr 9#5) = w.ctrlPtr ∧ st.readReg64 (.gpr 10#5) = bm ∧
-  st.readReg64 (.gpr 12#5) = BitVec.ofNat 64 (8 * step) ∧ st.readReg64 (.gpr 14#5) = BitVec.ofNat 64 pos ∧ st.readReg64 (.gpr 15#5) = highBitMaskOfBits b ∧
-  st.readVReg128 0#5 = dupByte8Vec ((k * fxSeed) >>> 57) ∧ st.readVReg128 1#5 = 0xffffffffffffffffffffffffffffffff#128 ∧ st.readVReg128 2#5 = g.zeroExtend 128 ∧
-  CandInv hinv k (st.readReg64 (.gpr 13#5)) (st.readReg64 (.gpr 11#5)) ∧ (∀ j < 8, b.getLsbD j = true → getLane8 g j = h2Tag k) ∧
-  (∀ j < 8, getLane8 g j = h2Tag k → b.getLsbD j = false → (h : (pos + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(pos + j) % (bm.toNat + 1)]'h).1 ≠ k)
-private theorem hbInsert_fromEmptyCheck (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 sr s : State} {mapPtr k v bm vPad : BitVec 64} {m : Map64} {u : Nat} {w : HbHeapMapWitness} {step step_end : Nat} {F : SepProp} {oom : State → SepProp}
-    (hal : mapPtr.toNat % 8 = 0) (hnw : mapPtr.toNat + 32 ≤ 2 ^ 64) (hsp0 : s0.spAligned = true)
-    (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m)
-    (hu : bucketMaskToCapacity bm - w.growthLeft.toNat ≤ u) (hgl_pos : 0 < w.growthLeft.toNat)
-    (ha_ne : w.allocPtr ≠ 0#64) (ha_al : w.allocPtr.toNat % 8 = 0) (ha_nw : w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64)
-    (hctrl_eq : w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))) (hstep_le : step ≤ step_end)
-    (hemp_end : tagEmpty ∈ ctrlGroupAt w.ctrl (probePos bm k step_end)) (hno_emp_prev : ∀ s < step, tagEmpty ∉ ctrlGroupAt w.ctrl (probePos bm k s))
-    (hprev : ∀ s < step, ∀ j < 8, getLane8 (ctrlGroupWord w.ctrl (probePos bm k s)) j = h2Tag k →
-      (h : (probePos bm k s + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(probePos bm k s + j) % (bm.toNat + 1)]'h).1 ≠ k)
-    (hno_h2 : ∀ j < 8, getLane8 (ctrlGroupWord w.ctrl (probePos bm k step)) j = h2Tag k →
-      (h : (probePos bm k step + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(probePos bm k step + j) % (bm.toNat + 1)]'h).1 ≠ k)
-    (hpc : s.pc = P.pl5.base + 180#64) (hrun : s.status = .Running) (hrf : ReadyFrame s0 sr s)
-    (hx0 : s.readReg64 .x0 = mapPtr) (hx1 : s.readReg64 .x1 = k) (hx2 : s.readReg64 .x2 = v) (hx8 : (s.readReg64 (.gpr 8#5)).truncate 8 = h2Tag k)
-    (hx9 : s.readReg64 (.gpr 9#5) = w.ctrlPtr) (hx10 : s.readReg64 (.gpr 10#5) = bm) (hx12 : s.readReg64 (.gpr 12#5) = BitVec.ofNat 64 (8 * step))
-    (hx14 : s.readReg64 (.gpr 14#5) = BitVec.ofNat 64 (probePos bm k step)) (hv0 : s.readVReg128 0#5 = dupByte8Vec ((k * fxSeed) >>> 57))
-    (hv1 : s.readVReg128 1#5 = 0xffffffffffffffffffffffffffffffff#128) (hv2 : s.readVReg128 2#5 = (ctrlGroupWord w.ctrl (probePos bm k step)).zeroExtend 128)
-    (hcand_fc : ∃ (candIdx : Nat) (_ : candIdx < bm.toNat + 1), s.readReg64 (.gpr 11#5) = BitVec.ofNat 64 candIdx ∧
-      (bm.toNat + 1 = 4 ∨ (8 ≤ bm.toNat + 1 ∧ isSpecialTag (w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega)) = true ∧
-        ProbeReachable bm (setCtrl bm w.ctrl candIdx (h2Tag k)) k candIdx)))
-    (hnext : ∀ s' : State, s'.pc = P.pl5.base + 76#64 → s'.status = .Running → step + 1 ≤ step_end → InsertProbeInv s0 sr hinv mapPtr k v (step + 1) s' →
-      SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s' (hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗
-        A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F)
-        (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s (hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗
-      A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F)
-      (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  let pos := probePos bm k step; let g := ctrlGroupWord w.ctrl pos; have hpos_lt : pos < bm.toNat + 1 := probePos_lt_buckets hinv.validMask k step
-  have hctrl_fn : True → w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1)) := fun _ => hctrl_eq; clear hctrl_eq
-  rcases hcand_fc with ⟨candIdx, hcand_lt, hx11, hcand_cases⟩; wp_sym_steps 1
-  have hall := simd_cmeq_allOnes8 g; conv at hall => lhs; simp only [wp_norm, arm64_norm]
-  (try rw [hv2]); (try rw [hv1]); rw [hall]; clear hall; wp_sym_steps 1
-  have humax := simdUmaxv8_byteMaskOfBits (eqBits8 g tagEmpty); conv at humax => lhs; simp only [simdUmaxv8, wp_norm, arm64_norm]
-  rw [humax]; clear humax
-  set_option proofLib.wpBranchAutoDecide false in wp_sym_steps 2
-  wp_if htbnz
-  · have hemp_ne : eqBits8 g tagEmpty ≠ 0#8 := fun hz => by rw [hz] at htbnz; simp at htbnz
-    have hnone := probe_empty_miss_lookup hinv hemp_ne hprev hno_h2
-    have ⟨hreach, h4_if_full⟩ : ProbeReachable bm (setCtrl bm w.ctrl candIdx (h2Tag k)) k candIdx ∧
-        (isSpecialTag (w.ctrl[candIdx]'(by have := hinv.ctrl_len; omega)) = false → bm = 3#64) := by
-      rcases hcand_cases with h4 | ⟨_, hspec, hreach⟩
-      · have hbm3 : bm = 3#64 := BitVec.eq_of_toNat_eq (by change bm.toNat = 3; omega)
-        exact ⟨by subst hbm3; exact ProbeReachable.of_setCtrl_eq4 (by simpa using hinv.mirror) (by omega) k, fun _ => hbm3⟩
-      · exact ⟨hreach, fun hf => by rw [hspec] at hf; cases hf⟩
-    exact hbInsert_selectAndCommit P A X hal hnw hsp0 hinv hu hgl_pos ha_ne ha_al ha_nw (hctrl_fn trivial) hnone hcand_lt hreach h4_if_full
-      (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by rf_simp hrf) (by simp [wp_norm, arm64_norm, hx0])
-      (by simp [wp_norm, arm64_norm, hx1]) (by simp [wp_norm, arm64_norm, hx2]) (by simp [wp_norm, arm64_norm, hx8])
-      (by simp [wp_norm, arm64_norm, hx9]) (by simp [wp_norm, arm64_norm, hx10]) (by simp [wp_norm, arm64_norm, hx11])
-  · have hemp_eq : eqBits8 g tagEmpty = 0#8 := Classical.byContradiction fun hne => htbnz (by simp only [hne, ↓reduceIte]; decide)
-    obtain ⟨hnot_emp_cur, hlt_end⟩ := probe_nonempty_facts hinv hstep_le hemp_end hemp_eq
-    rcases hcand_cases with h4 | ⟨h8, hspec, hreach⟩
-    · exact False.elim (hnot_emp_cur (CtrlMirrorInv.empty_in_group_of_eq4 (h4 ▸ hinv.mirror) (by omega)))
-    · wp_sym_steps 5; exact hnext _ (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by omega)
-        ⟨by rf_simp hrf, by simp only [wp_norm, arm64_norm, hx0], by simp only [wp_norm, arm64_norm, hx1], by simp only [wp_norm, arm64_norm, hx2],
-         by simp only [wp_norm, arm64_norm, hx8], by simp only [wp_norm, arm64_norm, hx9], by simp only [wp_norm, arm64_norm, hx10],
-         by simp only [wp_norm, arm64_norm]; rw [show 8 * (step + 1) = 8 * step + 8 by omega, BitVec.ofNat_add],
-         by simp only [wp_norm, arm64_norm]; rw [BitVec.add_comm _ (BitVec.ofNat 64 (probePos bm k step))]; exact probePos_step_bv hinv.validMask k step,
-         by simp only [wp_norm, arm64_norm, hv0], by simp only [wp_norm, arm64_norm, hv1],
-         Or.inr ⟨by simp [wp_norm, arm64_norm], h8, candIdx, hcand_lt, by simp only [wp_norm, arm64_norm, hx11], hspec, hreach⟩,
-         fun s' hs' => if hlt : s' < step then hno_emp_prev s' hlt else (show s' = step by omega) ▸ hnot_emp_cur, extend_probe_prev hprev hno_h2⟩
-private theorem hbInsert_postH2 (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 sr s : State} {mapPtr k v bm vPad : BitVec 64} {m : Map64} {u : Nat} {w : HbHeapMapWitness} {step step_end : Nat} {F : SepProp} {oom : State → SepProp}
-    (hal : mapPtr.toNat % 8 = 0) (hnw : mapPtr.toNat + 32 ≤ 2 ^ 64) (hsp0 : s0.spAligned = true)
-    (hinv : SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m)
-    (hu : bucketMaskToCapacity bm - w.growthLeft.toNat ≤ u) (hgl_pos : 0 < w.growthLeft.toNat)
-    (ha_ne : w.allocPtr ≠ 0#64) (ha_al : w.allocPtr.toNat % 8 = 0) (ha_nw : w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64)
-    (hctrl_eq : w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))) (hstep_le : step ≤ step_end) (hstep_lt : step < numGroups bm)
-    (hemp_end : tagEmpty ∈ ctrlGroupAt w.ctrl (probePos bm k step_end)) (hno_emp_prev : ∀ s < step, tagEmpty ∉ ctrlGroupAt w.ctrl (probePos bm k s))
-    (hprev : ∀ s < step, ∀ j < 8, getLane8 (ctrlGroupWord w.ctrl (probePos bm k s)) j = h2Tag k →
-      (h : (probePos bm k s + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(probePos bm k s + j) % (bm.toNat + 1)]'h).1 ≠ k)
-    (hno_h2 : ∀ j < 8, getLane8 (ctrlGroupWord w.ctrl (probePos bm k step)) j = h2Tag k →
-      (h : (probePos bm k step + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(probePos bm k step + j) % (bm.toNat + 1)]'h).1 ≠ k)
-    (hpc : s.pc = P.pl5.base + 144#64) (hrun : s.status = .Running) (hrf : ReadyFrame s0 sr s)
-    (hx0 : s.readReg64 .x0 = mapPtr) (hx1 : s.readReg64 .x1 = k) (hx2 : s.readReg64 .x2 = v) (hx8 : (s.readReg64 (.gpr 8#5)).truncate 8 = h2Tag k)
-    (hx9 : s.readReg64 (.gpr 9#5) = w.ctrlPtr) (hx10 : s.readReg64 (.gpr 10#5) = bm) (hx12 : s.readReg64 (.gpr 12#5) = BitVec.ofNat 64 (8 * step))
-    (hx14 : s.readReg64 (.gpr 14#5) = BitVec.ofNat 64 (probePos bm k step)) (hv0 : s.readVReg128 0#5 = dupByte8Vec ((k * fxSeed) >>> 57))
-    (hv1 : s.readVReg128 1#5 = 0xffffffffffffffffffffffffffffffff#128) (hv2 : s.readVReg128 2#5 = (ctrlGroupWord w.ctrl (probePos bm k step)).zeroExtend 128)
-    (hcand : CandInv hinv k (s.readReg64 (.gpr 13#5)) (s.readReg64 (.gpr 11#5)))
-    (hnext : ∀ s' : State, s'.pc = P.pl5.base + 76#64 → s'.status = .Running → step + 1 ≤ step_end → InsertProbeInv s0 sr hinv mapPtr k v (step + 1) s' →
-      SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s' (hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗
-        A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F)
-        (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s (hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗
-      A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F)
-      (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  let pos := probePos bm k step; let g := ctrlGroupWord w.ctrl pos; have hpos_lt : pos < bm.toNat + 1 := probePos_lt_buckets hinv.validMask k step
-  have hctrl_fn : True → w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1)) := fun _ => hctrl_eq; clear hctrl_eq
-  rcases hcand with hx13 | ⟨hx13, h8, candIdx, hcand_lt, hx11, hcand_spec, hcand_reach⟩
-  · wp_sym_steps 3; have hcmlt := simd_cmlt_zero8 g; conv at hcmlt => lhs; simp only [wp_norm, arm64_norm]
-    (try rw [hv2]); rw [hcmlt]; clear hcmlt
-    set_option proofLib.wpBranchAutoDecide false in wp_sym_steps 2
-    wp_if hcbz
-    · have hsp_zero : specialBits8 g = 0#8 := (byteMaskOfBits_eq_zero_iff _).1 (by simpa using hcbz)
-      have hemp_eq : eqBits8 g tagEmpty = 0#8 := (bv8_eq_zero_iff_forall _).2 fun j hj => by
-        have hs := (bv8_eq_zero_iff_forall _).1 hsp_zero j hj; rw [getLsbD_specialBits8 g hj] at hs
-        rw [getLsbD_eqBits8 g tagEmpty hj, beq_eq_false_iff_ne]; intro he; rw [he] at hs; simp [tagEmpty, isSpecialTag] at hs
-      obtain ⟨hnot_emp_cur, hlt_end⟩ := probe_nonempty_facts hinv hstep_le hemp_end hemp_eq; wp_sym_steps 4
-      exact hnext _ (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by omega)
-        ⟨by rf_simp hrf, by simp only [wp_norm, arm64_norm, hx0], by simp only [wp_norm, arm64_norm, hx1], by simp only [wp_norm, arm64_norm, hx2],
-         by simp only [wp_norm, arm64_norm, hx8], by simp only [wp_norm, arm64_norm, hx9], by simp only [wp_norm, arm64_norm, hx10],
-         by simp only [wp_norm, arm64_norm]; rw [show 8 * (step + 1) = 8 * step + 8 by omega, BitVec.ofNat_add],
-         by simp only [wp_norm, arm64_norm]; rw [BitVec.add_comm _ (BitVec.ofNat 64 (probePos bm k step))]; exact probePos_step_bv hinv.validMask k step,
-         by simp only [wp_norm, arm64_norm, hv0], by simp only [wp_norm, arm64_norm, hv1], Or.inl (by simp [wp_norm, arm64_norm]),
-         fun s' hs' => if hlt : s' < step then hno_emp_prev s' hlt else (show s' = step by omega) ▸ hnot_emp_cur, extend_probe_prev hprev hno_h2⟩
-    · have hsp_ne : specialBits8 g ≠ 0#8 := fun hz => by rw [hz, byteMaskOfBits_zero] at hcbz; simp at hcbz
-      rcases bv8_ctz_spec hsp_ne with ⟨hj_sp, hbit_sp, _⟩; obtain ⟨j0, hj0_eq⟩ : ∃ n, (specialBits8 g).ctz.toNat = n := ⟨_, rfl⟩
-      rw [hj0_eq] at hj_sp hbit_sp; wp_sym_steps 4; (try rw [hx14]); (try rw [hx10])
-      rw [ProofLib.reverseBits_eq_reverse, byteMaskOfBits_lowestLane (specialBits8 g), hj0_eq, hinv.validMask.laneIdx_bv hpos_lt hj_sp]
-      refine hbInsert_fromEmptyCheck P A X hal hnw hsp0 hinv hu hgl_pos ha_ne ha_al ha_nw (hctrl_fn trivial) hstep_le hemp_end hno_emp_prev hprev hno_h2
-        (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by rf_simp hrf) (by simp [wp_norm, arm64_norm, hx0])
-        (by simp [wp_norm, arm64_norm, hx1]) (by simp [wp_norm, arm64_norm, hx2]) (by simp [wp_norm, arm64_norm, hx8])
-        (by simp [wp_norm, arm64_norm, hx9]) (by simp [wp_norm, arm64_norm, hx10]) (by simp [wp_norm, arm64_norm, hx12])
-        (by simp [wp_norm, arm64_norm, hx14]) (by simp [wp_norm, arm64_norm, hv0]) (by simp [wp_norm, arm64_norm, hv1])
-        (by simp [wp_norm, arm64_norm, hv2]) ⟨(pos + j0) % (bm.toNat + 1), Nat.mod_lt _ (by omega), by simp [wp_norm, arm64_norm], ?_⟩ hnext
-      rcases hinv.validMask.buckets_cases with h4 | ⟨h8, _⟩
-      · exact Or.inl h4
-      · refine Or.inr ⟨h8, ?_, ProbeReachable.of_setCtrl_ge8 hinv.validMask h8 hinv.mirror hstep_lt hj_sp rfl hno_emp_prev⟩
-        rw [getLsbD_specialBits8 g hj_sp, CtrlMirrorInv.lane_eq_mod_of_ge8 hinv.mirror h8 hpos_lt hj_sp] at hbit_sp; exact hbit_sp
-  · wp_sym_steps 2
-    exact hbInsert_fromEmptyCheck P A X hal hnw hsp0 hinv hu hgl_pos ha_ne ha_al ha_nw (hctrl_fn trivial) hstep_le hemp_end hno_emp_prev hprev hno_h2
-      (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (by rf_simp hrf) (by simp [wp_norm, arm64_norm, hx0])
-      (by simp [wp_norm, arm64_norm, hx1]) (by simp [wp_norm, arm64_norm, hx2]) (by simp [wp_norm, arm64_norm, hx8])
-      (by simp [wp_norm, arm64_norm, hx9]) (by simp [wp_norm, arm64_norm, hx10]) (by simp [wp_norm, arm64_norm, hx12])
-      (by simp [wp_norm, arm64_norm, hx14]) (by simp [wp_norm, arm64_norm, hv0]) (by simp [wp_norm, arm64_norm, hv1])
-      (by simp [wp_norm, arm64_norm, hv2]) ⟨candIdx, hcand_lt, by simp [wp_norm, arm64_norm, hx11], Or.inr ⟨h8, hcand_spec, hcand_reach⟩⟩ hnext
-private theorem hbInsert_fromReady_wp (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 sr s : State} {mapPtr k v bm vPad : BitVec 64} {m : Map64} {u : Nat} {F : SepProp} {oom : State → SepProp}
-    (hsp0 : s0.spAligned = true) (hpc : s.pc = P.pl5.base + 52#64) (hrun : s.status = .Running) (hrf : ReadyFrame s0 sr s)
-    (hx0 : s.readReg64 .x0 = mapPtr) (hx1 : s.readReg64 .x1 = k) (hx2 : s.readReg64 .x2 = v) (hx20 : s.readReg64 .x20 = fxHash k) (hx21 : s.readReg64 .x21 = fxProd k) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s (U64MapRepFast P.pl A mapPtr m bm u ∗ hbInsertFrame s0 vPad ∗ F) (hbReadyPost P.pl A s0 sr mapPtr k v bm m u F) oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  wp_conv_pre => unfold U64MapRepFast; rw [sepConj_assoc]
-  apply SepWP.pure_elim; rintro ⟨hal, hnw, _, _⟩
-  refine SepWP.weaken_pre (P' := (∃∗ w : HbHeapMapWitness,
-        ⌜SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m ∧ bucketMaskToCapacity bm - w.growthLeft.toNat ≤ u ∧ 0 < w.growthLeft.toNat ∧ w.allocPtr ≠ 0#64 ∧ w.allocPtr.toNat % 8 = 0 ∧
-         w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64 ∧ w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))⌝ ∗
-        U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗
-        slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl)) ∗ (hbRodata P.pl ∗ hbInsertFrame s0 vPad ∗ F))
-    (Entails.of_eq (by ac_rfl)) (SepWP.of_sepExists_left fun w => ?_); wp_conv_pre => rw [sepConj_assoc]
-  apply SepWP.pure_elim; rintro ⟨hinv, hu, hgl_pos, ha_ne, ha_al, ha_nw, hctrl_eq⟩
-  have hctrl_fn : True → w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1)) := fun _ => hctrl_eq; clear hctrl_eq
-  have hlen : w.ctrl.length = (bm.toNat + 1) + 8 := hinv.ctrl_len; have hslots_len : w.slots.length = bm.toNat + 1 := hinv.slots_len
-  rcases hinv.exists_empty_probe_group k with ⟨step_end, hstep_end_lt, hemp_end⟩; wp_conv_pre => unfold U64MapStruct
-  wp_sym_steps 6
-  refine SepWP.weaken_pre (P' := hbRodata P.pl ∗ U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗
-      slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl) ∗ hbInsertFrame s0 vPad ∗ F) (by
-      unfold U64MapStruct
-      exact Entails.of_eq (by ac_rfl)) ?_
-  refine SepWP.cfg_fixpoint_wf_cps (Label := Nat) (l0 := 0) (cut_pc := fun _ => P.pl5.base + 76#64) (meas := fun step _ => step_end + 1 - step)
-    (P_inv := fun _ _ => _) (Inv := fun step st => step ≤ step_end ∧ InsertProbeInv s0 sr hinv mapPtr k v step st) (post := fun _ => _)
-    (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun]) (Entails.refl _)
-    ⟨Nat.zero_le _, by rf_simp hrf, by simp [wp_norm, arm64_norm, hx0], by simp [wp_norm, arm64_norm, hx1], by simp [wp_norm, arm64_norm, hx2],
-     by simp [wp_norm, arm64_norm]; rfl, by simp [wp_norm, arm64_norm], by simp [wp_norm, arm64_norm], by simp [wp_norm, arm64_norm],
-     by simp [wp_norm, arm64_norm, hx20], by simpa [wp_norm, arm64_norm, hx21, fxProd] using dup_lsr57_eq (k * fxSeed), by simp [wp_norm, arm64_norm],
-     Or.inl (by simp [wp_norm, arm64_norm]), fun _ hs => by omega, fun _ hs => by omega⟩ ?_
-  · intro step st hpc_st hrun_st ⟨hstep_le, hrf_st, hx0_st, hx1_st, hx2_st, hx8_st, hx9_st, hx10_st, hx12_st, hx20_st, hv0_st, hv1_st, hcand_st, hno_emp_prev, hprev⟩ ih_outer
-    let pos := probePos bm k step; let g := ctrlGroupWord w.ctrl pos; have hpos_lt : pos < bm.toNat + 1 := probePos_lt_buckets hinv.validMask k step
-    wp_sym_steps 1; (try rw [hx20_st]); wp_conv_pre => rw [pointsToBytes_focus_ctrlGroupWord w.ctrlPtr w.ctrl (pos := pos) (by omega)]
-    set_option proofLib.wpBranchAutoDecide false in wp_sym_steps 5
-    wp_conv_pre => rw [← pointsToBytes_focus_ctrlGroupWord w.ctrlPtr w.ctrl (pos := pos) (by omega)]
-    have hm_h2 := simd_cmeq_dup8_highMask g ((k * fxSeed) >>> 57)
-    change (zipLanes 8 (g.zeroExtend 128) (dupByte8Vec ((k * fxSeed) >>> 57)) (fun a b => if a == b then 0xff#128 else 0#128) 8).truncate 64 &&&
-      0x8080808080808080#64 = highBitMaskOfBits (eqBits8 g (h2Tag k)) at hm_h2
-    conv at hm_h2 => lhs; simp only [wp_norm, arm64_norm]
-    (try rw [hv0_st]); rw [hm_h2]; clear hm_h2; wp_if hbeq
-    · have hb0 : eqBits8 g (h2Tag k) = 0#8 := (highBitMaskOfBits_eq_zero_iff _).1 (by simpa using hbeq)
-      have hno_h2 : ∀ j < 8, getLane8 g j = h2Tag k → (h : (pos + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(pos + j) % (bm.toNat + 1)]'h).1 ≠ k := fun j hj htag => by
-        have hbit := (bv8_eq_zero_iff_forall _).1 hb0 j hj; rw [getLsbD_eqBits8 g (h2Tag k) hj, beq_eq_false_iff_ne] at hbit; exact False.elim (hbit htag)
-      exact hbInsert_postH2 P A X hal hnw hsp0 hinv hu hgl_pos ha_ne ha_al ha_nw (hctrl_fn trivial) hstep_le (by omega) hemp_end hno_emp_prev hprev hno_h2
-        (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun_st]) (by rf_simp hrf_st) (by simp [wp_norm, arm64_norm, hx0_st])
-        (by simp [wp_norm, arm64_norm, hx1_st]) (by simp [wp_norm, arm64_norm, hx2_st]) (by simp [wp_norm, arm64_norm, hx8_st])
-        (by simp [wp_norm, arm64_norm, hx9_st]) (by simp [wp_norm, arm64_norm, hx10_st]) (by simp [wp_norm, arm64_norm, hx12_st])
-        (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hv0_st]) (by simp [wp_norm, arm64_norm, hv1_st])
-        (by simp [wp_norm, arm64_norm]; rfl) (by simpa [wp_norm, arm64_norm] using hcand_st) fun s' hpc' hrun' hle' hpi' => ih_outer (step + 1) s' (by omega) hpc' hrun' ⟨hle', hpi'⟩
-    · have hb0 : eqBits8 g (h2Tag k) ≠ 0#8 := fun hz => by rw [hz, highBitMaskOfBits_zero] at hbeq; simp at hbeq
-      refine SepWP.cfg_fixpoint_wf_cps (Label := BitVec 8) (l0 := eqBits8 g (h2Tag k)) (cut_pc := fun _ => P.pl5.base + 100#64)
-        (meas := fun b _ => b.toNat) (P_inv := fun _ _ => _) (Inv := fun b sti => InsertInnerInv s0 sr hinv mapPtr k v step b sti) (post := fun _ => _)
-        (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun_st]) (Entails.refl _)
-        ⟨hb0, by rf_simp hrf_st, by simp [wp_norm, arm64_norm, hx0_st], by simp [wp_norm, arm64_norm, hx1_st], by simp [wp_norm, arm64_norm, hx2_st],
-         by simp [wp_norm, arm64_norm, hx8_st], by simp [wp_norm, arm64_norm, hx9_st], by simp [wp_norm, arm64_norm, hx10_st], by simp [wp_norm, arm64_norm, hx12_st],
-         by simp [wp_norm, arm64_norm], by simp [wp_norm, arm64_norm], by simp [wp_norm, arm64_norm, hv0_st], by simp [wp_norm, arm64_norm, hv1_st],
-         by simp [wp_norm, arm64_norm]; rfl, by simpa [wp_norm, arm64_norm] using hcand_st,
-         fun j hj hbit => by rw [getLsbD_eqBits8 g (h2Tag k) hj, beq_iff_eq] at hbit; exact hbit,
-         fun j hj htag hbf => by rw [getLsbD_eqBits8 g (h2Tag k) hj, beq_eq_false_iff_ne] at hbf; exact False.elim (hbf htag)⟩ ?_
-      · intro b sti hpc_i hrun_i ⟨hb_ne, hrf_i, hx0_i, hx1_i, hx2_i, hx8_i, hx9_i, hx10_i, hx12_i, hx14_i, hx15_i, hv0_i, hv1_i, hv2_i, hcand_i, hsub_b, hmiss_b⟩ ih_inner
-        rcases bv8_ctz_spec hb_ne with ⟨hj0_lt, hj0_bit, _⟩
-        have hidx_b : (pos + b.ctz.toNat) % (bm.toNat + 1) < bm.toNat + 1 := Nat.mod_lt _ (by omega)
-        have hidx_lt : (pos + b.ctz.toNat) % (bm.toNat + 1) < w.slots.length := hslots_len ▸ hidx_b
-        have htag_j0 : getLane8 g b.ctz.toNat = h2Tag k := hsub_b b.ctz.toNat hj0_lt hj0_bit
-        wp_sym_steps 5; (try rw [hx15_i]); (try rw [hx14_i]); (try rw [hx10_i]); (try rw [hx9_i])
-        rw [ProofLib.reverseBits_eq_reverse, highBitMaskOfBits_lowestLane b, hinv.validMask.laneIdx_bv hpos_lt hj0_lt]
-        wp_conv_pre => rw [slotsDownFrom_focus_ldur w.ctrlPtr w.slots hidx_lt]
-        set_option proofLib.wpBranchAutoDecide false in wp_sym_steps 3
-        wp_if hkeq
-        · have hfull_idx : isFullTag (w.ctrl[(pos + b.ctz.toNat) % (bm.toNat + 1)]'(by have := hinv.mirror.1; omega)) = true := by
-            rw [← CtrlMirrorInv.lane_full_eq_mod hinv.validMask hinv.mirror hpos_lt hj0_lt (htag_j0 ▸ isFullTag_h2Tag k), htag_j0]; exact isFullTag_h2Tag k
-          exact SepWP.weaken_pre (Entails.of_eq (by ac_rfl)) (hbInsert_overwrite P A X hal hnw hsp0 hinv hu ha_ne ha_al ha_nw (hctrl_fn trivial) hidx_b hidx_lt hfull_idx hkeq.symm
-            (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun_i]) (by rf_simp hrf_i) (by simp [wp_norm, arm64_norm, hx2_i]) (by simp [wp_norm, arm64_norm]))
-        · have hk_ne : (w.slots[(pos + b.ctz.toNat) % (bm.toNat + 1)]'hidx_lt).1 ≠ k := Ne.symm hkeq
-          wp_conv_pre => rw [← slotsDownFrom_focus_ldur w.ctrlPtr w.slots hidx_lt]
-          set_option proofLib.wpBranchAutoDecide false in wp_sym_steps 3
-          (try rw [hx15_i]); rw [highBitMaskOfBits_clear_lowest b]; wp_if hbne
-          · have hb' : (b - 1#8) &&& b ≠ 0#8 := fun hz => by rw [hz, highBitMaskOfBits_zero] at hbne; simp at hbne
-            exact ih_inner ((b - 1#8) &&& b) _ (bv8_clear_lowest_lt hb_ne) (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun_i])
-              ⟨hb', by rf_simp hrf_i, by simp [wp_norm, arm64_norm, hx0_i], by simp [wp_norm, arm64_norm, hx1_i], by simp [wp_norm, arm64_norm, hx2_i],
-               by simp [wp_norm, arm64_norm, hx8_i], by simp [wp_norm, arm64_norm, hx9_i], by simp [wp_norm, arm64_norm, hx10_i], by simp [wp_norm, arm64_norm, hx12_i],
-               by simp [wp_norm, arm64_norm, hx14_i], by simp [wp_norm, arm64_norm], by simp [wp_norm, arm64_norm, hv0_i], by simp [wp_norm, arm64_norm, hv1_i],
-               by simp [wp_norm, arm64_norm, hv2_i], by simpa [wp_norm, arm64_norm] using hcand_i,
-               fun j hj hbit' => by rw [bv8_getLsbD_clear_lowest b hj, Bool.and_eq_true] at hbit'; exact hsub_b j hj hbit'.1, clear_lowest_miss hk_ne hmiss_b⟩
-          · have hb'_zero : (b - 1#8) &&& b = 0#8 := (highBitMaskOfBits_eq_zero_iff _).1 hbne
-            have hno_h2 : ∀ j < 8, getLane8 g j = h2Tag k → (h : (pos + j) % (bm.toNat + 1) < w.slots.length) → (w.slots[(pos + j) % (bm.toNat + 1)]'h).1 ≠ k :=
-              fun j hj htag hsl => clear_lowest_miss hk_ne hmiss_b j hj htag ((bv8_eq_zero_iff_forall _).1 hb'_zero j hj) hsl
-            exact hbInsert_postH2 P A X hal hnw hsp0 hinv hu hgl_pos ha_ne ha_al ha_nw (hctrl_fn trivial) hstep_le (by omega) hemp_end hno_emp_prev hprev hno_h2
-              (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun_i]) (by rf_simp hrf_i) (by simp [wp_norm, arm64_norm, hx0_i])
-              (by simp [wp_norm, arm64_norm, hx1_i]) (by simp [wp_norm, arm64_norm, hx2_i]) (by simp [wp_norm, arm64_norm, hx8_i])
-              (by simp [wp_norm, arm64_norm, hx9_i]) (by simp [wp_norm, arm64_norm, hx10_i]) (by simp [wp_norm, arm64_norm, hx12_i])
-              (by simp [wp_norm, arm64_norm, hx14_i]) (by simp [wp_norm, arm64_norm, hv0_i]) (by simp [wp_norm, arm64_norm, hv1_i])
-              (by simp [wp_norm, arm64_norm, hv2_i]) (by simpa [wp_norm, arm64_norm] using hcand_i)
-              fun s' hpc' hrun' hle' hpi' => ih_outer (step + 1) s' (by omega) hpc' hrun' ⟨hle', hpi'⟩
-private def U64MapRepSlow (pl : Obj.Placement) (A : HbAlloc) (mapPtr : BitVec 64) (m : Map64) (bm : BitVec 64) (u : Nat) : SepProp :=
-  ⌜mapPtr.toNat % 8 = 0 ∧ mapPtr.toNat + 32 ≤ 2 ^ 64 ∧ Map64Wf m ∧ m.length ≤ u ∧ bucketMaskToCapacity bm ≤ u⌝ ∗ hbRodata pl ∗
-  if bm = 0#64 then ⌜m = []⌝ ∗ U64MapStruct mapPtr (pl.ρ hbEmptyCtrlSym) 0#64 0#64 0#64
-  else ∃∗ w : HbHeapMapWitness,
-    ⌜SwissTableInv bm w.growthLeft w.items w.ctrl w.slots m ∧ w.growthLeft = 0#64 ∧ w.allocPtr ≠ 0#64 ∧ w.allocPtr.toNat % 8 = 0 ∧
-     w.allocPtr.toNat + (17 * (bm.toNat + 1) + 8) ≤ 2 ^ 64 ∧ w.ctrlPtr = w.allocPtr + BitVec.ofNat 64 (16 * (bm.toNat + 1))⌝ ∗
-    U64MapStruct mapPtr w.ctrlPtr bm w.growthLeft w.items ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl)
-private theorem U64MapRepSlow_bounds {pl : Obj.Placement} {A : HbAlloc} {mapPtr : BitVec 64}
-    {m : Map64} {bm : BitVec 64} {u : Nat} {Rest : SepProp} {mem : Memory}
-    (hm : mem ⊨ U64MapRepSlow pl A mapPtr m bm u ∗ Rest) :
-    m.length ≤ u ∧ bucketMaskToCapacity bm ≤ u := by
-  unfold U64MapRepSlow at hm
-  rw [sepConj_assoc] at hm
-  have hp := ((satisfies_pure_sepConj _ _ _).mp hm).1
-  exact ⟨hp.2.2.2.1, hp.2.2.2.2⟩
-private theorem U64MapRep_split_fast_slow (pl : Obj.Placement) (A : HbAlloc) (mapPtr : BitVec 64) (m : Map64) (bm : BitVec 64) (u : Nat) :
-    U64MapRep pl A mapPtr m bm u ⊢ ∃∗ fast : Bool, if fast then U64MapRepFast pl A mapPtr m bm u else U64MapRepSlow pl A mapPtr m bm u := by
-  unfold U64MapRep
-  apply Entails.pure_left; rintro ⟨hal, hnw, hwf⟩; by_cases hbm : bm = 0#64
-  · simp only [hbm, ↓reduceIte]; rw [sepConj_comm (hbRodata pl), sepConj_assoc]; apply Entails.pure_left; intro hm0; rw [sepConj_comm]
-    refine Entails.sepExists_right false ?_; simp only [Bool.false_eq_true, ↓reduceIte]
-    unfold U64MapRepSlow
-    simp only [↓reduceIte]; refine Entails.pure_right ⟨hal, hnw, hwf, by simp [hm0], by simp [bucketMaskToCapacity]⟩ ?_
-    exact sepConj_mono_right (Entails.pure_right hm0 (Entails.refl _))
-  · simp only [hbm, ↓reduceIte, sepExists_sepConj_right]; apply Entails.sepExists_elim; intro w
-    rw [sepConj_comm, sepConj_assoc]; apply Entails.pure_left; rintro ⟨hinv, hu, ha_ne, ha_al, ha_nw, hctrl⟩; by_cases hgl : w.growthLeft = 0#64
-    · have hcap_le : bucketMaskToCapacity bm ≤ u := by simpa [hgl] using hu
-      have hm_le : m.length ≤ u := Nat.le_trans hinv.length_le_used hu
-      refine Entails.sepExists_right false ?_; simp only [Bool.false_eq_true, ↓reduceIte]; unfold U64MapRepSlow; simp only [hbm, ↓reduceIte]
-      refine Entails.pure_right ⟨hal, hnw, hwf, hm_le, hcap_le⟩ ?_; rw [sepConj_comm]
-      exact sepConj_mono_right (Entails.sepExists_right w (Entails.pure_right ⟨hinv, hgl, ha_ne, ha_al, ha_nw, hctrl⟩ (Entails.refl _)))
-    · have hpos : 0 < w.growthLeft.toNat := Nat.pos_of_ne_zero fun hz => hgl (BitVec.eq_of_toNat_eq (by simpa using hz))
-      refine Entails.sepExists_right true ?_; simp only [↓reduceIte]
-      unfold U64MapRepFast
-      refine Entails.pure_right ⟨hal, hnw, hwf, hbm⟩ ?_
-      rw [sepConj_comm]; exact sepConj_mono_right (Entails.sepExists_right w (Entails.pure_right ⟨hinv, hu, hpos, ha_ne, ha_al, ha_nw, hctrl⟩ (Entails.refl _)))
-private theorem satisfies_U64MapRep_cases {pl : Obj.Placement} {A : HbAlloc} {mapPtr : BitVec 64}
-    {m : Map64} {bm : BitVec 64} {u : Nat} {Rest : SepProp} {mem : Memory} (hm : mem ⊨ U64MapRep pl A mapPtr m bm u ∗ Rest) :
-    (mem ⊨ U64MapRepFast pl A mapPtr m bm u ∗ Rest) ∨ (mem ⊨ U64MapRepSlow pl A mapPtr m bm u ∗ Rest) := by
-  have hm' := Satisfies.mono (sepConj_mono_left (U64MapRep_split_fast_slow pl A mapPtr m bm u)) hm
-  rw [sepExists_sepConj_left, satisfies_sepExists] at hm'; exact hm'.elim fun | false, h => Or.inr h | true, h => Or.inl h
-private theorem U64MapRepSlow_focus_gl0 (pl : Obj.Placement) (A : HbAlloc) (mapPtr : BitVec 64) (m : Map64) (bm : BitVec 64) (u : Nat) :
-    U64MapRepSlow pl A mapPtr m bm u ⊢ ∃∗ Rest : SepProp, ⌜((mapPtr + 16#64) ↦₆₄ 0#64) ∗ Rest ⊢ U64MapRep pl A mapPtr m bm u⌝ ∗ ((mapPtr + 16#64) ↦₆₄ 0#64) ∗ Rest := by
-  unfold U64MapRepSlow
-  apply Entails.pure_left; rintro ⟨hal, hnw, hwf, _, hcap_le⟩; by_cases hbm : bm = 0#64
-  · simp only [hbm, ↓reduceIte, sepConj_comm (hbRodata pl), sepConj_assoc]; apply Entails.pure_left; intro hm0; unfold U64MapStruct
-    refine Entails.sepExists_right (hbRodata pl ∗ (mapPtr ↦₆₄ pl.ρ hbEmptyCtrlSym) ∗ ((mapPtr + 8#64) ↦₆₄ 0#64) ∗ ((mapPtr + 24#64) ↦₆₄ 0#64))
-      (Entails.pure_right ?_ (Entails.of_eq (by ac_rfl)))
-    unfold U64MapRep U64MapStruct
-    simp only [↓reduceIte]; refine Entails.pure_right ⟨hal, hnw, hwf⟩ ?_
-    exact Entails.trans (Entails.of_eq (show _ = hbRodata pl ∗ ((mapPtr ↦₆₄ pl.ρ hbEmptyCtrlSym) ∗ ((mapPtr + 8#64) ↦₆₄ 0#64) ∗
-      ((mapPtr + 16#64) ↦₆₄ 0#64) ∗ ((mapPtr + 24#64) ↦₆₄ 0#64)) by ac_rfl)) (sepConj_mono_right (Entails.pure_right hm0 (Entails.refl _)))
-  · simp only [hbm, ↓reduceIte, sepExists_sepConj_right]; apply Entails.sepExists_elim; intro w
-    rw [sepConj_comm, sepConj_assoc]; apply Entails.pure_left; rintro ⟨hinv, hgl0, ha_ne, ha_al, ha_nw, hctrl⟩; unfold U64MapStruct; rw [hgl0]
-    refine Entails.sepExists_right (hbRodata pl ∗ (mapPtr ↦₆₄ w.ctrlPtr) ∗ ((mapPtr + 8#64) ↦₆₄ bm) ∗ ((mapPtr + 24#64) ↦₆₄ w.items) ∗
-      A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl)) (Entails.pure_right ?_ (Entails.of_eq (by ac_rfl)))
-    unfold U64MapRep
-    simp only [hbm, ↓reduceIte]; refine Entails.pure_right ⟨hal, hnw, hwf⟩ (Entails.trans (Entails.of_eq (show _ = hbRodata pl ∗
-      (((mapPtr ↦₆₄ w.ctrlPtr) ∗ ((mapPtr + 8#64) ↦₆₄ bm) ∗ ((mapPtr + 16#64) ↦₆₄ 0#64) ∗ ((mapPtr + 24#64) ↦₆₄ w.items)) ∗
-      A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl)) by ac_rfl))
-      (sepConj_mono_right (Entails.sepExists_right w (Entails.pure_right ⟨hinv, by simp [hgl0]; exact hcap_le, ha_ne, ha_al, ha_nw, hctrl⟩ (by
-        unfold U64MapStruct
-        rw [hgl0]; exact Entails.of_eq (by ac_rfl))))))
-private theorem U64MapRepFast_focus_gl (pl : Obj.Placement) (A : HbAlloc) (mapPtr : BitVec 64) (m : Map64) (bm : BitVec 64) (u : Nat) :
-    U64MapRepFast pl A mapPtr m bm u ⊢ ∃∗ gl : BitVec 64, ∃∗ Rest : SepProp,
-      ⌜gl ≠ 0#64 ∧ (((mapPtr + 16#64) ↦₆₄ gl) ∗ Rest ⊢ U64MapRepFast pl A mapPtr m bm u)⌝ ∗ ((mapPtr + 16#64) ↦₆₄ gl) ∗ Rest := by
-  conv => lhs; unfold U64MapRepFast
-  apply Entails.pure_left; rintro ⟨hal, hnw, hwf, hbm⟩; rw [sepExists_sepConj_right]; apply Entails.sepExists_elim; intro w
-  rw [sepConj_comm, sepConj_assoc]; apply Entails.pure_left; rintro ⟨hinv, hu, hgl_pos, ha_ne, ha_al, ha_nw, hctrl⟩
-  have hgl_ne : w.growthLeft ≠ 0#64 := fun hz => by rw [hz] at hgl_pos; simp at hgl_pos
-  conv => lhs; unfold U64MapStruct
-  refine Entails.sepExists_right w.growthLeft (Entails.sepExists_right (hbRodata pl ∗ (mapPtr ↦₆₄ w.ctrlPtr) ∗ ((mapPtr + 8#64) ↦₆₄ bm) ∗
-    ((mapPtr + 24#64) ↦₆₄ w.items) ∗ A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl))
-    (Entails.pure_right ⟨hgl_ne, ?_⟩ (Entails.of_eq (by ac_rfl))))
-  unfold U64MapRepFast
-  refine Entails.pure_right ⟨hal, hnw, hwf, hbm⟩ (Entails.trans (Entails.of_eq (show _ = hbRodata pl ∗
-    (((mapPtr ↦₆₄ w.ctrlPtr) ∗ ((mapPtr + 8#64) ↦₆₄ bm) ∗ ((mapPtr + 16#64) ↦₆₄ w.growthLeft) ∗ ((mapPtr + 24#64) ↦₆₄ w.items)) ∗
-    A.Block w.allocPtr (17 * (bm.toNat + 1) + 8) 8 ∗ slotsDownFrom w.ctrlPtr w.slots ∗ (w.ctrlPtr ↦ₛ w.ctrl)) by ac_rfl))
-    (sepConj_mono_right (Entails.sepExists_right w (Entails.pure_right ⟨hinv, hu, hgl_pos, ha_ne, ha_al, ha_nw, hctrl⟩ (by
-      unfold U64MapStruct
-      exact Entails.of_eq (by ac_rfl))))))
-private theorem hbInsert_fast_wp (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 : State} {mapPtr k v bm : BitVec 64} {m : Map64} {u lc blk : Nat} {R : SepProp}
-    (hpc : s0.pc = P.pl5.base) (hrun : s0.status = .Running) (hsp0 : s0.spAligned = true)
-    (hx0 : s0.readReg64 .x0 = mapPtr) (hx1 : s0.readReg64 .x1 = k) (hx2 : s0.readReg64 .x2 = v) (hstk_nw : A.stackBytes + 176 ≤ 2 ^ 64) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s0
-      (U64MapRepFast P.pl A mapPtr m bm u ∗ A.Heap lc blk s0 ∗ stackAt s0.sp (176 + A.stackBytes))
-      (fun sf P_f => (sf.mem ⊨ P_f ∗ R → sf.mem ⊨ (hashbrownInsertSpec P.pl A).post (mapPtr, m, bm, u, k, v, lc, blk) s0 sf ∗ R) ∧
-        sf.sp = s0.sp ∧ CalleeSavedPreserved s0 sf) (fun _ => ⌜A.allowOom⌝) := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  have hstk_eq : stackAt s0.sp (176 + A.stackBytes) = stackAt (s0.sp - 64#64) (112 + A.stackBytes) ∗ memRegion (s0.sp - 64#64) 64 := by
-    rw [show 176 + A.stackBytes = (112 + A.stackBytes) + 64 by omega]; exact stackAt_region s0.sp (112 + A.stackBytes) 64 (by omega)
-  refine SepWP.mono_frozen (Φ := fun m => s0.mem.KeepsFrozen m)
-    (post := hbReadyPost P.pl A s0 s0 mapPtr k v bm m u (A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes)))
-    (fun _ _ => Memory.KeepsFrozen.trans) (Memory.KeepsFrozen.refl s0.mem) ?_
-    fun sf Pf _ _ hkf_sf ⟨hret, hspf, hcsf, hstdf, hPf⟩ => ⟨fun hm => ?_, hspf, hcsf⟩
-  · refine SepWP.weaken_pre (P' := memRegion (s0.sp - 64#64) 64 ∗ ((∃∗ gl : BitVec 64, ∃∗ Rest : SepProp,
-        ⌜gl ≠ 0#64 ∧ (((mapPtr + 16#64) ↦₆₄ gl) ∗ Rest ⊢ U64MapRepFast P.pl A mapPtr m bm u)⌝ ∗ ((mapPtr + 16#64) ↦₆₄ gl) ∗ Rest) ∗
-        A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes)))
-      (by rw [hstk_eq]; exact Entails.trans (Entails.of_eq (show _ = memRegion (s0.sp - 64#64) 64 ∗
-            (U64MapRepFast P.pl A mapPtr m bm u ∗ (A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes))) by ac_rfl))
-            (sepConj_mono_right (sepConj_mono_left (U64MapRepFast_focus_gl P.pl A mapPtr m bm u)))) ?_
-    refine hbInsert_prologue P X hpc hrun hsp0 fun s1 vPad hpc1 hrun1 hsp1 _ hx0_1 hx1_1 hx2_1 _ hup1 hstd1 => ?_
-    have hrf1 : ReadyFrame s0 s0 s1 := ⟨hsp1, hup1, hstd1⟩; wp_conv_pre => rw [sepConj_comm (hbInsertFrame s0 vPad), sepConj_assoc]
-    refine SepWP.of_sepExists_left fun gl => SepWP.of_sepExists_left fun Rest => ?_; wp_conv_pre => rw [sepConj_assoc]
-    apply SepWP.pure_elim; rintro ⟨hgl_ne, hrepack⟩; have hx0' : s1.readReg64 .x0 = mapPtr := hx0_1.trans hx0
-    set_option proofLib.wpBranchAutoDecide false in wp_sym_steps 8
-    wp_if hcbz
-    · exact False.elim (hgl_ne (by simpa [wp_norm, arm64_norm] using hcbz))
-    · refine SepWP.weaken_pre (P' := U64MapRepFast P.pl A mapPtr m bm u ∗ hbInsertFrame s0 vPad ∗ (A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes)))
-        (Entails.trans (Entails.of_eq (show _ = (((mapPtr + 16#64) ↦₆₄ gl) ∗ Rest) ∗ (hbInsertFrame s0 vPad ∗ (A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes))) by ac_rfl))
-          (sepConj_mono_left hrepack)) ?_
-      exact hbInsert_fromReady_wp P A X hsp0 (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrun1]) (by rf_simp hrf1)
-        (by simp [wp_norm, arm64_norm, hx0']) (by simp [wp_norm, arm64_norm, hx1_1, hx1]) (by simp [wp_norm, arm64_norm, hx2_1, hx2])
-        (by simp [wp_norm, arm64_norm, fxHash, fxProd, fxSeed]) (by simp [wp_norm, arm64_norm, fxProd, fxSeed])
-  · dsimp only [hashbrownInsertSpec]; rw [hstk_eq]
-    refine Satisfies.mono (sepConj_mono_left (Entails.trans hPf (Entails.pure_right ⟨hret, StdStatePreserved.toAllocStatePreserved hstdf hkf_sf⟩ ?_))) hm
-    refine Entails.trans (Entails.of_eq (show _ = (stackAt (s0.sp - 64#64) (112 + A.stackBytes) ∗ memRegion (s0.sp - 64#64) 64) ∗
-      (U64MapRep P.pl A mapPtr (cliMapInsert k v m) bm (u + 1) ∗ A.Heap lc blk s0) by ac_rfl)) (sepConj_mono_right ?_)
-    refine Entails.sepExists_right bm (Entails.pure_right ⟨Or.inl rfl, fun h => (h rfl).elim⟩ (sepConj_mono_right ?_))
-    rw [Nat.add_sub_cancel, Nat.add_sub_cancel]; exact A.heap_transport (StdStatePreserved.toHbVmPreserved hstdf)
+    · rfl
+    · exact assocLookup_eq_cliMapLookup k rest
 
-private theorem sepWP_let_state {prog : Program} {t : BitVec 64} {s : State} {P : SepProp} {post : State → SepProp → Prop} {oom : State → SepProp}
-    (h : let sc := s; SepWP prog t sc P post oom) : SepWP prog t s P post oom := h
-private theorem hbInsert_toReserveCall_wp (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 : State} {mapPtr k v bm : BitVec 64} {m : Map64} {u lc blk : Nat} {post : State → SepProp → Prop} {oom : State → SepProp}
-    (hpc : s0.pc = P.pl5.base) (hrun : s0.status = .Running) (hsp0 : s0.spAligned = true)
-    (hx0 : s0.readReg64 .x0 = mapPtr) (hx1 : s0.readReg64 .x1 = k) (hx2 : s0.readReg64 .x2 = v) (hstk_nw : A.stackBytes + 176 ≤ 2 ^ 64)
-    (hcont : ∀ (sc : State) (vPad : BitVec 64), sc.pc = P.pl.base → sc.status = .Running → sc.sp = s0.sp - 64#64 → sc.spAligned = true →
-      sc.readReg64 Reg.lr = P.pl5.base + 340#64 → sc.readReg64 .x0 = mapPtr → sc.readReg64 .x1 = 1#64 → sc.readReg32 .x3 = 1#32 →
-      sc.readReg64 .x19 = mapPtr → sc.readReg64 .x20 = fxHash k → sc.readReg64 .x21 = fxProd k → sc.readReg64 .x22 = k → sc.readReg64 .x23 = v →
-      HbUpperSaved s0 sc → StdStatePreserved s0 sc → s0.mem.KeepsFrozen sc.mem →
-      post sc ((U64MapRep P.pl A mapPtr m bm u ∗ A.Heap lc blk sc ∗ stackAt sc.sp (112 + A.stackBytes)) ∗ hbInsertFrame s0 vPad)) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) P.pl.base s0 (U64MapRepSlow P.pl A mapPtr m bm u ∗ A.Heap lc blk s0 ∗ stackAt s0.sp (176 + A.stackBytes)) post oom := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  have hstk_eq : stackAt s0.sp (176 + A.stackBytes) = stackAt (s0.sp - 64#64) (112 + A.stackBytes) ∗ memRegion (s0.sp - 64#64) 64 := by
-    rw [show 176 + A.stackBytes = (112 + A.stackBytes) + 64 by omega]; exact stackAt_region s0.sp (112 + A.stackBytes) 64 (by omega)
-  refine SepWP.mono_frozen (Φ := fun m => s0.mem.KeepsFrozen m)
-    (post := fun sc Pc => ∃ vPad, sc.pc = P.pl.base ∧ sc.status = .Running ∧ sc.sp = s0.sp - 64#64 ∧ sc.spAligned = true ∧
-      sc.readReg64 Reg.lr = P.pl5.base + 340#64 ∧ sc.readReg64 .x0 = mapPtr ∧ sc.readReg64 .x1 = 1#64 ∧ sc.readReg32 .x3 = 1#32 ∧
-      sc.readReg64 .x19 = mapPtr ∧ sc.readReg64 .x20 = fxHash k ∧ sc.readReg64 .x21 = fxProd k ∧ sc.readReg64 .x22 = k ∧ sc.readReg64 .x23 = v ∧
-      HbUpperSaved s0 sc ∧ StdStatePreserved s0 sc ∧ Pc = (U64MapRep P.pl A mapPtr m bm u ∗ A.Heap lc blk sc ∗ stackAt sc.sp (112 + A.stackBytes)) ∗ hbInsertFrame s0 vPad)
-    (fun _ _ => Memory.KeepsFrozen.trans) (Memory.KeepsFrozen.refl s0.mem) ?_
-    fun sc Pc _ _ hkf_c ⟨vPad, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩ =>
-      h16 ▸ hcont sc vPad h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 hkf_c
-  refine SepWP.weaken_pre (P' := memRegion (s0.sp - 64#64) 64 ∗ ((∃∗ Rest : SepProp, ⌜((mapPtr + 16#64) ↦₆₄ 0#64) ∗ Rest ⊢ U64MapRep P.pl A mapPtr m bm u⌝ ∗
-      ((mapPtr + 16#64) ↦₆₄ 0#64) ∗ Rest) ∗ A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes)))
-    (by rw [hstk_eq]; exact Entails.trans (Entails.of_eq (show _ = memRegion (s0.sp - 64#64) 64 ∗
-          (U64MapRepSlow P.pl A mapPtr m bm u ∗ (A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes))) by ac_rfl))
-          (sepConj_mono_right (sepConj_mono_left (U64MapRepSlow_focus_gl0 P.pl A mapPtr m bm u)))) ?_
-  refine hbInsert_prologue P X hpc hrun hsp0 fun s1 vPad hpc1 hrun1 hsp1 hsp1_al hx0_1 hx1_1 hx2_1 _ hup1 hstd1 => ?_
-  have hrf1 : ReadyFrame s0 s0 s1 := ⟨hsp1, hup1, hstd1⟩; wp_conv_pre => rw [sepConj_comm (hbInsertFrame s0 vPad), sepConj_assoc]
-  refine SepWP.of_sepExists_left fun Rest => ?_; wp_conv_pre => rw [sepConj_assoc]
-  apply SepWP.pure_elim; intro hrepack; have hx0' : s1.readReg64 .x0 = mapPtr := hx0_1.trans hx0
-  wp_sym_steps 14; apply sepWP_let_state; intro sc; have hrf_c : ReadyFrame s0 s0 sc := by dsimp [sc]; rf_simp hrf1
-  have hsp_c : sc.sp = s0.sp - 64#64 := hrf_c.1
-  refine SepWP.weaken_pre (P' := (U64MapRep P.pl A mapPtr m bm u ∗ A.Heap lc blk sc ∗ stackAt sc.sp (112 + A.stackBytes)) ∗ hbInsertFrame s0 vPad)
-    (by rw [hsp_c]; exact Entails.trans (Entails.of_eq (show _ = ((((mapPtr + 16#64) ↦₆₄ 0#64) ∗ Rest) ∗
-          A.Heap lc blk s0 ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes)) ∗ hbInsertFrame s0 vPad by ac_rfl))
-          (sepConj_mono_left (sepConj_mono hrepack (sepConj_mono_left (A.heap_transport (StdStatePreserved.toHbVmPreserved hrf_c.2.2)))))) ?_
-  exact SepWP.done (by simp [sc, wp_norm, arm64_norm]; bv_lin) (by simp [sc, wp_norm, arm64_norm, hrun1])
-    ⟨vPad, by simp [sc, wp_norm, arm64_norm]; bv_lin, by simp [sc, wp_norm, arm64_norm, hrun1], hsp_c, by simpa [State.spAligned, hsp_c, hsp1] using hsp1_al,
-     by simp [sc, wp_norm, arm64_norm], by simp [sc, wp_norm, arm64_norm, hx0'], by simp [sc, wp_norm, arm64_norm], by simp [sc, wp_norm, arm64_norm],
-     by simp [sc, wp_norm, arm64_norm], by simp [sc, wp_norm, arm64_norm, hx1_1, hx1, fxHash, fxProd, fxSeed],
-     by simp [sc, wp_norm, arm64_norm, hx1_1, hx1, fxProd, fxSeed], by simp [sc, wp_norm, arm64_norm, hx1_1, hx1],
-     by simp [sc, wp_norm, arm64_norm, hx2_1, hx2], hrf_c.2.1, hrf_c.2.2, rfl⟩
-private theorem hbInsert_postReserve_wp (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    {s0 sr : State} {mapPtr k v bm vPad : BitVec 64} {m : Map64} {u lc blk : Nat} {R : SepProp}
-    (hm_le_u : m.length ≤ u) (hcap_le_u : bucketMaskToCapacity bm ≤ u)
-    (hsp0 : s0.spAligned = true) (hstk_nw : A.stackBytes + 176 ≤ 2 ^ 64) (hpcr : sr.pc = P.pl5.base + 340#64) (hrunr : sr.status = .Running)
-    (hspr : sr.sp = s0.sp - 64#64) (hupr : HbUpperSaved s0 sr) (hasp_0r : AllocStatePreserved s0 sr) (hx19_r : sr.readReg64 .x19 = mapPtr)
-    (hx20_r : sr.readReg64 .x20 = fxHash k) (hx21_r : sr.readReg64 .x21 = fxProd k) (hx22_r : sr.readReg64 .x22 = k) (hx23_r : sr.readReg64 .x23 = v) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) sr
-      ((stackAt (s0.sp - 64#64) (112 + A.stackBytes) ∗ (∃∗ bm' : BitVec 64, ⌜ValidNextMask m bm bm'⌝ ∗ U64MapRepReady P.pl A mapPtr m bm' ∗
-          A.Heap ((lc + hbMapCost A bm') - hbMapCost A bm) ((blk + tableAllocBlocks bm') - tableAllocBlocks bm) sr)) ∗ hbInsertFrame s0 vPad)
-      (fun sf P_f => (sf.mem ⊨ P_f ∗ R → sf.mem ⊨ (hashbrownInsertSpec P.pl A).post (mapPtr, m, bm, u, k, v, lc, blk) s0 sf ∗ R) ∧
-        sf.sp = s0.sp ∧ CalleeSavedPreserved s0 sf) (fun _ => ⌜A.allowOom⌝) := by
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  have hstk_eq : stackAt s0.sp (176 + A.stackBytes) = stackAt (s0.sp - 64#64) (112 + A.stackBytes) ∗ memRegion (s0.sp - 64#64) 64 := by
-    rw [show 176 + A.stackBytes = (112 + A.stackBytes) + 64 by omega]; exact stackAt_region s0.sp (112 + A.stackBytes) 64 (by omega)
-  wp_conv_pre => rw [sepExists_sepConj_right]
-  refine SepWP.of_sepExists_left fun bm' => ?_; wp_conv_pre => rw [sepConj_assoc, sepConj_comm (stackAt _ _), sepConj_assoc, sepConj_assoc]
-  apply SepWP.pure_elim; intro hvnm
-  refine SepWP.mono_frozen (Φ := fun m => sr.mem.KeepsFrozen m)
-    (post := hbReadyPost P.pl A s0 sr mapPtr k v bm' m u (A.Heap ((lc + hbMapCost A bm') - hbMapCost A bm) ((blk + tableAllocBlocks bm') - tableAllocBlocks bm) sr ∗ stackAt (s0.sp - 64#64) (112 + A.stackBytes)))
-    (fun _ _ => Memory.KeepsFrozen.trans) (Memory.KeepsFrozen.refl sr.mem) ?_ fun sf Pf _ _ hkf_rf ⟨hret, hspf, hcsf, hstd_rf, hPf⟩ => ⟨fun hm => ?_, hspf, hcsf⟩
-  · have hrfr : ReadyFrame s0 sr sr := ⟨hspr, hupr, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩⟩; wp_sym_steps 4
-    exact SepWP.weaken_pre (Entails.trans (Entails.of_eq (show _ = U64MapRepReady P.pl A mapPtr m bm' ∗
-          (hbInsertFrame s0 vPad ∗ (A.Heap ((lc + hbMapCost A bm') - hbMapCost A bm) ((blk + tableAllocBlocks bm') - tableAllocBlocks bm) sr ∗
-          stackAt (s0.sp - 64#64) (112 + A.stackBytes))) by ac_rfl))
-        (sepConj_mono_left (U64MapRepReady_entails_U64MapRepFast P.pl A mapPtr m bm' hm_le_u)))
-      (hbInsert_fromReady_wp P A X hsp0 (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hrunr]) (by rf_simp hrfr)
-      (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm]) (by simp [wp_norm, arm64_norm, hx20_r]) (by simp [wp_norm, arm64_norm, hx21_r]))
-  · have hasp_rf := StdStatePreserved.toAllocStatePreserved hstd_rf hkf_rf
-    have hasp_0f : AllocStatePreserved s0 sf := ⟨hasp_rf.1.trans hasp_0r.1, hasp_rf.2.1.trans hasp_0r.2.1, hasp_rf.2.2.1.trans hasp_0r.2.2.1, hasp_rf.2.2.2.1.trans hasp_0r.2.2.2.1, hasp_0r.2.2.2.2.trans hasp_rf.2.2.2.2⟩
-    dsimp only [hashbrownInsertSpec]; rw [hstk_eq]; refine Satisfies.mono (sepConj_mono_left (Entails.trans hPf (Entails.pure_right ⟨hret, hasp_0f⟩ ?_))) hm
-    exact Entails.trans (Entails.of_eq (show _ = (stackAt (s0.sp - 64#64) (112 + A.stackBytes) ∗ memRegion (s0.sp - 64#64) 64) ∗
-      (U64MapRep P.pl A mapPtr (cliMapInsert k v m) bm' (u + 1) ∗ A.Heap ((lc + hbMapCost A bm') - hbMapCost A bm) ((blk + tableAllocBlocks bm') - tableAllocBlocks bm) sr) by ac_rfl))
-      (sepConj_mono_right (Entails.sepExists_right bm' (Entails.pure_right ⟨hvnm, fun _ => hcap_le_u⟩ (sepConj_mono_right (A.heap_transport (StdStatePreserved.toHbVmPreserved hstd_rf))))))
-private theorem hbInsert_slow_infallible_wp (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    (hreserve_inf : subroutine_ok ((hbProg5 P).rebase P.pl5.base X) P.pl.base
-      (hashbrownLib.withCodeLoaded P.mpl (withCodeInv A (hashbrownReserveRehashOneInfallibleSpec P.pl A))))
-    {s0 : State} {mapPtr k v bm : BitVec 64} {m : Map64} {u lc blk : Nat} {R : SepProp}
-    (hcl0 : hashbrownLib.CodeLoaded P.mpl s0.mem)
-    (hpc : s0.pc = P.pl5.base) (hrun : s0.status = .Running)
-    (hsp0 : s0.spAligned = true) (hCode0 : A.CodeInv s0.mem) (hx0 : s0.readReg64 .x0 = mapPtr) (hx1 : s0.readReg64 .x1 = k) (hx2 : s0.readReg64 .x2 = v)
-    (hstk_nw : A.stackBytes + 176 ≤ 2 ^ 64) (hm_le_u : m.length ≤ u) (hcap_le_u : bucketMaskToCapacity bm ≤ u) (hcan : HbCanReserveOne A m bm lc blk) :
-    SepWP ((hbProg5 P).rebase P.pl5.base X) (s0.readReg64 Reg.lr) s0 (U64MapRepSlow P.pl A mapPtr m bm u ∗ A.Heap lc blk s0 ∗ stackAt s0.sp (176 + A.stackBytes))
-      (fun sf P_f => (sf.mem ⊨ P_f ∗ R → sf.mem ⊨ (hashbrownInsertSpec P.pl A).post (mapPtr, m, bm, u, k, v, lc, blk) s0 sf ∗ R) ∧ sf.sp = s0.sp ∧ CalleeSavedPreserved s0 sf) (fun _ => ⌜A.allowOom⌝) := by
-  refine sepWP_seq_frozen (mid := P.pl.base) (Φ := fun _ => True) (fun _ _ _ _ => trivial) trivial
-    (hbInsert_toReserveCall_wp P A X hpc hrun hsp0 hx0 hx1 hx2 hstk_nw fun sc vPad hpc_c hrun_c hsp_c hsp_c_al hlr_c hx0_c hx1_c hx3_c hx19_c hx20_c hx21_c hx22_c hx23_c hup_c hstd_c hkf_c _ => ?_)
-  refine SepWP.call_subroutine_frame hreserve_inf (x := (mapPtr, m, bm, u, lc, blk)) (F := hbInsertFrame s0 vPad) (ret_pc := P.pl5.base + 340#64) hpc_c hrun_c hsp_c_al hlr_c
-    (fun R' hm => by
-      dsimp only [MultiPlacedLib.withCodeLoaded]
-      rw [sepConj_comm ((withCodeInv A (hashbrownReserveRehashOneInfallibleSpec P.pl A)).pre _ sc), sepConj_assoc]
-      refine (satisfies_pure_sepConj _ _ _).mpr ⟨hcl0.of_keepsFrozen hkf_c, ?_⟩
-      dsimp only [withCodeInv, hashbrownReserveRehashOneInfallibleSpec]; rw [sepConj_assoc]
-      refine (satisfies_pure_sepConj _ _ _).mpr ⟨A.codeInv_keepsFrozen hkf_c hCode0, ?_⟩; rw [sepConj_assoc]
-      exact (satisfies_pure_sepConj _ _ _).mpr ⟨⟨hx0_c, hx1_c, hx3_c, by omega, hcan⟩, Satisfies.mono (Entails.of_eq (by ac_rfl)) hm⟩)
-    (fun _ _ _ h => not_satisfies_false_sepConj h) (fun _ _ _ _ h => not_satisfies_false_sepConj h) (fun sr hpcr hrunr hspr hcsr => ?_)
-    (fun R' sf _ h => by dsimp only [MultiPlacedLib.withCodeLoaded, withCodeInv, hashbrownReserveRehashOneInfallibleSpec] at h
-                         exact (satisfies_pure_sepConj _ _ _).mpr ⟨((satisfies_pure_sepConj _ _ _).mp h).1, ((satisfies_pure_sepConj True R' sf.mem).mp (satisfies_true_sepConj_frame h)).2⟩)
-  dsimp only [MultiPlacedLib.withCodeLoaded, withCodeInv, hashbrownReserveRehashOneInfallibleSpec]; wp_conv_pre => rw [sepConj_assoc]
-  apply SepWP.pure_elim; rintro ⟨_, hasp_cr⟩; have hasp_0c := StdStatePreserved.toAllocStatePreserved hstd_c hkf_c
-  rw [hsp_c]; exact hbInsert_postReserve_wp P A X hm_le_u hcap_le_u hsp0 hstk_nw hpcr hrunr (hspr.trans hsp_c) (hup_c.trans_cs hcsr)
-    ⟨hasp_cr.1.trans hasp_0c.1, hasp_cr.2.1.trans hasp_0c.2.1, hasp_cr.2.2.1.trans hasp_0c.2.2.1, hasp_cr.2.2.2.1.trans hasp_0c.2.2.2.1, hasp_0c.2.2.2.2.trans hasp_cr.2.2.2.2⟩
-    (hcsr.readReg64_x19.trans hx19_c) (hcsr.readReg64_x20.trans hx20_c) (hcsr.readReg64_x21.trans hx21_c) (hcsr.readReg64_x22.trans hx22_c) (hcsr.readReg64_x23.trans hx23_c)
-theorem hashbrown_insert_infallible_ok (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    (hreserve_inf : let prog := (hbProg P).rebase P.pl.base X; subroutine_ok prog (prog.fnAddr hbReserveRehashSym) (withCodeInv A (hashbrownReserveRehashOneInfallibleSpec P.pl A))) :
-    let prog := (hbProg5 P).rebase P.pl5.base X
-    subroutine_ok prog (prog.fnAddr "hashbrown_insert")
-      (hashbrownLib.withCodeLoaded P.mpl (withCodeInv A (hashbrownInsertInfallibleSpec P.pl A))) := by
-  have hP0 := P.placeable; have hb0 : (hbProg P).base = P.pl.base := rfl
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  dsimp only at hreserve_inf ⊢; simp only [hbReserveRehashSym, arm64_norm] at hreserve_inf
-  have hres5_inf := hbSubroutineOk_crossBlock P (i := 5) (j := 0) (by decide) (by decide)
-    (hbProg5_rebase P X) (hbProg_rebase P X) (hbWithCodeLoaded_of_plain P.mpl hreserve_inf)
-  apply subroutine_ok_of_sepWP_init; rintro ⟨mapPtr, m, bm, u, k, v, lc, blk⟩ R s0 hpc hrun hpre hsp0
-  simp only [arm64_norm] at hpc
-  dsimp only [MultiPlacedLib.withCodeLoaded] at hpre ⊢
-  rw [sepConj_comm ((withCodeInv A (hashbrownInsertInfallibleSpec P.pl A)).pre _ s0), sepConj_assoc] at hpre
-  obtain ⟨hcl0, hpre⟩ := (satisfies_pure_sepConj _ _ _).mp hpre
-  dsimp only [withCodeInv, hashbrownInsertInfallibleSpec] at hpre ⊢
-  rw [sepConj_assoc] at hpre; obtain ⟨hCode0, hpre⟩ := (satisfies_pure_sepConj _ _ _).mp hpre; rw [sepConj_assoc] at hpre
-  obtain ⟨⟨hx0, hx1, hx2, hstk_nw, hcan⟩, hpre⟩ := (satisfies_pure_sepConj _ _ _).mp hpre; rw [sepConj_assoc] at hpre
-  rcases satisfies_U64MapRep_cases hpre with hready | hslow
-  · rw [← sepConj_assoc] at hready; exact ⟨_, hready, hbInsert_fast_wp P A X hpc hrun hsp0 hx0 hx1 hx2 hstk_nw⟩
-  · obtain ⟨hm_le_u, hcap_le_u⟩ := U64MapRepSlow_bounds hslow
-    have hcan_res : HbCanReserveOne A m bm lc blk := hcan.resolve_left (by omega)
-    rw [← sepConj_assoc] at hslow; exact ⟨_, hslow, hbInsert_slow_infallible_wp P A X hres5_inf hcl0 hpc hrun hsp0 hCode0 hx0 hx1 hx2 hstk_nw hm_le_u hcap_le_u hcan_res⟩
-theorem hashbrown_insert_ok (P : HbPlaced) (A : HbAlloc) (X : String → Option (State → State))
-    (hreserve_inf : let prog := (hbProg P).rebase P.pl.base X; subroutine_ok prog (prog.fnAddr hbReserveRehashSym) (withCodeInv A (hashbrownReserveRehashOneInfallibleSpec P.pl A)))
-    (hreserve : let prog := (hbProg P).rebase P.pl.base X; subroutine_ok prog (prog.fnAddr hbReserveRehashSym) (hashbrownLib.withCodeLoaded P.mpl (withCodeInv A (hashbrownReserveRehashOneSpec P.pl A)))) :
-    let prog := (hbProg5 P).rebase P.pl5.base X
-    subroutine_ok prog (prog.fnAddr "hashbrown_insert")
-      (hashbrownLib.withCodeLoaded P.mpl (withCodeInv A (hashbrownInsertSpec P.pl A))) := by
-  have hP0 := P.placeable; have hb0 : (hbProg P).base = P.pl.base := rfl
-  have hP := P.placeable5; have hb : (hbProg5 P).base = P.pl5.base := rfl
-  dsimp only at hreserve_inf hreserve ⊢; simp only [hbReserveRehashSym, arm64_norm] at hreserve_inf hreserve
-  have hres5_inf := hbSubroutineOk_crossBlock P (i := 5) (j := 0) (by decide) (by decide)
-    (hbProg5_rebase P X) (hbProg_rebase P X) (hbWithCodeLoaded_of_plain P.mpl hreserve_inf)
-  have hres5 := hbSubroutineOk_crossBlock P (i := 5) (j := 0) (by decide) (by decide)
-    (hbProg5_rebase P X) (hbProg_rebase P X) hreserve
-  apply subroutine_ok_of_sepWPp_init; rintro ⟨mapPtr, m, bm, u, k, v, lc, blk⟩ R s0 hpc hrun hpre hsp0
-  simp only [arm64_norm] at hpc
-  dsimp only [MultiPlacedLib.withCodeLoaded] at hpre ⊢
-  rw [sepConj_comm ((withCodeInv A (hashbrownInsertSpec P.pl A)).pre _ s0), sepConj_assoc] at hpre
-  obtain ⟨hcl0, hpre⟩ := (satisfies_pure_sepConj _ _ _).mp hpre
-  dsimp only [withCodeInv, hashbrownInsertSpec] at hpre ⊢
-  rw [sepConj_assoc] at hpre; obtain ⟨hCode0, hpre⟩ := (satisfies_pure_sepConj _ _ _).mp hpre; rw [sepConj_assoc] at hpre
-  obtain ⟨⟨hx0, hx1, hx2, hstk_nw, himp_can⟩, hpre⟩ := (satisfies_pure_sepConj _ _ _).mp hpre; rw [sepConj_assoc] at hpre
-  rcases satisfies_U64MapRep_cases hpre with hready | hslow
-  · rw [← sepConj_assoc] at hready; exact ⟨_, hready, SepWPp.of_sepWP_ret (hbInsert_fast_wp P A X hpc hrun hsp0 hx0 hx1 hx2 hstk_nw)⟩
-  · obtain ⟨hm_le_u, hcap_le_u⟩ := U64MapRepSlow_bounds hslow
-    rw [← sepConj_assoc] at hslow; by_cases hcan : HbCanReserveOne A m bm lc blk
-    · exact ⟨_, hslow, SepWPp.of_sepWP_ret (hbInsert_slow_infallible_wp P A X hres5_inf hcl0 hpc hrun hsp0 hCode0 hx0 hx1 hx2 hstk_nw hm_le_u hcap_le_u hcan)⟩
-    · have hnot_ins : ¬ HbCanInsertOne A m bm u lc blk := fun h => h.elim (by omega) hcan
-      have hao : A.allowOom := Classical.byContradiction fun hna => hnot_ins (himp_can hna)
-      refine ⟨_, hslow, SepWPp.of_sepWP (mid := P.pl.base) (hbInsert_toReserveCall_wp P A X hpc hrun hsp0 hx0 hx1 hx2 hstk_nw
-        fun sc vPad hpc_c hrun_c hsp_c hsp_c_al hlr_c hx0_c hx1_c hx3_c hx19_c hx20_c hx21_c hx22_c hx23_c hup_c hstd_c hkf_c => ?_)⟩
-      refine SepWPp.call (x := (mapPtr, m, bm, u, lc, blk)) (F := hbInsertFrame s0 vPad) hres5 hpc_c hrun_c hsp_c_al hlr_c
-        (fun R' hm => by
-          dsimp only [MultiPlacedLib.withCodeLoaded]
-          rw [sepConj_comm ((withCodeInv A (hashbrownReserveRehashOneSpec P.pl A)).pre _ sc), sepConj_assoc]
-          refine (satisfies_pure_sepConj _ _ _).mpr ⟨hcl0.of_keepsFrozen hkf_c, ?_⟩
-          dsimp only [withCodeInv, hashbrownReserveRehashOneSpec]; rw [sepConj_assoc]
-          refine (satisfies_pure_sepConj _ _ _).mpr ⟨A.codeInv_keepsFrozen hkf_c hCode0, ?_⟩; rw [sepConj_assoc]
-          exact (satisfies_pure_sepConj _ _ _).mpr ⟨⟨hx0_c, hx1_c, hx3_c, by omega, fun hna => (hna hao).elim⟩, Satisfies.mono (Entails.of_eq (by ac_rfl)) hm⟩)
-        (fun _ _ _ _ h => not_satisfies_false_sepConj h)
-        (fun sf _ hmf => (satisfies_pure_sepConj _ R sf.mem).mpr ⟨⟨hao, hnot_ins⟩, ((satisfies_pure_sepConj True R sf.mem).mp (satisfies_true_sepConj hmf)).2⟩)
-        (fun sr hpcr hrunr hspr hcsr => ?_)
-        (fun sf R' _ h => by dsimp only [MultiPlacedLib.withCodeLoaded, withCodeInv, hashbrownReserveRehashOneSpec] at h
-                             exact (satisfies_pure_sepConj _ _ _).mpr ⟨((satisfies_pure_sepConj _ _ _).mp h).1, ((satisfies_pure_sepConj True R' sf.mem).mp (satisfies_true_sepConj_frame h)).2⟩)
-      dsimp only [MultiPlacedLib.withCodeLoaded, withCodeInv, hashbrownReserveRehashOneSpec]; refine SepWPp.congr_pre (by rw [sepConj_assoc]) ?_
-      apply SepWPp.pure_left; rintro ⟨_, hasp_cr⟩; apply SepWPp.of_sepWP_ret; have hasp_0c := StdStatePreserved.toAllocStatePreserved hstd_c hkf_c
-      rw [hsp_c]; exact hbInsert_postReserve_wp P A X hm_le_u hcap_le_u hsp0 hstk_nw hpcr hrunr (hspr.trans hsp_c) (hup_c.trans_cs hcsr)
-        ⟨hasp_cr.1.trans hasp_0c.1, hasp_cr.2.1.trans hasp_0c.2.1, hasp_cr.2.2.1.trans hasp_0c.2.2.1, hasp_cr.2.2.2.1.trans hasp_0c.2.2.2.1, hasp_0c.2.2.2.2.trans hasp_cr.2.2.2.2⟩
-        (hcsr.readReg64_x19.trans hx19_c) (hcsr.readReg64_x20.trans hx20_c) (hcsr.readReg64_x21.trans hx21_c) (hcsr.readReg64_x22.trans hx22_c) (hcsr.readReg64_x23.trans hx23_c)
-end MachineProofs
-set_option maxRecDepth 200000 in
-theorem hashbrown_insert_infallible_subroutineOk (A : Obj.MultiPlacement → HbAlloc) (X : String → Option (State → State) := fun _ => none)
-    (hreserve_inf : ∀ P : HbPlaced, let prog := (hbProg P).rebase P.pl.base X
-      subroutine_ok prog (prog.fnAddr hbReserveRehashSym) (withCodeInv (A P.mpl) (hashbrownReserveRehashOneInfallibleSpec P.pl (A P.mpl)))) :
-    hashbrownLib.subroutineOk "hashbrown_insert"
-      (fun mpl => withCodeInv (A mpl) (hashbrownInsertInfallibleSpec (mplAsPl mpl) (A mpl))) X :=
-  hbMultiSubroutineOk_of_withCL "hashbrown_insert" 5 (off := 0) (fun P X' => hbProg5_rebase P X')
-    (fun mpl => withCodeInv (A mpl) (hashbrownInsertInfallibleSpec (mplAsPl mpl) (A mpl))) X
-    (hok := fun P => hbPl_eq_mplAsPl P ▸ hashbrown_insert_infallible_ok P (A P.mpl) X (hreserve_inf P))
-set_option maxRecDepth 200000 in
-theorem hashbrown_insert_subroutineOk (A : Obj.MultiPlacement → HbAlloc) (X : String → Option (State → State) := fun _ => none)
-    (hreserve_inf : ∀ P : HbPlaced, let prog := (hbProg P).rebase P.pl.base X
-      subroutine_ok prog (prog.fnAddr hbReserveRehashSym) (withCodeInv (A P.mpl) (hashbrownReserveRehashOneInfallibleSpec P.pl (A P.mpl))))
-    (hreserve : ∀ P : HbPlaced, let prog := (hbProg P).rebase P.pl.base X
-      subroutine_ok prog (prog.fnAddr hbReserveRehashSym)
-        (hashbrownLib.withCodeLoaded P.mpl (withCodeInv (A P.mpl) (hashbrownReserveRehashOneSpec P.pl (A P.mpl))))) :
-    hashbrownLib.subroutineOk "hashbrown_insert"
-      (fun mpl => withCodeInv (A mpl) (hashbrownInsertSpec (mplAsPl mpl) (A mpl))) X :=
-  hbMultiSubroutineOk_of_withCL "hashbrown_insert" 5 (off := 0) (fun P X' => hbProg5_rebase P X')
-    (fun mpl => withCodeInv (A mpl) (hashbrownInsertSpec (mplAsPl mpl) (A mpl))) X
-    (hok := fun P => hbPl_eq_mplAsPl P ▸ hashbrown_insert_ok P (A P.mpl) X (hreserve_inf P) (hreserve P))
-end CaseStudies.Hashbrown.Proofs
+private theorem assocErase_eq_cliMapErase (k : BitVec 64) :
+    ∀ m : CliMap, assocErase k m = cliMapErase k m
+  | [] => rfl
+  | (k', v') :: rest => by
+    unfold assocErase cliMapErase
+    split
+    · exact assocErase_eq_cliMapErase k rest
+    · rw [assocErase_eq_cliMapErase k rest]
+
+private theorem assocInsert_eq_cliMapInsert (k v : BitVec 64) (m : CliMap) :
+    assocInsert k v m = cliMapInsert k v m := by
+  unfold assocInsert cliMapInsert
+  rw [assocErase_eq_cliMapErase]
+
+private theorem liveTableCost_of_length_eq {e1 e2 : List BucketEntry} (h : e1.length = e2.length) :
+    liveTableCost e1 = liveTableCost e2 := by
+  unfold liveTableCost
+  cases e1 <;> cases e2 <;> simp_all
+
+private theorem cliMapLookup_none_of_probe_empty
+    {entries : List BucketEntry} {k growthLeft items step emptyLane : Nat}
+    {m : CliMap} (key : BitVec 64)
+    (hlen : entries.length = 2 ^ k)
+    (hinv : SwissTableInv entries growthLeft items)
+    (href : RefinesAssocMap entries m)
+    (hempty_lt : emptyLane < 8)
+    (hempty : groupLaneByte entries (probeGroupPos (fxHash key) (2 ^ k) step) emptyLane = TAG_EMPTY)
+    (hno_empty : ∀ s l : Nat, s < step → l < 8 →
+      groupLaneByte entries (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY)
+    (hno_match : ∀ s l : Nat, s ≤ step → l < 8 →
+      groupLaneByte entries (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+      ∀ val : BitVec 64,
+        entries[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key val)) :
+    cliMapLookup key m = none := by
+  cases hlook : cliMapLookup key m with
+  | none => rfl
+  | some val =>
+    exfalso
+    have hassoc : assocLookup key m = some val := (assocLookup_eq_cliMapLookup key m).trans hlook
+    obtain ⟨idx, hget⟩ := (href.2.2 key val).mp hassoc
+    rcases hinv with ⟨rfl, _, _⟩ | ⟨_, _, _, _, _, _, _, hprobe⟩
+    · simp at hget
+    · obtain ⟨tStep, tLane, _htStep_lt, htLane_lt, hnot_pad, htIdx, htNoEmpty⟩ :=
+        hprobe idx key val hget
+      rw [hlen] at hnot_pad htIdx htNoEmpty
+      by_cases hle : tStep ≤ step
+      · have hgl : groupLaneByte entries (probeGroupPos (fxHash key) (2 ^ k) tStep) tLane =
+            h2Tag key := by
+          unfold groupLaneByte
+          simp only [hlen, hnot_pad, ↓reduceIte, htIdx, hget]
+          rfl
+        exact hno_match tStep tLane hle htLane_lt hgl val (by rw [htIdx]; exact hget)
+      · exact htNoEmpty step emptyLane (by omega) hempty_lt hempty
+
+private theorem sub_add_of_add_eq_zero_ins (a b c d : BitVec 64) (h : c + d = 0#64) :
+    (a - b) + d = a - (b + c) := by
+  calc
+    (a - b) + d = ((a - b) + d + (b + c)) - (b + c) := by rw [BitVec.add_sub_cancel]
+    _ = ((a - b) + b + (c + d)) - (b + c) := by
+      congr 1
+      calc
+        (a - b) + d + (b + c) = (a - b) + (d + (b + c)) := by rw [BitVec.add_assoc]
+        _ = (a - b) + (b + (c + d)) := by
+          congr 1
+          rw [BitVec.add_comm d (b + c), BitVec.add_assoc]
+        _ = (a - b) + b + (c + d) := by rw [← BitVec.add_assoc]
+    _ = a - (b + c) := by rw [BitVec.sub_add_cancel, h, BitVec.add_zero]
+
+private theorem inner_val_addr_eq_ins (ctrl : BitVec 64) {idx : Nat} (hidx : idx < 2 ^ 30) :
+    (ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 8#64 = bucketSlotAddr ctrl idx + 8#64 ∧
+    (ctrl - ((BitVec.ofNat 64 idx) <<< 4)) + (-8#64) = bucketSlotAddr ctrl idx + 8#64 ∧
+    (ctrl - ((BitVec.ofNat 64 idx) <<< 4)) + 0xfffffffffffffff8#64 =
+      bucketSlotAddr ctrl idx + 8#64 := by
+  have _ := hidx
+  unfold bucketSlotAddr
+  let b := ((BitVec.ofNat 64 idx) <<< 4) + 8#64
+  have h16 : b + 8#64 = BitVec.ofNat 64 (16 * (idx + 1)) := by
+    dsimp only [b]
+    rw [BitVec.add_assoc, show (8#64 : BitVec 64) + 8#64 = 16#64 from rfl]
+    apply BitVec.eq_of_toNat_eq
+    have c16 : (16#64 : BitVec 64).toNat = 16 := rfl
+    simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, c16, Nat.shiftLeft_eq]
+    omega
+  have rhs_eq : (ctrl - (b + 8#64)) + 8#64 = ctrl - b := by
+    have hmid : (ctrl - (b + 8#64)) + (b + 8#64) = ((ctrl - (b + 8#64)) + 8#64) + b := by
+      conv => lhs; arg 2; rw [BitVec.add_comm b 8#64]
+      rw [← BitVec.add_assoc]
+    calc
+      (ctrl - (b + 8#64)) + 8#64
+        = (((ctrl - (b + 8#64)) + 8#64) + b) - b := by rw [BitVec.add_sub_cancel]
+      _ = ((ctrl - (b + 8#64)) + (b + 8#64)) - b := by rw [hmid]
+      _ = ctrl - b := by rw [BitVec.sub_add_cancel]
+  have hsub8 : (ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 8#64 =
+      (ctrl - ((BitVec.ofNat 64 idx) <<< 4)) + (-8#64) := BitVec.sub_eq_add_neg _ _
+  have hneg8 : (ctrl - ((BitVec.ofNat 64 idx) <<< 4)) + (-8#64) = ctrl - b :=
+    sub_add_of_add_eq_zero_ins ctrl _ 8#64 (-8#64) rfl
+  have hlit8 : (ctrl - ((BitVec.ofNat 64 idx) <<< 4)) + 0xfffffffffffffff8#64 = ctrl - b :=
+    sub_add_of_add_eq_zero_ins ctrl _ 8#64 0xfffffffffffffff8#64 rfl
+  rw [← h16, rhs_eq]
+  exact ⟨hsub8.trans hneg8, hneg8, hlit8⟩
+
+private theorem and_two_pow_sub_one_eq_ins (x : BitVec 64) {k : Nat} (hk : k ≤ 30) :
+    x &&& BitVec.ofNat 64 (2 ^ k - 1) = BitVec.ofNat 64 (x.toNat % 2 ^ k) := by
+  have _ := hk
+  have hmask : BitVec.ofNat 64 (2 ^ k - 1) = (BitVec.allOnes k).setWidth 64 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth, BitVec.toNat_allOnes]
+  have hand : x &&& (BitVec.allOnes k).setWidth 64 = (x.setWidth k).setWidth 64 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes,
+        BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth]
+    by_cases hlt : i < k <;> simp [hlt, hi]
+  rw [hmask, hand]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+
+private theorem probeGroupPos_step_succ_ins (hash : BitVec 64) {k step : Nat}
+    (hk : k ≤ 30) (hstep : step < 2 ^ k) :
+    let pos := probeGroupPos hash (2 ^ k) step
+    (BitVec.ofNat 64 ((step + 1) * 8) + BitVec.ofNat 64 pos) &&& BitVec.ofNat 64 (2 ^ k - 1) =
+      BitVec.ofNat 64 (probeGroupPos hash (2 ^ k) (step + 1)) := by
+  intro pos
+  rw [and_two_pow_sub_one_eq_ins _ hk]
+  congr 1
+  have hpow_pos : 0 < 2 ^ k := Nat.two_pow_pos k
+  have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk
+  have hpos_lt : pos < 2 ^ k := Nat.mod_lt _ hpow_pos
+  have htoNat :
+      (BitVec.ofNat 64 ((step + 1) * 8) + BitVec.ofNat 64 pos).toNat =
+        pos + 8 * (step + 1) := by
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
+  rw [htoNat]
+  unfold pos probeGroupPos
+  rw [Nat.mod_add_mod, Nat.add_assoc]
+  congr 1; congr 1
+  have htri : 4 * (step + 1) * (step + 2) = 4 * step * (step + 1) + 8 * (step + 1) := by
+    simp only [Nat.left_distrib, Nat.right_distrib]; omega
+  exact htri.symm
+
+private theorem packMask8_congr_ins (p q : Nat → Bool) (h : ∀ i : Nat, i < 8 → p i = q i) :
+    packMask8 p = packMask8 q := by
+  unfold packMask8
+  rw [h 0 (by omega), h 1 (by omega), h 2 (by omega), h 3 (by omega),
+      h 4 (by omega), h 5 (by omega), h 6 (by omega), h 7 (by omega)]
+
+private theorem dup_h2Tag_eq_ins (tag : BitVec 8) :
+    ((tag.zeroExtend 64).zeroExtend 128) &&& 0xff#128 = tag.zeroExtend 128 := by
+  apply BitVec.eq_of_toNat_eq
+  have hlt : tag.toNat < 256 := tag.isLt
+  simp only [BitVec.toNat_and, BitVec.toNat_setWidth]
+  have hm : (0xff#128 : BitVec 128).toNat = 255 := rfl
+  rw [hm, show (255 : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+  omega
+
+attribute [local simp]
+  reserveRehashOneSpec_frameX16 reserveRehashOneSpec_frameX30
+  hbInsertSpec_frameX16 hbInsertSpec_frameX30
+
+set_option maxRecDepth 8192
+
+/-- `+0x98: cmlt v3.8b, v2.8b, #0` in `hbInsertAtom`. -/
+private theorem step_insert_cmlt_0x98 {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hcont : Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x9c)
+      (ctx ∗ regsOwn { rb with simd := { rb.simd with v3 := Pure.pureCmltZero8b rb.simd.v2 } } ∗ R) post) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x98)
+      (ctx ∗ regsOwn rb ∗ R) post :=
+  step_atom_cmlt8b_v2_to_v3 0x98 hctx (hcont := hcont)
+
+/-- `+0xb8: umaxv b2, v2.8b` in `hbInsertAtom`. -/
+private theorem step_insert_umaxv_0xb8 {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hcont : Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0xbc)
+      (ctx ∗ regsOwn { rb with simd := { rb.simd with v2 := Pure.pureUmaxv8b rb.simd.v2 } } ∗ R) post) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0xb8)
+      (ctx ∗ regsOwn rb ∗ R) post :=
+  step_atom_umaxv8b_v2 0xb8 hctx (hcont := hcont)
+
+/-- `+0x168: cmlt v0.8b, v0.8b, #0` in `hbInsertAtom`. -/
+private theorem step_insert_cmlt_0x168 {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hcont : Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x16c)
+      (ctx ∗ regsOwn { rb with simd := { rb.simd with v0 := Pure.pureCmltZero8b rb.simd.v0 } } ∗ R) post) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x168)
+      (ctx ∗ regsOwn rb ∗ R) post :=
+  step_atom_cmlt8b_v0 0x168 hctx (hcont := hcont)
+
+/-- Callee-saved registers NOT spilled in `hashbrown_insert`'s 64-byte stack frame (`x24..x28`, `d8..d15`). -/
+private structure InsertUnsavedPreserved (rb0 rb : MachineRegs) : Prop where
+  x24_eq : rb.x24 = rb0.x24 := by rfl
+  x25_eq : rb.x25 = rb0.x25 := by rfl
+  x26_eq : rb.x26 = rb0.x26 := by rfl
+  x27_eq : rb.x27 = rb0.x27 := by rfl
+  x28_eq : rb.x28 = rb0.x28 := by rfl
+  d8_eq  : rb.simd.v8.truncate 64  = rb0.simd.v8.truncate 64  := by rfl
+  d9_eq  : rb.simd.v9.truncate 64  = rb0.simd.v9.truncate 64  := by rfl
+  d10_eq : rb.simd.v10.truncate 64 = rb0.simd.v10.truncate 64 := by rfl
+  d11_eq : rb.simd.v11.truncate 64 = rb0.simd.v11.truncate 64 := by rfl
+  d12_eq : rb.simd.v12.truncate 64 = rb0.simd.v12.truncate 64 := by rfl
+  d13_eq : rb.simd.v13.truncate 64 = rb0.simd.v13.truncate 64 := by rfl
+  d14_eq : rb.simd.v14.truncate 64 = rb0.simd.v14.truncate 64 := by rfl
+  d15_eq : rb.simd.v15.truncate 64 = rb0.simd.v15.truncate 64 := by rfl
+
+private theorem insertUnsaved_trans {a b c : MachineRegs}
+    (h1 : InsertUnsavedPreserved a b) (h2 : InsertUnsavedPreserved b c) :
+    InsertUnsavedPreserved a c :=
+  { x24_eq := h2.x24_eq.trans h1.x24_eq, x25_eq := h2.x25_eq.trans h1.x25_eq
+    x26_eq := h2.x26_eq.trans h1.x26_eq, x27_eq := h2.x27_eq.trans h1.x27_eq
+    x28_eq := h2.x28_eq.trans h1.x28_eq
+    d8_eq := h2.d8_eq.trans h1.d8_eq, d9_eq := h2.d9_eq.trans h1.d9_eq
+    d10_eq := h2.d10_eq.trans h1.d10_eq, d11_eq := h2.d11_eq.trans h1.d11_eq
+    d12_eq := h2.d12_eq.trans h1.d12_eq, d13_eq := h2.d13_eq.trans h1.d13_eq
+    d14_eq := h2.d14_eq.trans h1.d14_eq, d15_eq := h2.d15_eq.trans h1.d15_eq }
+
+/-- 64-byte saved-register stack frame established by `hashbrown_insert`'s prologue (`+0x00..+0x0c`). -/
+private def insertSavedStackOwn (rb0 : MachineRegs) : SepProp :=
+  let sp1 := rb0.sp - 64#64
+  ptsTo sp1 .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
+  ptsTo (sp1 + 16#64) .full (leBytes64 rb0.x23) ∗
+  ptsToUninit (sp1 + 24#64) 8 ∗
+  ptsTo (sp1 + 32#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
+  ptsTo (sp1 + 48#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
+
+private def insertResOk (res : Option (BitVec 64)) (rb' : MachineRegs) : Prop :=
+  match res with
+  | some oldV => rb'.x0 = 1#64 ∧ rb'.x1 = oldV
+  | none => rb'.x0 = 0#64
+
+private abbrev insertExitPost (rb0 : MachineRegs) (stackExtra : Nat)
+    (res : Option (BitVec 64)) (Q : SepProp) : BitVec 64 → SepProp :=
+  fun pc' => ⌜pc' = rb0.x30⌝ ∗
+    ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+      regsOwn rb' ∗
+      StackBelow rb0.sp (64 + stackExtra) ∗
+      ⌜insertResOk res rb'⌝ ∗
+      Q
+
+/-- Shared epilogue (`+0x128..+0x138`: `ldp x20,x19; ldr x23; ldp x22,x21; ldp x29,x30,[sp],#0x40; ret`). -/
+private theorem insert_epilogue_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx Q : SepProp} [SepPersistent ctx]
+    (rb0 rb : MachineRegs) (stackExtra : Nat) (res : Option (BitVec 64))
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hrb_sp : rb.sp = rb0.sp - 64#64)
+    (hunsaved : InsertUnsavedPreserved rb0 rb)
+    (hres : insertResOk res rb) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x128)
+      (ctx ∗ regsOwn rb ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        Q)
+      (insertExitPost rb0 stackExtra res Q) := by
+  have hsp_lt : rb0.sp.toNat < 2 ^ 64 := rb0.sp.isLt
+  have h64 : (64#64 : BitVec 64).toNat = 64 := rfl
+  have hsub_toNat : (rb0.sp - 64#64).toNat = rb0.sp.toNat - 64 := by
+    have hle : (64#64 : BitVec 64) ≤ rb0.sp := by rw [BitVec.le_def, h64]; omega
+    rw [BitVec.toNat_sub_of_le hle, h64]
+  have hsp1_al : (rb0.sp - 64#64).toNat % 16 = 0 := by omega
+  have hsp1_bnd : (rb0.sp - 64#64).toNat + 64 ≤ 2 ^ 64 := by omega
+  have hx24 := hunsaved.x24_eq; have hx25 := hunsaved.x25_eq
+  have hx26 := hunsaved.x26_eq; have hx27 := hunsaved.x27_eq; have hx28 := hunsaved.x28_eq
+  have hrb_norm :
+      rb = { rb with
+        sp := rb0.sp - 64#64,
+        x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26, x27 := rb0.x27, x28 := rb0.x28 } := by
+    cases rb; simp only at hrb_sp hx24 hx25 hx26 hx27 hx28
+    subst hrb_sp hx24 hx25 hx26 hx27 hx28; rfl
+  have hd8 := hunsaved.d8_eq; have hd9 := hunsaved.d9_eq
+  have hd10 := hunsaved.d10_eq; have hd11 := hunsaved.d11_eq
+  have hd12 := hunsaved.d12_eq; have hd13 := hunsaved.d13_eq
+  have hd14 := hunsaved.d14_eq; have hd15 := hunsaved.d15_eq
+  unfold insertSavedStackOwn
+  dsimp only
+  conv => arg 3; rw [hrb_norm]
+  sym_steps 4
+  sym_stack_free
+  rw [show stackExtra + 64 = 64 + stackExtra by omega]
+  sym_ret
+
+/-! ## 2. Overwrite & Vacant-Slot Exit Tails (`+0xdc..+0x124`, `+0x164..+0x180`) -/
+
+private def insertBodyRes (mapPtr ctrl key val : BitVec 64) (k : Nat)
+    (entries₁ : List BucketEntry) (mapM : CliMap) (frame : SepProp) : SepProp :=
+  ∃ₛ (entries' : List BucketEntry) (gl' items' : BitVec 64),
+    ⌜entries'.length = 2 ^ k ∧
+      entries'.countP BucketEntry.isDeleted ≤ entries₁.countP BucketEntry.isDeleted ∧
+      gl' = BitVec.ofNat 64 gl'.toNat ∧
+      items' = BitVec.ofNat 64 items'.toNat ∧
+      SwissTableInv entries' gl'.toNat items'.toNat ∧
+      RefinesAssocMap entries' (cliMapInsert key val mapM)⌝ ∗
+    ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items') ∗
+    TableBucketsOwn ctrl entries' ∗
+    ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte)) ∗
+    frame
+
+private abbrev insertLoopPost (rb0 : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val : BitVec 64) (k : Nat)
+    (entries₁ : List BucketEntry) (mapM : CliMap) (frame : SepProp) :
+    BitVec 64 → SepProp :=
+  insertExitPost rb0 stackExtra (cliMapLookup key mapM)
+    (insertBodyRes mapPtr ctrl key val k entries₁ mapM frame)
+
+/-- Key-hit overwrite tail (`+0xdc..+0xe8`: `ldur x1,[x16,#-8]; mov w0,#1; stur x2,[x16,#-8]; b +0x128`). -/
+private theorem insert_overwrite_tail_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx frame : SepProp} [SepPersistent ctx]
+    (rb0 rb : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val oldV h₁_gl h₁_items : BitVec 64)
+    (k idx : Nat) (entries₁ : List BucketEntry) (mapM : CliMap)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
+    (hlen : entries₁.length = 2 ^ k)
+    (hidx_lt : idx < 2 ^ k)
+    (hctrl_lo : 16 * 2 ^ k ≤ ctrl.toNat)
+    (hctrl_va : ctrl.toNat ≤ 2 ^ 64)
+    (hgl_bv : h₁_gl = BitVec.ofNat 64 h₁_gl.toNat)
+    (hitems_bv : h₁_items = BitVec.ofNat 64 h₁_items.toNat)
+    (hinv : SwissTableInv entries₁ h₁_gl.toNat h₁_items.toNat)
+    (href : RefinesAssocMap entries₁ mapM)
+    (hfull : entries₁[idx]? = some (.full key oldV))
+    (hrb_sp : rb.sp = rb0.sp - 64#64)
+    (hunsaved : InsertUnsavedPreserved rb0 rb)
+    (hx2 : rb.x2 = val)
+    (hx16 : rb.x16 = ctrl - ((BitVec.ofNat 64 idx) <<< 4)) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0xdc)
+      (ctx ∗ regsOwn rb ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+        frame)
+      (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+  have _ := hk2
+  have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
+  obtain ⟨hass_some, hinv', href_ass, hlen', hdel_eq, hctrl_map⟩ :=
+    SwissTableInv_insert_overwrite hinv href hfull
+  have hlook : cliMapLookup key mapM = some oldV :=
+    (assocLookup_eq_cliMapLookup key mapM).symm.trans hass_some
+  have href' : RefinesAssocMap (entries₁.set idx (.full key val)) (cliMapInsert key val mapM) :=
+    assocInsert_eq_cliMapInsert key val mapM ▸ href_ass
+  have hidx_len : idx < entries₁.length := by omega
+  have hget_full : entries₁[idx]'hidx_len = .full key oldV :=
+    Option.some.inj ((List.getElem?_eq_getElem hidx_len).symm.trans hfull)
+  have hslot_focus := tableBucketsOwn_focus ctrl entries₁ hidx_len
+  rw [hget_full] at hslot_focus
+  dsimp only [BucketSlotOwn] at hslot_focus
+  have hslot_va : (bucketSlotAddr ctrl idx).toNat + 16 ≤ 2 ^ 64 :=
+    bucketSlotAddr_va_bound hidx_lt hctrl_lo hctrl_va
+  have hpair_split := ptsTo16_split_u64_pair (bucketSlotAddr ctrl idx) key oldV hslot_va
+  have hval_addr :
+      ptsTo (bucketSlotAddr ctrl idx + 8#64) .full (leBytes64 oldV) =
+        ptsTo ((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 8#64) .full (leBytes64 oldV) := by
+    rw [(inner_val_addr_eq_ins ctrl (show idx < 2 ^ 30 by omega)).1]
+  have hrb_norm :
+      rb = { rb with x2 := val, x16 := ctrl - ((BitVec.ofNat 64 idx) <<< 4) } := by
+    cases rb; simp only at hx2 hx16; subst hx2 hx16; rfl
+  conv => arg 3; rw [hrb_norm, hslot_focus, hpair_split, hval_addr]
+  -- `+0xdc: ldur x1, [x16, #-8]; +0xe0: mov w0, #1; +0xe4: stur x2, [x16, #-8]; +0xe8: b +0x128`
+  sym_steps 4
+  let entries' := entries₁.set idx (.full key val)
+  have hval_addr' :
+      ptsTo ((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 8#64) .full (leBytes64 val) =
+        ptsTo (bucketSlotAddr ctrl idx + 8#64) .full (leBytes64 val) := by
+    rw [(inner_val_addr_eq_ins ctrl (show idx < 2 ^ 30 by omega)).1]
+  have hpair_merge := (ptsTo16_split_u64_pair (bucketSlotAddr ctrl idx) key val hslot_va).symm
+  have hunfocus := tableBucketsOwn_unfocus ctrl entries₁ hidx_len (.full key val)
+  dsimp only [BucketSlotOwn] at hunfocus
+  have hmem_pack : ∀ r1 : MachineRegs,
+      (ctx ∗ regsOwn r1 ∗
+        ptsTo ((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 8#64) .full (leBytes64 val) ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 key) ∗
+        TableBucketsHole ctrl entries₁ idx entries₁.length ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+        frame) ⊢
+      (ctx ∗ regsOwn r1 ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        insertBodyRes mapPtr ctrl key val k entries₁ mapM frame) := by
+    intro r1
+    have hrearr :
+        (ctx ∗ regsOwn r1 ∗
+          ptsTo ((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 8#64) .full (leBytes64 val) ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 key) ∗
+          TableBucketsHole ctrl entries₁ idx entries₁.length ∗
+          ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+          frame) =
+        (ctx ∗ regsOwn r1 ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          (ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+            ((ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 key) ∗
+                ptsTo (bucketSlotAddr ctrl idx + 8#64) .full (leBytes64 val)) ∗
+              TableBucketsHole ctrl entries₁ idx entries₁.length) ∗
+            ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte)) ∗
+            frame)) := by
+      rw [hval_addr', ← hctrl_map]; ac_rfl
+    rw [hrearr, hpair_merge, hunfocus]
+    refine sepConj_mono_right ctx
+      (sepConj_mono_right (regsOwn r1)
+        (sepConj_mono_right (insertSavedStackOwn rb0)
+          (sepConj_mono_right (StackBelow (rb0.sp - 64#64) stackExtra) ?_)))
+    unfold insertBodyRes
+    refine Entails.trans ?_ (sepExists_intro _ entries')
+    refine Entails.trans ?_ (sepExists_intro _ h₁_gl)
+    refine Entails.trans ?_ (sepExists_intro _ h₁_items)
+    exact pure_sepConj_intro_left
+      ⟨hlen'.trans hlen, Nat.le_of_eq hdel_eq, hgl_bv, hitems_bv, hinv', href'⟩ Entails.rfl
+  refine Reaches.mono_pre (hmem_pack _) ?_
+  unfold insertLoopPost
+  rw [hlook]
+  exact insert_epilogue_ok rb0 _ stackExtra (some oldV) hcode hsp_al hsp_bnd hrb_sp
+    (insertUnsaved_trans hunsaved {}) ⟨rfl, rfl⟩
+
+/-- Vacant-slot write tail (`+0xf4..+0x124`: `set_ctrl`, `stp (key, val)`, header `growthLeft`/`items`
+    update, `mov x0, xzr`, and fallthrough into `insert_epilogue_ok` at `+0x128`). -/
+private theorem insert_vacant_write_tail_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx frame : SepProp} [SepPersistent ctx]
+    (rb0 rb : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val h₁_gl h₁_items : BitVec 64)
+    (k idx : Nat) (entries₁ : List BucketEntry) (mapM : CliMap)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hmap_al : mapPtr.toNat % 8 = 0)
+    (hmap_bnd : mapPtr.toNat + 32 ≤ 2 ^ 64)
+    (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
+    (hlen : entries₁.length = 2 ^ k)
+    (hidx_lt : idx < 2 ^ k)
+    (hctrl_lo : 16 * 2 ^ k ≤ ctrl.toNat)
+    (hctrl_bnd : ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64)
+    (hgrow : 0 < h₁_gl.toNat)
+    (hinv : SwissTableInv entries₁ h₁_gl.toNat h₁_items.toNat)
+    (href : RefinesAssocMap entries₁ mapM)
+    (hmiss : cliMapLookup key mapM = none)
+    (hspec : (entries₁[idx]'(by omega)).isSpecial = true)
+    (hreach :
+      entries₁.length = 4 ∨
+      ∃ step lane : Nat,
+        step < entries₁.length ∧
+        lane < 8 ∧
+        (probeGroupPos (fxHash key) entries₁.length step + lane) % entries₁.length = idx ∧
+        (∀ s l : Nat, s < step → l < 8 →
+          groupLaneByte entries₁ (probeGroupPos (fxHash key) entries₁.length s) l ≠ TAG_EMPTY))
+    (hrb_sp : rb.sp = rb0.sp - 64#64)
+    (hunsaved : InsertUnsavedPreserved rb0 rb)
+    (hx0 : rb.x0 = mapPtr)
+    (hx1 : rb.x1 = key)
+    (hx2 : rb.x2 = val)
+    (hx8 : rb.x8 = (h2Tag key).zeroExtend 64)
+    (hx9 : rb.x9 = ctrl)
+    (hx10 : rb.x10 = BitVec.ofNat 64 (2 ^ k - 1))
+    (hx11 : rb.x11 = BitVec.ofNat 64 idx)
+    (hx12_and : rb.x12 &&& 1#64 = if entries₁[idx]'(by omega) = .empty then 1#64 else 0#64) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0xf4)
+      (ctx ∗ regsOwn rb ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+        frame)
+      (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+  have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
+  have hidx_len : idx < entries₁.length := by omega
+  have hass_miss : assocLookup key mapM = none :=
+    (assocLookup_eq_cliMapLookup key mapM).trans hmiss
+  obtain ⟨hinv', href_ass, hlen', hdel_eq, _hmir_eq⟩ :=
+    SwissTableInv_insert_vacant hinv href hgrow hass_miss hidx_len hspec hreach
+  have href' : RefinesAssocMap (entries₁.set idx (.full key val)) (cliMapInsert key val mapM) :=
+    assocInsert_eq_cliMapInsert key val mapM ▸ href_ass
+  have hdel' : (entries₁.set idx (.full key val)).countP BucketEntry.isDeleted ≤
+      entries₁.countP BucketEntry.isDeleted := by omega
+  have hitems_ub : h₁_items.toNat < 2 ^ 30 := by
+    rcases hinv with ⟨hnil, _⟩ | ⟨k', hk2', hk30', _, hitems_eq, hcap_eq, _⟩
+    · simp [hnil] at hlen; have := Nat.two_pow_pos k; omega
+    · have hp : 2 ^ k' ≤ 2 ^ 30 := Nat.pow_le_pow_right (by decide : 0 < 2) hk30'
+      have hfc := fullCapacity_lt_pow2 hk2'
+      omega
+  let bs := mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)
+  have hbs_len : bs.length = 2 ^ k + 8 :=
+    mirrorCtrlBytes_length (by simp [hlen]) (pow2_ge4_cases hk2)
+  have hf1 := ptsTo_focus_u8 ctrl .full bs (off := idx)
+    (by rw [hbs_len]; omega) (by rw [hbs_len]; omega)
+  have hrb_norm :
+      rb = { rb with
+        x0 := mapPtr, x1 := key, x2 := val,
+        x8 := (h2Tag key).zeroExtend 64, x9 := ctrl,
+        x10 := BitVec.ofNat 64 (2 ^ k - 1), x11 := BitVec.ofNat 64 idx } := by
+    cases rb; simp only at hx0 hx1 hx2 hx8 hx9 hx10 hx11
+    subst hx0 hx1 hx2 hx8 hx9 hx10 hx11; rfl
+  conv =>
+    arg 3
+    rw [hrb_norm,
+        show mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte) = bs from rfl,
+        hf1]
+  -- `+0xf4: sub x14, x11, #8; +0xf8: and x12, x12, #1; +0xfc: strb w8, [x9, x11]`
+  sym_steps 3
+  have htag_tr : ((h2Tag key).zeroExtend 64 : BitVec 64).truncate 8 = h2Tag key := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  let bs1 := bs.set idx (h2Tag key)
+  have hbs1_len : bs1.length = 2 ^ k + 8 := by simp [bs1, hbs_len]
+  have hu1 := ptsTo_unfocus_u8 ctrl .full bs (h2Tag key) (off := idx)
+    (by rw [hbs_len]; omega) (by rw [hbs_len]; omega)
+  let mOff := mirrorWriteOffset (2 ^ k) idx
+  have hmOff_lt : mOff < 2 ^ k + 8 := mirrorWriteOffset_lt hk30
+  have hf2 := ptsTo_focus_u8 ctrl .full bs1 (off := mOff)
+    (by rw [hbs1_len]; omega) (by rw [hbs1_len]; omega)
+  have h16_lt : mapPtr.toNat + 16 < 2 ^ 64 := by omega
+  have h16_al : (mapPtr + 16#64).toNat % 8 = 0 := by
+    rw [BitVec.toNat_add]; have c : (16#64 : BitVec 64).toNat = 16 := rfl
+    rw [c, Nat.mod_eq_of_lt h16_lt]; omega
+  have h16_bnd : (mapPtr + 16#64).toNat + 16 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add]; have c : (16#64 : BitVec 64).toNat = 16 := rfl
+    rw [c, Nat.mod_eq_of_lt h16_lt]; omega
+  -- `+0x100: and x10, x14, x10; +0x104: ldp x15, x14, [x0, #0x10];`
+  -- `+0x108: add x10, x9, x10; +0x10c: sub x9, x9, x11, lsl #4`
+  sym_steps 4
+  have hmir_addr := mirror_write_addr_eq ctrl (idx := idx) hk30
+  have hprep_strb2 : ∀ r1 : MachineRegs,
+      (ctx ∗ regsOwn r1 ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        ptsTo (ctrl + BitVec.ofNat 64 idx) .full [((h2Tag key).zeroExtend 64 : BitVec 64).truncate 8] ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsToSliceHole ctrl .full bs idx 1 ∗
+        frame) =
+      (ctx ∗ regsOwn r1 ∗
+        ptsTo ((ctrl + ((BitVec.ofNat 64 idx - 8#64) &&& BitVec.ofNat 64 (2 ^ k - 1))) + 8#64) .full
+          [bs1[mOff]'(by rw [hbs1_len]; omega)] ∗
+        ptsToSliceHole ctrl .full bs1 mOff 1 ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        frame) := by
+    intro r1
+    rw [htag_tr]
+    have hc1 :
+        (ctx ∗ regsOwn r1 ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          ptsTo (ctrl + BitVec.ofNat 64 idx) .full [h2Tag key] ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsToSliceHole ctrl .full bs idx 1 ∗
+          frame) =
+        (ctx ∗ regsOwn r1 ∗
+          (ptsTo (ctrl + BitVec.ofNat 64 idx) .full [h2Tag key] ∗
+            ptsToSliceHole ctrl .full bs idx 1) ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          frame) := by ac_rfl
+    rw [hc1, hu1]
+    change (ctx ∗ regsOwn r1 ∗ ptsTo ctrl .full bs1 ∗ _) = _
+    rw [hf2, hmir_addr]
+    ac_rfl
+  rw [hprep_strb2]
+  -- `+0x110: strb w8, [x10, #8]; +0x114: sub x8, x15, x12; +0x118: add x10, x14, #1`
+  sym_steps 3
+  -- Focus special slot `idx` (`ptsToUninit (bucketSlotAddr ctrl idx) 16`) for `+0x11c: stp x1, x2, [x9, #-0x10]`
+  have hslot_focus := tableBucketsOwn_focus ctrl entries₁ hidx_len
+  have hslot_uninit : BucketSlotOwn (bucketSlotAddr ctrl idx) (entries₁[idx]'hidx_len) =
+      ptsToUninit (bucketSlotAddr ctrl idx) 16 := by
+    cases he : entries₁[idx]'hidx_len with
+    | empty => rfl
+    | deleted => rfl
+    | full _ _ => rw [he] at hspec; exact Bool.noConfusion hspec
+  rw [hslot_uninit] at hslot_focus
+  have hslot_sub := (slot_addr_sub_16_eq ctrl (idx := idx) (show idx < 2 ^ 30 by omega)).1
+  have hslot_va : (bucketSlotAddr ctrl idx).toNat + 16 ≤ 2 ^ 64 :=
+    bucketSlotAddr_va_bound hidx_lt hctrl_lo (by omega)
+  have hu2 := ptsTo_unfocus_u8 ctrl .full bs1 (h2Tag key) (off := mOff)
+    (by rw [hbs1_len]; omega) (by rw [hbs1_len]; omega)
+  have hmir_final :
+      bs1.set mOff (h2Tag key) =
+        mirrorCtrlBytes (2 ^ k) ((entries₁.set idx (.full key val)).map BucketEntry.ctrlByte) :=
+    mirrorCtrlBytes_set_entry (.full key val) hk2 hk30 hlen hidx_lt
+  conv =>
+    arg 3
+    rw [htag_tr, hmir_addr, hslot_focus, ← hslot_sub]
+  -- `+0x11c: stp x1, x2, [x9, #-0x10]; +0x120: stp x8, x10, [x0, #0x10]; +0x124: mov x0, xzr`
+  sym_steps 3
+  let oldE := entries₁[idx]'hidx_len
+  let entries' := entries₁.set idx (.full key val)
+  let gl' := h₁_gl - (rb.x12 &&& 1#64)
+  let items' := h₁_items + 1#64
+  have hgl'_nat : gl'.toNat = h₁_gl.toNat - (if oldE = .empty then 1 else 0) := by
+    dsimp only [gl', oldE]
+    rw [hx12_and]
+    by_cases he : entries₁[idx]'hidx_len = .empty
+    · simp only [he, ↓reduceIte]
+      have hle1 : (1#64 : BitVec 64) ≤ h₁_gl := by
+        rw [BitVec.le_def]; change 1 ≤ h₁_gl.toNat; omega
+      rw [BitVec.toNat_sub_of_le hle1]; rfl
+    · simp [he]
+  have hitems'_nat : items'.toNat = h₁_items.toNat + 1 := by
+    dsimp only [items']
+    rw [BitVec.toNat_add]
+    have c1 : (1#64 : BitVec 64).toNat = 1 := rfl
+    rw [c1, Nat.mod_eq_of_lt (by omega)]
+  have hgl'_bv : gl' = BitVec.ofNat 64 gl'.toNat := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt gl'.isLt]
+  have hitems'_bv : items' = BitVec.ofNat 64 items'.toNat := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt items'.isLt]
+  have hinv'_bv : SwissTableInv entries' gl'.toNat items'.toNat := by
+    rw [hgl'_nat, hitems'_nat]; exact hinv'
+  have hunfocus_slot := tableBucketsOwn_unfocus ctrl entries₁ hidx_len (.full key val)
+  dsimp only [BucketSlotOwn] at hunfocus_slot
+  have hmem_pack : ∀ r2 : MachineRegs,
+      (ctx ∗ regsOwn r2 ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items') ∗
+        ptsTo ((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 16#64) .full (leBytes64 key ++ leBytes64 val) ∗
+        ptsTo (ctrl + BitVec.ofNat 64 mOff) .full [h2Tag key] ∗
+        ptsToSliceHole ctrl .full bs1 mOff 1 ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        TableBucketsHole ctrl entries₁ idx entries₁.length ∗
+        frame) ⊢
+      (ctx ∗ regsOwn r2 ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        insertBodyRes mapPtr ctrl key val k entries₁ mapM frame) := by
+    intro r2
+    have hc2 :
+        (ctx ∗ regsOwn r2 ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items') ∗
+          ptsTo ((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 16#64) .full (leBytes64 key ++ leBytes64 val) ∗
+          ptsTo (ctrl + BitVec.ofNat 64 mOff) .full [h2Tag key] ∗
+          ptsToSliceHole ctrl .full bs1 mOff 1 ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          TableBucketsHole ctrl entries₁ idx entries₁.length ∗
+          frame) =
+        (ctx ∗ regsOwn r2 ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          (ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items') ∗
+            (ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 key ++ leBytes64 val) ∗
+              TableBucketsHole ctrl entries₁ idx entries₁.length) ∗
+            (ptsTo (ctrl + BitVec.ofNat 64 mOff) .full [h2Tag key] ∗
+              ptsToSliceHole ctrl .full bs1 mOff 1) ∗
+            frame)) := by
+      rw [hslot_sub]; ac_rfl
+    rw [hc2, hunfocus_slot, hu2, hmir_final]
+    refine sepConj_mono_right ctx
+      (sepConj_mono_right (regsOwn r2)
+        (sepConj_mono_right (insertSavedStackOwn rb0)
+          (sepConj_mono_right (StackBelow (rb0.sp - 64#64) stackExtra) ?_)))
+    unfold insertBodyRes
+    refine Entails.trans ?_ (sepExists_intro _ entries')
+    refine Entails.trans ?_ (sepExists_intro _ gl')
+    refine Entails.trans ?_ (sepExists_intro _ items')
+    exact pure_sepConj_intro_left
+      ⟨hlen'.trans hlen, hdel', hgl'_bv, hitems'_bv, hinv'_bv, href'⟩ Entails.rfl
+  refine Reaches.mono_pre (hmem_pack _) ?_
+  unfold insertLoopPost
+  rw [hmiss]
+  exact insert_epilogue_ok rb0 _ stackExtra none hcode hsp_al hsp_bnd hrb_sp
+    (insertUnsaved_trans hunsaved {}) rfl
+
+/-- Vacant-slot entry (`+0xec..+0xf0` plus `+0x164..+0x180` `buckets = 4` fallback), dispatching
+    into `insert_vacant_write_tail_ok` at `+0xf4`. -/
+private theorem insert_vacant_entry_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx frame : SepProp} [SepPersistent ctx]
+    (rb0 rb : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val h₁_gl h₁_items : BitVec 64)
+    (k candIdx s₀ l₀ : Nat) (entries₁ : List BucketEntry) (mapM : CliMap)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hmap_al : mapPtr.toNat % 8 = 0)
+    (hmap_bnd : mapPtr.toNat + 32 ≤ 2 ^ 64)
+    (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
+    (hlen : entries₁.length = 2 ^ k)
+    (hcand_lt : candIdx < 2 ^ k)
+    (hs₀_lt : s₀ < 2 ^ k)
+    (hl₀_lt : l₀ < 8)
+    (hcand_eq : (probeGroupPos (fxHash key) (2 ^ k) s₀ + l₀) % (2 ^ k) = candIdx)
+    (hl₀_spec : (groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s₀) l₀).getLsbD 7 = true)
+    (hprev_s₀ : ∀ s l : Nat, s < s₀ → l < 8 →
+      groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY)
+    (hctrl_lo : 16 * 2 ^ k ≤ ctrl.toNat)
+    (hctrl_bnd : ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64)
+    (hgrow : 0 < h₁_gl.toNat)
+    (hinv : SwissTableInv entries₁ h₁_gl.toNat h₁_items.toNat)
+    (href : RefinesAssocMap entries₁ mapM)
+    (hmiss : cliMapLookup key mapM = none)
+    (hrb_sp : rb.sp = rb0.sp - 64#64)
+    (hunsaved : InsertUnsavedPreserved rb0 rb)
+    (hx0 : rb.x0 = mapPtr)
+    (hx1 : rb.x1 = key)
+    (hx2 : rb.x2 = val)
+    (hx8 : rb.x8 = (h2Tag key).zeroExtend 64)
+    (hx9 : rb.x9 = ctrl)
+    (hx10 : rb.x10 = BitVec.ofNat 64 (2 ^ k - 1))
+    (hx11 : rb.x11 = BitVec.ofNat 64 candIdx) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0xec)
+      (ctx ∗ regsOwn rb ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+        frame)
+      (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+  let bs := mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)
+  have hbs_len : bs.length = 2 ^ k + 8 :=
+    mirrorCtrlBytes_length (by simp [hlen]) (pow2_ge4_cases hk2)
+  have hf_cand := ptsTo_focus_u8 ctrl .full bs (off := candIdx)
+    (by rw [hbs_len]; omega) (by rw [hbs_len]; omega)
+  have hb_cand : bs[candIdx]'(by rw [hbs_len]; omega) =
+      (entries₁[candIdx]'(by omega)).ctrlByte :=
+    mirrorCtrlBytes_getElem_primary hk2 hlen hcand_lt
+  rw [hb_cand] at hf_cand
+  have hrb_norm :
+      rb = { rb with
+        x0 := mapPtr, x1 := key, x2 := val,
+        x8 := (h2Tag key).zeroExtend 64, x9 := ctrl,
+        x10 := BitVec.ofNat 64 (2 ^ k - 1), x11 := BitVec.ofNat 64 candIdx } := by
+    cases rb; simp only at hx0 hx1 hx2 hx8 hx9 hx10 hx11
+    subst hx0 hx1 hx2 hx8 hx9 hx10 hx11; rfl
+  conv =>
+    arg 3
+    rw [hrb_norm,
+        show mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte) = bs from rfl,
+        hf_cand]
+  -- `+0xec: ldrsb w12, [x9, x11]`
+  sym_step
+  have hrefold_cand : ∀ r1 : MachineRegs,
+      (ctx ∗ regsOwn r1 ∗
+        ptsTo (ctrl + BitVec.ofNat 64 candIdx) .full [(entries₁[candIdx]'(by omega)).ctrlByte] ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsToSliceHole ctrl .full bs candIdx 1 ∗
+        frame) =
+      (ctx ∗ regsOwn r1 ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsTo ctrl .full bs ∗
+        frame) :=
+    fun _ => by rw [hf_cand]; ac_rfl
+  rw [hrefold_cand]
+  -- `+0xf0: tbz w12, #0x1f, +0x164`
+  sym_branch htbz
+  · -- `tbz` TAKEN: `(entries₁[candIdx]).isSpecial = false`, forcing `k = 2` (`entries₁.length = 4`)
+    simp only [ctrlByte_getLsbD_7] at htbz
+    have hnot_spec : (entries₁[candIdx]'(by omega)).isSpecial = false := by
+      cases h : (entries₁[candIdx]'(by omega)).isSpecial
+      · rfl
+      · rw [h] at htbz; simp at htbz
+    have hk_eq2 : k = 2 := by
+      apply Classical.byContradiction
+      intro hne2
+      have hk3 : 3 ≤ k := by omega
+      have hb8 : 8 ≤ entries₁.length := by
+        rw [hlen]; exact Nat.pow_le_pow_right (by decide : 0 < 2) hk3
+      have hgl := groupLaneByte_of_ge_eight
+        (pos := probeGroupPos (fxHash key) (2 ^ k) s₀) (lane := l₀) hb8
+      simp only [hlen, hcand_eq] at hgl
+      rw [hgl, ctrlByte_getLsbD_7] at hl₀_spec
+      rw [hl₀_spec] at hnot_spec
+      exact Bool.noConfusion hnot_spec
+    -- Execute `+0x164: ldr d0, [x9]`
+    have hf0 := ptsTo_focus_u64 ctrl .full bs (off := 0)
+      (by rw [hbs_len]; omega) (by rw [hbs_len]; omega)
+    have hadd0 : ctrl + BitVec.ofNat 64 0 = ctrl := by simp
+    rw [hadd0] at hf0
+    conv => arg 3; rw [hf0]
+    sym_step
+    have hrefold0 : ∀ r2 : MachineRegs,
+        (ctx ∗ regsOwn r2 ∗
+          ptsTo ctrl .full (leBytes64 (leWord64 bs 0)) ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsToSliceHole ctrl .full bs 0 8 ∗
+          frame) =
+        (ctx ∗ regsOwn r2 ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsTo ctrl .full bs ∗
+          frame) :=
+      fun _ => by rw [hf0]; ac_rfl
+    rw [hrefold0]
+    -- `+0x168: cmlt v0.8b, v0.8b, #0`
+    refine step_insert_cmlt_0x168 hcode ?_
+    -- `+0x16c: fmov x11, d0; +0x170: rbit x11, x11; +0x174: clz x11, x11; +0x178: lsr x11, x11, #3`
+    sym_steps 4
+    have hcmlt0 := cmlt_leWord64_mirrorCtrlBytes_eq hk2 hlen (pos := 0) (by omega)
+    let m8_0 := groupSpecialMask entries₁ 0
+    let fbIdx := lowestSetBit8 m8_0
+    have hx11_fb :
+        (BitVec.ofNat 64
+          (countLeadingZeros
+            (reverseBits
+              ((pureCmltZero8b ((leWord64 bs 0).zeroExtend 128)).truncate 64)))) >>> 3 =
+          BitVec.ofNat 64 fbIdx := by
+      rw [hcmlt0, reverseBits64_eq_rbit64, countLeadingZeros64_eq_clz64,
+          clz64_rbit64_expandByteMask_shr3]
+    have hb4 : entries₁.length = 4 := by rw [hlen, hk_eq2]
+    obtain ⟨hlt4, hspec4⟩ := four_fallback_slot_spec hinv hb4
+    have hfb_lt : fbIdx < 2 ^ k := by rw [hk_eq2]; exact hlt4
+    have hf_fb := ptsTo_focus_u8 ctrl .full bs (off := fbIdx)
+      (by rw [hbs_len]; omega) (by rw [hbs_len]; omega)
+    have hb_fb : bs[fbIdx]'(by rw [hbs_len]; omega) =
+        (entries₁[fbIdx]'(by omega)).ctrlByte :=
+      mirrorCtrlBytes_getElem_primary hk2 hlen hfb_lt
+    rw [hb_fb] at hf_fb
+    have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
+    conv => arg 3; simp only [hubfm, ↓reduceIte]; rw [hx11_fb, hf_fb]
+    -- `+0x17c: ldrb w12, [x9, x11]; +0x180: b +0xf4`
+    sym_steps 2
+    have hrefold_fb : ∀ r3 : MachineRegs,
+        (ctx ∗ regsOwn r3 ∗
+          ptsTo (ctrl + BitVec.ofNat 64 fbIdx) .full [(entries₁[fbIdx]'(by omega)).ctrlByte] ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsToSliceHole ctrl .full bs fbIdx 1 ∗
+          frame) =
+        (ctx ∗ regsOwn r3 ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsTo ctrl .full bs ∗
+          frame) :=
+      fun _ => by rw [hf_fb]; ac_rfl
+    rw [hrefold_fb]
+    have hx12_fb :
+        ((((entries₁[fbIdx]'(by omega)).ctrlByte).zeroExtend 32).zeroExtend 64) &&& 1#64 =
+          if entries₁[fbIdx]'(by omega) = .empty then 1#64 else 0#64 := by
+      have hze :
+          (((entries₁[fbIdx]'(by omega)).ctrlByte).zeroExtend 32).zeroExtend 64 =
+            ((entries₁[fbIdx]'(by omega)).ctrlByte).zeroExtend 64 := by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+      rw [hze]
+      exact special_zeroExtend_and_one hspec4
+    exact insert_vacant_write_tail_ok rb0 _ stackExtra
+      mapPtr ctrl key val h₁_gl h₁_items k fbIdx entries₁ mapM
+      hcode hsp_al hsp_bnd hmap_al hmap_bnd hk2 hk30 hlen hfb_lt
+      hctrl_lo hctrl_bnd hgrow hinv href hmiss hspec4 (Or.inl hb4)
+      hrb_sp (insertUnsaved_trans hunsaved {})
+      rfl rfl rfl rfl rfl rfl rfl hx12_fb
+  · -- `tbz` NOT taken: `(entries₁[candIdx]).isSpecial = true`!
+    simp only [ctrlByte_getLsbD_7] at htbz
+    have hspec_cand : (entries₁[candIdx]'(by omega)).isSpecial = true := by
+      cases h : (entries₁[candIdx]'(by omega)).isSpecial
+      · rw [h] at htbz; simp at htbz
+      · rfl
+    have hreach_cand :
+        entries₁.length = 4 ∨
+        ∃ step lane : Nat,
+          step < entries₁.length ∧
+          lane < 8 ∧
+          (probeGroupPos (fxHash key) entries₁.length step + lane) % entries₁.length = candIdx ∧
+          (∀ s l : Nat, s < step → l < 8 →
+            groupLaneByte entries₁ (probeGroupPos (fxHash key) entries₁.length s) l ≠ TAG_EMPTY) := by
+      right
+      refine ⟨s₀, l₀, by rw [hlen]; exact hs₀_lt, hl₀_lt, ?_, ?_⟩
+      · simpa only [hlen] using hcand_eq
+      · intro s l hs hl
+        simpa only [hlen] using hprev_s₀ s l hs hl
+    exact insert_vacant_write_tail_ok rb0 _ stackExtra
+      mapPtr ctrl key val h₁_gl h₁_items k candIdx entries₁ mapM
+      hcode hsp_al hsp_bnd hmap_al hmap_bnd hk2 hk30 hlen hcand_lt
+      hctrl_lo hctrl_bnd hgrow hinv href hmiss hspec_cand hreach_cand
+      hrb_sp (insertUnsaved_trans hunsaved {})
+      rfl rfl rfl rfl rfl rfl rfl (special_signExtend_and_one hspec_cand)
+
+/-! ## 3. Inner Key-Match Loop & Outer Probe Loop (`+0x4c..+0xd8`) -/
+
+/-- Inner key-comparison loop (`+0x64..+0x8c`): checks each candidate `h2Tag`-matching lane in
+    `curMask`, dispatching to `insert_overwrite_tail_ok` on `key == k'` (`+0xdc`) or continuing
+    to `hcont_after` at `+0x90` once all bits of `curMask` are exhausted without a match. -/
+private theorem insert_inner_loop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx frame : SepProp} [SepPersistent ctx]
+    (rb0 : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val h₁_gl h₁_items x11_val x13_val : BitVec 64)
+    (k pos step : Nat) (entries₁ : List BucketEntry) (mapM : CliMap)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
+    (hlen : entries₁.length = 2 ^ k)
+    (hpos : pos < 2 ^ k)
+    (hctrl_lo : 16 * 2 ^ k ≤ ctrl.toNat)
+    (hctrl_va : ctrl.toNat ≤ 2 ^ 64)
+    (hgl_bv : h₁_gl = BitVec.ofNat 64 h₁_gl.toNat)
+    (hitems_bv : h₁_items = BitVec.ofNat 64 h₁_items.toNat)
+    (hinv : SwissTableInv entries₁ h₁_gl.toNat h₁_items.toNat)
+    (href : RefinesAssocMap entries₁ mapM)
+    (hcont_after :
+      (∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l = h2Tag key →
+        ∀ v' : BitVec 64, entries₁[(pos + l) % (2 ^ k)]? ≠ some (.full key v')) →
+      ∀ rb_mid : MachineRegs,
+        rb_mid.sp = rb0.sp - 64#64 →
+        InsertUnsavedPreserved rb0 rb_mid →
+        rb_mid.x0 = mapPtr →
+        rb_mid.x1 = key →
+        rb_mid.x2 = val →
+        rb_mid.x8 = (h2Tag key).zeroExtend 64 →
+        rb_mid.x9 = ctrl →
+        rb_mid.x10 = BitVec.ofNat 64 (2 ^ k - 1) →
+        rb_mid.x11 = x11_val →
+        rb_mid.x12 = BitVec.ofNat 64 (step * 8) →
+        rb_mid.x13 = x13_val →
+        rb_mid.x14 = BitVec.ofNat 64 pos →
+        rb_mid.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) →
+        rb_mid.simd.v1.truncate 64 = 0xffffffffffffffff#64 →
+        rb_mid.simd.v2 =
+          (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos).zeroExtend 128 →
+        Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x90)
+          (ctx ∗ regsOwn rb_mid ∗
+            insertSavedStackOwn rb0 ∗
+            StackBelow (rb0.sp - 64#64) stackExtra ∗
+            ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+            TableBucketsOwn ctrl entries₁ ∗
+            ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+            frame)
+          (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame)) :
+    ∀ (fuel : Nat) (curMask : BitVec 8) (rb : MachineRegs),
+      curMask.toNat < fuel →
+      curMask ≠ 0#8 →
+      (∀ l : Nat, l < 8 → curMask.getLsbD l = true → groupLaneByte entries₁ pos l = h2Tag key) →
+      (∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l = h2Tag key →
+        curMask.getLsbD l = false →
+        ∀ v' : BitVec 64, entries₁[(pos + l) % (2 ^ k)]? ≠ some (.full key v')) →
+      rb.sp = rb0.sp - 64#64 →
+      InsertUnsavedPreserved rb0 rb →
+      rb.x0 = mapPtr →
+      rb.x1 = key →
+      rb.x2 = val →
+      rb.x8 = (h2Tag key).zeroExtend 64 →
+      rb.x9 = ctrl →
+      rb.x10 = BitVec.ofNat 64 (2 ^ k - 1) →
+      rb.x11 = x11_val →
+      rb.x12 = BitVec.ofNat 64 (step * 8) →
+      rb.x13 = x13_val →
+      rb.x14 = BitVec.ofNat 64 pos →
+      rb.x15 = expandHighBitMask curMask →
+      rb.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) →
+      rb.simd.v1.truncate 64 = 0xffffffffffffffff#64 →
+      rb.simd.v2 =
+        (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos).zeroExtend 128 →
+      Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x64)
+        (ctx ∗ regsOwn rb ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+          frame)
+        (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro _ _ hfuel _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    omega
+  | succ fuel ih =>
+    intro curMask rb hfuel hcur_ne hsub hdels
+      hrb_sp hunsaved hx0 hx1 hx2 hx8 hx9 hx10 hx11 hx12 hx13 hx14 hx15
+      hv0 hv1 hv2
+    have _ := hk2
+    have _ := hpos
+    have hpow_pos : 0 < 2 ^ k := Nat.two_pow_pos k
+    have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
+    obtain ⟨hlane_lt, hlane_set, _⟩ := lowestSetBit8_spec hcur_ne
+    let lane := lowestSetBit8 curMask
+    have hgl : groupLaneByte entries₁ pos lane = h2Tag key := hsub lane hlane_lt hlane_set
+    have hnot_pad : ¬ (entries₁.length = 4 ∧ 4 ≤ pos + lane ∧ pos + lane < 8) := by
+      intro ⟨hb4, hlo, hhi⟩
+      have he := groupLaneByte_of_four_pad hb4 hlo hhi
+      exact h2Tag_ne_tagEmpty key (hgl.symm.trans he)
+    let idx := (pos + lane) % (2 ^ k)
+    have hidx_lt : idx < 2 ^ k := Nat.mod_lt _ hpow_pos
+    have hidx_len : idx < entries₁.length := by omega
+    have hctrl_idx : (entries₁[idx]'hidx_len).ctrlByte = h2Tag key := by
+      unfold groupLaneByte at hgl
+      dsimp only at hgl
+      simp only [hnot_pad, ↓reduceIte] at hgl
+      have hget_some : entries₁[(pos + lane) % entries₁.length]? = some (entries₁[idx]'hidx_len) := by
+        simp only [hlen]
+        exact List.getElem?_eq_getElem hidx_len
+      rw [hget_some] at hgl
+      exact hgl
+    obtain ⟨k', v', hent_eq, _⟩ := isFull_of_ctrlByte_eq_h2Tag hctrl_idx
+    have hget_kv : entries₁[idx]? = some (.full k' v') := by
+      rw [List.getElem?_eq_getElem hidx_len, hent_eq]
+    have hfocus := tableBucketsOwn_focus ctrl entries₁ hidx_len
+    rw [hent_eq] at hfocus
+    dsimp only [BucketSlotOwn] at hfocus
+    have hslot_va : (bucketSlotAddr ctrl idx).toNat + 16 ≤ 2 ^ 64 :=
+      bucketSlotAddr_va_bound hidx_lt hctrl_lo hctrl_va
+    have hsplit_kv := ptsTo16_split_u64_pair (bucketSlotAddr ctrl idx) k' v' hslot_va
+    have hrb_norm :
+        rb = { rb with
+          x0 := mapPtr, x1 := key, x2 := val,
+          x8 := (h2Tag key).zeroExtend 64, x9 := ctrl,
+          x10 := BitVec.ofNat 64 (2 ^ k - 1), x11 := x11_val,
+          x12 := BitVec.ofNat 64 (step * 8), x13 := x13_val,
+          x14 := BitVec.ofNat 64 pos, x15 := expandHighBitMask curMask } := by
+      cases rb
+      simp only at hx0 hx1 hx2 hx8 hx9 hx10 hx11 hx12 hx13 hx14 hx15
+      subst hx0 hx1 hx2 hx8 hx9 hx10 hx11 hx12 hx13 hx14 hx15; rfl
+    conv => arg 3; rw [hrb_norm, hfocus, hsplit_kv]
+    -- `+0x64: rbit x16, x15; +0x68: clz x16, x16; +0x6c: add x16, x14, x16, lsr #3;`
+    -- `+0x70: and x16, x16, x10; +0x74: sub x16, x9, x16, lsl #4`
+    sym_steps 5
+    have hx16_idx :
+        ((BitVec.ofNat 64 pos +
+            ((BitVec.ofNat 64 (countLeadingZeros (reverseBits (expandHighBitMask curMask)))) >>> 3)) &&&
+          BitVec.ofNat 64 (2 ^ k - 1)) = BitVec.ofNat 64 idx := by
+      have hrbit : reverseBits (expandHighBitMask curMask) = rbit64 (expandHighBitMask curMask) := rfl
+      rw [hrbit, countLeadingZeros64_eq_clz64, clz64_rbit64_expandHighBitMask_shr3,
+          and_two_pow_sub_one_eq_ins _ hk30]
+      congr 1
+      have hsum : (BitVec.ofNat 64 pos + BitVec.ofNat 64 lane).toNat = pos + lane := by
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+        omega
+      rw [hsum]
+    have hkey_addr := (slot_addr_sub_16_eq ctrl (idx := idx) (show idx < 2 ^ 30 by omega)).1
+    conv => arg 3; rw [hx16_idx, ← hkey_addr]
+    -- `+0x78: ldur x17, [x16, #-0x10]; +0x7c: cmp x1, x17`
+    sym_steps 2
+    have hrefold_slot : ∀ r1 : MachineRegs,
+        (ctx ∗ regsOwn r1 ∗
+          ptsTo ((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 16#64) .full (leBytes64 k') ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          ptsTo (((ctrl - ((BitVec.ofNat 64 idx) <<< 4)) - 16#64) + 8#64) .full (leBytes64 v') ∗
+          TableBucketsHole ctrl entries₁ idx entries₁.length ∗
+          ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+          frame) =
+        (ctx ∗ regsOwn r1 ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+          frame) :=
+      fun _ => by rw [hkey_addr, hfocus, hsplit_kv]; ac_rfl
+    rw [hrefold_slot]
+    -- `+0x80: b.eq +0xdc`
+    sym_branch hmatch
+    · -- Match (`key == k'`): overwrite at `+0xdc`!
+      have hk_eq : key = k' := eq_of_beq hmatch
+      subst hk_eq
+      exact insert_overwrite_tail_ok rb0 _ stackExtra
+        mapPtr ctrl key val v' h₁_gl h₁_items k idx entries₁ mapM
+        hcode hsp_al hsp_bnd hk2 hk30 hlen hidx_lt hctrl_lo hctrl_va
+        hgl_bv hitems_bv hinv href hget_kv
+        hrb_sp (insertUnsaved_trans hunsaved {}) rfl rfl
+    · -- Mismatch (`key != k'`): clear lowest bit (`+0x84..+0x8c`)
+      have hk_ne : k' ≠ key := fun heq => by
+        subst heq; rw [beq_self_eq_true] at hmatch; cases hmatch
+      -- `+0x84: sub x16, x15, #1; +0x88: ands x15, x16, x15`
+      sym_steps 2
+      let nextMask : BitVec 8 := (curMask - 1#8) &&& curMask
+      have hclr :
+          (expandHighBitMask curMask - 1#64) &&& expandHighBitMask curMask =
+            expandHighBitMask nextMask := clearLowest_expandHighBitMask curMask
+      conv => arg 3; rw [hclr]
+      obtain ⟨hnext_lt, hnext_bits⟩ := clearLowest8_spec hcur_ne
+      change nextMask.toNat < curMask.toNat at hnext_lt
+      have hdels' :
+          ∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l = h2Tag key →
+            nextMask.getLsbD l = false →
+            ∀ v'' : BitVec 64, entries₁[(pos + l) % (2 ^ k)]? ≠ some (.full key v'') := by
+        intro l hl hgl_l hnb v'' hbad
+        rw [hnext_bits l hl] at hnb
+        by_cases hll : l = lane
+        · subst hll
+          change entries₁[idx]? = some (.full key v'') at hbad
+          rw [hget_kv] at hbad
+          injection hbad with hfull
+          injection hfull with hkeq _
+          exact hk_ne hkeq
+        · have hdec : decide (l ≠ lowestSetBit8 curMask) = true := decide_eq_true hll
+          rw [hdec, Bool.true_and] at hnb
+          exact hdels l hl hgl_l hnb v'' hbad
+      -- `+0x8c: b.ne +0x64`
+      sym_branch hmore
+      · -- `expandHighBitMask nextMask != 0#64`: back-edge to `+0x64`
+        have hnext_ne : nextMask ≠ 0#8 := by
+          intro hz; rw [hz] at hmore; simp at hmore
+        have hsub' :
+            ∀ l : Nat, l < 8 → nextMask.getLsbD l = true → groupLaneByte entries₁ pos l = h2Tag key := by
+          intro l hl hnb
+          rw [hnext_bits l hl, Bool.and_eq_true] at hnb
+          exact hsub l hl hnb.2
+        exact ih nextMask _ (by omega) hnext_ne hsub' hdels'
+          hrb_sp (insertUnsaved_trans hunsaved {})
+          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hv0 hv1 hv2
+      · -- `expandHighBitMask nextMask == 0#64`: fall through to `+0x90`
+        have hnext_zero : nextMask = 0#8 := by
+          have hexp_zero : expandHighBitMask nextMask = 0#64 :=
+            Classical.byContradiction fun hne => by simp [hne] at hmore
+          exact (expandHighBitMask_eq_zero_iff nextMask).mp hexp_zero
+        have hall_no_match :
+            ∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l = h2Tag key →
+              ∀ v'' : BitVec 64, entries₁[(pos + l) % (2 ^ k)]? ≠ some (.full key v'') := by
+          intro l hl hgl_l
+          have hnb : nextMask.getLsbD l = false := by rw [hnext_zero]; simp
+          exact hdels' l hl hgl_l hnb
+        exact hcont_after hall_no_match _
+          hrb_sp (insertUnsaved_trans hunsaved {})
+          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hv0 hv1 hv2
+
+/-- Invariant for `(x13, x11)` (`insert_slot : Option<usize>`) entering probe group `step`. -/
+private def InsertCandInv (entries₁ : List BucketEntry) (key : BitVec 64)
+    (k step : Nat) (x13_val x11_val : BitVec 64) : Prop :=
+  x13_val = 0#64 ∨
+  (x13_val = 1#64 ∧
+    ∃ candIdx s₀ l₀ : Nat,
+      candIdx < 2 ^ k ∧
+      x11_val = BitVec.ofNat 64 candIdx ∧
+      s₀ < step ∧
+      l₀ < 8 ∧
+      (probeGroupPos (fxHash key) (2 ^ k) s₀ + l₀) % (2 ^ k) = candIdx ∧
+      (groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s₀) l₀).getLsbD 7 = true)
+
+private theorem InsertCandInv_init (entries₁ : List BucketEntry) (key : BitVec 64)
+    (k step : Nat) (x11_val : BitVec 64) :
+    InsertCandInv entries₁ key k step 0#64 x11_val :=
+  Or.inl rfl
+
+/-- Shared empty-group check and step increment (`+0xb4..+0xc8; +0xd0..+0xd8`), reached once
+    `x11` holds a valid special-slot candidate `candIdx` from some group `s₀ ≤ step`. -/
+private theorem insert_at_0xb4_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx frame : SepProp} [SepPersistent ctx]
+    (rb0 rb : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val h₁_gl h₁_items : BitVec 64)
+    (k step candIdx s₀ l₀ : Nat) (entries₁ : List BucketEntry) (mapM : CliMap)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hmap_al : mapPtr.toNat % 8 = 0)
+    (hmap_bnd : mapPtr.toNat + 32 ≤ 2 ^ 64)
+    (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
+    (hlen : entries₁.length = 2 ^ k)
+    (hstep : step < 2 ^ k)
+    (hcand_lt : candIdx < 2 ^ k)
+    (hs₀_le : s₀ ≤ step)
+    (hl₀_lt : l₀ < 8)
+    (hcand_eq : (probeGroupPos (fxHash key) (2 ^ k) s₀ + l₀) % (2 ^ k) = candIdx)
+    (hl₀_spec : (groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s₀) l₀).getLsbD 7 = true)
+    (hctrl_lo : 16 * 2 ^ k ≤ ctrl.toNat)
+    (hctrl_bnd : ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64)
+    (hgrow : 0 < h₁_gl.toNat)
+    (hinv : SwissTableInv entries₁ h₁_gl.toNat h₁_items.toNat)
+    (href : RefinesAssocMap entries₁ mapM)
+    (hno_empty : ∀ s l : Nat, s < step → l < 8 →
+      groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY)
+    (hno_match_prev : ∀ s l : Nat, s < step → l < 8 →
+      groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+      ∀ v' : BitVec 64,
+        entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v'))
+    (hgroup_no_match :
+      ∀ l : Nat, l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) step) l = h2Tag key →
+        ∀ v' : BitVec 64,
+          entries₁[(probeGroupPos (fxHash key) (2 ^ k) step + l) % (2 ^ k)]? ≠ some (.full key v'))
+    (hcont_next :
+      (∀ s l : Nat, s < step + 1 → l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY) →
+      (∀ s l : Nat, s < step + 1 → l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+        ∀ v' : BitVec 64,
+          entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v')) →
+      ∀ rb_next : MachineRegs,
+        rb_next.sp = rb0.sp - 64#64 →
+        InsertUnsavedPreserved rb0 rb_next →
+        rb_next.x0 = mapPtr →
+        rb_next.x1 = key →
+        rb_next.x2 = val →
+        rb_next.x8 = (h2Tag key).zeroExtend 64 →
+        rb_next.x9 = ctrl →
+        rb_next.x10 = BitVec.ofNat 64 (2 ^ k - 1) →
+        rb_next.x12 = BitVec.ofNat 64 ((step + 1) * 8) →
+        InsertCandInv entries₁ key k (step + 1) rb_next.x13 rb_next.x11 →
+        rb_next.x20 &&& BitVec.ofNat 64 (2 ^ k - 1) =
+          BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) (step + 1)) →
+        rb_next.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) →
+        rb_next.simd.v1.truncate 64 = 0xffffffffffffffff#64 →
+        Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x4c)
+          (ctx ∗ regsOwn rb_next ∗
+            insertSavedStackOwn rb0 ∗
+            StackBelow (rb0.sp - 64#64) stackExtra ∗
+            ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+            TableBucketsOwn ctrl entries₁ ∗
+            ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+            frame)
+          (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame))
+    (hrb_sp : rb.sp = rb0.sp - 64#64)
+    (hunsaved : InsertUnsavedPreserved rb0 rb)
+    (hx0 : rb.x0 = mapPtr)
+    (hx1 : rb.x1 = key)
+    (hx2 : rb.x2 = val)
+    (hx8 : rb.x8 = (h2Tag key).zeroExtend 64)
+    (hx9 : rb.x9 = ctrl)
+    (hx10 : rb.x10 = BitVec.ofNat 64 (2 ^ k - 1))
+    (hx11 : rb.x11 = BitVec.ofNat 64 candIdx)
+    (hx12 : rb.x12 = BitVec.ofNat 64 (step * 8))
+    (hx14 : rb.x14 = BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) step))
+    (hv0 : rb.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128))
+    (hv1 : rb.simd.v1.truncate 64 = 0xffffffffffffffff#64)
+    (hv2 : rb.simd.v2 =
+      (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte))
+        (probeGroupPos (fxHash key) (2 ^ k) step)).zeroExtend 128) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0xb4)
+      (ctx ∗ regsOwn rb ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+        frame)
+      (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+  let pos := probeGroupPos (fxHash key) (2 ^ k) step
+  have hpow_pos : 0 < 2 ^ k := Nat.two_pow_pos k
+  have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
+  have hpos_lt : pos < 2 ^ k := Nat.mod_lt _ hpow_pos
+  have hb_shape : entries₁.length = 4 ∨ 8 ≤ entries₁.length := hlen ▸ pow2_ge4_cases hk2
+  have hrb_norm :
+      rb = { rb with
+        x0 := mapPtr, x1 := key, x2 := val,
+        x8 := (h2Tag key).zeroExtend 64, x9 := ctrl,
+        x10 := BitVec.ofNat 64 (2 ^ k - 1), x11 := BitVec.ofNat 64 candIdx,
+        x12 := BitVec.ofNat 64 (step * 8), x14 := BitVec.ofNat 64 pos,
+        simd := { rb.simd with
+          v0 := pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128),
+          v2 := (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos).zeroExtend 128 } } := by
+    cases rb with
+    | mk x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pst fpsr simd =>
+      cases simd
+      simp only at hx0 hx1 hx2 hx8 hx9 hx10 hx11 hx12 hx14 hv0 hv2
+      subst hx0 hx1 hx2 hx8 hx9 hx10 hx11 hx12 hx14 hv0 hv2; rfl
+  conv => arg 3; rw [hrb_norm]
+  -- `+0xb4: cmeq v2.8b, v2.8b, v1.8b`
+  sym_step
+  let emptyMask := packMask8 (fun i => groupLaneByte entries₁ pos i == TAG_EMPTY)
+  have hcmeq_empty :
+      Arm64.zipSimdLanes false 8
+        ((leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos).zeroExtend 128)
+        rb.simd.v1
+        (fun a b => if (a == b) = true then 255#128 else 0#128) =
+        (expandByteMask emptyMask).zeroExtend 128 := by
+    have hfun :
+        (fun a b : BitVec 128 => if (a == b) = true then 255#128 else 0#128) =
+        (fun a b =>
+          let cond := if true then a == b else (a &&& b) != 0#128
+          if cond then (1#128 <<< 8) - 1#128 else 0#128) := rfl
+    rw [zipSimdLanes_eq_pureZipSimdLanes, hfun, cmeq_allOnes8b_eq_expandByteMask _ _ hv1]
+    congr 2
+    apply packMask8_congr_ins
+    intro i hi
+    have hlane_eq :
+        byteLane64 (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos) i =
+          groupLaneByte entries₁ pos i := by
+      rw [← hlen]
+      exact byteLane64_leWord64_mirrorCtrlBytes hb_shape (by omega) hi
+    rw [hlane_eq]
+  conv => arg 3; rw [hcmeq_empty]
+  -- `+0xb8: umaxv b2, v2.8b; +0xbc: fmov w13, s2; +0xc0: tbnz w13, #0, +0xec`
+  refine step_insert_umaxv_0xb8 hcode ?_
+  sym_step
+  sym_branch hempty_hit
+  · -- Empty lane found in group `step` (`+0xec`)!
+    have hbit0 :
+        (((pureUmaxv8b ((expandByteMask emptyMask).zeroExtend 128)).truncate 32).zeroExtend 64).getLsbD 0 = true := by
+      simpa [BitVec.zeroExtend, BitVec.getLsbD_setWidth] using hempty_hit
+    have hem_ne : emptyMask ≠ 0#8 := (umaxv_expandByteMask_bit0_iff emptyMask).mp hbit0
+    obtain ⟨eLane, heLane_lt, heLane_eq⟩ := (packMask8_ne_zero_iff _).mp hem_ne
+    have heLane_empty : groupLaneByte entries₁ pos eLane = TAG_EMPTY := eq_of_beq heLane_eq
+    have hno_match_le :
+        ∀ s l : Nat, s ≤ step → l < 8 →
+          groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+          ∀ v' : BitVec 64,
+            entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v') := by
+      intro s l hs hl
+      by_cases hlt : s < step
+      · exact hno_match_prev s l hlt hl
+      · have hs_eq : s = step := by omega
+        subst hs_eq
+        exact hgroup_no_match l hl
+    have hmiss : cliMapLookup key mapM = none :=
+      cliMapLookup_none_of_probe_empty key hlen hinv href heLane_lt heLane_empty hno_empty hno_match_le
+    exact insert_vacant_entry_ok rb0 _ stackExtra
+      mapPtr ctrl key val h₁_gl h₁_items k candIdx s₀ l₀ entries₁ mapM
+      hcode hsp_al hsp_bnd hmap_al hmap_bnd hk2 hk30 hlen
+      hcand_lt (by omega) hl₀_lt hcand_eq hl₀_spec
+      (fun s l hs hl => hno_empty s l (by omega) hl)
+      hctrl_lo hctrl_bnd hgrow hinv href hmiss
+      hrb_sp (insertUnsaved_trans hunsaved {})
+      rfl rfl rfl rfl rfl rfl rfl
+  · -- No empty lane in group `step` (`+0xc4: mov w13,#1; +0xc8: b +0xd0; +0xd0..+0xd8`)
+    have hbit0_false :
+        (((pureUmaxv8b ((expandByteMask emptyMask).zeroExtend 128)).truncate 32).zeroExtend 64).getLsbD 0 = false := by
+      simpa [BitVec.zeroExtend, BitVec.getLsbD_setWidth] using hempty_hit
+    have hem_zero : emptyMask = 0#8 :=
+      Classical.byContradiction fun hne => by
+        have ht := (umaxv_expandByteMask_bit0_iff emptyMask).mpr hne
+        rw [ht] at hbit0_false; cases hbit0_false
+    have hgroup_no_empty : ∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l ≠ TAG_EMPTY := by
+      intro l hl hbad
+      have hfalse := (packMask8_eq_zero_iff _).mp hem_zero l hl
+      rw [hbad, beq_self_eq_true] at hfalse; cases hfalse
+    have hno_empty' :
+        ∀ s l : Nat, s < step + 1 → l < 8 →
+          groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY := by
+      intro s l hs hl
+      by_cases hlt : s < step
+      · exact hno_empty s l hlt hl
+      · have hs_eq : s = step := by omega
+        subst hs_eq; exact hgroup_no_empty l hl
+    have hno_match' :
+        ∀ s l : Nat, s < step + 1 → l < 8 →
+          groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+          ∀ v' : BitVec 64,
+            entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v') := by
+      intro s l hs hl
+      by_cases hlt : s < step
+      · exact hno_match_prev s l hlt hl
+      · have hs_eq : s = step := by omega
+        subst hs_eq; exact hgroup_no_match l hl
+    -- `+0xc4: mov w13, #1; +0xc8: b +0xd0; +0xd0: add x12, x12, #8; +0xd4: add x20, x12, x14; +0xd8: b +0x4c`
+    sym_steps 5
+    have hx12_add :
+        BitVec.ofNat 64 (step * 8) + 8#64 = BitVec.ofNat 64 ((step + 1) * 8) := by
+      rw [Nat.add_mul, Nat.one_mul, BitVec.ofNat_add]
+    have hx20_add :
+        (BitVec.ofNat 64 (step * 8) + BitVec.ofNat 64 (8 + pos)) &&& BitVec.ofNat 64 (2 ^ k - 1) =
+          BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) (step + 1)) := by
+      have heq :
+          BitVec.ofNat 64 (step * 8) + BitVec.ofNat 64 (8 + pos) =
+            BitVec.ofNat 64 ((step + 1) * 8) + BitVec.ofNat 64 pos := by
+        have h1 : BitVec.ofNat 64 (8 + pos) = 8#64 + BitVec.ofNat 64 pos := by
+          rw [BitVec.ofNat_add]
+        rw [h1, ← BitVec.add_assoc, hx12_add]
+      rw [heq]
+      exact probeGroupPos_step_succ_ins (fxHash key) hk30 hstep
+    have hcand' :
+        InsertCandInv entries₁ key k (step + 1)
+          (((1#64 : BitVec 64).truncate 32).zeroExtend 64) (BitVec.ofNat 64 candIdx) :=
+      Or.inr ⟨rfl, candIdx, s₀, l₀, hcand_lt, rfl, by omega, hl₀_lt, hcand_eq, hl₀_spec⟩
+    exact hcont_next hno_empty' hno_match' _
+      hrb_sp (insertUnsaved_trans hunsaved {})
+      rfl rfl rfl rfl rfl rfl hx12_add hcand' hx20_add rfl hv1
+
+/-- Special-slot tracker & empty check after inner key-match loop (`+0x90..+0xd8`). -/
+private theorem insert_after_inner_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx frame : SepProp} [SepPersistent ctx]
+    (rb0 rb : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val h₁_gl h₁_items : BitVec 64)
+    (k step : Nat) (entries₁ : List BucketEntry) (mapM : CliMap)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hmap_al : mapPtr.toNat % 8 = 0)
+    (hmap_bnd : mapPtr.toNat + 32 ≤ 2 ^ 64)
+    (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
+    (hlen : entries₁.length = 2 ^ k)
+    (hstep : step < 2 ^ k)
+    (hctrl_lo : 16 * 2 ^ k ≤ ctrl.toNat)
+    (hctrl_bnd : ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64)
+    (hgrow : 0 < h₁_gl.toNat)
+    (hinv : SwissTableInv entries₁ h₁_gl.toNat h₁_items.toNat)
+    (href : RefinesAssocMap entries₁ mapM)
+    (hno_empty : ∀ s l : Nat, s < step → l < 8 →
+      groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY)
+    (hno_match_prev : ∀ s l : Nat, s < step → l < 8 →
+      groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+      ∀ v' : BitVec 64,
+        entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v'))
+    (hgroup_no_match :
+      ∀ l : Nat, l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) step) l = h2Tag key →
+        ∀ v' : BitVec 64,
+          entries₁[(probeGroupPos (fxHash key) (2 ^ k) step + l) % (2 ^ k)]? ≠ some (.full key v'))
+    (hcont_next :
+      (∀ s l : Nat, s < step + 1 → l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY) →
+      (∀ s l : Nat, s < step + 1 → l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+        ∀ v' : BitVec 64,
+          entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v')) →
+      ∀ rb_next : MachineRegs,
+        rb_next.sp = rb0.sp - 64#64 →
+        InsertUnsavedPreserved rb0 rb_next →
+        rb_next.x0 = mapPtr →
+        rb_next.x1 = key →
+        rb_next.x2 = val →
+        rb_next.x8 = (h2Tag key).zeroExtend 64 →
+        rb_next.x9 = ctrl →
+        rb_next.x10 = BitVec.ofNat 64 (2 ^ k - 1) →
+        rb_next.x12 = BitVec.ofNat 64 ((step + 1) * 8) →
+        InsertCandInv entries₁ key k (step + 1) rb_next.x13 rb_next.x11 →
+        rb_next.x20 &&& BitVec.ofNat 64 (2 ^ k - 1) =
+          BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) (step + 1)) →
+        rb_next.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) →
+        rb_next.simd.v1.truncate 64 = 0xffffffffffffffff#64 →
+        Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x4c)
+          (ctx ∗ regsOwn rb_next ∗
+            insertSavedStackOwn rb0 ∗
+            StackBelow (rb0.sp - 64#64) stackExtra ∗
+            ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+            TableBucketsOwn ctrl entries₁ ∗
+            ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+            frame)
+          (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame))
+    (hrb_sp : rb.sp = rb0.sp - 64#64)
+    (hunsaved : InsertUnsavedPreserved rb0 rb)
+    (hx0 : rb.x0 = mapPtr)
+    (hx1 : rb.x1 = key)
+    (hx2 : rb.x2 = val)
+    (hx8 : rb.x8 = (h2Tag key).zeroExtend 64)
+    (hx9 : rb.x9 = ctrl)
+    (hx10 : rb.x10 = BitVec.ofNat 64 (2 ^ k - 1))
+    (hx12 : rb.x12 = BitVec.ofNat 64 (step * 8))
+    (hcand : InsertCandInv entries₁ key k step rb.x13 rb.x11)
+    (hx14 : rb.x14 = BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) step))
+    (hv0 : rb.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128))
+    (hv1 : rb.simd.v1.truncate 64 = 0xffffffffffffffff#64)
+    (hv2 : rb.simd.v2 =
+      (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte))
+        (probeGroupPos (fxHash key) (2 ^ k) step)).zeroExtend 128) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x90)
+      (ctx ∗ regsOwn rb ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+        TableBucketsOwn ctrl entries₁ ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+        frame)
+      (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+  let pos := probeGroupPos (fxHash key) (2 ^ k) step
+  have hpow_pos : 0 < 2 ^ k := Nat.two_pow_pos k
+  have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
+  have hpos_lt : pos < 2 ^ k := Nat.mod_lt _ hpow_pos
+  have hrb_norm :
+      rb = { rb with
+        x0 := mapPtr, x1 := key, x2 := val,
+        x8 := (h2Tag key).zeroExtend 64, x9 := ctrl,
+        x10 := BitVec.ofNat 64 (2 ^ k - 1),
+        x12 := BitVec.ofNat 64 (step * 8), x14 := BitVec.ofNat 64 pos,
+        simd := { rb.simd with
+          v0 := pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128),
+          v2 := (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos).zeroExtend 128 } } := by
+    cases rb with
+    | mk x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pst fpsr simd =>
+      cases simd
+      simp only at hx0 hx1 hx2 hx8 hx9 hx10 hx12 hx14 hv0 hv2
+      subst hx0 hx1 hx2 hx8 hx9 hx10 hx12 hx14 hv0 hv2; rfl
+  conv => arg 3; rw [hrb_norm]
+  -- `+0x90: cmp x13, #0x1; +0x94: b.eq +0xb4`
+  sym_step
+  sym_branch hx13_one
+  · -- `rb.x13 == 1#64`: jump directly to `+0xb4` using existing `rb.x11 = BitVec.ofNat 64 candIdx`
+    have hx13_eq1 : rb.x13 = 1#64 := eq_of_beq hx13_one
+    rcases hcand with hx13_0 | ⟨_, candIdx, s₀, l₀, hcand_lt, hx11_eq, hs₀_lt, hl₀_lt, hcand_eq, hl₀_spec⟩
+    · rw [hx13_0] at hx13_eq1; cases hx13_eq1
+    · exact insert_at_0xb4_ok rb0 _ stackExtra
+        mapPtr ctrl key val h₁_gl h₁_items k step candIdx s₀ l₀ entries₁ mapM
+        hcode hsp_al hsp_bnd hmap_al hmap_bnd hk2 hk30 hlen hstep
+        hcand_lt (by omega) hl₀_lt hcand_eq hl₀_spec
+        hctrl_lo hctrl_bnd hgrow hinv href hno_empty hno_match_prev hgroup_no_match hcont_next
+        hrb_sp (insertUnsaved_trans hunsaved {})
+        rfl rfl rfl rfl rfl rfl hx11_eq rfl rfl rfl hv1 rfl
+  · -- `rb.x13 != 1#64`: inspect special mask via `+0x98: cmlt v3.8b, v2.8b, #0; +0x9c: fmov x11, d3`
+    refine step_insert_cmlt_0x98 hcode ?_
+    sym_step
+    let m8 := groupSpecialMask entries₁ pos
+    have hcmlt_pos :
+        (pureCmltZero8b
+          ((leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos).zeroExtend 128)).truncate 64 =
+          expandByteMask m8 :=
+      cmlt_leWord64_mirrorCtrlBytes_eq hk2 hlen hpos_lt
+    conv => arg 3; rw [hcmlt_pos]
+    -- `+0xa0: cbz x11, +0xcc`
+    sym_branch hspec_zero
+    · -- `expandByteMask m8 == 0#64`: no special lane (hence no `TAG_EMPTY`) in group `step`!
+      have hexp_zero : expandByteMask m8 = 0#64 := eq_of_beq hspec_zero
+      have hm8_zero : m8 = 0#8 := by
+        have hhi_zero : expandHighBitMask m8 = 0#64 := by
+          rw [← expandByteMask_and_bitmask, hexp_zero]; rfl
+        exact (expandHighBitMask_eq_zero_iff m8).mp hhi_zero
+      have hgroup_no_empty : ∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l ≠ TAG_EMPTY := by
+        intro l hl hbad
+        have hfalse : (groupLaneByte entries₁ pos l).getLsbD 7 = false :=
+          (packMask8_eq_zero_iff _).mp hm8_zero l hl
+        rw [hbad] at hfalse
+        have ht : (TAG_EMPTY).getLsbD 7 = true := rfl
+        rw [ht] at hfalse; cases hfalse
+      have hno_empty' :
+          ∀ s l : Nat, s < step + 1 → l < 8 →
+            groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY := by
+        intro s l hs hl
+        by_cases hlt : s < step
+        · exact hno_empty s l hlt hl
+        · have hs_eq : s = step := by omega
+          subst hs_eq; exact hgroup_no_empty l hl
+      have hno_match' :
+          ∀ s l : Nat, s < step + 1 → l < 8 →
+            groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+            ∀ v' : BitVec 64,
+              entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v') := by
+        intro s l hs hl
+        by_cases hlt : s < step
+        · exact hno_match_prev s l hlt hl
+        · have hs_eq : s = step := by omega
+          subst hs_eq; exact hgroup_no_match l hl
+      -- `+0xcc: mov x13, xzr; +0xd0: add x12, x12, #8; +0xd4: add x20, x12, x14; +0xd8: b +0x4c`
+      sym_steps 4
+      have hx12_add :
+          BitVec.ofNat 64 (step * 8) + 8#64 = BitVec.ofNat 64 ((step + 1) * 8) := by
+        rw [Nat.add_mul, Nat.one_mul, BitVec.ofNat_add]
+      have hx20_add :
+          (BitVec.ofNat 64 (step * 8) + BitVec.ofNat 64 (8 + pos)) &&& BitVec.ofNat 64 (2 ^ k - 1) =
+            BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) (step + 1)) := by
+        have heq :
+            BitVec.ofNat 64 (step * 8) + BitVec.ofNat 64 (8 + pos) =
+              BitVec.ofNat 64 ((step + 1) * 8) + BitVec.ofNat 64 pos := by
+          have h1 : BitVec.ofNat 64 (8 + pos) = 8#64 + BitVec.ofNat 64 pos := by
+            rw [BitVec.ofNat_add]
+          rw [h1, ← BitVec.add_assoc, hx12_add]
+        rw [heq]
+        exact probeGroupPos_step_succ_ins (fxHash key) hk30 hstep
+      exact hcont_next hno_empty' hno_match' _
+        hrb_sp (insertUnsaved_trans hunsaved {})
+        rfl rfl rfl rfl rfl rfl hx12_add (Or.inl rfl) hx20_add rfl hv1
+    · -- `expandByteMask m8 != 0#64`: compute first special slot in `x11` (`+0xa4..+0xb0`) -> `+0xb4`
+      have hm8_ne : m8 ≠ 0#8 := by
+        intro hz
+        have hexp0 : expandByteMask m8 = 0#64 := by rw [hz]; rfl
+        rw [hexp0] at hspec_zero; simp at hspec_zero
+      obtain ⟨hl₀_lt, hl₀_bit, _⟩ := lowestSetBit8_spec hm8_ne
+      let l₀ := lowestSetBit8 m8
+      let candIdx := (pos + l₀) % (2 ^ k)
+      have hcand_lt : candIdx < 2 ^ k := Nat.mod_lt _ hpow_pos
+      have hl₀_spec : (groupLaneByte entries₁ pos l₀).getLsbD 7 = true :=
+        (packMask8_getLsbD (fun l => (groupLaneByte entries₁ pos l).getLsbD 7) hl₀_lt).symm.trans hl₀_bit
+      -- `+0xa4: rbit x11, x11; +0xa8: clz x11, x11; +0xac: add x11, x14, x11, lsr #3; +0xb0: and x11, x11, x10`
+      sym_steps 4
+      have hx11_cand :
+          ((BitVec.ofNat 64 pos +
+              ((BitVec.ofNat 64 (countLeadingZeros (reverseBits (expandByteMask m8)))) >>> 3)) &&&
+            BitVec.ofNat 64 (2 ^ k - 1)) = BitVec.ofNat 64 candIdx := by
+        rw [reverseBits64_eq_rbit64, countLeadingZeros64_eq_clz64,
+            clz64_rbit64_expandByteMask_shr3, and_two_pow_sub_one_eq_ins _ hk30]
+        congr 1
+        have hsum : (BitVec.ofNat 64 pos + BitVec.ofNat 64 l₀).toNat = pos + l₀ := by
+          rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+          omega
+        rw [hsum]
+      exact insert_at_0xb4_ok rb0 _ stackExtra
+        mapPtr ctrl key val h₁_gl h₁_items k step candIdx step l₀ entries₁ mapM
+        hcode hsp_al hsp_bnd hmap_al hmap_bnd hk2 hk30 hlen hstep
+        hcand_lt (Nat.le_refl step) hl₀_lt rfl hl₀_spec
+        hctrl_lo hctrl_bnd hgrow hinv href hno_empty hno_match_prev hgroup_no_match hcont_next
+        hrb_sp (insertUnsaved_trans hunsaved {})
+        rfl rfl rfl rfl rfl rfl hx11_cand rfl rfl rfl hv1 rfl
+
+/-- Outer triangular NEON probe loop (`+0x4c..+0xd8`), terminating in at most `2 ^ k` groups
+    via `SwissTableInv_first_empty_group`. -/
+private theorem insert_probe_loop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx frame : SepProp} [SepPersistent ctx]
+    (rb0 : MachineRegs) (stackExtra : Nat)
+    (mapPtr ctrl key val h₁_gl h₁_items : BitVec 64)
+    (k : Nat) (entries₁ : List BucketEntry) (mapM : CliMap)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hmap_al : mapPtr.toNat % 8 = 0)
+    (hmap_bnd : mapPtr.toNat + 32 ≤ 2 ^ 64)
+    (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
+    (hlen : entries₁.length = 2 ^ k)
+    (hctrl_lo : 16 * 2 ^ k ≤ ctrl.toNat)
+    (hctrl_bnd : ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64)
+    (hgrow : 0 < h₁_gl.toNat)
+    (hgl_bv : h₁_gl = BitVec.ofNat 64 h₁_gl.toNat)
+    (hitems_bv : h₁_items = BitVec.ofNat 64 h₁_items.toNat)
+    (hinv : SwissTableInv entries₁ h₁_gl.toNat h₁_items.toNat)
+    (href : RefinesAssocMap entries₁ mapM) :
+    ∀ (rem step : Nat) (rb : MachineRegs),
+      step + rem = 2 ^ k →
+      (∀ s l : Nat, s < step → l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY) →
+      (∀ s l : Nat, s < step → l < 8 →
+        groupLaneByte entries₁ (probeGroupPos (fxHash key) (2 ^ k) s) l = h2Tag key →
+        ∀ v' : BitVec 64,
+          entries₁[(probeGroupPos (fxHash key) (2 ^ k) s + l) % (2 ^ k)]? ≠ some (.full key v')) →
+      rb.sp = rb0.sp - 64#64 →
+      InsertUnsavedPreserved rb0 rb →
+      rb.x0 = mapPtr →
+      rb.x1 = key →
+      rb.x2 = val →
+      rb.x8 = (h2Tag key).zeroExtend 64 →
+      rb.x9 = ctrl →
+      rb.x10 = BitVec.ofNat 64 (2 ^ k - 1) →
+      rb.x12 = BitVec.ofNat 64 (step * 8) →
+      InsertCandInv entries₁ key k step rb.x13 rb.x11 →
+      rb.x20 &&& BitVec.ofNat 64 (2 ^ k - 1) =
+        BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) step) →
+      rb.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) →
+      rb.simd.v1.truncate 64 = 0xffffffffffffffff#64 →
+      Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x4c)
+        (ctx ∗ regsOwn rb ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+          frame)
+        (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+  intro rem
+  induction rem with
+  | zero =>
+    intro step _ hrem hno_empty _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    exfalso
+    have hne : entries₁ ≠ [] := by
+      intro hnil; rw [hnil] at hlen; simp at hlen
+      have := Nat.two_pow_pos k; omega
+    obtain ⟨s, _, hs_lt, ⟨l, hl_lt, hem⟩, _⟩ :=
+      SwissTableInv_first_empty_group hinv hne (fxHash key)
+    rw [hlen] at hs_lt hem
+    exact hno_empty s l (by omega) hl_lt hem
+  | succ rem ih =>
+    intro step rb hrem hno_empty hno_match_prev
+      hrb_sp hunsaved hx0 hx1 hx2 hx8 hx9 hx10 hx12 hcand hx20 hv0 hv1
+    have hstep_lt : step < 2 ^ k := by omega
+    let pos := probeGroupPos (fxHash key) (2 ^ k) step
+    have hpow_pos : 0 < 2 ^ k := Nat.two_pow_pos k
+    have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
+    have hpos_lt : pos < 2 ^ k := Nat.mod_lt _ hpow_pos
+    have hb_shape : entries₁.length = 4 ∨ 8 ≤ entries₁.length := hlen ▸ pow2_ge4_cases hk2
+    let ctrlBs := mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)
+    have hctrlBs_len : ctrlBs.length = 2 ^ k + 8 :=
+      mirrorCtrlBytes_length (by simp [hlen]) (pow2_ge4_cases hk2)
+    have hfocus_ctrl :=
+      ptsTo_focus_u64 ctrl .full ctrlBs (off := pos) (by omega) (by omega)
+    have hrb_norm :
+        rb = { rb with
+          x0 := mapPtr, x1 := key, x2 := val,
+          x8 := (h2Tag key).zeroExtend 64, x9 := ctrl,
+          x10 := BitVec.ofNat 64 (2 ^ k - 1), x12 := BitVec.ofNat 64 (step * 8),
+          simd := { rb.simd with
+            v0 := pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) } } := by
+      cases rb with
+      | mk x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pst fpsr simd =>
+        cases simd
+        simp only at hx0 hx1 hx2 hx8 hx9 hx10 hx12 hv0
+        subst hx0 hx1 hx2 hx8 hx9 hx10 hx12 hv0; rfl
+    conv =>
+      arg 3
+      rw [hrb_norm,
+          show mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte) = ctrlBs from rfl,
+          hfocus_ctrl]
+    -- `+0x4c: and x14, x20, x10`
+    sym_step
+    conv => arg 3; rw [hx20]
+    -- `+0x50: ldr d2, [x9, x14]`
+    sym_step
+    have hrefold_ctrl : ∀ r_ld : MachineRegs,
+        (ctx ∗ regsOwn r_ld ∗
+          ptsTo (ctrl + BitVec.ofNat 64 pos) .full (leBytes64 (leWord64 ctrlBs pos)) ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsToSliceHole ctrl .full ctrlBs pos 8 ∗
+          frame) =
+        (ctx ∗ regsOwn r_ld ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) stackExtra ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+          TableBucketsOwn ctrl entries₁ ∗
+          ptsTo ctrl .full ctrlBs ∗
+          frame) :=
+      fun _ => by rw [hfocus_ctrl]; ac_rfl
+    rw [hrefold_ctrl]
+    -- `+0x54: cmeq v3.8b, v2.8b, v0.8b; +0x58: fmov x15, d3; +0x5c: ands x15, x15, #0x8080808080808080`
+    sym_steps 3
+    let matchMask := packMask8 (fun i => groupLaneByte entries₁ pos i == h2Tag key)
+    have hx15_mask :
+        ((Arm64.zipSimdLanes false 8 ((leWord64 ctrlBs pos).zeroExtend 128)
+            (pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128))
+            (fun a b => if (a == b) = true then 255#128 else 0#128)).truncate 64) &&&
+          0x8080808080808080#64 = expandHighBitMask matchMask := by
+      have hfun :
+          (fun a b : BitVec 128 => if (a == b) = true then 255#128 else 0#128) =
+          (fun a b =>
+            let cond := if true then a == b else (a &&& b) != 0#128
+            if cond then (1#128 <<< 8) - 1#128 else 0#128) := rfl
+      have hbm : 0x8080808080808080#64 = BITMASK_MASK := rfl
+      rw [zipSimdLanes_eq_pureZipSimdLanes, hfun, hbm,
+          cmeq_dup8b_eq_expandByteMask (leWord64 ctrlBs pos) (h2Tag key),
+          Pure.truncate64_zeroExtend128, expandByteMask_and_bitmask]
+      congr 1
+      apply packMask8_congr_ins
+      intro i hi
+      have hlane_eq : byteLane64 (leWord64 ctrlBs pos) i = groupLaneByte entries₁ pos i := by
+        dsimp only [ctrlBs]
+        rw [← hlen]
+        exact byteLane64_leWord64_mirrorCtrlBytes hb_shape (by omega) hi
+      rw [hlane_eq]
+    conv => arg 3; rw [hx15_mask]
+    have hafter :
+        (∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l = h2Tag key →
+          ∀ v' : BitVec 64, entries₁[(pos + l) % (2 ^ k)]? ≠ some (.full key v')) →
+        ∀ rb_mid : MachineRegs,
+          rb_mid.sp = rb0.sp - 64#64 →
+          InsertUnsavedPreserved rb0 rb_mid →
+          rb_mid.x0 = mapPtr →
+          rb_mid.x1 = key →
+          rb_mid.x2 = val →
+          rb_mid.x8 = (h2Tag key).zeroExtend 64 →
+          rb_mid.x9 = ctrl →
+          rb_mid.x10 = BitVec.ofNat 64 (2 ^ k - 1) →
+          rb_mid.x11 = rb.x11 →
+          rb_mid.x12 = BitVec.ofNat 64 (step * 8) →
+          rb_mid.x13 = rb.x13 →
+          rb_mid.x14 = BitVec.ofNat 64 pos →
+          rb_mid.simd.v0 = pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) →
+          rb_mid.simd.v1.truncate 64 = 0xffffffffffffffff#64 →
+          rb_mid.simd.v2 =
+            (leWord64 (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) pos).zeroExtend 128 →
+          Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x90)
+            (ctx ∗ regsOwn rb_mid ∗
+              insertSavedStackOwn rb0 ∗
+              StackBelow (rb0.sp - 64#64) stackExtra ∗
+              ptsTo (mapPtr + 16#64) .full (leBytes64 h₁_gl ++ leBytes64 h₁_items) ∗
+              TableBucketsOwn ctrl entries₁ ∗
+              ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+              frame)
+            (insertLoopPost rb0 stackExtra mapPtr ctrl key val k entries₁ mapM frame) := by
+      intro hgroup_no_match rb_mid hsp_m huns_m hx0_m hx1_m hx2_m hx8_m hx9_m hx10_m
+        hx11_m hx12_m hx13_m hx14_m hv0_m hv1_m hv2_m
+      have hcand_m : InsertCandInv entries₁ key k step rb_mid.x13 rb_mid.x11 := by
+        rw [hx13_m, hx11_m]; exact hcand
+      exact insert_after_inner_ok rb0 rb_mid stackExtra
+        mapPtr ctrl key val h₁_gl h₁_items k step entries₁ mapM
+        hcode hsp_al hsp_bnd hmap_al hmap_bnd hk2 hk30 hlen hstep_lt
+        hctrl_lo hctrl_bnd hgrow hinv href hno_empty hno_match_prev hgroup_no_match
+        (fun hne' hnm' rb_next hsp_n huns_n hx0_n hx1_n hx2_n hx8_n hx9_n hx10_n
+            hx12_n hcand_n hx20_n hv0_n hv1_n =>
+          ih (step + 1) rb_next (by omega) hne' hnm'
+            hsp_n huns_n hx0_n hx1_n hx2_n hx8_n hx9_n hx10_n
+            hx12_n hcand_n hx20_n hv0_n hv1_n)
+        hsp_m huns_m hx0_m hx1_m hx2_m hx8_m hx9_m hx10_m hx12_m hcand_m hx14_m hv0_m hv1_m hv2_m
+    -- `+0x60: b.eq +0x90`
+    sym_branch hzero_match
+    · -- `expandHighBitMask matchMask == 0#64`: skip inner loop directly to `+0x90`
+      have hm_zero : matchMask = 0#8 := by
+        have hexp_zero : expandHighBitMask matchMask = 0#64 :=
+          Classical.byContradiction fun hne => by simp [hne] at hzero_match
+        exact (expandHighBitMask_eq_zero_iff matchMask).mp hexp_zero
+      have hgroup_no_match :
+          ∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l = h2Tag key →
+            ∀ v' : BitVec 64, entries₁[(pos + l) % (2 ^ k)]? ≠ some (.full key v') := by
+        intro l hl hgl
+        exfalso
+        have hfalse := (packMask8_eq_zero_iff _).mp hm_zero l hl
+        rw [hgl, beq_self_eq_true] at hfalse; cases hfalse
+      exact hafter hgroup_no_match _
+        hrb_sp (insertUnsaved_trans hunsaved {})
+        rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hv1 rfl
+    · -- `expandHighBitMask matchMask != 0#64`: enter inner loop at `+0x64`
+      have hm_ne : matchMask ≠ 0#8 := by
+        intro hz; rw [hz] at hzero_match; simp at hzero_match
+      have hsub :
+          ∀ l : Nat, l < 8 → matchMask.getLsbD l = true → groupLaneByte entries₁ pos l = h2Tag key := by
+        intro l hl hbit
+        rw [packMask8_getLsbD _ hl] at hbit
+        exact eq_of_beq hbit
+      have hdels0 :
+          ∀ l : Nat, l < 8 → groupLaneByte entries₁ pos l = h2Tag key →
+            matchMask.getLsbD l = false →
+            ∀ v' : BitVec 64, entries₁[(pos + l) % (2 ^ k)]? ≠ some (.full key v') := by
+        intro l hl hgl hbit
+        exfalso
+        rw [packMask8_getLsbD _ hl, hgl, beq_self_eq_true] at hbit; cases hbit
+      exact insert_inner_loop_ok rb0 stackExtra
+        mapPtr ctrl key val h₁_gl h₁_items rb.x11 rb.x13 k pos step entries₁ mapM
+        hcode hsp_al hsp_bnd hk2 hk30 hlen hpos_lt hctrl_lo (by omega)
+        hgl_bv hitems_bv hinv href hafter
+        256 matchMask _ matchMask.isLt hm_ne hsub hdels0
+        hrb_sp (insertUnsaved_trans hunsaved {})
+        rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hv1 rfl
+
+/-! ## 4. Non-Empty Body Join (`+0x34`) & Top-Level `hashbrown_insert` Contract -/
+
+/-- Shared non-empty body from `+0x34` (`0 < h₁.growthLeft.toNat`, `entries₁ ≠ []`), entered both
+    when `growthLeft > 0` initially and after `reserve_rehash` on the slow path. -/
+private theorem insert_nonempty_body_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
+    (rb0 rb : MachineRegs)
+    (mapPtr key val : BitVec 64)
+    (entries entries₁ : List BucketEntry) (h₁ : RawMapHdr) (mapM : CliMap)
+    (netBudget liveUsed : Nat) (sc : Bool)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hsp_al : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 64 ≤ rb0.sp.toNat)
+    (hmap_ne : mapPtr ≠ 0#64)
+    (hmap_al : mapPtr.toNat % 8 = 0)
+    (hmap_bnd : mapPtr.toNat + 32 ≤ 2 ^ 64)
+    (hent₁_ne : entries₁ ≠ [])
+    (hgrow₁ : 0 < h₁.growthLeft.toNat)
+    (hdel₁_le : entries₁.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted)
+    (hbud₁ : liveUsed - liveTableCost entries + liveTableCost entries₁ ≤ netBudget)
+    (hinv₁ : SwissTableInv entries₁ h₁.growthLeft.toNat h₁.items.toNat)
+    (href₁ : RefinesAssocMap entries₁ mapM)
+    (hrb_sp : rb.sp = rb0.sp - 64#64)
+    (hunsaved : InsertUnsavedPreserved rb0 rb)
+    (hx0 : rb.x0 = mapPtr)
+    (hx1 : rb.x1 = key)
+    (hx2 : rb.x2 = val)
+    (hx20 : rb.x20 = fxHash key)
+    (hx21 : rb.x21 = fxState key) :
+    Reaches onExit (pl.atomAddr hbInsertAtom.id + BitVec.ofNat 64 0x34)
+      (ctx ∗ regsOwn rb ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) (192 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+        rawMapHdrOwn mapPtr .full h₁ ∗
+        TableBackingOwn m.Block h₁ entries₁ ∗
+        ta.Pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries₁)
+          (liveTableCount entries₁) sc)
+      (fun pc' =>
+        ⌜pc' = rb0.x30⌝ ∗
+        ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+          regsOwn rb' ∗
+          StackBelow rb0.sp (256 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+          (hbInsertSpec ta.Pool m.Block mapPtr key val entries mapM netBudget liveUsed sc
+            m.mallocStackNeed m.freeStackNeed).post rb0 rb') := by
+  let stackExtra := 192 + Nat.max m.mallocStackNeed m.freeStackNeed
+  have ⟨k, hk2, hk30, hlen⟩ : ∃ k : Nat, 2 ≤ k ∧ k ≤ 30 ∧ entries₁.length = 2 ^ k := by
+    rcases hinv₁ with ⟨hnil, _⟩ | ⟨k, hk2, hk30, hlen, _⟩
+    · exact False.elim (hent₁_ne hnil)
+    · exact ⟨k, hk2, hk30, hlen⟩
+  have hempty_f : entries₁.isEmpty = false :=
+    Bool.eq_false_iff.mpr fun he => hent₁_ne (List.isEmpty_iff.mp he)
+  conv =>
+    arg 3
+    unfold TableBackingOwn
+    rw [hempty_f]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+  apply Reaches.assert_pure
+    (φ := h₁.bucketMask = BitVec.ofNat 64 (entries₁.length - 1) ∧
+      h₁.growthLeft = BitVec.ofNat 64 h₁.growthLeft.toNat ∧
+      h₁.items = BitVec.ofNat 64 h₁.items.toNat ∧
+      h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length) ≠ 0#64 ∧
+      (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat % 16 = 0 ∧
+      h₁.ctrl.toNat =
+        (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat + 16 * entries₁.length ∧
+      (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat +
+        tableAllocBytes entries₁.length ≤ USER_VA_LIMIT ∧
+      (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat +
+        tableAllocBytes entries₁.length ≤ 2 ^ 64)
+    (by sep_frame)
+  intro ⟨hbmask, hgl_bv, hitems_bv, halloc_ne, halloc_al, hctrl_nat, halloc_uva, halloc_u64⟩
+  have hctrl_lo : 16 * 2 ^ k ≤ h₁.ctrl.toNat := by omega
+  have hctrl_bnd : h₁.ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64 := by
+    unfold tableAllocBytes at halloc_u64; omega
+  have hrb_norm :
+      rb = { rb with
+        x0 := mapPtr, x1 := key, x2 := val,
+        x20 := fxHash key, x21 := fxState key } := by
+    cases rb
+    simp only at hx0 hx1 hx2 hx20 hx21
+    subst hx0 hx1 hx2 hx20 hx21; rfl
+  conv => arg 3; rw [hrb_norm, ← ptsTo16_pair_eq_rawMapHdrOwn mapPtr h₁]
+  -- `+0x34: lsr x8, x21, #57; +0x38: movi v1.2d, #-1; +0x3c: mov x13, xzr;`
+  -- `+0x40: ldp x9, x10, [x0]; +0x44: mov x12, xzr; +0x48: dup v0.8b, w8`
+  sym_steps 6
+  let frame : SepProp :=
+    ptsTo mapPtr .full (leBytes64 h₁.ctrl ++ leBytes64 h₁.bucketMask) ∗
+    m.Block (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)) (tableAllocBytes entries₁.length) ∗
+    ta.Pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries₁)
+      (liveTableCount entries₁) sc
+  have hpre_ord : ∀ r1 : MachineRegs,
+      (ctx ∗ regsOwn r1 ∗
+        ptsTo mapPtr .full (leBytes64 h₁.ctrl ++ leBytes64 h₁.bucketMask) ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁.growthLeft ++ leBytes64 h₁.items) ∗
+        ⌜h₁.bucketMask = BitVec.ofNat 64 (entries₁.length - 1) ∧
+          h₁.growthLeft = BitVec.ofNat 64 h₁.growthLeft.toNat ∧
+          h₁.items = BitVec.ofNat 64 h₁.items.toNat ∧
+          h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length) ≠ 0#64 ∧
+          (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat % 16 = 0 ∧
+          h₁.ctrl.toNat =
+            (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat + 16 * entries₁.length ∧
+          (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat +
+            tableAllocBytes entries₁.length ≤ USER_VA_LIMIT ∧
+          (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length)).toNat +
+            tableAllocBytes entries₁.length ≤ 2 ^ 64⌝ ∗
+        m.Block (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length))
+          (tableAllocBytes entries₁.length) ∗
+        TableBucketsOwn h₁.ctrl entries₁ ∗
+        ptsTo h₁.ctrl .full (mirrorCtrlBytes entries₁.length (entries₁.map BucketEntry.ctrlByte)) ∗
+        ta.Pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries₁)
+          (liveTableCount entries₁) sc) ⊢
+      (ctx ∗ regsOwn r1 ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) stackExtra ∗
+        ptsTo (mapPtr + 16#64) .full (leBytes64 h₁.growthLeft ++ leBytes64 h₁.items) ∗
+        TableBucketsOwn h₁.ctrl entries₁ ∗
+        ptsTo h₁.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries₁.map BucketEntry.ctrlByte)) ∗
+        frame) := by
+    intro r1
+    dsimp only [frame]
+    rw [hlen]
+    sep_frame
+  refine Reaches.mono_pre (hpre_ord _) ?_
+  refine Reaches.mono_post
+    (post' := insertLoopPost rb0 stackExtra mapPtr h₁.ctrl key val k entries₁ mapM frame)
+    ?_ ?_
+  · intro pc'
+    unfold insertLoopPost insertExitPost
+    refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+    have hsb_eq : 64 + stackExtra = 256 + Nat.max m.mallocStackNeed m.freeStackNeed := by
+      dsimp only [stackExtra]; omega
+    rw [hsb_eq]
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    unfold insertBodyRes
+    -- Pull `∃ₛ entries' gl' items'` across `⌜insertResOk ...⌝ ∗`
+    rw [sepExists_sepConj_right]
+    refine sepExists_elim fun entries' => ?_
+    rw [sepExists_sepConj_right]
+    refine sepExists_elim fun gl' => ?_
+    rw [sepExists_sepConj_right]
+    refine sepExists_elim fun items' => ?_
+    have hpure_pull :
+        (⌜insertResOk (cliMapLookup key mapM) rb'⌝ ∗
+          ⌜entries'.length = 2 ^ k ∧
+            entries'.countP BucketEntry.isDeleted ≤ entries₁.countP BucketEntry.isDeleted ∧
+            gl' = BitVec.ofNat 64 gl'.toNat ∧
+            items' = BitVec.ofNat 64 items'.toNat ∧
+            SwissTableInv entries' gl'.toNat items'.toNat ∧
+            RefinesAssocMap entries' (cliMapInsert key val mapM)⌝ ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items') ∗
+          TableBucketsOwn h₁.ctrl entries' ∗
+          ptsTo h₁.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte)) ∗
+          frame) =
+        (⌜insertResOk (cliMapLookup key mapM) rb'⌝ ∗
+          (⌜entries'.length = 2 ^ k ∧
+            entries'.countP BucketEntry.isDeleted ≤ entries₁.countP BucketEntry.isDeleted ∧
+            gl' = BitVec.ofNat 64 gl'.toNat ∧
+            items' = BitVec.ofNat 64 items'.toNat ∧
+            SwissTableInv entries' gl'.toNat items'.toNat ∧
+            RefinesAssocMap entries' (cliMapInsert key val mapM)⌝ ∗
+            (ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items') ∗
+              TableBucketsOwn h₁.ctrl entries' ∗
+              ptsTo h₁.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte)) ∗
+              frame))) := by ac_rfl
+    rw [hpure_pull]
+    refine pure_sepConj_elim_left fun hres => ?_
+    refine pure_sepConj_elim_left fun ⟨hlen', hdel', hgl'_bv, hitems'_bv, hinv', href'⟩ => ?_
+    have hlen_eq : entries'.length = entries₁.length := hlen'.trans hlen.symm
+    have hcost_eq : liveTableCost entries' = liveTableCost entries₁ :=
+      liveTableCost_of_length_eq hlen_eq
+    have hcnt_eq : liveTableCount entries' = liveTableCount entries₁ :=
+      liveTableCount_of_length_eq hlen_eq
+    have hnonempty' : entries'.isEmpty = false := by
+      cases entries' with
+      | nil => simp at hlen'; have := Nat.two_pow_pos k; omega
+      | cons _ _ => rfl
+    let h' : RawMapHdr :=
+      { ctrl := h₁.ctrl, bucketMask := h₁.bucketMask, growthLeft := gl', items := items' }
+    have hhdr_eq :
+        (ptsTo mapPtr .full (leBytes64 h₁.ctrl ++ leBytes64 h₁.bucketMask) ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items')) =
+          rawMapHdrOwn mapPtr .full h' :=
+      ptsTo16_pair_eq_rawMapHdrOwn mapPtr h'
+    have hback' :
+        (m.Block (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length))
+            (tableAllocBytes entries₁.length) ∗
+          TableBucketsOwn h₁.ctrl entries' ∗
+          ptsTo h₁.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte))) ⊢
+        TableBackingOwn m.Block h' entries' := by
+      unfold TableBackingOwn
+      rw [hnonempty']
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [h']
+      rw [hlen_eq, ← hlen]
+      rw [hlen] at hbmask halloc_ne halloc_al hctrl_nat halloc_uva halloc_u64 ⊢
+      exact pure_sepConj_intro_left
+        ⟨hbmask, hgl'_bv, hitems'_bv, halloc_ne, halloc_al, hctrl_nat, halloc_uva, halloc_u64⟩
+        Entails.rfl
+    have hu64' :
+        (rawMapHdrOwn mapPtr .full h' ∗
+          (m.Block (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length))
+              (tableAllocBytes entries₁.length) ∗
+            TableBucketsOwn h₁.ctrl entries' ∗
+            ptsTo h₁.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte)))) ⊢
+        U64MapOwn m.Block mapPtr entries' (cliMapInsert key val mapM) := by
+      refine Entails.trans (sepConj_mono_right _ hback') ?_
+      unfold U64MapOwn
+      refine Entails.trans ?_ (sepExists_intro _ h')
+      exact pure_sepConj_intro_left ⟨hmap_ne, hmap_al, hmap_bnd, hinv', href'⟩ Entails.rfl
+    have hspatial_rearr :
+        (ptsTo (mapPtr + 16#64) .full (leBytes64 gl' ++ leBytes64 items') ∗
+          TableBucketsOwn h₁.ctrl entries' ∗
+          ptsTo h₁.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte)) ∗
+          frame) =
+        ((rawMapHdrOwn mapPtr .full h' ∗
+            (m.Block (h₁.ctrl - BitVec.ofNat 64 (16 * entries₁.length))
+                (tableAllocBytes entries₁.length) ∗
+              TableBucketsOwn h₁.ctrl entries' ∗
+              ptsTo h₁.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries'.map BucketEntry.ctrlByte)))) ∗
+          ta.Pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries')
+            (liveTableCount entries') sc) := by
+      dsimp only [frame]
+      rw [← hhdr_eq, hcost_eq, hcnt_eq]
+      ac_rfl
+    rw [hspatial_rearr]
+    dsimp only [hbInsertSpec]
+    refine Entails.trans ?_ (sepExists_intro _ entries')
+    refine pure_sepConj_intro_left ?_ (sepConj_mono_left _ hu64')
+    refine ⟨Nat.le_trans hdel' hdel₁_le, ?_, hres⟩
+    rw [hcost_eq]; exact hbud₁
+  · have hbmask_pow : h₁.bucketMask = BitVec.ofNat 64 (2 ^ k - 1) := by rw [hbmask, hlen]
+    have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
+    have hx8_init :
+        (if (BitfieldOp.UBFM == BitfieldOp.UBFM) = true then fxState key >>> 57
+         else if (BitfieldOp.UBFM == BitfieldOp.SBFM) = true then (fxState key).sshiftRight 57
+         else fxState key >>> 57 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 7 - 1)) =
+          (h2Tag key).zeroExtend 64 := by
+      simp only [hubfm, ↓reduceIte, fxState_ushiftRight_57_eq_zeroExtend]
+    have hv0_init :
+        Arm64.mapSimdLanes false 8 0#128
+          (fun _ =>
+            ((if (BitfieldOp.UBFM == BitfieldOp.UBFM) = true then fxState key >>> 57
+              else if (BitfieldOp.UBFM == BitfieldOp.SBFM) = true then (fxState key).sshiftRight 57
+              else fxState key >>> 57 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 7 - 1)).zeroExtend 128) &&&
+              255#128) =
+          pureMapSimdLanes false 8 0#128 (fun _ => (h2Tag key).zeroExtend 128) := by
+      rw [mapSimdLanes_eq_pureMapSimdLanes, hx8_init,
+          show (255#128 : BitVec 128) = 0xff#128 from rfl, dup_h2Tag_eq_ins]
+    have hv1_init :
+        (340282366920938463463374607431768211455#128 : BitVec 128).truncate 64 =
+          0xffffffffffffffff#64 := rfl
+    have hx20_init :
+        fxHash key &&& BitVec.ofNat 64 (2 ^ k - 1) =
+          BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) 0) := by
+      rw [and_two_pow_sub_one_eq_ins _ hk30]
+      unfold probeGroupPos; simp
+    exact insert_probe_loop_ok rb0 stackExtra
+      mapPtr h₁.ctrl key val h₁.growthLeft h₁.items k entries₁ mapM
+      hcode hsp_al hsp_bnd hmap_al hmap_bnd hk2 hk30 hlen
+      hctrl_lo hctrl_bnd hgrow₁ hgl_bv hitems_bv hinv₁ href₁
+      (2 ^ k) 0 _ (by omega)
+      (fun _ _ hs => by omega)
+      (fun _ _ hs => by omega)
+      hrb_sp (insertUnsaved_trans hunsaved {})
+      rfl rfl rfl hx8_init rfl hbmask_pow rfl (Or.inl rfl) hx20_init hv0_init hv1_init
+
+private theorem reaches_mono_spatial {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R1 R2 : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (htail : Reaches onExit pc (ctx ∗ regsOwn rb ∗ R2) post)
+    (hframe : R1 ⊢ R2) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R1) post :=
+  Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hframe)) htail
+
+/-- Atom-level proof of `hbInsertAtom` (`hashbrown_insert`), parameterized by `hreserve`. -/
+theorem hb_insert_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
+    (mapPtr k v : BitVec 64) (entries : List Pure.BucketEntry) (mapM : CliMap)
+    (netBudget liveUsed : Nat) (sc : Bool)
+    (hpl_app : HashbrownAppPlacement pl)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hreserve : AbiCallOk onExit (pl.symAddr reserveRehashSym) ctx
+      (reserveRehashOneSpec ta.Pool m.Block mapPtr k entries mapM netBudget liveUsed sc
+        m.mallocStackNeed m.freeStackNeed)) :
+    AbiCallOk onExit (pl.atomAddr hbInsertAtom.id) ctx
+      (hbInsertSpec ta.Pool m.Block mapPtr k v entries mapM netBudget liveUsed sc
+        m.mallocStackNeed m.freeStackNeed) := by
+  apply AbiCallOk.of_exact_stack
+  intro rb0 hsp_al
+  dsimp only [hbInsertSpec]
+  apply Reaches.assert_pure
+    (φ := rb0.x0 = mapPtr ∧ rb0.x1 = k ∧ rb0.x2 = v ∧
+      InsertBudgetOk entries k mapM netBudget liveUsed)
+    (by sep_frame)
+  intro ⟨hx0, hx1, hx2, hbud⟩
+  -- Unpack `U64MapOwn m.Block mapPtr entries mapM`
+  unfold U64MapOwn
+  have hpure_u64 :
+      (ctx ∗ regsOwn rb0 ∗
+        StackBelow rb0.sp (256 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+        (⌜rb0.x0 = mapPtr ∧ rb0.x1 = k ∧ rb0.x2 = v ∧
+          InsertBudgetOk entries k mapM netBudget liveUsed⌝ ∗
+          (∃ₛ h : RawMapHdr,
+            ⌜mapPtr ≠ 0#64 ∧
+              mapPtr.toNat % 8 = 0 ∧
+              mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+              SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
+              RefinesAssocMap entries mapM⌝ ∗
+            rawMapHdrOwn mapPtr .full h ∗
+            TableBackingOwn m.Block h entries) ∗
+          ta.Pool netBudget liveUsed (liveTableCount entries) sc)) ⊢
+      (∃ₛ h : RawMapHdr,
+        ctx ∗ regsOwn rb0 ∗
+          StackBelow rb0.sp (256 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+          ⌜mapPtr ≠ 0#64 ∧
+            mapPtr.toNat % 8 = 0 ∧
+            mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+            SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
+            RefinesAssocMap entries mapM⌝ ∗
+          rawMapHdrOwn mapPtr .full h ∗
+          TableBackingOwn m.Block h entries ∗
+          ta.Pool netBudget liveUsed (liveTableCount entries) sc) := by
+    have h1 :
+        (ctx ∗ regsOwn rb0 ∗
+          StackBelow rb0.sp (256 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+          (⌜rb0.x0 = mapPtr ∧ rb0.x1 = k ∧ rb0.x2 = v ∧
+            InsertBudgetOk entries k mapM netBudget liveUsed⌝ ∗
+            (∃ₛ h : RawMapHdr,
+              ⌜mapPtr ≠ 0#64 ∧
+                mapPtr.toNat % 8 = 0 ∧
+                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+                SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
+                RefinesAssocMap entries mapM⌝ ∗
+              rawMapHdrOwn mapPtr .full h ∗
+              TableBackingOwn m.Block h entries) ∗
+            ta.Pool netBudget liveUsed (liveTableCount entries) sc)) ⊢
+        ((ctx ∗ regsOwn rb0 ∗
+            StackBelow rb0.sp (256 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+            ta.Pool netBudget liveUsed (liveTableCount entries) sc) ∗
+          ∃ₛ h : RawMapHdr,
+            ⌜mapPtr ≠ 0#64 ∧
+              mapPtr.toNat % 8 = 0 ∧
+              mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+              SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
+              RefinesAssocMap entries mapM⌝ ∗
+            rawMapHdrOwn mapPtr .full h ∗
+            TableBackingOwn m.Block h entries) := by sep_frame
+    refine Entails.trans h1 ?_
+    rw [sepExists_sepConj_right]
+    refine sepExists_mono fun h => ?_
+    sep_frame
+  refine Reaches.mono_pre hpure_u64 ?_
+  refine Reaches.exists_left fun h => ?_
+  apply Reaches.assert_pure
+    (φ := mapPtr ≠ 0#64 ∧
+      mapPtr.toNat % 8 = 0 ∧
+      mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+      SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
+      RefinesAssocMap entries mapM)
+    (by sep_frame)
+  intro ⟨hmap_ne, hmap_al, hmap_bnd, hinv, href⟩
+  -- Allocate 64-byte stack frame (`+0x00..+0x2c`)
+  sym_stack_alloc 64
+  have hsp_bnd : 64 ≤ rb0.sp.toNat := hsp_bound
+  rw [show (256 + Nat.max m.mallocStackNeed m.freeStackNeed) - 64 =
+      192 + Nat.max m.mallocStackNeed m.freeStackNeed by omega]
+  have h16_lt : mapPtr.toNat + 16 < 2 ^ 64 := by omega
+  have h16_al : (mapPtr + 16#64).toNat % 8 = 0 := by
+    rw [BitVec.toNat_add]; have c : (16#64 : BitVec 64).toNat = 16 := rfl
+    rw [c, Nat.mod_eq_of_lt h16_lt]; omega
+  have h16_bnd : (mapPtr + 16#64).toNat + 8 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add]; have c : (16#64 : BitVec 64).toNat = 16 := rfl
+    rw [c, Nat.mod_eq_of_lt h16_lt]; omega
+  have hrb0_norm : regsOwn rb0 = regsOwn { rb0 with x0 := mapPtr, x1 := k, x2 := v } := by
+    refine congrArg regsOwn ?_
+    cases rb0; simp only at hx0 hx1 hx2; subst hx0 hx1 hx2; rfl
+  rw [hrb0_norm]
+  conv =>
+    arg 3
+    unfold rawMapHdrOwn
+  -- `+0x00..+0x2c` (stack spills, `FX_SEED`, `mul x21`, `ldr x8, [x0, #0x10]`, `eor x20`)
+  sym_steps 12
+  have hsp_off24 : (rb0.sp - 64#64) + 16#64 + 8#64 = (rb0.sp - 64#64) + 24#64 := by
+    rw [BitVec.add_assoc]; rfl
+  have hsp_off48 : (rb0.sp - 64#64) + 24#64 + 24#64 = (rb0.sp - 64#64) + 48#64 := by
+    rw [BitVec.add_assoc]; rfl
+  have hpack_pro : ∀ r_pro : MachineRegs,
+      (ctx ∗ regsOwn r_pro ∗
+        ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
+        ptsTo (((rb0.sp - 64#64) + 16#64 + 8#64) + 24#64) .full
+          (leBytes64 rb0.x20 ++ leBytes64 rb0.x19) ∗
+        ptsToUninit ((rb0.sp - 64#64) + 16#64 + 8#64) 8 ∗
+        ptsTo ((rb0.sp - 64#64) + 32#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
+        ptsTo ((rb0.sp - 64#64) + 16#64) .full (leBytes64 rb0.x23) ∗
+        ptsTo (rb0.sp - 64#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
+        StackBelow (rb0.sp - 64#64) (192 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+        ⌜mapPtr ≠ 0#64 ∧
+          mapPtr.toNat % 8 = 0 ∧
+          mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+          SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
+          RefinesAssocMap entries mapM⌝ ∗
+        ptsToU64 mapPtr .full h.ctrl ∗
+        ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
+        ptsToU64 (mapPtr + 24#64) .full h.items ∗
+        TableBackingOwn m.Block h entries ∗
+        ta.Pool netBudget liveUsed (liveTableCount entries) sc) ⊢
+      (ctx ∗ regsOwn r_pro ∗
+        insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) (192 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+        rawMapHdrOwn mapPtr .full h ∗
+        TableBackingOwn m.Block h entries ∗
+        ta.Pool netBudget liveUsed (liveTableCount entries) sc) := by
+    intro r_pro
+    rw [hsp_off24, hsp_off48]
+    unfold insertSavedStackOwn rawMapHdrOwn ptsToU64
+    dsimp only
+    sep_frame
+  refine Reaches.mono_pre (hpack_pro _) ?_
+  -- `+0x30: cbz x8, +0x13c`
+  sym_branch hgl_zero
+  · -- Slow path (`h.growthLeft == 0#64`, `+0x13c..+0x160`): call `reserve_rehash`!
+    have hgl0 : h.growthLeft = 0#64 := eq_of_beq hgl_zero
+    have hgl_nat0 : h.growthLeft.toNat = 0 := by rw [hgl0]; rfl
+    have hfull_or_nil :
+        entries = [] ∨
+          entries.countP BucketEntry.isFull + entries.countP BucketEntry.isDeleted =
+            fullCapacity entries.length := by
+      rcases hinv with ⟨hnil, _⟩ | ⟨k₀, _, _, hlen₀, hitems₀, hcap₀, _⟩
+      · exact Or.inl hnil
+      · right
+        rw [← hlen₀] at hcap₀
+        omega
+    -- Repack `U64MapOwn` before `+0x150: bl reserve_rehash`
+    have hrepack_u64 : ∀ r_sl : MachineRegs,
+        (ctx ∗ regsOwn r_sl ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) (192 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+          rawMapHdrOwn mapPtr .full h ∗
+          TableBackingOwn m.Block h entries ∗
+          ta.Pool netBudget liveUsed (liveTableCount entries) sc) ⊢
+        (ctx ∗ regsOwn r_sl ∗
+          insertSavedStackOwn rb0 ∗
+          StackBelow (rb0.sp - 64#64) (192 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+          U64MapOwn m.Block mapPtr entries mapM ∗
+          ta.Pool netBudget liveUsed (liveTableCount entries) sc) := by
+      intro r_sl
+      have hu :
+          rawMapHdrOwn mapPtr .full h ∗ TableBackingOwn m.Block h entries ⊢
+            U64MapOwn m.Block mapPtr entries mapM := by
+        unfold U64MapOwn
+        refine Entails.trans ?_ (sepExists_intro _ h)
+        exact pure_sepConj_intro_left ⟨hmap_ne, hmap_al, hmap_bnd, hinv, href⟩ Entails.rfl
+      have hassoc :
+          (rawMapHdrOwn mapPtr .full h ∗
+            (TableBackingOwn m.Block h entries ∗
+              ta.Pool netBudget liveUsed (liveTableCount entries) sc)) =
+          ((rawMapHdrOwn mapPtr .full h ∗ TableBackingOwn m.Block h entries) ∗
+            ta.Pool netBudget liveUsed (liveTableCount entries) sc) := by ac_rfl
+      rw [hassoc]
+      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+        (sepConj_mono_right _ (sepConj_mono_left _ hu))))
+    refine Reaches.mono_pre (hrepack_u64 _) ?_
+    -- `+0x13c: mov x22, x1; +0x140: mov w1, #1; +0x144: mov w3, #1; +0x148: mov x19, x0; +0x14c: mov x23, x2`
+    sym_steps 5
+    have hven_rehash := hpl_app.ven_hb_insert_rehash
+    have hsp_sub_al : (rb0.sp - 64#64).toNat % 16 = 0 := by
+      have hle : (64#64 : BitVec 64) ≤ rb0.sp := by
+        rw [BitVec.le_def]; change 64 ≤ rb0.sp.toNat; omega
+      rw [BitVec.toNat_sub_of_le hle]
+      have c64 : (64#64 : BitVec 64).toNat = 64 := rfl
+      rw [c64]; omega
+    -- `+0x150: bl reserve_rehash`
+    sym_call hreserve
+    -- `+0x154: mov x0, x19; +0x158: mov x1, x22; +0x15c: mov x2, x23; +0x160: b +0x34`
+    sym_steps 4
+    conv =>
+      arg 3
+      dsimp only [reserveRehashOneSpec]
+      simp only [sepExists_sepConj_left, sepExists_sepConj_right]
+    refine Reaches.exists_left fun entries₁ => ?_
+    refine Reaches.exists_left fun h₁ => ?_
+    apply Reaches.assert_pure
+      (φ := entries₁ ≠ [] ∧
+        0 < h₁.growthLeft.toNat ∧
+        entries₁.countP BucketEntry.isDeleted = 0 ∧
+        liveUsed - liveTableCost entries + liveTableCost entries₁ ≤ netBudget ∧
+        mapPtr ≠ 0#64 ∧
+        mapPtr.toNat % 8 = 0 ∧
+        mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+        SwissTableInv entries₁ h₁.growthLeft.toNat h₁.items.toNat ∧
+        RefinesAssocMap entries₁ mapM)
+      (by sep_frame; simp_all)
+    intro ⟨hent₁_ne, hgrow₁, hdel₁_0, hbud₁, _, _, _, hinv₁, href₁⟩
+    have hdel₁_le : entries₁.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted := by
+      rw [hdel₁_0]; exact Nat.zero_le _
+    refine reaches_mono_spatial
+      (R2 := insertSavedStackOwn rb0 ∗
+        StackBelow (rb0.sp - 64#64) (192 + Nat.max m.mallocStackNeed m.freeStackNeed) ∗
+        rawMapHdrOwn mapPtr .full h₁ ∗
+        TableBackingOwn m.Block h₁ entries₁ ∗
+        ta.Pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries₁)
+          (liveTableCount entries₁) sc)
+      ?_ (by sep_frame)
+    exact insert_nonempty_body_ok m ta rb0 _
+      mapPtr k v entries entries₁ h₁ mapM netBudget liveUsed sc
+      hcode hsp_al hsp_bnd hmap_ne hmap_al hmap_bnd
+      hent₁_ne hgrow₁ hdel₁_le hbud₁ hinv₁ href₁
+      rfl
+      { d8_eq := hcs.d8_eq, d9_eq := hcs.d9_eq, d10_eq := hcs.d10_eq, d11_eq := hcs.d11_eq
+        d12_eq := hcs.d12_eq, d13_eq := hcs.d13_eq, d14_eq := hcs.d14_eq, d15_eq := hcs.d15_eq }
+      rfl rfl rfl rfl rfl
+  · -- Fast path (`h.growthLeft != 0#64`, fallthrough directly to `+0x34`)!
+    have hgl_ne0 : h.growthLeft ≠ 0#64 := fun hz => by
+      rw [hz] at hgl_zero; simp at hgl_zero
+    have hgrow : 0 < h.growthLeft.toNat := by
+      by_cases hz : h.growthLeft.toNat = 0
+      · exact False.elim (hgl_ne0 (BitVec.eq_of_toNat_eq hz))
+      · omega
+    have hent_ne : entries ≠ [] := by
+      intro hnil; subst hnil
+      have ⟨hz, _⟩ := SwissTableInv_of_nil hinv
+      omega
+    have hcost_cancel : liveUsed - liveTableCost entries + liveTableCost entries = liveUsed :=
+      Nat.sub_add_cancel hbud.1
+    have hbud0 : liveUsed - liveTableCost entries + liveTableCost entries ≤ netBudget := by
+      rw [hcost_cancel]; exact hbud.2.1
+    have hpool_eq :
+        ta.Pool netBudget liveUsed (liveTableCount entries) sc =
+          ta.Pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries)
+            (liveTableCount entries) sc := by
+      rw [hcost_cancel]
+    rw [hpool_eq]
+    exact insert_nonempty_body_ok m ta rb0 _
+      mapPtr k v entries entries h mapM netBudget liveUsed sc
+      hcode hsp_al hsp_bnd hmap_ne hmap_al hmap_bnd
+      hent_ne hgrow (Nat.le_refl _) hbud0 hinv href
+      rfl {} rfl rfl rfl rfl rfl
+
+/-- Public symbol-level contract for `hashbrown_insert`, parameterized by `hreserve` so
+    `Insert.lean` compiles independently in parallel with `ReserveRehash.lean`. -/
+theorem hb_insert_with_reserve_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
+    (mapPtr k v : BitVec 64) (entries : List Pure.BucketEntry) (mapM : CliMap)
+    (netBudget liveUsed : Nat) (sc : Bool)
+    (hpl_app : HashbrownAppPlacement pl)
+    (hcode : ctx ⊢ CodeAtomLoaded hbInsertAtom pl)
+    (hreserve : AbiCallOk onExit (pl.symAddr reserveRehashSym) ctx
+      (reserveRehashOneSpec ta.Pool m.Block mapPtr k entries mapM netBudget liveUsed sc
+        m.mallocStackNeed m.freeStackNeed)) :
+    AbiCallOk onExit (pl.symAddr "hashbrown_insert") ctx
+      (hbInsertSpec ta.Pool m.Block mapPtr k v entries mapM netBudget liveUsed sc
+        m.mallocStackNeed m.freeStackNeed) := by
+  rw [hpl_app.sym_hb_insert]
+  exact hb_insert_atom_ok m ta mapPtr k v entries mapM netBudget liveUsed sc
+    hpl_app hcode hreserve
+
+end CaseStudies.Hashbrown
+
+end

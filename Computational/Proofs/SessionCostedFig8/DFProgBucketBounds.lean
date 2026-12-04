@@ -19,7 +19,6 @@ public import Computational.Proofs.SessionCostedFig8.ProgSizeBounds -- proof-set
 import Computational.Proofs.ReductionDsl.Fig8WeightedParts
 import Computational.Proofs.GameHop.ReductionDsl.CostUB
 import Computational.Proofs.ReductionDsl.Notation
-import ProofLib.BV.WidthNorm
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.FSAEAD.SaltWire
 import Computational.Proofs.ReductionDsl.FsAtomicBoundsBase

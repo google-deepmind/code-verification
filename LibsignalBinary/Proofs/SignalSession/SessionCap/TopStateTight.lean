@@ -26,7 +26,6 @@ import LibsignalBinary.Proofs.SpqrV1Sync.ChainSync
 import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Msg
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.VarintPure
-import ProofLib.BV.WidthNorm
 
 /-!
 # SPQR V1 Reachable-State Size Invariant (`TopStateTight`, `≤ 286,196` B)

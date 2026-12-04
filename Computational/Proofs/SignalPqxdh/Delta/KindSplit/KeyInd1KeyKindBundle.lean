@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta  -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyCoupling
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs -- proof-setup: allow-public-import
@@ -31,6 +31,7 @@ import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindGapDhBound
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindSigEq
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindShcrEq
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindGapDhEq
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyDefs
 
 /-!
@@ -103,6 +104,8 @@ theorem pqxdhKeyInd1KeyKindCostedSims_bounds_of_gdh (S : Setup)
     KeyIndCostedReductionBounds S (pqxdhKeyInd1KeyKindCostedSims S) where
   ops_sizeHonest  := pqAtomicOps_sizeHonest
   samp_sizeHonest := pqAtomicSamplers_sizeHonest
+  sig_ioCapSound  := Computational.Proofs.SignalPqxdh.PqxdhIoFacts.pqAtomicSig_ioCapSound
+  ops_noTbl       := Computational.Proofs.SignalPqxdh.PqxdhIoFacts.pqAtomicOps_noTbl
   sig_cost        := sigKeyInd1KeyKindAtomicProg_totalCost_le S
   shcr_cost       := shcrKeyInd1KeyKindAtomicProg_cost S
   gdh_cost        := hGdhCost

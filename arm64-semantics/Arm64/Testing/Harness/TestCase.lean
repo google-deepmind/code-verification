@@ -48,15 +48,15 @@ def loadCode (prog : Program) (m : Memory) : Memory :=
   let code := prog.code.toArray
   ⟨fun a =>
     let i := (a - prog.base).toNat
-    if h : i < code.size then some (some Perm.rx, code[i]) else m.cells a⟩
+    if h : i < code.size then some (some (Perm.rx, {}), code[i]) else m.cells a⟩
 
 /-- `m` with every unmapped byte mapped read-write (a flat test memory). -/
 def mapRestRw (m : Memory) : Memory :=
   ⟨fun a =>
     match m.cells a with
     | some (some p, b) => some (some p, b)
-    | some (none, b)   => some (some Perm.rw, b)
-    | none             => some (some Perm.rw, 0#8)⟩
+    | some (none, b)   => some (some (Perm.rw, {}), b)
+    | none             => some (some (Perm.rw, {}), 0#8)⟩
 
 /-- Deterministic single-step evaluator for a `Program` and `State`. -/
 def stepState (prog : Program) (s : State) : Option State :=
@@ -210,7 +210,10 @@ structure IsaTestCase where
       `System/Dczid_DcZva_LinuxUserspace` where Sail sets `DCZID_EL0.DZP=1` and traps `DC ZVA`,
       and `SimdExtra/Addv_ByteLanes` where Sail hits an internal assertion on byte-lane `ADDV`).
       Unicorn is still required. -/
-  skipSail   : Option String := none
+  skipSail    : Option String := none
+  /-- If set, the Unicorn oracle is not run for this case; the string documents why (e.g. Armv8.4
+      `FEAT_DIT`, which QEMU 5.0 TCG predates). Sail is still required. -/
+  skipUnicorn : Option String := none
   deriving Repr, Inhabited
 
 /-- Alias preserving backward compatibility with existing suites and golden tests. -/
@@ -270,6 +273,7 @@ def IsaTestCase.toInitialState (tc : IsaTestCase) : Program × State := Id.run d
     sp := tc.sp
     pstate := PState.ofBits4 (BitVec.ofNat 4 tc.nzcv)
     status := .Running
+    os := {}
   }
   for i in [0:Nat.min 31 tc.regs.size] do
     st := st.writeReg64 (.gpr (BitVec.ofNat 5 i)) tc.regs[i]!
@@ -286,7 +290,7 @@ def IsaTestCase.toInitialState (tc : IsaTestCase) : Program × State := Id.run d
   for i in [0:tc.words.size] do
     let addr := tc.basePC + BitVec.ofNat 64 (i * 4)
     st := st.setMem (st.mem.write32 addr tc.words[i]!)
-  let prog := Program.ofWords tc.basePC tc.words.toList
+  let prog : Program := CpuProgram.ofWords tc.basePC tc.words.toList (svc := Syscall.standard)
   st := st.setMem (mapRestRw (loadCode prog st.mem))
   return (prog, st)
 
@@ -318,6 +322,9 @@ def IsaTestCase.toJson (tc : IsaTestCase) : Json :=
     | none => baseFields
   let fields := match tc.skipSail with
     | some reason => ("skip_sail", Json.str reason) :: fields
+    | none => fields
+  let fields := match tc.skipUnicorn with
+    | some reason => ("skip_unicorn", Json.str reason) :: fields
     | none => fields
   Json.mkObj fields
 
@@ -400,6 +407,7 @@ def IsaTestCase.fromJson (tc : Json) : IsaTestCase := Id.run do
           size := 8
         }
   let skipSail := (tc.getObjValAs? String "skip_sail").toOption
+  let skipUnicorn := (tc.getObjValAs? String "skip_unicorn").toOption
   return {
     name := name
     basePC := basePC
@@ -414,6 +422,7 @@ def IsaTestCase.fromJson (tc : Json) : IsaTestCase := Id.run do
     memInit := memInit
     memWatch := memWatch
     skipSail := skipSail
+    skipUnicorn := skipUnicorn
   }
 
 /-! ## 4. Little-Endian Binary Helpers & Pure Floating-Point Batch Record (`FpBatchRecord`) -/
@@ -652,12 +661,12 @@ def runProgramRaw (prog : Program) (entry : BitVec 64) (s0 : State) (fuel : Nat 
 /-- Execute a list of 32-bit machine code words loaded at `0x1000` from initial state `s0` for up to
     `fuel` steps until `RET` to `0xdead0000`. -/
 def runWords (words : List (BitVec 32)) (s0 : State) (fuel : Nat := 200) : State :=
-  runProgram (Program.ofWords 0x1000#64 words) 0x1000#64 s0 fuel
+  runProgram (CpuProgram.ofWords 0x1000#64 words (svc := Syscall.standard)) 0x1000#64 s0 fuel
 
 /-- Execute a list of 32-bit machine code words loaded at `0x1000` from initial state `s0` without
     mapping unmapped memory. -/
 def runWordsRaw (words : List (BitVec 32)) (s0 : State) (fuel : Nat := 200) : State :=
-  runProgramRaw (Program.ofWords 0x1000#64 words) 0x1000#64 s0 fuel
+  runProgramRaw (CpuProgram.ofWords 0x1000#64 words (svc := Syscall.standard)) 0x1000#64 s0 fuel
 
 /-- Test oracle: `mmap` query `n` returns `base + n * 0x10000`, and `getrandom` query `n`
     fills byte `i` with `16 * n + i`. -/
@@ -666,7 +675,7 @@ def testOracle (base : BitVec 64) : Oracle where
   getrandom n i := BitVec.ofNat 8 (16 * n + i)
 
 /-- Blank `State` with all memory mapped `Perm.rw`. -/
-def rwState : State := ({} : State).setMem (mapRestRw ({} : State).mem)
+def rwState : State := ({ os := {} } : State).setMem (mapRestRw Mem.empty)
 
 /-- Seed 64-bit little-endian memory words `(address, value)` into `s`. -/
 def withMem64 (s : State) (entries : List (BitVec 64 × BitVec 64)) : State :=

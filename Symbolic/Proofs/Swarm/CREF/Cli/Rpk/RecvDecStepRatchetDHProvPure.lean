@@ -31,15 +31,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Freshness of Ratchet Indices and Skipped-Key Usage Bounds on Reachable Traces
@@ -101,7 +102,7 @@ private theorem exists_eventLoggedAt_of_someEventOnTraceB_tr {tr : ExecTrace} {q
   obtain ⟨i, _, hi⟩ := h; revert hi
   cases he : (tr.at? i : Option (ProtocolEvent.ExecEntryT TREvent)) with
   | none => intro hi; cases hi
-  | some e => intro hi; refine ⟨e.ev, i, ?_, hi⟩; simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; rw [he]
+  | some e => intro hi; refine ⟨e.ev, i, ?_, hi⟩; simp only [DY.Trace.EventLoggedAt_eq_1]; rw [he]
 
 theorem receiverKeyUsedB_false_of_gt_rIdx_tr {tr : ExecTrace} {p : Participant} {st : TRState}
     (hF : TRRecvCountersFresh tr p st) {r : Nat} (hr : st.rIdx < r) (seed : DY.Bytes) (n : UInt32) :
@@ -145,22 +146,22 @@ private theorem rf_at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1] [Exec
   have hlt : i < (tr.append e).length := by
     have := Trace.at?_eq_some_implies_length_le (EntryT := E2) (tr.append e) i; rw [h] at this; exact this
   have hlen : (tr.append e).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rcases (show i < tr.length ∨ i = tr.length by omega) with hi | rfl
   · rw [rf_at?_append_of_lt tr e hi] at h; exact .inl ⟨hi, h⟩
   · simp only [Trace.at?, hlt, ↓reduceDIte] at h
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte] at h; exact .inr ⟨rfl, h⟩
+    simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, ↓reduceDIte] at h; exact .inr ⟨rfl, h⟩
 private theorem rf_eventLoggedAt_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     {ev : TREvent} {i : Nat} (h : (tr.append e).EventLoggedAt ev i) : tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   rcases rf_at?_append_cases h with ⟨_, h⟩ | ⟨_, hp⟩
   · exact h
   · rw [hnone] at hp; cases hp
 private theorem rf_eventLoggedAt_append_tr {tr : ExecTrace} {ev₀ ev : TREvent} {i : Nat}
     (h : (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt ev i) :
     (i < tr.length ∧ tr.EventLoggedAt ev i) ∨ (i = tr.length ∧ ev₀ = ev) := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   rcases rf_at?_append_cases h with ⟨hi, h⟩ | ⟨heq_i, hp⟩
   · exact .inl ⟨hi, h⟩
   · rw [rf_proj_inj] at hp; injection hp with hp; injection hp with hp; exact .inr ⟨heq_i, hp⟩
@@ -177,7 +178,7 @@ private theorem RFPreserves.monadLiftErr {Inv : ExecTrace → Prop} {α : Type} 
   RFPreserves.of_id fun _ => by cases x <;> simp only [liftM, monadLift, MonadLift.monadLift, Traceful.run_mk]
 private theorem RFPreserves.getEntry {Inv : ExecTrace → Prop} {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
     RFPreserves Inv (DY.getEntry i : Traceful E) :=
-  RFPreserves.of_id fun _ => by simp only [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+  RFPreserves.of_id fun _ => by simp only [DY.getEntry_eq_1, Traceful.run_mk]
 private theorem RFPreserves.traceLength {Inv : ExecTrace → Prop} :
     RFPreserves Inv traceLength :=
   RFPreserves.of_id fun _ => by unfold DY.Libsignal.TripleRatchet.traceLength; simp only [Traceful.run_mk]
@@ -203,11 +204,11 @@ private theorem RFPreserves.bind {Inv : ExecTrace → Prop} {α β : Type} {x : 
   | some a => exact hf a trMid hMid
 private theorem RFPreserves.receiveMessage {Inv : ExecTrace → Prop} (msgH : Nat) :
     RFPreserves Inv (Network.receiveMessage msgH) := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact RFPreserves.bind (RFPreserves.getEntry _) fun _ => RFPreserves.pure _
 private theorem RFPreserves.getLocalState {Inv : ExecTrace → Prop} (me : Participant) (stH : Nat) :
     RFPreserves Inv (PersistentLocalState.getLocalState me stH : Traceful TRState) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   refine RFPreserves.bind (RFPreserves.bind (RFPreserves.getEntry _) fun _ => RFPreserves.pure _) fun _ => ?_
   exact RFPreserves.bind (RFPreserves.guardP _) fun _ => RFPreserves.pure _
 private theorem RFPreserves.receiveSignalMsg {Inv : ExecTrace → Prop} (msgH : Nat) :
@@ -234,7 +235,7 @@ private theorem RFPreserves.bind_getEntry_lt {Inv : ExecTrace → Prop} {α : Ty
     RFPreserves Inv ((DY.getEntry evH : Traceful TREntry) >>= f) := by
   intro tr hInv
   have hrun : (DY.getEntry evH : Traceful TREntry).run tr = (tr.at? evH, ⟨tr, Trace.le_refl tr⟩) := by
-    simp only [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+    simp only [DY.getEntry_eq_1, Traceful.run_mk]
   rw [Traceful.run_bind, hrun]
   rcases he : (tr.at? evH : Option TREntry) with _ | e
   · exact hInv
@@ -243,13 +244,13 @@ private theorem RFPreserves.bind_getEntry_lt {Inv : ExecTrace → Prop} {α : Ty
       have := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr evH
       rw [he] at this; exact this
     exact (hf e tr ⟨hInv, hlt⟩).1
-def TRSkippedUsedLt (tr : ExecTrace) : Prop :=
+@[expose] def TRSkippedUsedLt (tr : ExecTrace) : Prop :=
   ∀ s k i, tr.EventLoggedAt (TREvent.SkippedKeyUsed s k) i → k < tr.length
 private theorem TRSkippedUsedLt.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (h : TRSkippedUsedLt tr) : TRSkippedUsedLt (tr.append e) := by
   intro s k i hi; have hk := h s k i (rf_eventLoggedAt_append_other hnone hi)
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
 private theorem TRSkippedUsedLt.inertOnNonTR :
     Symbolic.Swarm.COMPOSED.CompRatchet.TrDHS.InertOnNonTR TRSkippedUsedLt where
   append_net _ _ h := h.append_other rfl
@@ -260,20 +261,20 @@ private theorem TRSkippedUsedLt.inertOnNonTR :
 private theorem RFPreserves.su_logEvent (ev : TREvent) (hne : ∀ s h, ev ≠ .SkippedKeyUsed s h) :
     RFPreserves TRSkippedUsedLt (DY.ProtocolEvent.logEvent ev) := by
   intro tr h s k i hi
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure] at hi ⊢
   rcases rf_eventLoggedAt_append_tr hi with ⟨_, hi⟩ | ⟨_, heq⟩
   · have hk := h s k i hi
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   · exact absurd heq (hne s k)
 private theorem TRSkippedUsedLt.append_used {tr : ExecTrace} {s₀ : SessionInfo} {evH : Nat}
     (h : TRSkippedUsedLt tr) (hlt : evH < tr.length) :
     TRSkippedUsedLt (tr.append (⟨.SkippedKeyUsed s₀ evH⟩ : TREntry)) := by
   intro s k i hi; rcases rf_eventLoggedAt_append_tr hi with ⟨_, hi⟩ | ⟨_, heq⟩
   · have hk := h s k i hi
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   · injection heq with _ hk_eq; subst hk_eq
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
 private theorem RFPreserves.su_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat) :
     ∀ (ck : DY.Bytes) (n : UInt32) (k : Nat),
       RFPreserves TRSkippedUsedLt (logSkippedKeys s pk rIdx sourceStateIdx ck n k)
@@ -290,13 +291,13 @@ private theorem RFPreserves.su_logMessageKeyAndStore (me : Participant) (s : Ses
   unfold logMessageKeyAndStore
   refine RFPreserves.bind (RFPreserves.su_logEvent _ (by intro _ _ h; cases h)) fun _ =>
     fun _ h => by
-      simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-        Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+      simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+        DY.PersistentGlobalState.storeGlobalState_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_mk]
       exact TRSkippedUsedLt.append_other rfl h
 private theorem RFPreserves.su_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     RFPreserves TRSkippedUsedLt (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; split
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; split
   · exact RFPreserves.pure _
   · exact RFPreserves.bind (RFPreserves.bind (RFPreserves.guardP _) fun _ =>
       RFPreserves.bind (TRSkippedUsedLt.inertOnNonTR.preserves_genRand _) fun _ =>
@@ -304,7 +305,7 @@ private theorem RFPreserves.su_ensureReceiverChain (st : TRState) (pk : DY.Bytes
   · exact RFPreserves.failure
 private theorem RFPreserves.su_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
     RFPreserves TRSkippedUsedLt (aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TRSkippedUsedLt.inertOnNonTR.bind_aliceHandshake a b idStateIdx regIdxB bh tr₀ hInv₀ fun o => ?_
   have hTail : RFPreserves TRSkippedUsedLt (do
       let dhsA ← Random.genRand 32
@@ -329,19 +330,19 @@ private theorem RFPreserves.su_aliceStart (a b : Participant) (idStateIdx regIdx
     RFPreserves.bind (TRSkippedUsedLt.inertOnNonTR.preserves_logPQX _) fun _ =>
     RFPreserves.bind (RFPreserves.su_logEvent _ (by intro _ _ hc; cases hc)) fun _ =>
     RFPreserves.bind (fun _ h => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact TRSkippedUsedLt.inertOnNonTR.append_cEv _ _ h) fun _ =>
     fun _ h => by
-      simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-        Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+      simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+        DY.PersistentGlobalState.storeGlobalState_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_mk]
       exact TRSkippedUsedLt.append_other rfl h
   exact hTail _ ((hInv₀.append_other rfl).append_other rfl)
 private theorem RFPreserves.su_bobStart (b a : Participant)
     (kh : BobKeyHandles) (regIdxA : Nat) (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     RFPreserves TRSkippedUsedLt (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine Symbolic.Swarm.COMPOSED.CompRatchet.TrDHS.InertOnNonTR.bind_bobHandshake
     b a kh regIdxA mh.ek mh.ct tr₀ hInv₀ fun o => ?_
   revert tr₀ hInv₀
@@ -379,8 +380,8 @@ private theorem RFPreserves.su_bobStart (b a : Participant)
             logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
               msg.counter c.rIdx childIdx { st with recv := setRecvChain st.recv c', spqr := spqr' }) :=
           RFPreserves.bind (fun _ h => by
-            simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-              Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+            simp only [DY.ProtocolEvent.logEvent_eq_1,
+              DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
             exact TRSkippedUsedLt.inertOnNonTR.append_cEv _ _ h) fun _ =>
           RFPreserves.bind RFPreserves.traceLength fun _ =>
           RFPreserves.bind (RFPreserves.su_logSkippedKeys _ _ _ _ _ _ _) fun _ =>
@@ -412,7 +413,7 @@ private theorem RFPreserves.su_messageEncrypt (me : Participant) (stH coinsLen p
     TRSkippedUsedLt.inertOnNonTR.preserves_sendMessage _
 private theorem RFPreserves.su_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
     RFPreserves TRSkippedUsedLt (messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine RFPreserves.bind (RFPreserves.getLocalState _ _) fun _ =>
     RFPreserves.bind (RFPreserves.receiveSignalMsg _) fun _ =>
     RFPreserves.bind (RFPreserves.su_ensureReceiverChain _ _) fun ⟨st, c, ratcheted⟩ => ?_
@@ -457,10 +458,10 @@ private theorem RFPreserves.su_messageDecryptSkipped (me : Participant)
             (RFPreserves.lt_length evH _)) fun _ =>
         RFPreserves.bind
           (fun t ⟨hInv, hlt⟩ => by
-            simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-              Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+            simp only [DY.ProtocolEvent.logEvent_eq_1,
+              DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
             exact ⟨hInv.append_used hlt, by
-              simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega⟩) fun _ =>
+              simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega⟩) fun _ =>
         RFPreserves.bind
           (RFPreserves.and (RFPreserves.su_logEvent _ (by intro _ _ h; cases h))
             (RFPreserves.lt_length evH _)) fun _ =>
@@ -502,8 +503,8 @@ theorem trSkippedUsedLt_reachable {tr : ExecTrace} (h : tr.Reachable reachabilit
     TRSkippedUsedLt tr :=
   TRSkippedUsedLt.inertOnNonTR.reachable_induction
     (fun _ _ _ hi => by
-      simp [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, Trace.at?,
-        Symbolic.DYBridge.DY.Trace.length_eq_1] at hi)
+      simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?,
+        DY.Trace.length_eq_1] at hi)
     RFPreserves.su_aliceStart RFPreserves.su_bobStart RFPreserves.su_messageEncrypt
     RFPreserves.su_messageDecrypt RFPreserves.su_messageDecryptSkipped
     RFPreserves.su_exposeKey RFPreserves.su_exposeSpqr RFPreserves.su_exposeSkipped h

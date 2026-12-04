@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.LibsignalCli.Kyber1024Delta
-public import Computational.Specifications.LibsignalCli.StatementPqElfAnyKem
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElfAnyKem
 public import Computational.Tests.NonVacuity.PrimeOrderX25519Satisfiable
 public import Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
@@ -74,8 +74,8 @@ open _root_.SignalPqxdh (
 )
 open SpecTests.SignalPqxdh
 open Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519 (
-  l25519 two_pow_252_lt_l25519 natOfBytesLE bytesOfNatLE bytesOfNatLE_length
-  natOfBytesLE_bytesOfNatLE bytesOfNatLE_natOfBytesLE getD_toNat_eq_div_mod
+  l25519 two_pow_252_lt_l25519 eight_ne_zero_zmod_l25519 natOfBytesLE bytesOfNatLE
+  bytesOfNatLE_length natOfBytesLE_bytesOfNatLE bytesOfNatLE_natOfBytesLE getD_toNat_eq_div_mod
   encodeScalarBytes decodeScalarBytes encodeScalarBytes_length natOfBytesLE_encodeScalarBytes
   clearSignBit32 clampedScalarZMod clampedScalarZMod_clamp clampedScalarZMod_ne_zero
 )
@@ -86,7 +86,8 @@ open Computational.Proofs.SignalPqxdh.XeddsaRom.Roundtrip (xeddsaSignRef_correct
 open Computational.Tests.XeddsaRomNonVac (
   halfL25519 halfL25519_lt_two_pow_252 absZMod absZMod_le_half absZMod_eq_zero_iff
   absZMod_neg absZMod_eq_iff edSignZMod_bool edSignZMod_neg
-  clampScalar25519_eq_of_clampedScalarZMod_eq list32_take31_append_getD31
+  clampScalar25519_eq_of_clampedScalarZMod_eq clampScalar25519_bytesOfNatLE_eight_mul
+  list32_take31_append_getD31
 )
 open VerifiedLibraries.Common (
   p25519 edOrderL fpAdd fpSub fpNeg fpMul fpInv recoverXEven leBytesToNat natToLeBytes
@@ -2186,8 +2187,55 @@ private theorem wr_isValidDhTripleRef_congr {B C : SignalPqxdh.Primitives}
     (hp : B.pow8 = C.pow8) :
     SignalPqxdh.isValidDhTripleRef B = SignalPqxdh.isValidDhTripleRef C := by
   funext X Y Z
-  unfold SignalPqxdh.isValidDhTripleRef SignalPqxdh.onCurveKey
+  unfold SignalPqxdh.isValidDhTripleRef SignalPqxdh.onPrimeSubgroupKey SignalPqxdh.onCurveKey
+    SignalPqxdh.dhTripleBranch
   rw [hc, hb, hx, hp]
+
+private theorem modelPrims_cReal_x25519_edToMontU (X : UnreachedPqxdhPrimitives)
+    (a : List UInt8) {P : EdPoint} (hP : edOnCurve P = true)
+    (hL : edNatSmul edOrderL P = edZero) :
+    (modelPrims X WReal).x25519 a (toU8 (natToLeBytes 32 (edToMontU P))) =
+      toU8 (natToLeBytes 32 (edToMontU (edNatSmul (clampedScalarZMod a).val P))) := by
+  have hlen : (toU8 (natToLeBytes 32 (edToMontU P))).length = 32 := by
+    rw [toU8_length, natToLeBytes_len]
+  rw [modelPrims_cReal_x25519_of_len32 X a _ hlen, ofU8_toU8]
+  unfold x25519
+  rw [← x25519Ladder_mod, decodeU255_natToLeBytes_edToMontU P,
+      x25519Ladder_edToMontU (clampScalar_lt_two_pow_255 _) hP,
+      edNatSmul_mod_edOrderL_s hP hL, clampScalar_ratchet_u8Vec_mod_edOrderL a]
+
+private theorem modelPrims_cReal_canon_lift {X : UnreachedPqxdhPrimitives} {pk : List UInt8}
+    (hcan : (modelPrims X WReal).isCanonical pk = true) :
+    ∃ P : EdPoint, edOnCurve P = true ∧ P ≠ edZero ∧ edNatSmul edOrderL P = edZero ∧
+      ∀ a : List UInt8,
+        (modelPrims X WReal).x25519 a pk =
+          toU8 (natToLeBytes 32 (edToMontU (edNatSmul (clampedScalarZMod a).val P))) := by
+  rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hcan
+  have hcan1 : (((ofU8 pk).length == 32 && decide (leBytesToNat (ofU8 pk) < p25519)) &&
+      match LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 pk) 0 with
+      | none => false
+      | some P => edSmul edOrderL P == edZero) = true := hcan
+  have hcan1a := (Bool.and_eq_true _ _).mp hcan1
+  have hcan1b := (Bool.and_eq_true _ _).mp hcan1a.1
+  have hlen_of : (ofU8 pk).length = 32 := beq_iff_eq.mp hcan1b.1
+  have hpk : pk.length = 32 := by simpa using hlen_of
+  obtain ⟨P, hmont, hmont_cond⟩ := wr_match_edPoint_eq_true
+    (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 pk) 0)
+    (fun P => edSmul edOrderL P == edZero) hcan1a.2
+  rw [beq_iff_eq] at hmont_cond
+  have hP_on : edOnCurve P = true := montToEdwards_some_onCurve hmont
+  have hP_ne : P ≠ edZero := montToEdwards_some_ne_edZero hmont
+  have hP_ord : edNatSmul edOrderL P = edZero :=
+    (edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 hP_on).symm.trans hmont_cond
+  have huP : edToMontU P =
+      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255 (ofU8 pk) % p25519 :=
+    montToEdwards_some_edToMontU hmont
+  refine ⟨P, hP_on, hP_ne, hP_ord, fun a => ?_⟩
+  rw [modelPrims_cReal_x25519_of_len32 X a pk hpk]
+  unfold x25519
+  rw [← x25519Ladder_mod, ← huP,
+      x25519Ladder_edToMontU (clampScalar_lt_two_pow_255 _) hP_on,
+      edNatSmul_mod_edOrderL_s hP_on hP_ord, clampScalar_ratchet_u8Vec_mod_edOrderL a]
 
 private theorem wr_sampleKemKeyGen_congr {B C : SignalPqxdh.Primitives}
     (h : B.kemKeyGen = C.kemKeyGen) :
@@ -2281,6 +2329,52 @@ theorem modelPrims_XReal_cryptoAssumptions : ModelPrimsCryptoAssumptions XReal W
           x25519Ladder_edToMontU (clampScalar_lt_two_pow_255 _) hP_on,
           edNatSmul_mod_edOrderL_s hP_on hP_ord, clampScalar_ratchet_u8Vec_mod_edOrderL a]
     rw [hx_eval a1, hx_eval a2, hu_P]
+  x25519_dh_assoc := fun a b a0 pk _ _ _ hcan h1 => by
+    obtain ⟨P, hP_on, hP_ne, hP_ord, hEval⟩ := modelPrims_cReal_canon_lift hcan
+    have hQ0_on : edOnCurve (edNatSmul (clampedScalarZMod a0).val edBasepoint) = true :=
+      edOnCurve_edNatSmul _ edOnCurve_edBasepoint
+    have hQ0_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod a0).val edBasepoint) = edZero := by
+      rw [← edNatSmul_mul _ _ edOnCurve_edBasepoint, Nat.mul_comm,
+          edNatSmul_mul _ _ edOnCurve_edBasepoint, edNatSmul_edOrderL_edBasepoint_r, edNatSmul_edZero]
+    rw [modelPrims_cReal_x25519Base_eq XReal a0,
+        modelPrims_cReal_x25519_edToMontU XReal a hQ0_on hQ0_ord,
+        ← edNatSmul_zmod_mul_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r,
+        modelPrims_cReal_x25519Base_eq XReal b] at h1
+    have hu_base : edToMontU (edNatSmul (clampedScalarZMod a * clampedScalarZMod a0).val edBasepoint) =
+        edToMontU (edNatSmul (clampedScalarZMod b).val edBasepoint) := by
+      have hbv := congrArg (fun l => leBytesToNat (ofU8 l)) h1
+      rwa [ofU8_toU8, ofU8_toU8,
+           leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32),
+           leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32)] at hbv
+    have hPrime : Fact (Nat.Prime l25519) :=
+      ⟨by rw [← edOrderL_eq_l25519_r]; exact Nat.prime_def.mpr edOrderL_prime⟩
+    have hprod_ne : clampedScalarZMod a * clampedScalarZMod a0 ≠ 0 :=
+      mul_ne_zero (clampedScalarZMod_ne_zero a) (clampedScalarZMod_ne_zero a0)
+    have hpm := (edToMontU_edNatSmul_eq_iff_s edOnCurve_edBasepoint edBasepoint_ne_edZero
+      edNatSmul_edOrderL_edBasepoint_r hprod_ne (clampedScalarZMod_ne_zero b)).mp hu_base
+    have hu_P : edToMontU (edNatSmul (clampedScalarZMod a * clampedScalarZMod a0).val P) =
+        edToMontU (edNatSmul (clampedScalarZMod b).val P) :=
+      (edToMontU_edNatSmul_eq_iff_s hP_on hP_ne hP_ord hprod_ne (clampedScalarZMod_ne_zero b)).mpr hpm
+    have hP0_on : edOnCurve (edNatSmul (clampedScalarZMod a0).val P) = true :=
+      edOnCurve_edNatSmul _ hP_on
+    have hP0_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod a0).val P) = edZero := by
+      rw [← edNatSmul_mul _ _ hP_on, Nat.mul_comm, edNatSmul_mul _ _ hP_on, hP_ord, edNatSmul_edZero]
+    rw [hEval a0, modelPrims_cReal_x25519_edToMontU XReal a hP0_on hP0_ord,
+        ← edNatSmul_zmod_mul_s hP_on hP_ord, hEval b, hu_P]
+  x25519_action_comm := fun a b pk _ _ hcan => by
+    obtain ⟨P, hP_on, _, hP_ord, hEval⟩ := modelPrims_cReal_canon_lift hcan
+    have hPa_on : edOnCurve (edNatSmul (clampedScalarZMod a).val P) = true :=
+      edOnCurve_edNatSmul _ hP_on
+    have hPb_on : edOnCurve (edNatSmul (clampedScalarZMod b).val P) = true :=
+      edOnCurve_edNatSmul _ hP_on
+    have hPa_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod a).val P) = edZero := by
+      rw [← edNatSmul_mul _ _ hP_on, Nat.mul_comm, edNatSmul_mul _ _ hP_on, hP_ord, edNatSmul_edZero]
+    have hPb_ord : edNatSmul edOrderL (edNatSmul (clampedScalarZMod b).val P) = edZero := by
+      rw [← edNatSmul_mul _ _ hP_on, Nat.mul_comm, edNatSmul_mul _ _ hP_on, hP_ord, edNatSmul_edZero]
+    rw [hEval b, hEval a,
+        modelPrims_cReal_x25519_edToMontU XReal a hPb_on hPb_ord,
+        modelPrims_cReal_x25519_edToMontU XReal b hPa_on hPa_ord,
+        ← edNatSmul_zmod_mul_s hP_on hP_ord, ← edNatSmul_zmod_mul_s hP_on hP_ord, mul_comm]
   canon_pow8_inj := fun pk1 pk2 h1 h2 hpow => by
     rw [modelPrims_isCanonical_eq_isCanonicalX25519] at h1 h2
     change pow8Real pk1 = pow8Real pk2 at hpow
@@ -2729,6 +2823,15 @@ theorem modelPrims_XReal_WReal9_cryptoAssumptions : ModelPrimsCryptoAssumptions 
     rw [wr_modelPrims_x25519Base_WReal9] at hb
     rw [wr_modelPrims_x25519_WReal9]
     exact modelPrims_XReal_cryptoAssumptions.x25519_congr_of_base_eq a1 a2 pk ha1 ha2 hc hb
+  x25519_dh_assoc := fun a b a0 pk ha hb ha0 hc h1 => by
+    rw [wr_modelPrims_isCanonical_congr XReal XReal WReal9 WReal] at hc
+    rw [wr_modelPrims_x25519Base_WReal9] at h1
+    rw [wr_modelPrims_x25519_WReal9] at h1 ⊢
+    exact modelPrims_XReal_cryptoAssumptions.x25519_dh_assoc a b a0 pk ha hb ha0 hc h1
+  x25519_action_comm := fun a b pk ha hb hc => by
+    rw [wr_modelPrims_isCanonical_congr XReal XReal WReal9 WReal] at hc
+    rw [wr_modelPrims_x25519_WReal9]
+    exact modelPrims_XReal_cryptoAssumptions.x25519_action_comm a b pk ha hb hc
   canon_pow8_inj := fun pk1 pk2 h1 h2 hp => by
     rw [wr_modelPrims_isCanonical_congr XReal XReal WReal9 WReal] at h1 h2
     exact modelPrims_XReal_cryptoAssumptions.canon_pow8_inj pk1 pk2 h1 h2 hp
@@ -2831,9 +2934,9 @@ theorem cli_pq_elf_placed_hypotheses_satisfiable_real_9eq
 `CryptoVerification.LibsignalCli.CliPqxdhElfSecureAnyKem` at `kemKeyGen := XReal.kemKeyGen` and
 `δ_kem = 1`. -/
 theorem cliPqxdhElfSecure_real_9eq_instantiable
-    (elf : Arm64.Process.ElfImage) (addrs : CliElfAddrs)
+    (elf : Arm64.Process.ElfImage)
     (S : SignalPqxdh.Setup) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
-    (hSec : CryptoVerification.LibsignalCli.CliPqxdhElfSecureAnyKem S ℓ elf addrs) :
+    (hSec : CryptoVerification.LibsignalCli.CliPqxdhElfSecureAnyKem S ℓ elf) :
     ∃ (kemKeyGen : List UInt8 → List UInt8 × List UInt8) (qep : ℕ)
       (RK : SignalPqxdh.Security.KeyIndCostedReductionFamily S)
       (b_ki : SignalPqxdh.QueryBudget)
@@ -2841,7 +2944,7 @@ theorem cliPqxdhElfSecure_real_9eq_instantiable
       (advK : SignalPqxdh.KeyIndAdversary S)
       (hK : SignalPqxdh.QueryBounded advK b_ki)
       (prefixSum : ℝ≥0∞),
-      let run := cliRunElf elf addrs
+      let run := cliRun elf
       let X := realUnreachedPrims kemKeyGen
       let Wp : PEParams := realPEParams
       CliPqxdhAdvantage S run X Wp ℓ qep CryptoGames.RFC7748.x25519DecT
@@ -2852,7 +2955,7 @@ theorem cliPqxdhElfSecure_real_9eq_instantiable
             CryptoGames.RFC7748.x25519EncT A +
           2 * CliPqxdhFlagProb S run X Wp ℓ qep CryptoGames.RFC7748.x25519DecT
             CryptoGames.RFC7748.x25519EncT A
-            (CliPqxdhExcusedAbort (CliReachesSampleNttStuckElf elf addrs) run Wp) ∧
+            (CliPqxdhExcusedAbort (CliReachesSampleNttStuck elf) run Wp) ∧
       CliPqxdhAdvantage S run X Wp ℓ qep CryptoGames.RFC7748.x25519DecT
           CryptoGames.RFC7748.x25519EncT A ≤
         2 * (let R := RK.eval
@@ -2868,7 +2971,7 @@ theorem cliPqxdhElfSecure_real_9eq_instantiable
               CryptoGames.RFC7748.x25519EncT A
           + 2 * CliPqxdhFlagProb S run X Wp ℓ qep CryptoGames.RFC7748.x25519DecT
               CryptoGames.RFC7748.x25519EncT A
-              (CliPqxdhExcusedAbort (CliReachesSampleNttStuckElf elf addrs) run Wp) := by
+              (CliPqxdhExcusedAbort (CliReachesSampleNttStuck elf) run Wp) := by
   rcases hSec with ⟨L_cli, RK, D, R_e2e, _, _, _, _, hMain⟩
   let b1 : SignalPqxdh.QueryBudget := ⟨1, 1, 1, 1⟩
   let A0 : CliGameAdversary S ℓ (BitVec 512) := ⟨pure false⟩
@@ -2902,7 +3005,7 @@ universal adversary level by `CryptoVerification.LibsignalCli.libsignal_cli_pq_s
 `Computational/Theorems/Main.lean`) at `δ_kem := ε + 1 / 2 ^ 112` under `KyberNoiseGap ε` and the
 `2^-255` public-key collision premise on `kyber1024KemKeyGen`. -/
 theorem cliPqxdhElfSecure_kyber1024_instantiable
-    (elf : Arm64.Process.ElfImage) (addrs : CliElfAddrs)
+    (elf : Arm64.Process.ElfImage)
     (S : SignalPqxdh.Setup) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
     (ε : ℝ≥0∞) (hGap : SignalPqxdh.KyberNoiseGap ε)
     (hKemColl : ∀ targetPk,
@@ -2910,7 +3013,7 @@ theorem cliPqxdhElfSecure_kyber1024_instantiable
           let (pk, _) ← SignalPqxdh.sampleKemKeyGen
             (modelPrims (realUnreachedPrims CryptoGames.MLKEM.kyber1024KemKeyGen) realPEParams)
           pure (pk == targetPk)] {true} ≤ 1 / (2 : ℝ≥0∞) ^ 255)
-    (hSec : CryptoVerification.LibsignalCli.CliPqxdhElfSecure S ℓ elf addrs) :
+    (hSec : CryptoVerification.LibsignalCli.CliPqxdhElfSecure S ℓ elf) :
     ∃ (qep : ℕ)
       (RK : SignalPqxdh.Security.KeyIndCostedReductionFamily S)
       (b_ki : SignalPqxdh.QueryBudget)
@@ -2918,7 +3021,7 @@ theorem cliPqxdhElfSecure_kyber1024_instantiable
       (advK : SignalPqxdh.KeyIndAdversary S)
       (hK : SignalPqxdh.QueryBounded advK b_ki)
       (prefixSum : ℝ≥0∞),
-      let run := cliRunElf elf addrs
+      let run := cliRun elf
       let X := realUnreachedPrims CryptoGames.MLKEM.kyber1024KemKeyGen
       let Wp : PEParams := realPEParams
       let δ_kem : ℝ≥0∞ := ε + 1 / (2 : ℝ≥0∞) ^ 112
@@ -2930,7 +3033,7 @@ theorem cliPqxdhElfSecure_kyber1024_instantiable
             CryptoGames.RFC7748.x25519EncT A +
           2 * CliPqxdhFlagProb S run X Wp ℓ qep CryptoGames.RFC7748.x25519DecT
             CryptoGames.RFC7748.x25519EncT A
-            (CliPqxdhExcusedAbort (CliReachesSampleNttStuckElf elf addrs) run Wp) ∧
+            (CliPqxdhExcusedAbort (CliReachesSampleNttStuck elf) run Wp) ∧
       CliPqxdhAdvantage S run X Wp ℓ qep CryptoGames.RFC7748.x25519DecT
           CryptoGames.RFC7748.x25519EncT A ≤
         2 * (let R := RK.eval
@@ -2946,7 +3049,7 @@ theorem cliPqxdhElfSecure_kyber1024_instantiable
               CryptoGames.RFC7748.x25519EncT A
           + 2 * CliPqxdhFlagProb S run X Wp ℓ qep CryptoGames.RFC7748.x25519DecT
               CryptoGames.RFC7748.x25519EncT A
-              (CliPqxdhExcusedAbort (CliReachesSampleNttStuckElf elf addrs) run Wp) := by
+              (CliPqxdhExcusedAbort (CliReachesSampleNttStuck elf) run Wp) := by
   rcases hSec with ⟨L_cli, RK, D, R_e2e, _, _, _, _, hMain⟩
   let b1 : SignalPqxdh.QueryBudget := ⟨1, 1, 1, 1⟩
   let A0 : CliGameAdversary S ℓ (BitVec 512) := ⟨pure false⟩
@@ -2959,6 +3062,499 @@ theorem cliPqxdhElfSecure_kyber1024_instantiable
     hBound1,
     hBound2 1 (SignalPqxdh.keyIndRoGap_one S
       (modelPrims (realUnreachedPrims CryptoGames.MLKEM.kyber1024KemKeyGen) realPEParams) _)⟩
+
+/-! ## 9. M2 Unclamped Prime-Order-ℓ DDH Oracle Regressions -/
+
+/-- Canonical Curve25519 encoding of `u([8]B)`, the Audit Finding M2 clamped-complement witness
+(`m = 1`: outside the RFC 7748 clamped image `x25519Base`, inside the prime-order-`ℓ` subgroup). -/
+@[expose] def m2_u8B : List UInt8 :=
+  toU8 (natToLeBytes 32 (edToMontU (edNatSmul 8 edBasepoint)))
+
+/-- Canonical Curve25519 encoding of `u([64]B)`, the exact DDH product of `(u([8]B), u([8]B))`. -/
+@[expose] def m2_u64B : List UInt8 :=
+  toU8 (natToLeBytes 32 (edToMontU (edNatSmul 64 edBasepoint)))
+
+/-- Non-canonical bit-255-set encoding `u([8]B) | 2^255` (Audit Finding M2 Leak 2 witness:
+fails `onCurveKey`, projects under `pow8Real` to `u([8]B)` in the prime-order-`ℓ` subgroup). -/
+@[expose] def m2_u8B_bit255 : List UInt8 :=
+  toU8 (natToLeBytes 32 (edToMontU (edNatSmul 8 edBasepoint) + 2 ^ 255))
+
+private theorem wr_isCanonicalX25519_true_of_mont {bs : List (BitVec 8)}
+    (hlen : bs.length = 32) (hlt : leBytesToNat bs < p25519) {P : EdPoint}
+    (hmont : LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards bs 0 = some P)
+    (hord : edSmul edOrderL P = edZero) :
+    isCanonicalX25519 bs = true := by
+  have hmatch : ∀ (m : Option EdPoint) (f : EdPoint → Bool),
+      m = some P → f P = true → (match m with | none => false | some Q => f Q) = true := by
+    rintro _ _ rfl hf; exact hf
+  have h1 : (((bs.length == 32 && decide (leBytesToNat bs < p25519)) &&
+      match LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards bs 0 with
+      | none => false
+      | some Q => edSmul edOrderL Q == edZero)) = true :=
+    (Bool.and_eq_true _ _).mpr
+      ⟨(Bool.and_eq_true _ _).mpr ⟨beq_iff_eq.mpr hlen, decide_eq_true hlt⟩,
+       hmatch _ (fun Q => edSmul edOrderL Q == edZero) hmont (beq_iff_eq.mpr hord)⟩
+  exact h1
+
+private theorem wr_isCanonicalX25519_false_of_mont {bs : List (BitVec 8)}
+    (h : ∀ P, LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards bs 0 = some P →
+      edSmul edOrderL P ≠ edZero) :
+    isCanonicalX25519 bs = false := by
+  by_contra hc
+  have ht : isCanonicalX25519 bs = true := Bool.eq_true_of_not_eq_false hc
+  have ht' : (((bs.length == 32 && decide (leBytesToNat bs < p25519)) &&
+      match LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards bs 0 with
+      | none => false
+      | some Q => edSmul edOrderL Q == edZero)) = true := ht
+  obtain ⟨P, hmont, hord⟩ := wr_match_edPoint_eq_true _ (fun Q => edSmul edOrderL Q == edZero)
+    ((Bool.and_eq_true _ _).mp ht').2
+  exact h P hmont (beq_iff_eq.mp hord)
+
+private theorem m2_isCanonicalX25519_edNatSmul {n : ℕ} (hn : (n : ZMod l25519) ≠ 0) :
+    isCanonicalX25519 (natToLeBytes 32 (edToMontU (edNatSmul n edBasepoint))) = true := by
+  set Q := edNatSmul n edBasepoint
+  have hQ_on : edOnCurve Q = true := edOnCurve_edNatSmul n edOnCurve_edBasepoint
+  have hQ_ord : edNatSmul edOrderL Q = edZero := by
+    dsimp only [Q]
+    rw [← edNatSmul_mul edOrderL n edOnCurve_edBasepoint, Nat.mul_comm,
+        edNatSmul_mul n edOrderL edOnCurve_edBasepoint, edNatSmul_edOrderL_edBasepoint_r,
+        edNatSmul_edZero]
+  have hQ_eq : Q = edNatSmul ((n : ZMod l25519)).val edBasepoint := by
+    dsimp only [Q]
+    rw [edNatSmul_mod_edOrderL_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r,
+        edOrderL_eq_l25519_r, ZMod.val_natCast]
+  have hQ_ne : Q ≠ edZero := by
+    rw [hQ_eq]
+    exact edNatSmul_ne_edZero_of_zmod_ne_zero_s edOnCurve_edBasepoint edBasepoint_ne_edZero
+      edNatSmul_edOrderL_edBasepoint_r hn
+  let vQ : List.Vector (BitVec 8) 32 := ⟨natToLeBytes 32 (edToMontU Q), natToLeBytes_len 32 _⟩
+  have hm : montLiftEd vQ 0#8 = some (if Q.x % 2 == 1 then edNeg Q else Q) :=
+    montToEdwards_edToMontU_even_r hQ_on hQ_ne
+  rw [montLiftEd_eq_montToEdwards vQ 0#8] at hm
+  change LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs.montToEdwards
+    (natToLeBytes 32 (edToMontU Q)) 0 = _ at hm
+  rw [← x25519Ref_montToEdwards_eq_curveSpecs] at hm
+  have hord : edSmul edOrderL (if Q.x % 2 == 1 then edNeg Q else Q) = edZero := by
+    by_cases hp : (Q.x % 2 == 1) = true
+    · simp only [hp, ↓reduceIte]
+      rw [edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 (edOnCurve_edNeg hQ_on),
+          edNatSmul_edNeg_all, hQ_ord, edNeg_edZero]
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      rw [edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 hQ_on, hQ_ord]
+  exact wr_isCanonicalX25519_true_of_mont (natToLeBytes_len 32 _)
+    (by rw [leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt Q) p25519_lt_256_pow_32)]
+        exact edToMontU_lt Q)
+    hm hord
+
+private theorem m2_u8B_canon : (modelPrims XReal WReal).isCanonical m2_u8B = true := by
+  rw [modelPrims_isCanonical_eq_isCanonicalX25519, m2_u8B, ofU8_toU8]
+  exact m2_isCanonicalX25519_edNatSmul eight_ne_zero_zmod_l25519
+
+private theorem m2_u64B_canon : (modelPrims XReal WReal).isCanonical m2_u64B = true := by
+  rw [modelPrims_isCanonical_eq_isCanonicalX25519, m2_u64B, ofU8_toU8]
+  have h64 : ((64 : ℕ) : ZMod l25519) ≠ 0 := by
+    intro h
+    have hv := congrArg ZMod.val h
+    rw [ZMod.val_natCast_of_lt (by unfold l25519; decide), ZMod.val_zero] at hv
+    omega
+  exact m2_isCanonicalX25519_edNatSmul h64
+
+private theorem m2_pow8_u8B : (modelPrims XReal WReal).pow8 m2_u8B = m2_u8B := by
+  have hc := m2_u8B_canon
+  rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hc
+  exact pow8Real_of_isCanonicalX25519 hc
+
+private theorem m2_pow8_u64B : (modelPrims XReal WReal).pow8 m2_u64B = m2_u64B := by
+  have hc := m2_u64B_canon
+  rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hc
+  exact pow8Real_of_isCanonicalX25519 hc
+
+/-- `u([8]B)` is NOT in the image of RFC 7748 clamped `x25519Base`: any clamped scalar has the form
+`8 * m` with `2^251 ≤ m < 2^252 < l25519 - 1`, so `8 * m ≢ ±8 (mod l25519)`. -/
+theorem m2_u8B_not_in_x25519Base_image (a : List UInt8) :
+    (modelPrims XReal WReal).x25519Base a ≠ m2_u8B := by
+  intro h
+  rw [modelPrims_cReal_x25519Base_eq, m2_u8B] at h
+  have hbv := congrArg (fun l => leBytesToNat (ofU8 l)) h
+  rw [ofU8_toU8, ofU8_toU8,
+      leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32),
+      leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32)] at hbv
+  have h8v : (8 : ZMod l25519).val = 8 := by
+    change ((8 : ℕ) : ZMod l25519).val = 8
+    exact ZMod.val_natCast_of_lt (by unfold l25519; decide)
+  rw [← h8v] at hbv
+  have hpm := (edToMontU_edNatSmul_eq_iff_s edOnCurve_edBasepoint edBasepoint_ne_edZero
+    edNatSmul_edOrderL_edBasepoint_r (clampedScalarZMod_ne_zero a)
+    eight_ne_zero_zmod_l25519).mp hbv
+  obtain ⟨m, hcm, hm_lo, hm_lt⟩ :=
+    Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519.natOfBytesLE_clampScalar25519_bounds a
+  have hca_eq : clampedScalarZMod a = (8 : ZMod l25519) * (m : ZMod l25519) := by
+    unfold clampedScalarZMod decodeScalarBytes
+    rw [hcm]
+    push_cast
+    rfl
+  have hPrime : Fact (Nat.Prime l25519) :=
+    ⟨by rw [← edOrderL_eq_l25519_r]; exact Nat.prime_def.mpr edOrderL_prime⟩
+  have hm_lt_l : m < l25519 := lt_trans hm_lt two_pow_252_lt_l25519
+  rcases hpm with hpos | hneg
+  · rw [hca_eq] at hpos
+    have hm1 : (m : ZMod l25519) = 1 :=
+      mul_left_cancel₀ eight_ne_zero_zmod_l25519 (by simpa using hpos)
+    have hval := congrArg ZMod.val hm1
+    rw [ZMod.val_natCast_of_lt hm_lt_l,
+        show (1 : ZMod l25519).val = 1 from ZMod.val_natCast_of_lt (by unfold l25519; decide)] at hval
+    omega
+  · rw [hca_eq] at hneg
+    have hmn1 : (m : ZMod l25519) = -1 :=
+      mul_left_cancel₀ eight_ne_zero_zmod_l25519 (by simpa [mul_neg] using hneg)
+    have hm1_zero : ((m + 1 : ℕ) : ZMod l25519) = 0 := by
+      push_cast; rw [hmn1, neg_add_cancel]
+    have hval := congrArg ZMod.val hm1_zero
+    have hm1_lt : m + 1 < l25519 := by
+      have : 2 ^ 252 < l25519 := two_pow_252_lt_l25519
+      omega
+    rw [ZMod.val_natCast_of_lt hm1_lt, ZMod.val_zero] at hval
+    omega
+
+/-- **M2 Regression (Leak 1 closed):** `(u([8]B), u([8]B), u([64]B))` satisfies the unclamped
+prime-order-`ℓ` DDH oracle `isValidDhTripleRef` on real Curve25519, even though `u([8]B)` is
+outside the RFC 7748 clamped image (`m2_u8B_not_in_x25519Base_image`). -/
+theorem m2_isValidDhTripleRef_leak1_u8B :
+    SignalPqxdh.isValidDhTripleRef (modelPrims XReal WReal) m2_u8B m2_u8B m2_u64B := by
+  refine ⟨Or.inl (Or.inl m2_u8B_canon), Or.inl (Or.inl m2_u8B_canon), Or.inl (Or.inr ?_)⟩
+  let ka : ℕ := 2 ^ 251 + 3 * 2 ^ 247
+  let kb : ℕ := 3 * 2 ^ 250 - 4 * (l25519 - 2 ^ 252)
+  let a : List UInt8 := bytesOfNatLE 32 (8 * ka)
+  let b : List UInt8 := bytesOfNatLE 32 (8 * kb)
+  have hka_lo : 2 ^ 251 ≤ ka := by dsimp only [ka]; omega
+  have hka_hi : ka < 2 ^ 252 := by dsimp only [ka]; omega
+  have hkb_lo : 2 ^ 251 ≤ kb := by
+    dsimp only [kb]; unfold l25519; decide
+  have hkb_hi : kb < 2 ^ 252 := by
+    dsimp only [kb]; unfold l25519; decide
+  have hca : clampedScalarZMod a = ((8 * ka : ℕ) : ZMod l25519) := by
+    unfold clampedScalarZMod decodeScalarBytes
+    rw [clampScalar25519_bytesOfNatLE_eight_mul hka_lo hka_hi,
+        natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega)]
+  have hcb : clampedScalarZMod b = ((8 * kb : ℕ) : ZMod l25519) := by
+    unfold clampedScalarZMod decodeScalarBytes
+    rw [clampScalar25519_bytesOfNatLE_eight_mul hkb_lo hkb_hi,
+        natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega)]
+  have hrel_nat : 8 * (8 * ka) = 8 * kb + 32 * l25519 := by
+    dsimp only [ka, kb]; unfold l25519; decide
+  have hrel : clampedScalarZMod a * (8 : ZMod l25519) = clampedScalarZMod b := by
+    rw [hca, hcb]
+    have hcast := congrArg (fun n : ℕ => (n : ZMod l25519)) hrel_nat
+    have hmod : ((8 * kb + 32 * l25519 : ℕ) : ZMod l25519) = ((8 * kb : ℕ) : ZMod l25519) := by
+      rw [Nat.cast_add, Nat.cast_mul 32 l25519, ZMod.natCast_self, mul_zero, add_zero]
+    rw [hmod, Nat.cast_mul, mul_comm] at hcast
+    exact hcast
+  have hQ8_on : edOnCurve (edNatSmul 8 edBasepoint) = true :=
+    edOnCurve_edNatSmul 8 edOnCurve_edBasepoint
+  have hQ8_ord : edNatSmul edOrderL (edNatSmul 8 edBasepoint) = edZero := by
+    rw [← edNatSmul_mul edOrderL 8 edOnCurve_edBasepoint, Nat.mul_comm,
+        edNatSmul_mul 8 edOrderL edOnCurve_edBasepoint, edNatSmul_edOrderL_edBasepoint_r,
+        edNatSmul_edZero]
+  have hQ64_on : edOnCurve (edNatSmul 64 edBasepoint) = true :=
+    edOnCurve_edNatSmul 64 edOnCurve_edBasepoint
+  have hQ64_ord : edNatSmul edOrderL (edNatSmul 64 edBasepoint) = edZero := by
+    rw [← edNatSmul_mul edOrderL 64 edOnCurve_edBasepoint, Nat.mul_comm,
+        edNatSmul_mul 64 edOrderL edOnCurve_edBasepoint, edNatSmul_edOrderL_edBasepoint_r,
+        edNatSmul_edZero]
+  have h8v : (8 : ZMod l25519).val = 8 := by
+    change ((8 : ℕ) : ZMod l25519).val = 8
+    exact ZMod.val_natCast_of_lt (by unfold l25519; decide)
+  have h64v : (64 : ZMod l25519).val = 64 := by
+    change ((64 : ℕ) : ZMod l25519).val = 64
+    exact ZMod.val_natCast_of_lt (by unfold l25519; decide)
+  refine ⟨a, b, bytesOfNatLE_length 32 _, bytesOfNatLE_length 32 _, ?_, ?_⟩
+  · rw [m2_u8B, modelPrims_cReal_x25519_edToMontU XReal a hQ8_on hQ8_ord,
+        modelPrims_cReal_x25519Base_eq XReal b]
+    rw [← h8v, ← edNatSmul_zmod_mul_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r, hrel]
+  · rw [m2_pow8_u64B, m2_u64B, m2_u8B,
+        modelPrims_cReal_x25519_edToMontU XReal a hQ64_on hQ64_ord,
+        modelPrims_cReal_x25519_edToMontU XReal b hQ8_on hQ8_ord]
+    rw [← h64v, ← h8v,
+        ← edNatSmul_zmod_mul_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r,
+        ← edNatSmul_zmod_mul_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r,
+        show (64 : ZMod l25519) = 8 * 8 by norm_num, ← mul_assoc, hrel]
+
+private theorem m2_two_pow_255_add_self : 2 ^ 255 + 2 ^ 255 = 256 ^ 32 := by
+  have h1 : (256 : ℕ) ^ 32 = (2 ^ 8) ^ 32 := rfl
+  rw [h1, ← Nat.pow_mul, show 8 * 32 = 255 + 1 by rfl, Nat.pow_succ, Nat.mul_two]
+
+private theorem m2_decodeU255_u8B_bit255 :
+    LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255 (ofU8 m2_u8B_bit255) =
+      edToMontU (edNatSmul 8 edBasepoint) := by
+  unfold m2_u8B_bit255 LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255
+  rw [ofU8_toU8, List.take_of_length_le (by rw [natToLeBytes_len])]
+  have hu_lt : edToMontU (edNatSmul 8 edBasepoint) < 2 ^ 255 :=
+    lt_trans (edToMontU_lt _) p25519_lt_two_pow_255_real
+  have hlt256 : edToMontU (edNatSmul 8 edBasepoint) + 2 ^ 255 < 256 ^ 32 :=
+    m2_two_pow_255_add_self ▸ Nat.add_lt_add_right hu_lt (2 ^ 255)
+  rw [leBytesToNat_natToLeBytes_of_lt hlt256, Nat.add_mod_right, Nat.mod_eq_of_lt hu_lt]
+
+private theorem m2_pow8_u8B_bit255 :
+    (modelPrims XReal WReal).pow8 m2_u8B_bit255 = m2_u8B := by
+  change pow8Real m2_u8B_bit255 = m2_u8B
+  have hlen : m2_u8B_bit255.length = 32 := by rw [m2_u8B_bit255, toU8_length, natToLeBytes_len]
+  have hcongr :
+      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255 (ofU8 m2_u8B_bit255) % p25519 =
+        LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255 (ofU8 m2_u8B) % p25519 := by
+    rw [m2_decodeU255_u8B_bit255, m2_u8B, ofU8_toU8, decodeU255_natToLeBytes_edToMontU,
+        Nat.mod_eq_of_lt (edToMontU_lt _)]
+  have hmont := montToEdwards_congr_mod_p hcongr
+  have hlen8 : m2_u8B.length = 32 := by rw [m2_u8B, toU8_length, natToLeBytes_len]
+  have hp8_eq : pow8Real m2_u8B_bit255 = pow8Real m2_u8B := by
+    unfold pow8Real
+    rw [beq_iff_eq.mpr hlen, beq_iff_eq.mpr hlen8]; simp only [↓reduceIte]
+    rw [hmont, ← x25519Ladder_mod, hcongr, x25519Ladder_mod]
+  exact hp8_eq.trans m2_pow8_u8B
+
+/-- `u([8]B) | 2^255` fails the legacy `onCurveKey` predicate (Leak 2): it is non-canonical
+(`≥ 2^255 > p25519`) and its `pow8` image `u([8]B)` is outside `x25519Base`. -/
+theorem m2_not_onCurveKey_u8B_bit255 :
+    ¬ SignalPqxdh.onCurveKey (modelPrims XReal WReal) m2_u8B_bit255 := by
+  rintro (hcan | ⟨e, _, hpow⟩)
+  · rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hcan
+    have hcan' : (((ofU8 m2_u8B_bit255).length == 32 &&
+        decide (leBytesToNat (ofU8 m2_u8B_bit255) < p25519)) &&
+        match LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 m2_u8B_bit255) 0 with
+        | none => false
+        | some Q => edSmul edOrderL Q == edZero) = true := hcan
+    have hlt : leBytesToNat (ofU8 m2_u8B_bit255) < p25519 :=
+      decide_eq_true_eq.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hcan').1).2
+    rw [m2_u8B_bit255, ofU8_toU8] at hlt
+    have hu_lt : edToMontU (edNatSmul 8 edBasepoint) < 2 ^ 255 :=
+      lt_trans (edToMontU_lt _) p25519_lt_two_pow_255_real
+    have hlt256 : edToMontU (edNatSmul 8 edBasepoint) + 2 ^ 255 < 256 ^ 32 :=
+      m2_two_pow_255_add_self ▸ Nat.add_lt_add_right hu_lt (2 ^ 255)
+    rw [leBytesToNat_natToLeBytes_of_lt hlt256] at hlt
+    exact Nat.not_lt.mpr (Nat.le_add_left _ _) (lt_trans hlt p25519_lt_two_pow_255_real)
+  · rw [m2_pow8_u8B_bit255] at hpow
+    have hc_base : isCanonicalX25519 (ofU8 ((modelPrims XReal WReal).x25519Base e)) = true := by
+      have := modelPrims_XReal_cryptoAssumptions.canon_base e (by omega)
+      rwa [modelPrims_isCanonical_eq_isCanonicalX25519] at this
+    change m2_u8B = pow8Real ((modelPrims XReal WReal).x25519Base e) at hpow
+    rw [pow8Real_of_isCanonicalX25519 hc_base] at hpow
+    exact m2_u8B_not_in_x25519Base_image e hpow.symm
+
+/-- **M2 Regression (Leak 2 closed):** `(u([8]B) | 2^255, x25519Base 0^32, x25519 0^32 (u([8]B) | 2^255))`
+satisfies `isValidDhTripleRef` via `onPrimeSubgroupKey` even though `u([8]B) | 2^255` fails
+`onCurveKey`. -/
+theorem m2_isValidDhTripleRef_leak2_u8B_bit255 :
+    let zero32 : List UInt8 := List.replicate 32 0
+    SignalPqxdh.isValidDhTripleRef (modelPrims XReal WReal)
+      m2_u8B_bit255
+      ((modelPrims XReal WReal).x25519Base zero32)
+      ((modelPrims XReal WReal).x25519 zero32 m2_u8B_bit255) := by
+  intro zero32
+  have hlen : m2_u8B_bit255.length = 32 := by rw [m2_u8B_bit255, toU8_length, natToLeBytes_len]
+  have hX : SignalPqxdh.onPrimeSubgroupKey (modelPrims XReal WReal) m2_u8B_bit255 :=
+    Or.inr ⟨hlen, by rw [m2_pow8_u8B_bit255]; exact m2_u8B_canon⟩
+  have hY : SignalPqxdh.onPrimeSubgroupKey (modelPrims XReal WReal)
+      ((modelPrims XReal WReal).x25519Base zero32) :=
+    Or.inl (Or.inl (modelPrims_XReal_cryptoAssumptions.canon_base zero32 (by simp [zero32])))
+  exact ⟨hX, hY, Or.inr (Or.inl ⟨zero32, rfl, rfl⟩)⟩
+
+/-- **M2 Regression (Factor-of-8 exactness):** `(u([8]B), u([8]B), u([8]B))` is REJECTED by
+`isValidDhTripleRef` (since `8 ≢ ±64 mod l25519`), confirming there is no off-by-8 error in
+`dhTripleBranch`. -/
+theorem m2_not_isValidDhTripleRef_wrong_factor8 :
+    ¬ SignalPqxdh.isValidDhTripleRef (modelPrims XReal WReal) m2_u8B m2_u8B m2_u8B := by
+  rintro ⟨_, _, hbr | hbr⟩ <;> (
+    rcases hbr with ⟨a, hbase, _⟩ | ⟨a, b, _, _, h1, h2⟩
+    · exact m2_u8B_not_in_x25519Base_image a hbase.symm
+    · have hQ8_on : edOnCurve (edNatSmul 8 edBasepoint) = true :=
+        edOnCurve_edNatSmul 8 edOnCurve_edBasepoint
+      have hQ8_ord : edNatSmul edOrderL (edNatSmul 8 edBasepoint) = edZero := by
+        rw [← edNatSmul_mul edOrderL 8 edOnCurve_edBasepoint, Nat.mul_comm,
+            edNatSmul_mul 8 edOrderL edOnCurve_edBasepoint, edNatSmul_edOrderL_edBasepoint_r,
+            edNatSmul_edZero]
+      have h8v : (8 : ZMod l25519).val = 8 := by
+        change ((8 : ℕ) : ZMod l25519).val = 8
+        exact ZMod.val_natCast_of_lt (by unfold l25519; decide)
+      rw [m2_u8B, modelPrims_cReal_x25519_edToMontU XReal a hQ8_on hQ8_ord,
+          modelPrims_cReal_x25519Base_eq XReal b, ← h8v,
+          ← edNatSmul_zmod_mul_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r] at h1
+      rw [m2_pow8_u8B, m2_u8B,
+          modelPrims_cReal_x25519_edToMontU XReal a hQ8_on hQ8_ord,
+          modelPrims_cReal_x25519_edToMontU XReal b hQ8_on hQ8_ord, ← h8v,
+          ← edNatSmul_zmod_mul_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r,
+          ← edNatSmul_zmod_mul_s edOnCurve_edBasepoint edNatSmul_edOrderL_edBasepoint_r] at h2
+      have hu1 : edToMontU (edNatSmul (clampedScalarZMod a * 8).val edBasepoint) =
+          edToMontU (edNatSmul (clampedScalarZMod b).val edBasepoint) := by
+        have hbv := congrArg (fun l => leBytesToNat (ofU8 l)) h1
+        rwa [ofU8_toU8, ofU8_toU8,
+             leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32),
+             leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32)] at hbv
+      have hu2 : edToMontU (edNatSmul (clampedScalarZMod a * 8).val edBasepoint) =
+          edToMontU (edNatSmul (clampedScalarZMod b * 8).val edBasepoint) := by
+        have hbv := congrArg (fun l => leBytesToNat (ofU8 l)) h2
+        rwa [ofU8_toU8, ofU8_toU8,
+             leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32),
+             leBytesToNat_natToLeBytes_of_lt (lt_trans (edToMontU_lt _) p25519_lt_256_pow_32)] at hbv
+      have hPrime : Fact (Nat.Prime l25519) :=
+        ⟨by rw [← edOrderL_eq_l25519_r]; exact Nat.prime_def.mpr edOrderL_prime⟩
+      have hb_ne : clampedScalarZMod b ≠ 0 := clampedScalarZMod_ne_zero b
+      have hb8_ne : clampedScalarZMod b * 8 ≠ 0 := mul_ne_zero hb_ne eight_ne_zero_zmod_l25519
+      have hpm := (edToMontU_edNatSmul_eq_iff_s edOnCurve_edBasepoint edBasepoint_ne_edZero
+        edNatSmul_edOrderL_edBasepoint_r hb_ne hb8_ne).mp (hu1.symm.trans hu2)
+      rcases hpm with hpos | hneg
+      · have h18 : (1 : ZMod l25519) = 8 :=
+          mul_left_cancel₀ hb_ne (by simpa [mul_one] using hpos)
+        have hval := congrArg ZMod.val h18
+        rw [show (1 : ZMod l25519).val = 1 from ZMod.val_natCast_of_lt (by unfold l25519; decide),
+            h8v] at hval
+        omega
+      · have h1n8 : (1 : ZMod l25519) = -8 :=
+          mul_left_cancel₀ hb_ne (by simpa [mul_neg, mul_one] using hneg)
+        have h9 : (9 : ZMod l25519) = 0 := by
+          have : (1 : ZMod l25519) + 8 = 0 := by rw [h1n8, neg_add_cancel]
+          norm_num at this; exact this
+        have hval := congrArg ZMod.val h9
+        rw [show (9 : ZMod l25519).val = 9 from ZMod.val_natCast_of_lt (by unfold l25519; decide),
+            ZMod.val_zero] at hval
+        omega)
+
+/-- **M2 Regression (Small-order / `E[8]` / non-32-byte rejection):** Any input whose `pow8Real`
+projection is `0^32` (covering all 8-torsion `E[8]` and 4-torsion `E'[4]` small-order points,
+including `0^32`, and all non-32-byte inputs) is REJECTED by `onPrimeSubgroupKey`. -/
+theorem m2_not_onPrimeSubgroupKey_of_pow8_zero (pk : List UInt8)
+    (hp0 : pow8Real pk = List.replicate 32 0) :
+    ¬ SignalPqxdh.onPrimeSubgroupKey (modelPrims XReal WReal) pk := by
+  have hcan0 : (modelPrims XReal WReal).isCanonical (List.replicate 32 0) = false := by
+    rw [modelPrims_isCanonical_eq_isCanonicalX25519]
+    have hz : ofU8 (List.replicate 32 (0 : UInt8)) = natToLeBytes 32 0 := by decide
+    rw [hz]
+    refine wr_isCanonicalX25519_false_of_mont fun P hm => ?_
+    have hP_on := montToEdwards_some_onCurve hm
+    have hP_ne := montToEdwards_some_ne_edZero hm
+    have huP := montToEdwards_some_edToMontU hm
+    rw [decodeU255_natToLeBytes_of_lt_p p25519_pos, Nat.zero_mod] at huP
+    have h2 := (edNatSmul_two_eq_zero_iff hP_on).mpr ((edToMontU_eq_zero_iff hP_on).mp huP)
+    have hord : edNatSmul edOrderL P = P := by
+      conv_lhs => rw [← Nat.div_add_mod edOrderL 2, edOrderL_odd, Nat.add_comm]
+      rw [edNatSmul_add 1 _ hP_on, edNatSmul_one hP_on, Nat.mul_comm 2 _,
+          edNatSmul_mul _ 2 hP_on, h2, edNatSmul_edZero, edAdd_edZero hP_on]
+    rw [edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 hP_on, hord]
+    exact hP_ne
+  rintro ((hcan | ⟨e, he, hpow⟩) | ⟨_, hcanp⟩)
+  · have hcp := hcan
+    rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hcp
+    have hp_self := pow8Real_of_isCanonicalX25519 hcp
+    rw [hp0] at hp_self
+    rw [← hp_self, hcan0] at hcan
+    exact Bool.false_ne_true hcan
+  · have hcb := modelPrims_XReal_cryptoAssumptions.canon_base e he
+    have hcb' := hcb
+    rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hcb'
+    change pow8Real pk = pow8Real ((modelPrims XReal WReal).x25519Base e) at hpow
+    rw [hp0, pow8Real_of_isCanonicalX25519 hcb'] at hpow
+    rw [← hpow, hcan0] at hcb
+    exact Bool.false_ne_true hcb
+  · change (modelPrims XReal WReal).isCanonical (pow8Real pk) = true at hcanp
+    rw [hp0, hcan0] at hcanp
+    exact Bool.false_ne_true hcanp
+
+/-- **M2 Regression (Quadratic-twist rejection, canonical and bit-255-set):** Every 32-byte point
+on the quadratic twist `E'(𝔽_p)` (whether canonical or with bit 255 set) is REJECTED by
+`onPrimeSubgroupKey`. -/
+theorem m2_not_onPrimeSubgroupKey_of_twist (pk : List UInt8) (hpk : pk.length = 32)
+    (T : EdPoint) (hT : twOnCurve T = true) (hTx : T.x ≠ 0)
+    (huT : LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255 (ofU8 pk) % p25519 =
+      twToMontU T) :
+    ¬ SignalPqxdh.onPrimeSubgroupKey (modelPrims XReal WReal) pk := by
+  have hmont_none :
+      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 pk) 0 = none := by
+    have hc := montToEdwards_congr_mod_p (bs1 := ofU8 pk) (bs2 := natToLeBytes 32 (twToMontU T))
+      (by rw [decodeU255_natToLeBytes_of_lt_p (twToMontU_lt T),
+              Nat.mod_eq_of_lt (twToMontU_lt T)]; exact huT)
+    rw [hc]
+    exact montToEdwards_none_of_twOnCurve hT hTx
+  have hcan_pk_false : (modelPrims XReal WReal).isCanonical pk = false := by
+    rw [modelPrims_isCanonical_eq_isCanonicalX25519]
+    refine wr_isCanonicalX25519_false_of_mont fun P hm => ?_
+    rw [hmont_none] at hm
+    cases hm
+  have hp8_eq : pow8Real pk = toU8 (natToLeBytes 32 (twToMontU (twNatSmul eTw T))) := by
+    unfold pow8Real
+    rw [beq_iff_eq.mpr hpk]; simp only [↓reduceIte]
+    rw [hmont_none, ← x25519Ladder_mod, huT, x25519Ladder_twToMontU eTw_lt_two_pow_255 hT]
+  let Q := twNatSmul eTw T
+  have hQ_on : twOnCurve Q = true := twOnCurve_twNatSmul eTw hT
+  by_cases hQx : Q.x = 0
+  · have huQ0 : twToMontU Q = 0 := (twToMontU_eq_zero_iff hQ_on).mpr hQx
+    have hp0 : pow8Real pk = List.replicate 32 0 := by
+      rw [hp8_eq]
+      change toU8 (natToLeBytes 32 (twToMontU Q)) = List.replicate 32 0
+      rw [huQ0]; decide
+    exact m2_not_onPrimeSubgroupKey_of_pow8_zero pk hp0
+  · have hcan_p8_false : (modelPrims XReal WReal).isCanonical (pow8Real pk) = false := by
+      rw [modelPrims_isCanonical_eq_isCanonicalX25519, hp8_eq, ofU8_toU8]
+      refine wr_isCanonicalX25519_false_of_mont fun P hm => ?_
+      rw [montToEdwards_none_of_twOnCurve hQ_on hQx] at hm
+      cases hm
+    rintro ((hcan | ⟨e, he, hpow⟩) | ⟨_, hcanp⟩)
+    · rw [hcan_pk_false] at hcan; exact Bool.false_ne_true hcan
+    · have hcb := modelPrims_XReal_cryptoAssumptions.canon_base e he
+      have hcb' := hcb
+      rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hcb'
+      change pow8Real pk = pow8Real ((modelPrims XReal WReal).x25519Base e) at hpow
+      rw [pow8Real_of_isCanonicalX25519 hcb'] at hpow
+      rw [← hpow, hcan_p8_false] at hcb
+      exact Bool.false_ne_true hcb
+    · change (modelPrims XReal WReal).isCanonical (pow8Real pk) = true at hcanp
+      rw [hcan_p8_false] at hcanp
+      exact Bool.false_ne_true hcanp
+
+/--
+info: 'CryptoVerification.E2E.m2_u8B_not_in_x25519Base_image' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms m2_u8B_not_in_x25519Base_image
+
+/--
+info: 'CryptoVerification.E2E.m2_isValidDhTripleRef_leak1_u8B' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms m2_isValidDhTripleRef_leak1_u8B
+
+/--
+info: 'CryptoVerification.E2E.m2_not_onCurveKey_u8B_bit255' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms m2_not_onCurveKey_u8B_bit255
+
+/--
+info: 'CryptoVerification.E2E.m2_isValidDhTripleRef_leak2_u8B_bit255' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms m2_isValidDhTripleRef_leak2_u8B_bit255
+
+/--
+info: 'CryptoVerification.E2E.m2_not_isValidDhTripleRef_wrong_factor8' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms m2_not_isValidDhTripleRef_wrong_factor8
+
+/--
+info: 'CryptoVerification.E2E.m2_not_onPrimeSubgroupKey_of_pow8_zero' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms m2_not_onPrimeSubgroupKey_of_pow8_zero
+
+/--
+info: 'CryptoVerification.E2E.m2_not_onPrimeSubgroupKey_of_twist' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms m2_not_onPrimeSubgroupKey_of_twist
 
 /--
 info: 'CryptoVerification.E2E.not_pow8_idemp_ladder8' depends on axioms: [propext, Classical.choice, Quot.sound]

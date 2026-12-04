@@ -1,0 +1,108 @@
+{
+  "bug_id": "synthetic-decrypt-clone-not-persisted",
+  "impl_subdir": "DecryptCloneNotPersisted",
+  "spec_ident": "dcpSpec",
+  "valid_thm": "dcpSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticDecryptCloneNotPersisted.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "dcpRunK0",
+      "real_inp_expr": "dcpFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf dcpKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dcpFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "dcpKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dcpFastKgInpA",
+        "dcpKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "dcpRunK1",
+      "real_inp_expr": "dcpFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf dcpKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dcpFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "dcpKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dcpFastKgInpB",
+        "dcpKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "dcpRun0",
+      "real_inp_expr": "dcpFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf dcpFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dcpFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "dcpFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dcpFastInp0",
+        "dcpFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "dcpRun1",
+      "real_inp_expr": "dcpFastInp1",
+      "real_out_expr": ".exited 0 dcpFastOut1 (filesOf dcpFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dcpFastInp1",
+      "default_fast_stdout": "dcpFastOut1",
+      "default_out_files": "dcpFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dcpFastInp1",
+        "dcpFastOut1",
+        "dcpFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "dcpRun2",
+      "real_inp_expr": "dcpFastInp2",
+      "real_out_expr": ".exited 0 dcpFastOut2 (filesOf dcpFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dcpFastInp2",
+      "default_fast_stdout": "dcpFastOut2",
+      "default_out_files": "dcpFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dcpFastInp2",
+        "dcpFastOut2",
+        "dcpFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "dcpRun3",
+      "real_inp_expr": "dcpFastInp3",
+      "real_out_expr": ".exited 0 dcpFastOut3 (filesOf dcpFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "dcpFastInp3",
+      "default_fast_stdout": "dcpFastOut3",
+      "default_out_files": "dcpFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "dcpFastInp3",
+        "dcpFastOut3",
+        "dcpFiles3"
+      ],
+      "exit_code": 0
+    }
+  }
+}

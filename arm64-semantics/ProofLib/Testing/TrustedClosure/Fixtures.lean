@@ -9,36 +9,31 @@ limitations under the License.
 
 module
 
-public import Arm64
 public import Arm64.Trusted.Process
+public import Arm64.Trusted.Syscalls.Alloc
 
 /-!
-# Negative Fixtures for Trusted Closure Audits
+# Negative-Test Fixtures for `ProofLib.Testing.TrustedClosure` (`Role::Fixture`)
 
-Fixtures imported by `ProofLib.Testing.TrustedClosure` to verify that `#trusted_closure!` rejects
-allocator-contaminated `Program.stdioCli` statements and non-`Spec` statement dependencies,
-including on `_`-prefixed theorem names.
+Defines a sound specification bundle and theorem that mixes a non-allocator syscall bundle
+(`Arm64.Program.stdioCli`) with `Arm64.Trusted.Syscalls.Alloc` (`Arm64.Program.alloc`), verifying
+that `#trusted_closure_module!` fails closed on statement-closure leaks. Importable **only** by
+`ProofLib.Testing.TrustedClosure`.
 -/
+
+set_option autoImplicit false
 
 @[expose] public section
 
 namespace ProofLib.Testing.TrustedClosure.Fixtures
 
-open Arm64
+/-- Deliberately leaky specification helper mixing `Program.stdioCli` with `Program.alloc`. -/
+def leakyStdioAllocProg (useStdio : Bool) : Arm64.Program :=
+  if useStdio then Arm64.Program.stdioCli else Arm64.Program.alloc
 
-def leakyCliProp (s : State) : Prop :=
-  PAGE_SIZE = 4096 ∧ Steps Program.stdioCli s s
-
-theorem bad_stdioCli_reaches_alloc (s : State) : leakyCliProp s :=
-  ⟨rfl, Steps.refl s⟩
-
-def untrustedProofStmt : Prop := True
-
-theorem bad_theorems_stmt_uses_proof_def : untrustedProofStmt :=
-  trivial
-
-/-- Exercises module-level statement audits on `_`-prefixed theorem names. -/
-theorem _bad_underscore_theorems_stmt : untrustedProofStmt :=
-  trivial
+/-- Sound theorem whose statement closure leaks from `Program.stdioCli` into `Syscalls.Alloc`. -/
+theorem leakyStdioAllocThm :
+    (leakyStdioAllocProg true).svc = Arm64.Syscall.stdioCli :=
+  rfl
 
 end ProofLib.Testing.TrustedClosure.Fixtures

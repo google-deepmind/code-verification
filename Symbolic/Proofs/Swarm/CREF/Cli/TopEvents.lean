@@ -9,8 +9,10 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.RefinementPreservation
+public import Symbolic.Proofs.LegacyFromInit.Binary
+public import Symbolic.Proofs.SpecLemmas.ElfBindingProofDefs
 public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allow-public-import
+import Symbolic.Proofs.Refinement.LemmasPure
 import Symbolic.Proofs.Swarm.UA.BreakInvert
 import Symbolic.Proofs.Swarm.UA.HwKnows
 import Symbolic.Proofs.TopLevelHelpers.Composed.FS
@@ -20,10 +22,9 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.PCS
 /-!
 # CLI Model Refinement and Security Preservation over CLI Events
 
-Establishes top-level CLI refinement preservation (`comp_refinement_preservation_cli`,
-`signalSessionSecureFor_of_refines`) and exports the whole-protocol CLI model refinement theorem
-(`comp_refines_cli_model`). Reachability and Dolev-Yao attacker knowledge on explained model traces
-lift the ten symbolic security queries (`AllModelSecurityQueriesHold`) to hardware CLI event traces.
+Proves `comp_refinement_preservation_cli`, `all_model_security_queries_hold`,
+`signalSessionSecureFor_of_refines`, and the CLI model refinement theorems
+(`comp_refines_cli_model`, `comp_refines_cli_model_real`).
 -/
 
 public section
@@ -37,8 +38,8 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.HwEvents (CliEvent)
 open DY.Libsignal.Composed
 open DY.Libsignal.Composed.Refinement
-open DY.Libsignal.Composed.Security (SignalSessionSecureFor)
-open CryptoVerification.SignalSession (Inputs Outcome)
+open DY.Libsignal.Composed.Security (SignalSessionSecureForLegacy)
+open CryptoVerification.SignalSession (Inputs Outcome realCrypto realPqxdhPrims)
 
 theorem runSteps_reachable : ∀ (ss : List Step) (tr : ExecTrace),
     tr.Reachable reachability → StepsWF ss tr → (runSteps ss tr).Reachable reachability
@@ -94,41 +95,168 @@ theorem asmSecure_of_model_theorems
     fun a b ikA ikB spk pqpk opk keys i hd hp k hblk hnexp hkn =>
       hHNDL _ hreach a b ikA ikB spk pqpk opk keys i hd hp k hblk hnexp (hk _ hkn)⟩
 
-/-- Transfers all ten symbolic security properties along `CompRefinesCli` to hardware CLI runs
-starting from provisioned directories (`initDirs`). -/
-theorem comp_refinement_preservation_cli {ω : Type}
-    (Agree : ExternInterpretation → ω → Prop)
-    (R : ExternInterpretation → ω → Inputs → Option Outcome → Prop) :
-    CompRefinementPreservationCli Agree R := by
-  intro hM hR interp hext W hW r hwf
-  obtain ⟨S, hS⟩ := hR interp hext W hW r hwf
-  have hSec : ∀ evs', AllSecurityQueriesHoldOnHwTrace interp r S evs' :=
-    asmSecure_of_model_theorems hM interp r S
-  exact ⟨S, fun evs htr hg _hcf => (hS evs htr hg).imp
-    (fun hE => ⟨hE, hSec evs⟩)
-    (fun ⟨evs₁, ev, evs₂, g, ss, vis, heq, hE, hN⟩ =>
-      ⟨evs₁, ev, evs₂, heq, ⟨g, ss, vis, hE, hN⟩, hSec evs₁⟩)⟩
-
-/-- Instantiates `comp_refinement_preservation_cli` with the ten proved symbolic security theorems. -/
-theorem signalSessionSecureFor_of_refines {ω : Type}
-    {Agree : ExternInterpretation → ω → Prop}
-    {R : ExternInterpretation → ω → Inputs → Option Outcome → Prop}
-    (hR : CompRefinesCli Agree R) : SignalSessionSecureFor Agree R :=
-  comp_refinement_preservation_cli Agree R
-    ⟨Symbolic.Proofs.TopLevelHelpers.Composed.FS.forward_secrecy,
-     Symbolic.Proofs.TopLevelHelpers.Composed.PCS.post_compromise_security,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.alice_initiator_secrecy,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.bob_responder_secrecy,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.authentication,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.peer_authentication,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.handshake_forward_secrecy,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.kci_resistance,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.session_independence,
-     Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.hndl_resistance⟩ hR
-
 /-- Whole-protocol CLI model refinement over CLI events: every guarded CLI trace from provisioned
 directories is explained by a model run (`Explains`) or satisfies `CollisionAfterExplainedPrefix`. -/
 theorem comp_refines_cli_model : CompRefinesCliModel :=
   Symbolic.Proofs.Swarm.UA.BreakInvert.comp_refines_cli_model_ua_b
+
+private theorem realSpqrMatch_compSemOf_real {interp : ExternInterpretation}
+    (hmatch : RealPrimsMatch interp) (r : ProtocolSetup) :
+    RealSpqrMatch
+      (Symbolic.Swarm.CREF.compSemOf
+        (Symbolic.Swarm.CREF.Cli.interpOfParams interp ⟨realCliHooks.C, realCliHooks.Q⟩) r) := by
+  let P₀ : CryptoVerification.E2E.PEParams := ⟨realCliHooks.C, realCliHooks.Q⟩
+  have hF' : DY.Libsignal.Refinement.sha256CompressFunction
+      (Symbolic.Swarm.CREF.Cli.interpOfParams interp P₀) = realCrypto.F := by
+    rw [Symbolic.Swarm.CREF.Cli.sha256CompressFunction_interpOfParams]
+    exact hmatch.1.symm
+  have hK' : Symbolic.Swarm.SHARED.HookAuth.mlkemOf
+      (Symbolic.Swarm.CREF.Cli.interpOfParams interp P₀) = realPqxdhPrims.K :=
+    Symbolic.Swarm.CREF.Cli.mlkemOf_interpOfParams interp P₀
+  have hM' : Symbolic.Swarm.SHARED.HookAuth.hmacFnOf
+      (Symbolic.Swarm.CREF.Cli.interpOfParams interp P₀) =
+      Symbolic.Swarm.SHARED.HookAuth.hmacFnOfSha realCrypto.F :=
+    Symbolic.Swarm.CREF.Cli.hmacFnOf_interpOfParams interp P₀
+  have hdir : ∀ p : HwBytes,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrDirOfParams? p = spqrDirOfParams? p := fun p => by
+    unfold Symbolic.Swarm.SHARED.SpqrBytes.spqrDirOfParams? spqrDirOfParams?
+    by_cases hp0 : p = [0#8] <;> by_cases hp1 : p = [1#8] <;> simp [hp0, hp1]
+  have hidx : ∀ b : HwBytes,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrIdxOfBytes? b = spqrIdxOfBytes? b := fun b => by
+    rcases b with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | _⟩⟩⟩⟩ <;> rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · funext k p
+    dsimp only [Symbolic.Swarm.CREF.compSemOf, Symbolic.Swarm.SHARED.SpqrBytes.spqrInitOf,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrInitB, realSpqrInit]
+    rw [hdir p, hF', hK', hM', Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
+    rcases spqrDirOfParams? p with _ | dir
+    · rfl
+    · dsimp only
+      rcases CryptoVerification.LibsignalSpqrV1.initialState
+          (CryptoVerification.LibsignalSpqrV1.spqrDeps realCrypto.F realPqxdhPrims.K)
+          { direction := dir, version := .v1, minVersion := .v1, authKey := k,
+            chainParams := CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS } with
+        _ | st <;> rfl
+  · funext k p idxBytes
+    dsimp only [Symbolic.Swarm.CREF.compSemOf, Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyOf,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyB, realSpqrChainKey]
+    rw [hdir p, hidx idxBytes, hF']
+    rcases spqrDirOfParams? p with _ | dir
+    · rfl
+    · rcases spqrIdxOfBytes? idxBytes with _ | idx
+      · rfl
+      · dsimp only
+        rcases CryptoVerification.LibsignalSpqrV1.Chain.new
+            (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith realCrypto.F) k dir.switch
+            CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS.intoPb with
+          _ | chain0
+        · rfl
+        · dsimp only
+          rcases chain0.recvKey
+              (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith realCrypto.F) 0#64 idx with
+            _ | ⟨_, key⟩ <;> rfl
+  · funext st coins
+    dsimp only [Symbolic.Swarm.CREF.compSemOf, Symbolic.Swarm.SHARED.SpqrBytes.spqrSendStateOf,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrSendStateB, Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB,
+      Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac, realSpqrSendState]
+    rw [hF', hK', hM', Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha,
+      ← CryptoVerification.LibsignalSpqrV1.spqrV1_eq]
+    rcases (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+      _ | ⟨st', _ | v, msg⟩ <;> rfl
+  · funext st coins
+    dsimp only [Symbolic.Swarm.CREF.compSemOf, Symbolic.Swarm.SHARED.SpqrBytes.spqrSendKeyOf,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrSendKeyB, Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB,
+      Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac, realSpqrSendKey]
+    rw [hF', hK', hM', Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha,
+      ← CryptoVerification.LibsignalSpqrV1.spqrV1_eq]
+    rcases (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+      _ | ⟨st', _ | v, msg⟩ <;> rfl
+  · funext st coins
+    dsimp only [Symbolic.Swarm.CREF.compSemOf, Symbolic.Swarm.SHARED.SpqrBytes.spqrSendMsgOf,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrSendMsgB, Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB,
+      Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac, realSpqrSendMsg]
+    rw [hF', hK', hM', Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha,
+      ← CryptoVerification.LibsignalSpqrV1.spqrV1_eq]
+    rcases (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+      _ | ⟨st', _ | v, msg⟩ <;> rfl
+  · funext st msg
+    dsimp only [Symbolic.Swarm.CREF.compSemOf, Symbolic.Swarm.SHARED.SpqrBytes.spqrRecvStateOf,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrRecvStateB, Symbolic.Swarm.SHARED.SpqrBytes.spqrRecvB,
+      Symbolic.Swarm.SHARED.HookAuth.spqrV1RecvWithMac, realSpqrRecvState]
+    rw [hF', hK', hM', Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha,
+      ← CryptoVerification.LibsignalSpqrV1.spqrV1Recv_eq]
+    rcases (CryptoVerification.LibsignalSpqrV1.spqrV1Recv realCrypto.F realPqxdhPrims.K).recv st msg with
+      _ | ⟨st', _ | k⟩ <;> rfl
+  · funext st msg
+    dsimp only [Symbolic.Swarm.CREF.compSemOf, Symbolic.Swarm.SHARED.SpqrBytes.spqrRecvKeyOf,
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrRecvKeyB, Symbolic.Swarm.SHARED.SpqrBytes.spqrRecvB,
+      Symbolic.Swarm.SHARED.HookAuth.spqrV1RecvWithMac, realSpqrRecvKey]
+    rw [hF', hK', hM', Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha,
+      ← CryptoVerification.LibsignalSpqrV1.spqrV1Recv_eq]
+    rcases (CryptoVerification.LibsignalSpqrV1.spqrV1Recv realCrypto.F realPqxdhPrims.K).recv st msg with
+      _ | ⟨st', _ | k⟩ <;> rfl
+
+private theorem vk_compSemOf_real (interp : ExternInterpretation)
+    (P : CryptoVerification.E2E.PEParams) (r : ProtocolSetup) :
+    (Symbolic.Swarm.CREF.compSemOf
+      (Symbolic.Swarm.CREF.Cli.interpOfParams interp P) r).vk = pubBytes interp := by
+  funext sk
+  dsimp only [Symbolic.Swarm.CREF.compSemOf, pubBytes]
+  rw [clamp_clamp, Symbolic.Swarm.CREF.Cli.interpOfParams_other interp P
+    DY.Libsignal.Refinement.x25519PublicKeySymbol _ (by decide)]
+
+/-- Whole-protocol CLI model refinement at `realCliHooks` with real SPQR V1 semantics and `vk`
+pinned to `pubBytes interp` (`withRealSpqr`). -/
+theorem comp_refines_cli_model_real :
+    CompRefinesCliRealAt
+      (fun interp => PqModelRel interp ⟨realCliHooks.C, realCliHooks.Q⟩) := by
+  intro interp hext hmatch r hr
+  have hagree : ModelAgree interp ⟨realCliHooks.C, realCliHooks.Q⟩ := hmatch
+  exact (exists_withRealSpqr_iff interp (fun S =>
+      ∀ evs : List CliEvent,
+        CliTraces (PqModelRel interp ⟨realCliHooks.C, realCliHooks.Q⟩) interp r
+          (CliTurn.init (initDirs interp r)) evs →
+        InvertsGuarded interp r evs →
+          (∃ g ss vis, Explains interp r S g ss vis evs) ∨
+            CollisionAfterExplainedPrefix interp r S evs)).mpr
+    ⟨Symbolic.Swarm.CREF.compSemOf
+        (Symbolic.Swarm.CREF.Cli.interpOfParams interp ⟨realCliHooks.C, realCliHooks.Q⟩) r,
+      realSpqrMatch_compSemOf_real hmatch r,
+      vk_compSemOf_real interp ⟨realCliHooks.C, realCliHooks.Q⟩ r,
+      Symbolic.Proofs.Swarm.UA.BreakInvert.comp_refines_cli_model_ua_b_at
+        interp hext ⟨realCliHooks.C, realCliHooks.Q⟩ hagree r hr⟩
+
+/-- Lifts `AllModelSecurityQueriesHold` across `CompRefinesCliForLegacy R` to `SignalSessionSecureForLegacy R`. -/
+theorem comp_refinement_preservation_cli (R : Inputs → Option Outcome → Prop) :
+    Security.AllModelSecurityQueriesHold → CompRefinesCliForLegacy R → SignalSessionSecureForLegacy R := by
+  intro hM hR interp hext hmatch r hwf
+  obtain ⟨T, hS⟩ := hR interp hext hmatch r hwf
+  have hSec : ∀ evs', AllSecurityQueriesHoldOnHwTrace interp r (withRealSpqr interp T) evs' :=
+    asmSecure_of_model_theorems hM interp r (withRealSpqr interp T)
+  exact ⟨T, fun evs htr hg _hcf => (hS evs htr hg).imp
+    (fun hE => ⟨hE, hSec evs⟩)
+    (fun ⟨evs₁, ev, evs₂, g, ss, vis, heq, hE, hN⟩ =>
+      ⟨evs₁, ev, evs₂, heq, ⟨g, ss, vis, hE, hN⟩, hSec evs₁⟩)⟩
+
+/-- Conjunction of the ten composed model security theorems. -/
+theorem all_model_security_queries_hold : Security.AllModelSecurityQueriesHold :=
+  ⟨Symbolic.Proofs.TopLevelHelpers.Composed.FS.forward_secrecy,
+   Symbolic.Proofs.TopLevelHelpers.Composed.PCS.post_compromise_security,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.alice_initiator_secrecy,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.bob_responder_secrecy,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.authentication,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.peer_authentication,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.handshake_forward_secrecy,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.kci_resistance,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.session_independence,
+   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.hndl_resistance⟩
+
+/-- `comp_refinement_preservation_cli` specialized to `all_model_security_queries_hold`. -/
+theorem signalSessionSecureFor_of_refines
+    {R : Inputs → Option Outcome → Prop}
+    (hR : CompRefinesCliForLegacy R) : SignalSessionSecureForLegacy R :=
+  comp_refinement_preservation_cli R all_model_security_queries_hold hR
+
+abbrev signalSessionSecureForReal_of_refinesReal := @signalSessionSecureFor_of_refines
 
 end DY.Libsignal.Composed.Refinement.Cli

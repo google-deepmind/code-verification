@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: allow-public-import
-public import Symbolic.BugInjection.Witnesses.CliShape
-import Symbolic.BugInjection.NonVacuity.CliSatisfiable
+public import BugInjection.Framework.CliShape
+import BugInjection.Framework.CliSatisfiable
 
 /-!
 # Recorded CLI Trace Fixture for `Cheval26`

@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple7 -- proof-setup: allow-public-import
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit4
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.Fig8ExcessCosts
 import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain

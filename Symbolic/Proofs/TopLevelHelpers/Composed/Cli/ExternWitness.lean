@@ -11,7 +11,7 @@ module
 
 public import Symbolic.Proofs.SpecLemmas.ElfBindingProofDefs
 public import Symbolic.Proofs.Swarm.WIT.Pure -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
 
 /-!

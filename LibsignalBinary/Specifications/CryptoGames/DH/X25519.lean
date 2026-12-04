@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import VerifiedLibraries.Common.Spec.Curve25519
+public import LibsignalBinary.Specifications.Curve25519
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 
 /-!

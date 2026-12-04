@@ -23,17 +23,17 @@ import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Init.Data.Repr
 import Init.Data.String.Defs
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Symbolic Trace, Vis, and Salt Reduction Lemmas
@@ -125,7 +125,7 @@ theorem decide_bytes_pq_eq_fast (a b : DY.Bytes) :
 
 private theorem length_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
@@ -138,20 +138,20 @@ private theorem at?_append_self {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTrac
     (tr : ExecTrace) (e : E1) :
     ((tr.append e).at? tr.length : Option E2) =
       (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1]
+  rw [DY.Trace.append_eq_1]
   have hlt : tr.length < (tr.snoc (TraceEntryHas.inj e)).length := by
-    rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-  simp only [Trace.at?, hlt, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+    rw [DY.Trace.length_eq_2]; omega
+  simp only [Trace.at?, hlt, DY.Trace.at_eq_2, ↓reduceDIte]
 
 private theorem getMessageSentAt_append_of_lt {E1 : Type} [ExecTraceTypes.Has E1]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
     (tr.append e).getMessageSentAt i = tr.getMessageSentAt i := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, at?_append_of_lt tr e hi]
+  simp only [DY.Trace.getMessageSentAt_eq_1, at?_append_of_lt tr e hi]
 
 private theorem getMessageSentAt_append_self (tr : ExecTrace) (b : DY.Bytes) :
     (tr.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt tr.length =
       some b := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, at?_append_self]
+  simp only [DY.Trace.getMessageSentAt_eq_1, at?_append_self]
   rfl
 
 private theorem range_filterMap_at?_append {E1 E2 α : Type}
@@ -189,7 +189,7 @@ private theorem newIndices_filterMap_at?_append {E1 E2 α : Type}
 private theorem someEventB_nil (p : DY.Libsignal.PQXDH.PQXDHEvent → Bool) :
     (DY.Libsignal.PQXDH.anyEventOnTrace DY.Libsignal.PQXDH.PQXDHEvent) Trace.nil p = false := by
   rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
-  rw [Symbolic.DYBridge.DY.Trace.length_eq_1]; rfl
+  rw [DY.Trace.length_eq_1]; rfl
 
 private theorem someEventB_append {E1 : Type} [ExecTraceTypes.Has E1]
     (tr : ExecTrace) (e : E1) (p : DY.Libsignal.PQXDH.PQXDHEvent → Bool) :
@@ -218,9 +218,9 @@ private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTyp
         fun i => tr.getMessageSentAt i) ++
       (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
           Option Network.ExecEntryT)).map (·.msg)).toList := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Trace.getMessageSentAt_eq_1]
   unfold DY.Libsignal.Composed.Refinement.newIndices
-  have h0 : (Trace.nil : ExecTrace).length = 0 := Symbolic.DYBridge.DY.Trace.length_eq_1
+  have h0 : (Trace.nil : ExecTrace).length = 0 := DY.Trace.length_eq_1
   rw [h0, length_append, Nat.sub_zero, Nat.sub_zero, List.range'_concat, Nat.zero_add, Nat.one_mul,
     List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
   refine congrArg₂ List.append (List.filterMap_congr fun i hi => ?_) ?_
@@ -252,7 +252,7 @@ private theorem newRandoms_nil_append {E1 : Type} [ExecTraceTypes.Has E1]
           Option Random.ExecEntryT)).map
         fun r => (DY.Libsignal.Composed.Refinement.randTerm tr.length r.length, r.length)).toList :=
   newRandoms_append Trace.nil tr e
-    (by rw [Symbolic.DYBridge.DY.Trace.length_eq_1]; exact Nat.zero_le _)
+    (by rw [DY.Trace.length_eq_1]; exact Nat.zero_le _)
 
 @[expose] def t1Pure : ExecTrace := registerIdentityTr Trace.nil "alice"
 @[expose] def t2Pure : ExecTrace := registerIdentityTr t1Pure "bob"
@@ -274,7 +274,7 @@ private theorem t2Pure_at?_9 :
     t2Pure.at? 9 =
       some (Symbolic.Proofs.Tests.Shared.Composed.Runs.StP "bob" { kind := .identity, sk := ikB }) := by
   have ht1 : t1Pure.length = 5 := by
-    simp only [t1Pure, registerIdentityTr, length_append, Symbolic.DYBridge.DY.Trace.length_eq_1]
+    simp only [t1Pure, registerIdentityTr, length_append, DY.Trace.length_eq_1]
   unfold t2Pure registerIdentityTr
   dsimp only
   rw [ht1]
@@ -291,7 +291,7 @@ theorem t4_eq_pure : t4 = t4Pure := by
   rw [t3_eq_pure]
   have ht2 : t2Pure.length = 10 := by
     simp only [t2Pure, t1Pure, registerIdentityTr, length_append,
-      Symbolic.DYBridge.DY.Trace.length_eq_1]
+      DY.Trace.length_eq_1]
   have h9 : t3Pure.at? 9 =
       some (Symbolic.Proofs.Tests.Shared.Composed.Runs.StP "bob" { kind := .identity, sk := ikB }) := by
     unfold t3Pure genSignedPrekeyTr
@@ -313,7 +313,7 @@ private theorem setupSent_r0Comp_eq :
   rw [setupSent, setupTrace_r0Comp, t4_eq_pure]
   simp only [t4Pure, t3Pure, t2Pure, t1Pure, registerIdentityTr, genSignedPrekeyTr, genPQPrekeyTr,
     newIndices_nil_getMessageSentAt_append, newIndices_self, List.filterMap_nil,
-    length_append, Symbolic.DYBridge.DY.Trace.length_eq_1]
+    length_append, DY.Trace.length_eq_1]
   rfl
 
 private theorem setupRandoms_r0Comp_eq :
@@ -323,7 +323,7 @@ private theorem setupRandoms_r0Comp_eq :
   rw [setupRandoms, setupTrace_r0Comp, t4_eq_pure]
   simp only [t4Pure, t3Pure, t2Pure, t1Pure, registerIdentityTr, genSignedPrekeyTr, genPQPrekeyTr,
     newRandoms_nil_append, newRandoms_self,
-    length_append, Symbolic.DYBridge.DY.Trace.length_eq_1]
+    length_append, DY.Trace.length_eq_1]
   rfl
 
 theorem setupPublic_r0Comp_0 : setupPublic r0Comp 0 = DY.DiffieHellman.dhPk ikA := by
@@ -936,7 +936,7 @@ theorem storedStates_trAt_10 :
       DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)]
 
 private theorem storedSecrets_nil : storedSecrets Trace.nil = [] := by
-  rw [storedSecrets, Symbolic.DYBridge.DY.Trace.length_eq_1]; rfl
+  rw [storedSecrets, DY.Trace.length_eq_1]; rfl
 
 private theorem storedSecrets_append {E1 : Type} [ExecTraceTypes.Has E1]
     (tr : ExecTrace) (e : E1) :
@@ -966,7 +966,7 @@ theorem storedSecrets_trAt_3 : storedSecrets (trAt 3) = pqSecretsList := by
     rw [t4_eq_pure]
     simp only [t4Pure, t3Pure, t2Pure, t1Pure, registerIdentityTr, genSignedPrekeyTr, genPQPrekeyTr,
       storedSecrets_append, storedSecrets_nil, length_append,
-      Symbolic.DYBridge.DY.Trace.length_eq_1]
+      DY.Trace.length_eq_1]
     rfl
   unfold t7 t6 t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
@@ -996,7 +996,7 @@ theorem storedSecrets_trAt_10 : storedSecrets (trAt 10) = pqSecretsList := by
 /-! ## `bobDoneBaseKeys`, `storedRatchetKeys`, and `whisperTrials` -/
 
 private theorem bobDoneBaseKeys_nil : bobDoneBaseKeys Trace.nil = [] := by
-  rw [bobDoneBaseKeys, Symbolic.DYBridge.DY.Trace.length_eq_1]; rfl
+  rw [bobDoneBaseKeys, DY.Trace.length_eq_1]; rfl
 
 private theorem bobDoneBaseKeys_append {E1 : Type} [ExecTraceTypes.Has E1]
     (tr : ExecTrace) (e : E1) :
@@ -1007,7 +1007,7 @@ private theorem bobDoneBaseKeys_append {E1 : Type} [ExecTraceTypes.Has E1]
         | some ⟨.BobDone _ _ _ _ _ _ _ ek _ _⟩ => some ek
         | _ => none).toList := by
   unfold bobDoneBaseKeys
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [length_append, List.range_succ, List.filterMap_append, List.filterMap_cons,
     List.filterMap_nil, at?_append_self]
   refine congrArg₂ List.append (List.filterMap_congr fun i hi => ?_) ?_
@@ -1039,7 +1039,7 @@ theorem bobDoneBaseKeys_trAt_4 : bobDoneBaseKeys (trAt 4) = [x4Rep.ek] := by
     | _ => true
 
 private theorem noSkippedKeyStored_nil : noSkippedKeyStored Trace.nil = true := by
-  rw [noSkippedKeyStored, Symbolic.DYBridge.DY.Trace.length_eq_1]; rfl
+  rw [noSkippedKeyStored, DY.Trace.length_eq_1]; rfl
 
 private theorem noSkippedKeyStored_append {E1 : Type} [ExecTraceTypes.Has E1]
     (tr : ExecTrace) (e : E1) :
@@ -1050,7 +1050,7 @@ private theorem noSkippedKeyStored_append {E1 : Type} [ExecTraceTypes.Has E1]
         | some ⟨.SkippedKeyStored ..⟩ => false
         | _ => true) := by
   unfold noSkippedKeyStored
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1]
   rw [length_append, List.range_succ, List.all_append, List.all_cons, List.all_nil, Bool.and_true,
     at?_append_self]
   refine congrArg₂ Bool.and ?_ ?_

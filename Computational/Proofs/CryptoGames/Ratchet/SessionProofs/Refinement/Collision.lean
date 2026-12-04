@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.CKA.LibsignalCKA
-import ProofLib.Lemmas
 
 /-!
 # Ratchet public-key collision bounds

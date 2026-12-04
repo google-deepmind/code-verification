@@ -10,14 +10,15 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib.SepLogic.Basic
+public import ProofLib
 
 /-!
 # Shared Pure Models & Memory Layouts for ARMv8 Hardware AES-256 (`CryptoAes.Armv8.Defs`)
 
 Pure `BitVec 32` / `BitVec 128` functional models matching the compiled `aes` `0.9.1` `aes::armv8`
 routines (`expand_key::<32, 15>`, `inv_expanded_keys::<15>`, `encrypt::<15>`, `decrypt::<15>`,
-`decrypt_par::<15, U17>`) and flat `↦₁₂₈` separation-logic layouts (`roundKeys15At`, `blocks17At`).
+`decrypt_par::<15, U17>`) and flat `ptsToU128` separation-logic layouts
+(`roundKeys15At`, `blocks17At`).
 -/
 
 public section
@@ -27,6 +28,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs
 
 open Arm64
+open Carbon (SepProp Dfrac ptsToU128 sepConj)
 
 /-! ## 1. Elementary `evalAesOp` Symmetry & `vd`-Irrelevance Lemmas -/
 
@@ -168,41 +170,41 @@ theorem evalAesOp_aesd_comm (x y : BitVec 128) :
   (blks.toList.map u128ToBytesLE).flatten
 
 /-- Flat 15 × 128-bit (`240`-byte) separation-logic layout for ARMv8 AES-256 round keys. -/
-@[expose] def roundKeys15At (ptr : BitVec 64) (rks : Vector (BitVec 128) 15) : SepProp :=
-  (ptr ↦₁₂₈ rks[0]) ∗
-  ((ptr + 0x10#64) ↦₁₂₈ rks[1]) ∗
-  ((ptr + 0x20#64) ↦₁₂₈ rks[2]) ∗
-  ((ptr + 0x30#64) ↦₁₂₈ rks[3]) ∗
-  ((ptr + 0x40#64) ↦₁₂₈ rks[4]) ∗
-  ((ptr + 0x50#64) ↦₁₂₈ rks[5]) ∗
-  ((ptr + 0x60#64) ↦₁₂₈ rks[6]) ∗
-  ((ptr + 0x70#64) ↦₁₂₈ rks[7]) ∗
-  ((ptr + 0x80#64) ↦₁₂₈ rks[8]) ∗
-  ((ptr + 0x90#64) ↦₁₂₈ rks[9]) ∗
-  ((ptr + 0xa0#64) ↦₁₂₈ rks[10]) ∗
-  ((ptr + 0xb0#64) ↦₁₂₈ rks[11]) ∗
-  ((ptr + 0xc0#64) ↦₁₂₈ rks[12]) ∗
-  ((ptr + 0xd0#64) ↦₁₂₈ rks[13]) ∗
-  ((ptr + 0xe0#64) ↦₁₂₈ rks[14])
+@[expose] def roundKeys15At (ptr : BitVec 64) (dq : Dfrac) (rks : Vector (BitVec 128) 15) : SepProp :=
+  ptsToU128 ptr dq rks[0] ∗
+  ptsToU128 (ptr + 0x10#64) dq rks[1] ∗
+  ptsToU128 (ptr + 0x20#64) dq rks[2] ∗
+  ptsToU128 (ptr + 0x30#64) dq rks[3] ∗
+  ptsToU128 (ptr + 0x40#64) dq rks[4] ∗
+  ptsToU128 (ptr + 0x50#64) dq rks[5] ∗
+  ptsToU128 (ptr + 0x60#64) dq rks[6] ∗
+  ptsToU128 (ptr + 0x70#64) dq rks[7] ∗
+  ptsToU128 (ptr + 0x80#64) dq rks[8] ∗
+  ptsToU128 (ptr + 0x90#64) dq rks[9] ∗
+  ptsToU128 (ptr + 0xa0#64) dq rks[10] ∗
+  ptsToU128 (ptr + 0xb0#64) dq rks[11] ∗
+  ptsToU128 (ptr + 0xc0#64) dq rks[12] ∗
+  ptsToU128 (ptr + 0xd0#64) dq rks[13] ∗
+  ptsToU128 (ptr + 0xe0#64) dq rks[14]
 
 /-- Flat 17 × 128-bit (`272`-byte) separation-logic layout for 17-block parallel decryption. -/
-@[expose] def blocks17At (ptr : BitVec 64) (blks : Vector (BitVec 128) 17) : SepProp :=
-  (ptr ↦₁₂₈ blks[0]) ∗
-  ((ptr + 0x10#64) ↦₁₂₈ blks[1]) ∗
-  ((ptr + 0x20#64) ↦₁₂₈ blks[2]) ∗
-  ((ptr + 0x30#64) ↦₁₂₈ blks[3]) ∗
-  ((ptr + 0x40#64) ↦₁₂₈ blks[4]) ∗
-  ((ptr + 0x50#64) ↦₁₂₈ blks[5]) ∗
-  ((ptr + 0x60#64) ↦₁₂₈ blks[6]) ∗
-  ((ptr + 0x70#64) ↦₁₂₈ blks[7]) ∗
-  ((ptr + 0x80#64) ↦₁₂₈ blks[8]) ∗
-  ((ptr + 0x90#64) ↦₁₂₈ blks[9]) ∗
-  ((ptr + 0xa0#64) ↦₁₂₈ blks[10]) ∗
-  ((ptr + 0xb0#64) ↦₁₂₈ blks[11]) ∗
-  ((ptr + 0xc0#64) ↦₁₂₈ blks[12]) ∗
-  ((ptr + 0xd0#64) ↦₁₂₈ blks[13]) ∗
-  ((ptr + 0xe0#64) ↦₁₂₈ blks[14]) ∗
-  ((ptr + 0xf0#64) ↦₁₂₈ blks[15]) ∗
-  ((ptr + 0x100#64) ↦₁₂₈ blks[16])
+@[expose] def blocks17At (ptr : BitVec 64) (dq : Dfrac) (blks : Vector (BitVec 128) 17) : SepProp :=
+  ptsToU128 ptr dq blks[0] ∗
+  ptsToU128 (ptr + 0x10#64) dq blks[1] ∗
+  ptsToU128 (ptr + 0x20#64) dq blks[2] ∗
+  ptsToU128 (ptr + 0x30#64) dq blks[3] ∗
+  ptsToU128 (ptr + 0x40#64) dq blks[4] ∗
+  ptsToU128 (ptr + 0x50#64) dq blks[5] ∗
+  ptsToU128 (ptr + 0x60#64) dq blks[6] ∗
+  ptsToU128 (ptr + 0x70#64) dq blks[7] ∗
+  ptsToU128 (ptr + 0x80#64) dq blks[8] ∗
+  ptsToU128 (ptr + 0x90#64) dq blks[9] ∗
+  ptsToU128 (ptr + 0xa0#64) dq blks[10] ∗
+  ptsToU128 (ptr + 0xb0#64) dq blks[11] ∗
+  ptsToU128 (ptr + 0xc0#64) dq blks[12] ∗
+  ptsToU128 (ptr + 0xd0#64) dq blks[13] ∗
+  ptsToU128 (ptr + 0xe0#64) dq blks[14] ∗
+  ptsToU128 (ptr + 0xf0#64) dq blks[15] ∗
+  ptsToU128 (ptr + 0x100#64) dq blks[16]
 
 end LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs
