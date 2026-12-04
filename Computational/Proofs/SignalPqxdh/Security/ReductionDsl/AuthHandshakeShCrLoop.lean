@@ -478,4 +478,38 @@ theorem shcrInit_eval (S : Setup) (Q K : Nat) (pk sk : Bytes) :
       AuthState.empty, Option.map, hDiv, hMod, List.map_nil]
     rfl
 
+/-- Evaluation of the clamped one-key `init` (`shcrInit1KeyC`). -/
+theorem shcrInit1Key_eval (S : Setup) (M : Nat) (pk sk : Bytes) :
+    (shcrInit1KeyC S M).eval (.cons (pk, sk) .nil) =
+      if S.N_spk_tot * (min M S.N_send_tot) = 0 then (do
+        let secb ← embedUnif ($ᵗ Bool)
+        pure ((), shcrStToVal 0 pk (initSh S secb 0 pk sk)))
+      else (do
+        let uIdx ← embedUnif (sampleIndexRange S.N_id)
+        let jIdx ← embedUnif (sampleIndexRange S.N_recv)
+        let sIdx ← embedUnif (sampleIndexRange (min M S.N_send_tot))
+        let secb ← embedUnif ($ᵗ Bool)
+        pure ((), shcrStToVal sIdx pk
+          (initSh S secb (uIdx * S.N_recv + jIdx) pk sk))) := by
+  dsimp only [shcrInit1KeyC]
+  split_ifs with h0
+  · simp only [bindV, eval_sampleBool, Comp.eval, Expr.eval, v, emptyAuthStE,
+      shcrStToVal, initSh, authStateToVal, AuthState.empty, Option.map, Nat.zero_div, Nat.zero_mod,
+      List.map_nil]
+    rfl
+  · have hPos : 0 < S.N_recv :=
+      Nat.pos_of_mul_pos_left (Nat.pos_of_mul_pos_right (Nat.pos_of_ne_zero h0))
+    simp only [bindV, eval_sampleIndex, eval_sampleBool, Comp.eval]
+    refine bind_congr fun uIdx => ?_
+    refine embedUnif_sampleIndexRange_congr hPos _ _ fun jIdx hj => ?_
+    refine bind_congr fun sIdx => bind_congr fun secb => ?_
+    have hDiv : (uIdx * S.N_recv + jIdx) / S.N_recv = uIdx := by
+      rw [Nat.add_comm, Nat.add_mul_div_right jIdx uIdx hPos,
+        Nat.div_eq_of_lt hj, Nat.zero_add]
+    have hMod : (uIdx * S.N_recv + jIdx) % S.N_recv = jIdx := by
+      rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj]
+    simp only [Expr.eval, v, emptyAuthStE, shcrStToVal, initSh, authStateToVal,
+      AuthState.empty, Option.map, hDiv, hMod, List.map_nil]
+    rfl
+
 end SignalPqxdh.Security.ReductionDsl.AuthHs

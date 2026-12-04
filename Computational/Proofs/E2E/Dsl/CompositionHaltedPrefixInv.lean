@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf  -- proof-setup: allow-public-import
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
@@ -222,6 +222,7 @@ theorem HaltedPrefixSimInvInst.drvMirrorBounded_clamped {τ : Type} {S : SignalP
   insts_le := h.base.insts_length_le
   instMeta_le := h.base.instMeta_length_le
   revSpks_le := Nat.le_trans h.base.mirror.revSpks_le h.base.ki_le
+  consumedOpks_le := Nat.le_trans h.base.mirror.consumedOpks_le h.base.ki_le
 
 theorem HaltedPrefixSimInvInst.tested_length_le {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {TrackInv : ℕ → τ → Prop} {C : Crypto} {K : MlKem}
@@ -838,13 +839,10 @@ theorem HaltedPrefixSimInvInst.localStartSessionTracked_preserves
         have hbeq : (sendEntry.1 == sid) = true := by simpa using List.find?_some hfind
         have heq : sendEntry.1 = sid := beq_iff_eq.mp hbeq
         exact heq ▸ h.sends_init sendEntry hmem
-    simp only [hg, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-    rcases hout with ⟨⟨kr1, st1⟩, h1, ⟨kr2, st2⟩, h2, ac, -, rfl⟩
-    change SignalPqxdh.KeyIndResponse at kr1 kr2
+    simp only [hg, mem_support_bind_iff] at hout
+    rcases hout with ⟨⟨kr1, st1⟩, h1, hout⟩
     have hst1 := PqxdhSimTypes.pqxdhKeyIndImpl1KeyReal_testSession_preserves_stListBounded
       sid h.st_list h1
-    have hst2 := PqxdhSimTypes.pqxdhKeyIndImpl1KeyReal_revealSpkSk_preserves_stListBounded
-      u j hst1 h2
     have hTest1 :
         st1.spkBundles = σ.st.spkBundles ∧
         (st1.sessions.filter (·.tested)).length ≤ qStartDone + 1 ∧
@@ -875,60 +873,88 @@ theorem HaltedPrefixSimInvInst.localStartSessionTracked_preserves
           rcases h1 with ⟨_, rfl⟩
           exact ⟨rfl, (length_filter_tested_map_set sid σ.st.sessions
             h.st_list.setup.sessions_nodup).trans (Nat.succ_le_succ h.tested_le_start), rfl⟩
-    have hRev2 :
-        st2.spkBundles.length = st1.spkBundles.length ∧
-        st2.sessions = st1.sessions ∧
-        st2.respSessions = st1.respSessions := by
-      unfold SignalPqxdh.pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl at h2
-      simp only [st_run_get_bind, st_run_getOf_bind, LawfulMonad.bind_assoc] at h2
-      rcases hb : st1.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with _ | ⟨_, bEntry⟩
-      · rw [hb] at h2; dsimp only at h2
-        simp only [st_run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at h2
-        rcases h2 with ⟨_, rfl⟩
-        exact ⟨rfl, rfl, rfl⟩
-      · rw [hb] at h2; dsimp only at h2
-        simp only [st_run_set_bind, st_run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at h2
-        rcases h2 with ⟨_, rfl⟩
-        exact ⟨by simp, rfl, rfl⟩
-    have hBaseSt2 : HaltedKindSimInvInst TrackInv C K b qStart qs
-        qKiDone qSendDone qStartDone qSessDone ({ σ with st := st2 }, tracks) :=
-      { h.base with
-        subsetSends := h.base.subsetSends.of_sids_sends_eq rfl rfl
-        mirror := ⟨h.base.mirror.prins_le, h.base.mirror.bundles_le, h.base.mirror.opks_le,
-          h.base.mirror.sends_le, h.base.mirror.corrPrins_le, h.base.mirror.insts_le,
-          h.base.mirror.instMeta_le, h.base.mirror.revSpks_le⟩
-        kiReach := ⟨hst2.setup, hst2.advKeys_le⟩ }
-    have hFin := hBaseSt2.finishStartSpkTracked_preserves hT C K bMode? hStartNext sid kr1 kr2 ac
-    dsimp only [Computational.Proofs.E2E.Dsl.KindRedHalted.bhE2EFinishStartSpkTracked] at hFin
-    set p := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac
-    have hpFields : p.2.st = st2 ∧ p.2.bundles = σ.bundles ∧ p.2.sends = σ.sends := by
-      dsimp only [p, bhE2EFinishStartSpk]
-      rcases bhE2EGuard { σ with st := st2 } sid with _ | ⟨_, _, ⟨_, _⟩⟩
-      · exact ⟨rfl, rfl, rfl⟩
-      · cases kr1 <;> cases kr2 <;> try exact ⟨rfl, rfl, rfl⟩
-        dsimp only; split_ifs <;> exact ⟨rfl, rfl, rfl⟩
-    rcases hpFields with ⟨hpSt, hpBund, hpSends⟩
-    rcases hTest1 with ⟨hSpk1, hTested1, hResp1⟩
-    rcases hRev2 with ⟨hSpk2, hSess2, hResp2⟩
-    let tracks' := match p.1, kr1 with
-      | some _, .drKeyResp dk => tracks ++ [T.init (CryptoVerification.E2E.bhKeySOf dk ac)]
-      | _, _ => tracks
-    have hGoal : HaltedPrefixSimInvInst TrackInv C K b qStart qs
-        qKiDone qSendDone (qStartDone + 1) qSessDone (p.2, tracks') ∧
-        (∀ k, HaltedPausedInv k (σ, tracks) → HaltedPausedInv k (p.2, tracks')) :=
-      ⟨{
-        base := hFin.1
-        st_list := by dsimp only; rw [hpSt]; exact hst2
-        bundles_le_st := by dsimp only; rw [hpBund, hpSt, hSpk2, hSpk1]; exact h.bundles_le_st
-        tested_le_start := by dsimp only; rw [hpSt, hSess2]; exact hTested1
-        sends_init := by dsimp only; rw [hpSends]; exact h.sends_init
-        resp_untested := by dsimp only; rw [hpSt, hResp2, hResp1]; exact h.resp_untested
-      }, hFin.2⟩
-    dsimp only [tracks'] at hGoal
-    rcases hpEq : p with ⟨idx?, σ'⟩
-    rw [hpEq] at hGoal
-    dsimp only at hGoal ⊢
-    cases idx? <;> cases kr1 <;> exact hGoal
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨kr2, st2⟩, h2, ac, -, rfl⟩
+      change SignalPqxdh.KeyIndResponse at kr2
+      have hst2 := PqxdhSimTypes.pqxdhKeyIndImpl1KeyReal_revealSpkSk_preserves_stListBounded
+        u j hst1 h2
+      have hRev2 :
+          st2.spkBundles.length = st1.spkBundles.length ∧
+          st2.sessions = st1.sessions ∧
+          st2.respSessions = st1.respSessions := by
+        unfold SignalPqxdh.pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl at h2
+        simp only [st_run_get_bind, st_run_getOf_bind, LawfulMonad.bind_assoc] at h2
+        rcases hb : st1.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with _ | ⟨_, bEntry⟩
+        · rw [hb] at h2; dsimp only at h2
+          simp only [st_run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at h2
+          rcases h2 with ⟨_, rfl⟩
+          exact ⟨rfl, rfl, rfl⟩
+        · rw [hb] at h2; dsimp only at h2
+          simp only [st_run_set_bind, st_run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at h2
+          rcases h2 with ⟨_, rfl⟩
+          exact ⟨by simp, rfl, rfl⟩
+      have hBaseSt2 : HaltedKindSimInvInst TrackInv C K b qStart qs
+          qKiDone qSendDone qStartDone qSessDone ({ σ with st := st2 }, tracks) :=
+        { h.base with
+          subsetSends := h.base.subsetSends.of_sids_sends_eq rfl rfl
+          mirror := ⟨h.base.mirror.prins_le, h.base.mirror.bundles_le, h.base.mirror.opks_le,
+            h.base.mirror.sends_le, h.base.mirror.corrPrins_le, h.base.mirror.insts_le,
+            h.base.mirror.instMeta_le, h.base.mirror.revSpks_le, h.base.mirror.consumedOpks_le⟩
+          kiReach := ⟨hst2.setup, hst2.advKeys_le⟩ }
+      have hFin := hBaseSt2.finishStartSpkTracked_preserves hT C K bMode? hStartNext sid (.drKeyResp dk) kr2 ac
+      dsimp only [Computational.Proofs.E2E.Dsl.KindRedHalted.bhE2EFinishStartSpkTracked] at hFin
+      set p := bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac
+      have hpFields : p.2.st = st2 ∧ p.2.bundles = σ.bundles ∧ p.2.sends = σ.sends := by
+        dsimp only [p, bhE2EFinishStartSpk]
+        rcases bhE2EGuard { σ with st := st2 } sid with _ | ⟨_, _, ⟨_, _⟩⟩
+        · exact ⟨rfl, rfl, rfl⟩
+        · cases kr2 <;> try exact ⟨rfl, rfl, rfl⟩
+          dsimp only; split_ifs <;> exact ⟨rfl, rfl, rfl⟩
+      rcases hpFields with ⟨hpSt, hpBund, hpSends⟩
+      rcases hTest1 with ⟨hSpk1, hTested1, hResp1⟩
+      rcases hRev2 with ⟨hSpk2, hSess2, hResp2⟩
+      let tracks' := match p.1, SignalPqxdh.KeyIndResponse.drKeyResp dk with
+        | some _, .drKeyResp dk => tracks ++ [T.init (CryptoVerification.E2E.bhKeySOf dk ac)]
+        | _, _ => tracks
+      have hGoal : HaltedPrefixSimInvInst TrackInv C K b qStart qs
+          qKiDone qSendDone (qStartDone + 1) qSessDone (p.2, tracks') ∧
+          (∀ k, HaltedPausedInv k (σ, tracks) → HaltedPausedInv k (p.2, tracks')) :=
+        ⟨{
+          base := hFin.1
+          st_list := by dsimp only; rw [hpSt]; exact hst2
+          bundles_le_st := by dsimp only; rw [hpBund, hpSt, hSpk2, hSpk1]; exact h.bundles_le_st
+          tested_le_start := by dsimp only; rw [hpSt, hSess2]; exact hTested1
+          sends_init := by dsimp only; rw [hpSends]; exact h.sends_init
+          resp_untested := by dsimp only; rw [hpSt, hResp2, hResp1]; exact h.resp_untested
+        }, hFin.2⟩
+      dsimp only [tracks'] at hGoal
+      rcases hpEq : p with ⟨idx?, σ'⟩
+      rw [hpEq] at hGoal
+      dsimp only at hGoal ⊢
+      cases idx? <;> exact hGoal
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hout
+      subst hout
+      rcases hTest1 with ⟨hSpk1, hTested1, hResp1⟩
+      exact ⟨{
+        base := { h.base with
+          start_le := hStartNext
+          insts_le_start := Nat.le_succ_of_le h.base.insts_le_start
+          subsetSends := h.base.subsetSends.of_sids_sends_eq rfl rfl
+          mirror := (⟨h.base.mirror.prins_le, h.base.mirror.bundles_le, h.base.mirror.opks_le,
+            h.base.mirror.sends_le, h.base.mirror.corrPrins_le, h.base.mirror.insts_le,
+            h.base.mirror.instMeta_le, h.base.mirror.revSpks_le, h.base.mirror.consumedOpks_le⟩ :
+              DrvQueryBounded qKiDone qStartDone { σ with st := st1 }).mono
+            (le_refl _) (le_refl _) (le_refl _) (le_refl _) (le_refl _) (Nat.le_succ _)
+          kiReach := ⟨hst1.setup, hst1.advKeys_le⟩ }
+        st_list := hst1
+        bundles_le_st := by dsimp only; rw [hSpk1]; exact h.bundles_le_st
+        tested_le_start := hTested1
+        sends_init := h.sends_init
+        resp_untested := by dsimp only; rw [hResp1]; exact h.resp_untested
+      }, fun _ hk => hk⟩
 
 theorem HaltedPrefixSimInvInst.stepLocalSmSessionTracked_preserves
     {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 
 /-!
 # Whole-turn leakable-secret predicates

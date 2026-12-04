@@ -141,7 +141,7 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) :=
   let s0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (e2eDrvStateTy S ℓ) := .fst .v0
   let ix0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] .nat := .fst (.snd .v0)
-  let adv0 := Expr.fst (.snd (.snd s0))
+  let adv0 := Expr.fst (.fst (.snd (.snd s0)))
   let insts0 := Expr.fst (.snd (.snd (.snd s0)))
   let metas0 := Expr.fst (.snd (.snd (.snd (.snd s0))))
   let early0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) :=
@@ -365,7 +365,7 @@ theorem prepLocalSmE2EE_size (qStart nCorr nPrins : ℕ) :
     .fst .v4
   have hcl := size_drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) qStart nCorr
-    (.fst (.snd (.snd s0))) (.fst (.snd (.snd (.snd s0))))
+    (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
     (.fst (.snd (.snd (.snd (.snd s0))))) ix0
   have hg1 := size_listGetOptE qStart (.fst (.snd (.snd (.snd s0)))) ix0
   have hg2 := size_listGetOptE qStart (.fst (.snd (.snd (.snd (.snd s1))))) ix1
@@ -434,7 +434,7 @@ theorem prepLocalSmE2EE_cost (qStart nCorr nPrins : ℕ) :
     .fst .v4
   have hcl := cost_drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) qStart nCorr
-    (.fst (.snd (.snd s0))) (.fst (.snd (.snd (.snd s0))))
+    (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
     (.fst (.snd (.snd (.snd (.snd s0))))) ix0
   have hg1 := cost_listGetOptE qStart (.fst (.snd (.snd (.snd s0)))) ix0
   have hg2 := cost_listGetOptE qStart (.fst (.snd (.snd (.snd (.snd s1))))) ix1
@@ -524,7 +524,7 @@ theorem prepLocalSmE2EE_eval (qStart nCorr nPrins : ℕ)
   let s0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (e2eDrvStateTy S ℓ) := .fst .v0
   have hclEval :
       (drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        qStart nCorr (.fst (.snd (.snd s0))) (.fst (.snd (.snd (.snd s0))))
+        qStart nCorr (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
         (.fst (.snd (.snd (.snd (.snd s0))))) (.fst (.snd .v0))).eval ρ0 =
       bhE2EDrvInstClean σ i :=
     eval_drvInstCleanDrvStateE qStart nCorr σ i hInstLen hMetaLen hRevLen rfl rfl rfl rfl

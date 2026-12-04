@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.Game.PromotedCostedReds.SpkHop2Tier2Prog -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackTier2 -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Lift
@@ -921,6 +922,9 @@ theorem spkHop2PrgProgHaltedTier2_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : 
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (show _root_.ReductionDsl.SampSizeHonest (coinOnlyIface ℓ Pt).smp from
       atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   have hraw := spkHop2PrgProgHaltedTier2_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k
   have hbm := bits_mono (qep_le_spkTier2Budget_local ℓ q qep qep' hqep)
   have hrb : (7860000 : ℕ) ≤ reductionSizeBudget := by decide
@@ -1045,6 +1049,9 @@ theorem spkHop2PrfProgHaltedTier2_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : 
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (show _root_.ReductionDsl.SampSizeHonest (extractPtPrfIface ℓ Pt).smp from
       atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   have hraw := spkHop2PrfProgHaltedTier2_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k
   have hbm := bits_mono (qep_le_spkTier2Budget_local ℓ q qep qep' hqep)
   have hrb : (7860000 : ℕ) ≤ reductionSizeBudget := by decide

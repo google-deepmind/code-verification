@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.UA.BI.Step

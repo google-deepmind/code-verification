@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshake -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeSig -- proof-setup: allow-public-import
@@ -373,7 +373,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (
     (bu : Var Γ₄ preKeyBundleTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     Comp pqxdhOps pqPrimIface Δ (.opt (.prod (B 1569) (B 64))) :=
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.extractC S F.K_on tp tpk st bu
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C S F.K_on tp tpk st bu
 
 end ClampedHsWrappers
 

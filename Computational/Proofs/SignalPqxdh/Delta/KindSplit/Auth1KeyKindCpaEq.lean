@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.StepSimTwoStage -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyAeadCpa -- proof-setup: allow-public-import
@@ -34,7 +34,7 @@ advantage bound `pqxdhAuth1KeyKind_cpa_le`.
 open OracleComp OracleSpec
 open SignalPqxdh (Setup QueryBudget BoundedAdv AuthAdversary Primitives
   AuthQuery authSpec isGameQuery PrimBaseSpec AeadIndCpaAdv aeadIndCpaExp AeadIndCpa
-  sampleMessageKeys80 primBaseImpl)
+  sampleMessageKeys80 primBaseImpl authMaxAdLen authMaxMsgLen authMaxWireLen)
 open SignalPqxdh.Costed (PB pqAtomicSig pqAtomicOps authCodec pqAuthPrimIface)
 open SignalPqxdh.LegacyCosted (B)
 open SignalPqxdh.Security (primQueryBudget Auth1KeyCostedReductionFamily
@@ -64,7 +64,7 @@ namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaEq
     (A : BoundedAdv (AuthAdversary S) b) : AeadIndCpaAdv where
   State := Mid (authSpec S) Bool (aeadCpaOldAtomicProg S b).π.denote
     (aeadCpaOldAtomicProg S b).σ.denote
-    (Ty.prod (PB 158) (Ty.prod (PB 32) (PB 32))).denote
+    (Ty.prod (PB authMaxAdLen) (Ty.prod (PB authMaxMsgLen) (PB authMaxMsgLen))).denote
   choose := do
     let r ← (aeadCpaOldAtomicProg S b).eval1 (fun _ => A.1.run) () b.q_total false
     pure (r.1.1, r.1.2.1, r.1.2.2, r.2)
@@ -98,10 +98,10 @@ private theorem aeadCpaOldAtomicAdv_aeadIndCpa_eq (Prim : Primitives) (S : Setup
     (aeadCpaDsl1KeyAdv_aeadIndCpa_eq Prim S b A)
   · exact cpa1Key_choose_map_eq _ _ (liftAuth2Stage_eval1 tlAuthPrim S (fun _ => rfl)
       (aeadCpaRedProg1Key S b.q_total) (fun _ => A.1.run) () b.q_total false)
-  · have hc : embedVal (.opt (B 32)) c? = c? := by cases c? <;> rfl
+  · have hc : embedVal (.opt (B authMaxWireLen)) c? = c? := by cases c? <;> rfl
     have hId : embedVal .bool = id := rfl
     have h2 : (aeadCpaOldAtomicProg S b).eval2 (embedMid (ch := cpaChOutTy) st)
-        (embedVal (.opt (B 32)) c?) b.q_total false =
+        (embedVal (.opt (B authMaxWireLen)) c?) b.q_total false =
         embedVal .bool <$> (aeadCpaRedProg1Key S b.q_total).eval2 st c? b.q_total false :=
       liftAuth2Stage_eval2 tlAuthPrim S (fun _ => rfl) (aeadCpaRedProg1Key S b.q_total)
         st c? b.q_total false

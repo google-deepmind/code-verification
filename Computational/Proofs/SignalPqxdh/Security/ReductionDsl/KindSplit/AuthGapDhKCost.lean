@@ -15,6 +15,8 @@ import Computational.Proofs.ReductionDsl.KindedDispatch
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostRo
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostOn
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKFixG
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKFixS
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDhProofs
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeProofs
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeGapDhProofs
@@ -22,6 +24,7 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyGapDhBound
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeySigBounds
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeySigTotals
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeySigWire
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 
 /-!
 # Cost, Query, and Size Assembly for `a1g2KindProg` and `a1s2KindProg`
@@ -33,6 +36,8 @@ to close `stepCostBudgetSplit` and `stepCostBudget`.
 -/
 
 public section
+
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ioHonest_auth_sigAndDdh)
 
 set_option autoImplicit false
 
@@ -139,7 +144,8 @@ private theorem one_le_bits (n : ℕ) : 1 ≤ bits n := by
 private theorem bits_q_total_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     bits b.q_total ≤ bits (stepCostBudget S b) := by
   apply bits_mono
-  unfold stepCostBudget; dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have hmul : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
     Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
   omega
@@ -147,7 +153,8 @@ private theorem bits_q_total_le_stepCostBudget (S : Setup) (b : QueryBudget) :
 private theorem bits_three_q_add_one_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     bits (3 * b.q_total + 1) ≤ bits (stepCostBudget S b) := by
   apply bits_mono
-  unfold stepCostBudget; dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have hmul : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
     Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
   omega
@@ -527,7 +534,7 @@ theorem a1g2KindFinish_size_le (S : Setup) (b : QueryBudget) :
 theorem auth_kind_split_budget_le (S : Setup) (b : QueryBudget) :
     let F := AuthKindFuels.ofBudget S b
     (1800 + 25 * Nat.log 2 S.N_dh) +
-      F.M_on * (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100000 + 58) +
+      F.M_on * (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200000 + 58) +
       F.M_off * (4500 * bits F.K_cap + 1375 * F.K_on + 6000 + 58) +
       (4000 + 2400 * F.M_off + 2100 * F.M_dh + 2100 * F.M_sess +
         420 * (F.M_on * F.M_dh) + 420 * (F.M_on * F.M_sess) +
@@ -540,11 +547,12 @@ theorem auth_kind_split_budget_le (S : Setup) (b : QueryBudget) :
   have hKcap : F.K_cap = F.M_off + 2 * F.M_on + 1 := rfl
   have hBitsPos : 1 ≤ bits (F.M_off + 2 * F.M_on + 1) := one_le_bits _
   rw [hMdh, hKon, hKcap]
-  have hOnMul := Nat.mul_le_mul_left F.M_on (show 1800 * F.K_ro + 40000 * F.M_on + 30000 * F.M_dh + 100000 + 58 ≤
-      1800 * (F.M_off + F.M_on) + 40000 * F.M_on + 30000 * F.M_dh + 100058 by omega)
-  unfold stepCostBudgetSplit
+  have hOnMul := Nat.mul_le_mul_left F.M_on (show 1800 * F.K_ro + 40000 * F.M_on + 30000 * F.M_dh + 200000 + 58 ≤
+      1800 * (F.M_off + F.M_on) + 40000 * F.M_on + 30000 * F.M_dh + 200058 by omega)
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _ _)
   change (1800 + 25 * Nat.log 2 S.N_dh) +
-      F.M_on * (1800 * F.K_ro + 40000 * F.M_on + 30000 * F.M_dh + 100000 + 58) +
+      F.M_on * (1800 * F.K_ro + 40000 * F.M_on + 30000 * F.M_dh + 200000 + 58) +
       F.M_off * (4500 * bits (F.M_off + 2 * F.M_on + 1) + 1375 * F.M_on + 6000 + 58) +
       (4000 + 2400 * F.M_off + 2100 * F.M_dh + 2100 * F.M_sess + 420 * (F.M_on * F.M_dh) + 420 * (F.M_on * F.M_sess) +
         420 * F.M_dh ^ 2 + 105 * (F.M_dh * F.M_sess)) ≤
@@ -554,14 +562,18 @@ theorem auth_kind_split_budget_le (S : Setup) (b : QueryBudget) :
       2 ^ 13 * F.M_off * F.M_on + 2 ^ 11 * F.M_dh ^ 2 + 2 ^ 8 * F.M_dh * F.M_sess
   generalize bits (F.M_off + 2 * F.M_on + 1) = bk at hBitsPos ⊢
   generalize Nat.log 2 S.N_dh = ld; generalize Nat.log 2 S.N_sess_tot = ls
+  have hM2 : 2 * F.M_on ≤ F.M_on ^ 2 + 1 := by
+    zify; nlinarith [sq_nonneg ((F.M_on : ℤ) - 1)]
   nlinarith [Nat.zero_le (F.M_on * ld), Nat.zero_le (F.M_off * ld),
-    Nat.zero_le (F.M_on * ls), Nat.zero_le (F.M_off * ls), Nat.zero_le (F.M_on * bk)]
+    Nat.zero_le (F.M_on * ls), Nat.zero_le (F.M_off * ls), Nat.zero_le (F.M_on * bk),
+    Nat.zero_le (F.M_off * bk), Nat.zero_le (F.M_off * F.M_on), Nat.zero_le (F.M_on * F.M_dh),
+    Nat.zero_le (F.M_on * F.M_sess), Nat.zero_le (F.M_dh * F.M_sess), Nat.zero_le (F.M_dh ^ 2)]
 
 /-- Unsplit `stepCostBudget` polynomial inequality for `a1g2KindProg` and `a1s2KindProg`. -/
 theorem auth_kind_totalCost_budget_le (S : Setup) (b : QueryBudget) :
     let F := AuthKindFuels.ofBudget S b
     (1800 + 25 * Nat.log 2 S.N_dh) +
-      b.q_total * (42000 * b.q_total + 30000 * min b.q_total S.N_dh + 109058) +
+      b.q_total * (42000 * b.q_total + 30000 * min b.q_total S.N_dh + 209058) +
       (4000 + 2400 * F.M_off + 2100 * F.M_dh + 2100 * F.M_sess +
         420 * (F.M_on * F.M_dh) + 420 * (F.M_on * F.M_sess) +
         420 * F.M_dh ^ 2 + 105 * (F.M_dh * F.M_sess)) ≤
@@ -580,7 +592,8 @@ theorem auth_kind_totalCost_budget_le (S : Setup) (b : QueryBudget) :
     have h1 := Nat.mul_le_mul hOn hDh; have h2 := Nat.mul_le_mul hOn hSess
     have h3 : F.M_dh ^ 2 ≤ (min b.q_total S.N_dh) ^ 2 := by simpa only [sq] using Nat.mul_le_mul hDh hDh
     have h4 := Nat.mul_le_mul hDh hSess; omega
-  unfold stepCostBudget; dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le _ _)
   generalize min b.q_total S.N_dh = md at hFinLe ⊢; generalize min b.q_total S.N_sess_tot = ms at hFinLe ⊢
   generalize Nat.log 2 S.N_dh = ld; generalize Nat.log 2 S.N_sess_tot = ls; generalize b.q_total = q at hFinLe ⊢
   nlinarith [Nat.zero_le (q * ld), Nat.zero_le (q * ls), Nat.zero_le (md ^ 2), Nat.zero_le (md * ms)]
@@ -589,7 +602,7 @@ theorem a1g2KindProg_costBoundedByKind_of_arms (S : Setup) (b : QueryBudget)
     (h0 : ∀ s (q : AuthQuery S), authQueryKind q = 0 →
       (a1g2KindProg S b).handle.costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
         let F := AuthKindFuels.ofBudget S b
-        1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100026)
+        1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200026)
     (h1 : ∀ s (q : AuthQuery S), authQueryKind q = 1 →
       (a1g2KindProg S b).handle.costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
         let F := AuthKindFuels.ofBudget S b
@@ -600,7 +613,7 @@ theorem a1g2KindProg_costBoundedByKind_of_arms (S : Setup) (b : QueryBudget)
   have hI := a1g2KindInit_cost_le S b; have hF := a1g2KindFinish_cost_le S b; have hB := auth_kind_split_budget_le S b
   change (a1g2KindInit S b).cost +
       (AuthKindFuels.ofBudget S b).M_on * max 1 ((1800 * (AuthKindFuels.ofBudget S b).K_ro +
-        40000 * (AuthKindFuels.ofBudget S b).K_on + 30000 * min (AuthKindFuels.ofBudget S b).K_on S.N_dh + 100026) + 32) +
+        40000 * (AuthKindFuels.ofBudget S b).K_on + 30000 * min (AuthKindFuels.ofBudget S b).K_on S.N_dh + 200026) + 32) +
       (AuthKindFuels.ofBudget S b).M_off * max 1 ((4500 * bits (AuthKindFuels.ofBudget S b).K_cap +
         1375 * (AuthKindFuels.ofBudget S b).K_on + 6026) + 32) + (a1g2KindFinish S b).cost ≤
     stepCostBudgetSplit S b (b.q_ro + b.q_roRoot)
@@ -611,7 +624,7 @@ theorem a1s2KindProg_costBoundedByKind_of_arms (S : Setup) (b : QueryBudget)
     (h0 : ∀ s (q : AuthQuery S), authQueryKind q = 0 →
       (a1s2KindProg S b).handle.costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
         let F := AuthKindFuels.ofBudget S b
-        1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100026)
+        1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200026)
     (h1 : ∀ s (q : AuthQuery S), authQueryKind q = 1 →
       (a1s2KindProg S b).handle.costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
         let F := AuthKindFuels.ofBudget S b
@@ -622,7 +635,7 @@ theorem a1s2KindProg_costBoundedByKind_of_arms (S : Setup) (b : QueryBudget)
   have hI := a1s2KindInit_cost_le S b; have hF := a1s2KindFinish_cost_le; have hB := auth_kind_split_budget_le S b
   change (a1s2KindInit S b).cost +
       (AuthKindFuels.ofBudget S b).M_on * max 1 ((1800 * (AuthKindFuels.ofBudget S b).K_ro +
-        40000 * (AuthKindFuels.ofBudget S b).K_on + 30000 * min (AuthKindFuels.ofBudget S b).K_on S.N_dh + 100026) + 32) +
+        40000 * (AuthKindFuels.ofBudget S b).K_on + 30000 * min (AuthKindFuels.ofBudget S b).K_on S.N_dh + 200026) + 32) +
       (AuthKindFuels.ofBudget S b).M_off * max 1 ((4500 * bits (AuthKindFuels.ofBudget S b).K_cap +
         1375 * (AuthKindFuels.ofBudget S b).K_on + 6026) + 32) + a1s2KindFinish.cost ≤
     stepCostBudgetSplit S b (b.q_ro + b.q_roRoot)
@@ -630,10 +643,10 @@ theorem a1s2KindProg_costBoundedByKind_of_arms (S : Setup) (b : QueryBudget)
   rw [Nat.max_eq_right (Nat.le_add_left 1 _), Nat.max_eq_right (Nat.le_add_left 1 _)]; nlinarith
 
 theorem a1g2KindProg_totalCost_le_of_handle (S : Setup) (b : QueryBudget)
-    (hH : (a1g2KindProg S b).handle.cost ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 109026) :
+    (hH : (a1g2KindProg S b).handle.cost ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 209026) :
     (a1g2KindProg S b).totalCost b.q_total ≤ stepCostBudget S b := by
   have hI := a1g2KindInit_cost_le S b; have hF := a1g2KindFinish_cost_le S b; have hB := auth_kind_totalCost_budget_le S b
-  have hMax : max 1 ((a1g2KindProg S b).handle.cost + 32) ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 109058 := by
+  have hMax : max 1 ((a1g2KindProg S b).handle.cost + 32) ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 209058 := by
     rw [Nat.max_eq_right (Nat.le_add_left 1 _)]; linarith
   have hMul := Nat.mul_le_mul_left b.q_total hMax
   change (a1g2KindInit S b).cost + b.q_total * max 1 ((a1g2KindProg S b).handle.cost + 32) +
@@ -641,10 +654,10 @@ theorem a1g2KindProg_totalCost_le_of_handle (S : Setup) (b : QueryBudget)
   dsimp only at hF hB; linarith
 
 theorem a1s2KindProg_totalCost_le_of_handle (S : Setup) (b : QueryBudget)
-    (hH : (a1s2KindProg S b).handle.cost ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 109026) :
+    (hH : (a1s2KindProg S b).handle.cost ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 209026) :
     (a1s2KindProg S b).totalCost b.q_total ≤ stepCostBudget S b := by
   have hI := a1s2KindInit_cost_le S b; have hF := a1s2KindFinish_cost_le; have hB := auth_kind_totalCost_budget_le S b
-  have hMax : max 1 ((a1s2KindProg S b).handle.cost + 32) ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 109058 := by
+  have hMax : max 1 ((a1s2KindProg S b).handle.cost + 32) ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 209058 := by
     rw [Nat.max_eq_right (Nat.le_add_left 1 _)]; linarith
   have hMul := Nat.mul_le_mul_left b.q_total hMax
   change (a1s2KindInit S b).cost + b.q_total * max 1 ((a1s2KindProg S b).handle.cost + 32) +
@@ -656,10 +669,10 @@ theorem a1s2KindProg_totalCost_le_of_handle (S : Setup) (b : QueryBudget)
 theorem handle_cost_le_unsplit_of_bounds (S : Setup) (b : QueryBudget) {c : ℕ}
     (hc : c ≤ max
       (let F := AuthKindFuels.ofBudget S b
-       1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100000)
+       1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200000)
       (let F := AuthKindFuels.ofBudget S b
        4500 * bits F.K_cap + 1375 * F.K_on + 6000) + 26) :
-    c ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 109026 := by
+    c ≤ 42000 * b.q_total + 30000 * min b.q_total S.N_dh + 209026 := by
   let F := AuthKindFuels.ofBudget S b
   have hKro : F.K_ro ≤ b.q_total := AuthKindFuels.K_ro_le_q_total S b
   have hKon : F.K_on ≤ b.q_total := AuthKindFuels.K_on_le_q_total S b
@@ -671,7 +684,7 @@ theorem handle_cost_le_unsplit_of_bounds (S : Setup) (b : QueryBudget) {c : ℕ}
     omega
   have hBits : bits F.K_cap ≤ 2 * b.q_total + 2 :=
     le_trans (bits_mono hCap) (bits_three_mul_add_one_le b.q_total)
-  change c ≤ max (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100000)
+  change c ≤ max (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200000)
       (4500 * bits F.K_cap + 1375 * F.K_on + 6000) + 26 at hc
   omega
 
@@ -755,7 +768,8 @@ theorem a1g2KindProg_blockBounded_of_cost_size (S : Setup) (b : QueryBudget) (�
     ((rfl : pqAuthSigAndDdhIface.smp = _root_.ReductionDsl.pqAtomicSamplers) ▸
       pqAtomicSamplers_sizeHonest)
     (one_le_pqAuthChalIface_qCost one_le_sigAndDdhOracle_qCost)
-    one_le_pqAtomicSamplers_sCost S b ℓ (a1g2KindProg S b) hCost hSize
+    one_le_pqAtomicSamplers_sCost S b ℓ (a1g2KindProg S b) hCost hSize (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_sigAndDdh S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b) (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKFixG.a1g2KindProg_fix S b)
 
 theorem a1s2KindProg_blockBounded_of_cost_size (S : Setup) (b : QueryBudget) (ℓ : ℕ)
     (hCost : (a1s2KindProg S b).totalCost b.q_total ≤ stepCostBudget S b)
@@ -766,7 +780,8 @@ theorem a1s2KindProg_blockBounded_of_cost_size (S : Setup) (b : QueryBudget) (�
     ((rfl : pqAuthSigAndDdhIface.smp = _root_.ReductionDsl.pqAtomicSamplers) ▸
       pqAtomicSamplers_sizeHonest)
     (one_le_pqAuthChalIface_qCost one_le_sigAndDdhOracle_qCost)
-    one_le_pqAtomicSamplers_sCost S b ℓ (a1s2KindProg S b) hCost hSize
+    one_le_pqAtomicSamplers_sCost S b ℓ (a1s2KindProg S b) hCost hSize (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_sigAndDdh S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b) (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKFixS.a1s2KindProg_fix S b)
 
 structure SingleArmCert {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
     (arm : Comp pqAtomicOps pqAuthSigAndDdhIface Γ out) (B Qsig Qddh Qprim Sz : ℕ) : Prop where
@@ -779,14 +794,14 @@ structure SingleArmCert {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
 abbrev Kind0LightArmCert (S : Setup) (b : QueryBudget) {Γ : List (Ty pqAtomicSig)}
     {out : Ty pqAtomicSig} (arm : Comp pqAtomicOps pqAuthSigAndDdhIface Γ out) : Prop :=
   let F := AuthKindFuels.ofBudget S b
-  SingleArmCert arm (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100000)
+  SingleArmCert arm (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200000)
     2 (5 * F.K_ro) (176 + 32 * S.N_dh)
     (15000 + 42 * bits F.K_on)
 
 abbrev Kind0ArmCert (S : Setup) (b : QueryBudget) {Γ : List (Ty pqAtomicSig)}
     {out : Ty pqAtomicSig} (arm : Comp pqAtomicOps pqAuthSigAndDdhIface Γ out) : Prop :=
   let F := AuthKindFuels.ofBudget S b
-  SingleArmCert arm (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100000)
+  SingleArmCert arm (1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200000)
     2 (5 * F.K_ro) (176 + 32 * S.N_dh)
     (60000 + 105 * bits F.K_on + 25 * bits F.K_ro + 75 * bits (min F.K_on S.N_dh))
 
@@ -847,7 +862,7 @@ theorem DispatchArmCert.costAt_kind0_le
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).costAt
         (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
       let F := AuthKindFuels.ofBudget S b
-      1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100026 := by
+      1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200026 := by
   have h := dispatchAuthQ_v1_costAt_kind0_le armInitPrin armCorrupt armGenSpk armGenOpk
     armSendOpk armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister
     s q .nil hk C.initPrin.cost_le C.corrupt.cost_le C.genSpk.cost_le C.genOpk.cost_le
@@ -874,10 +889,10 @@ theorem DispatchArmCert.cost_le_unsplit
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister) :
     (dispatchAuthQ .v1 armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).cost ≤
-      42000 * b.q_total + 30000 * min b.q_total S.N_dh + 109026 := by
+      42000 * b.q_total + 30000 * min b.q_total S.N_dh + 209026 := by
   refine handle_cost_le_unsplit_of_bounds S b ?_
   let F := AuthKindFuels.ofBudget S b
-  let B₀ := 1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 100000
+  let B₀ := 1800 * F.K_ro + 40000 * F.K_on + 30000 * min F.K_on S.N_dh + 200000
   let B₁ := 4500 * bits F.K_cap + 1375 * F.K_on + 6000
   have h := dispatchAuthQ_cost_le (qE := .v1) armInitPrin armCorrupt armGenSpk armGenOpk
     armSendOpk armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister (B := max B₀ B₁)

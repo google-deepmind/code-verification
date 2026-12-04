@@ -65,13 +65,21 @@ theorem AuthAdvCutoffState.hyb_empty (S : Setup) (secb : Bool) :
     let (resp, h') ← (pqxdhAuthHybridKoskImpl stage true true S P (.recvOPK k j o msg)).run hst.hyb
     let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk :=
       msg.hdr.ekAPk }
-    return (resp, { hst with hyb := h', respRecs := rRec :: hst.respRecs }))
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: hst.respRecs
+      else hst.respRecs
+    return (resp, { hst with hyb := h', respRecs := respRecs' }))
   | .recvNoOPK k j l msg => StateT.mk (fun hst => do
     let (resp, h') ← (pqxdhAuthHybridKoskImpl stage true true S P (.recvNoOPK k j l msg)).run
       hst.hyb
     let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk :=
       msg.hdr.ekAPk }
-    return (resp, { hst with hyb := h', respRecs := rRec :: hst.respRecs }))
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: hst.respRecs
+      else hst.respRecs
+    return (resp, { hst with hyb := h', respRecs := respRecs' }))
   | q => StateT.mk (fun hst => do
     let (resp, h') ← (pqxdhAuthHybridKoskImpl stage true true S P q).run hst.hyb
     return (resp, { hst with hyb := h' }))

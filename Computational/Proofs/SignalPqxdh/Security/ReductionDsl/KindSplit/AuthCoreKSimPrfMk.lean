@@ -41,7 +41,7 @@ open Computational.Proofs.SignalPqxdh.AtomicLift
    exprRename_eval mapComp mapComp_eval
    compRename compRename_eval comp_queries_zero_of_zero
    aiPrfMk tlPrfMk liftAuthHandle liftAuthHandle_eval)
-open _root_.SignalPqxdh (Setup QueryBudget AuthQuery authSpec)
+open _root_.SignalPqxdh (Setup QueryBudget AuthQuery authSpec authMaxMsgLen authMaxWireLen)
 open _root_.SignalPqxdh.Costed (authCodec pqPrfMkIface)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface B msgKeyPrfOracle)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
@@ -362,7 +362,7 @@ private theorem hkdfRoC_eval_eq {K₁ K₂ nRo : ℕ} {Γ₁ Δ₁ Γ₂ Δ₂ :
     (st₂ : Var Γ₂ authStateTy) [h₂ : Ext Γ₂ Δ₂] (sec₂ : Expr pqxdhOps Δ₂ (B 192)) (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₂.wk st₂))
     (hsec : sec₁.eval env₁ = sec₂.eval env₂)
-    (hRo : (valRoCache (env₁.get (h₁.wk st₁))).length ≤ nRo)
+    (hRo : (valRoCache (env₁.get (h₁.wk st₁) :)).length ≤ nRo)
     (hK₁ : nRo ≤ K₁) (hK₂ : nRo ≤ K₂) :
     (hkdfRoC K₁ st₁ sec₁).eval env₁ = (hkdfRoC K₂ st₂ sec₂).eval env₂ := by
   rw [hkdfRoC_fuel_eq st₁ sec₁ env₁ hRo hK₁ hK₂]
@@ -381,7 +381,7 @@ private theorem rootRoC_eval_eq {K₁ K₂ nRoot : ℕ} {Γ₁ Δ₁ Γ₂ Δ₂
     (st₂ : Var Γ₂ authStateTy) [h₂ : Ext Γ₂ Δ₂] (rk₂ dh₂ : Expr pqxdhOps Δ₂ (B 32)) (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₂.wk st₂))
     (hrk : rk₁.eval env₁ = rk₂.eval env₂) (hdh : dh₁.eval env₁ = dh₂.eval env₂)
-    (hRoot : (valRootRoCache (env₁.get (h₁.wk st₁))).length ≤ nRoot)
+    (hRoot : (valRootRoCache (env₁.get (h₁.wk st₁) :)).length ≤ nRoot)
     (hK₁ : nRoot ≤ K₁) (hK₂ : nRoot ≤ K₂) :
     (rootRoC K₁ st₁ rk₁ dh₁).eval env₁ = (rootRoC K₂ st₂ rk₂ dh₂).eval env₂ := by
   rw [rootRoC_fuel_eq st₁ rk₁ dh₁ env₁ hRoot hK₁ hK₂]
@@ -402,7 +402,7 @@ private theorem findHonestC_eval_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ₁ Δ₁
     (st₂ : Var Γ₂ authStateTy) [h₂ : Ext Γ₂ Δ₂] (ik₂ : Expr pqxdhOps Δ₂ (B 32)) (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₂.wk st₂))
     (hik : ik₁.eval env₁ = ik₂.eval env₂)
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁)))
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
     (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
     (findHonestC S K₁ st₁ ik₁).eval env₁ = (findHonestC S K₂ st₂ ik₂).eval env₂ := by
   rw [findHonestC_prf_fuel_eq S st₁ ik₁ env₁ hb hK₁ hK₂]
@@ -422,7 +422,7 @@ private theorem resolveSigPkC_eval_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ₁ Δ�
     (st₂ : Var Γ₂ authStateTy) [h₂ : Ext Γ₂ Δ₂] (ik₂ : Expr pqxdhOps Δ₂ (B 32)) (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₂.wk st₂))
     (hik : ik₁.eval env₁ = ik₂.eval env₂)
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁)))
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
     (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
     (resolveSigPkC S K₁ st₁ ik₁).eval env₁ = (resolveSigPkC S K₂ st₂ ik₂).eval env₂ := by
   rw [resolveSigPkC_fuel_eq S st₁ ik₁ env₁ hb hK₁ hK₂]
@@ -444,7 +444,7 @@ private theorem koskBundleOkC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
     (st₂ : Var Γ₃ authStateTy) (bu₂ : Var Γ₄ preKeyBundleTy) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₃.wk st₂))
     (hbu : env₁.get (h₂.wk bu₁) = env₂.get (h₄.wk bu₂))
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁)))
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
     (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
     (koskBundleOkC S K₁ st₁ bu₁).eval env₁ = (koskBundleOkC S K₂ st₂ bu₂).eval env₂ := by
   rw [koskBundleOkC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂,
@@ -461,7 +461,7 @@ private theorem checkBundleSpkHonIdealC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
     (st₂ : Var Γ₃ authStateTy) (bu₂ : Var Γ₄ preKeyBundleTy) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₃.wk st₂))
     (hbu : env₁.get (h₂.wk bu₁) = env₂.get (h₄.wk bu₂))
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁)))
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
     (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
     (checkBundleSpkHonIdealC S K₁ st₁ bu₁).eval env₁ = (checkBundleSpkHonIdealC S K₂ st₂ bu₂).eval env₂ := by
   rw [checkBundleSpkHonIdealC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂,
@@ -518,7 +518,7 @@ private theorem checkBundleProvenanceExactC_eval_eq (S : Setup) {K₁ K₂ n : �
     (st₂ : Var Γ₃ authStateTy) (bu₂ : Var Γ₄ preKeyBundleTy) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₃.wk st₂))
     (hbu : env₁.get (h₂.wk bu₁) = env₂.get (h₄.wk bu₂))
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁)))
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
     (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
     (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₁ st₁ bu₁).eval env₁ =
       (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂ st₂ bu₂).eval env₂ := by
@@ -692,16 +692,22 @@ private theorem finishAuthSendMkC_eval_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ₁
     {fhst₁ : Var Γ₁ authHybridStateFixedTy} [h₁ : Ext Γ₁ Δ₁] {sid₁ : Expr pqxdhOps Δ₁ sessionIdTy}
     {uE₁ : Expr pqxdhOps Δ₁ principalEntryTy} {pp₁ : Expr pqxdhOps Δ₁ (.opt (.prod .nat principalEntryTy))}
     {isFresh₁ : Expr pqxdhOps Δ₁ .bool} {bu₁ : Expr pqxdhOps Δ₁ preKeyBundleTy}
-    {m01₁ : Expr pqxdhOps Δ₁ (.prod (B 32) (B 32))} {keys6₁ : Expr pqxdhOps Δ₁ keys6Ty}
+    {m01₁ : Expr pqxdhOps Δ₁ (.prod (B authMaxMsgLen) (B authMaxMsgLen))}
+    {keys6₁ : Expr pqxdhOps Δ₁ keys6Ty}
     {drKey₁ : Expr pqxdhOps Δ₁ drKeyTy} {rk1₁ mkSeed₁ ck1_1₁ : Expr pqxdhOps Δ₁ (B 32)}
-    {spqrSalt?₁ : Expr pqxdhOps Δ₁ (.opt (B 32))} {pqMsg₁ msgPlain₁ : Expr pqxdhOps Δ₁ (B 32)}
+    {spqrSalt?₁ : Expr pqxdhOps Δ₁ (.opt (B 32))}
+    {pqMsg₁ : Expr pqxdhOps Δ₁ (B authMaxWireLen)}
+    {msgPlain₁ : Expr pqxdhOps Δ₁ (B authMaxMsgLen)}
     {mks₁ : Expr pqxdhOps Δ₁ msgKeysTy} {env₁ : Env Δ₁}
     {fhst₂ : Var Γ₂ authHybridStateFixedTy} [h₂ : Ext Γ₂ Δ₂] {sid₂ : Expr pqxdhOps Δ₂ sessionIdTy}
     {uE₂ : Expr pqxdhOps Δ₂ principalEntryTy} {pp₂ : Expr pqxdhOps Δ₂ (.opt (.prod .nat principalEntryTy))}
     {isFresh₂ : Expr pqxdhOps Δ₂ .bool} {bu₂ : Expr pqxdhOps Δ₂ preKeyBundleTy}
-    {m01₂ : Expr pqxdhOps Δ₂ (.prod (B 32) (B 32))} {keys6₂ : Expr pqxdhOps Δ₂ keys6Ty}
+    {m01₂ : Expr pqxdhOps Δ₂ (.prod (B authMaxMsgLen) (B authMaxMsgLen))}
+    {keys6₂ : Expr pqxdhOps Δ₂ keys6Ty}
     {drKey₂ : Expr pqxdhOps Δ₂ drKeyTy} {rk1₂ mkSeed₂ ck1_1₂ : Expr pqxdhOps Δ₂ (B 32)}
-    {spqrSalt?₂ : Expr pqxdhOps Δ₂ (.opt (B 32))} {pqMsg₂ msgPlain₂ : Expr pqxdhOps Δ₂ (B 32)}
+    {spqrSalt?₂ : Expr pqxdhOps Δ₂ (.opt (B 32))}
+    {pqMsg₂ : Expr pqxdhOps Δ₂ (B authMaxWireLen)}
+    {msgPlain₂ : Expr pqxdhOps Δ₂ (B authMaxMsgLen)}
     {mks₂ : Expr pqxdhOps Δ₂ msgKeysTy} {env₂ : Env Δ₂}
     (hfhst : env₁.get (h₁.wk fhst₁) = env₂.get (h₂.wk fhst₂))
     (ha : (Expr.pair sid₁ (.pair uE₁ (.pair pp₁ (.pair isFresh₁ (.pair bu₁ (.pair m01₁
@@ -731,9 +737,12 @@ private theorem finishAuthSendMkC_leaves (S : Setup) (K n : ℕ) {Γ₁ Δ : Lis
     {fhst : Var Γ₁ authHybridStateFixedTy} [h₁_ext : Ext Γ₁ Δ] {sid : Expr pqxdhOps Δ sessionIdTy}
     {uE : Expr pqxdhOps Δ principalEntryTy} {pp : Expr pqxdhOps Δ (.opt (.prod .nat principalEntryTy))}
     {isFresh : Expr pqxdhOps Δ .bool} {bu : Expr pqxdhOps Δ preKeyBundleTy}
-    {m01 : Expr pqxdhOps Δ (.prod (B 32) (B 32))} {keys6 : Expr pqxdhOps Δ keys6Ty}
+    {m01 : Expr pqxdhOps Δ (.prod (B authMaxMsgLen) (B authMaxMsgLen))}
+    {keys6 : Expr pqxdhOps Δ keys6Ty}
     {drKey : Expr pqxdhOps Δ drKeyTy} {rk1 mkSeed ck1_1 : Expr pqxdhOps Δ (B 32)}
-    {spqrSalt? : Expr pqxdhOps Δ (.opt (B 32))} {pqMsg msgPlain : Expr pqxdhOps Δ (B 32)}
+    {spqrSalt? : Expr pqxdhOps Δ (.opt (B 32))}
+    {pqMsg : Expr pqxdhOps Δ (B authMaxWireLen)}
+    {msgPlain : Expr pqxdhOps Δ (B authMaxMsgLen)}
     {mks : Expr pqxdhOps Δ msgKeysTy} {env : Env Δ}
     (hb : AuthFixedValOnlineBounded n (env.get (h₁_ext.wk fhst))) :
     AllLeaves (fun res => AuthFixedValOnlineBounded (n + 1) res.2 ∧
@@ -1252,14 +1261,14 @@ private theorem AllLeaves_of_mem_support {ι : Type} {spec : OracleSpec.{0, 0} �
 
 private theorem hkdfRoC_allLeaves {K : ℕ} {Γ Δ : List PT} {st : Var Γ authStateTy} [h : Ext Γ Δ]
     {sec : Expr pqxdhOps Δ (B 192)} {env : Env Δ} {ro0 : List (List UInt8 × drKeyTy.denote)}
-    (hEq : valRoCache (env.get (h.wk st)) = ro0) (hRo : ro0.length ≤ K) :
+    (hEq : valRoCache (env.get (h.wk st) :) = ro0) (hRo : ro0.length ≤ K) :
     AllLeaves (fun p => CacheStepAtMostOne ro0 p.2) ((hkdfRoC K st sec).eval env) :=
   AllLeaves_of_mem_support fun p hp => by rw [← hEq]; exact hkdfRoC_step st sec env (hEq ▸ hRo) p hp
 
 private theorem rootRoC_allLeaves {K : ℕ} {Γ Δ : List PT} {st : Var Γ authStateTy} [h : Ext Γ Δ]
     {rk dh : Expr pqxdhOps Δ (B 32)} {env : Env Δ}
     {root0 : List ((List UInt8 × List UInt8) × (List UInt8 × List UInt8))}
-    (hEq : valRootRoCache (env.get (h.wk st)) = root0) (hRoot : root0.length ≤ K) :
+    (hEq : valRootRoCache (env.get (h.wk st) :) = root0) (hRoot : root0.length ≤ K) :
     AllLeaves (fun p => CacheStepAtMostOne root0 p.2) ((rootRoC K st rk dh).eval env) :=
   AllLeaves_of_mem_support fun p hp => by rw [← hEq]; exact rootRoC_step st rk dh env (hEq ▸ hRoot) p hp
 

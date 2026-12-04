@@ -14,12 +14,35 @@ public import Symbolic.Specifications.Security.Binary
 /-!
 # Refinement Preservation over `libsignal-cli` Runs
 
-**Trusted: definitions used by the statement.**
+**Trusted: definitions used by the statement.** Applies only when reading
+`comp_refinement_preservation_cli` (`Symbolic/Theorems/RefinementPreservation.lean`) as a
+standalone theorem; this file is outside the trusted computing base of the binary headline
+`Proven.Security.signal_session_secure`.
 
-States `CompRefinementPreservationCli`: if the ten symbolic security queries
-(`Security.AllModelSecurityQueriesHold`) hold and runs under `(Agree, R)` refine the symbolic model
-(`CompRefinesCli Agree R`), then those ten security properties hold on guarded, coin-fresh hardware
-traces (`SignalSessionSecureFor Agree R`).
+Defines `CompRefinementPreservationCli R`: given `Security.AllModelSecurityQueriesHold` and
+`CompRefinesCliFor R`, concludes `SignalSessionSecureFor R`.
+
+1. **Outside the headline TCB.**
+   - `Proven.Security.signal_session_secure` (`Symbolic/Theorems/Security.lean`) states
+     `SignalSessionSecure` (`Symbolic/Specifications/Security/Binary.lean`) directly on the
+     compiled ELF binary.
+   - Because this file imports `Binary.lean` and not the reverse, `CompRefinementPreservationCli`
+     is outside `signal_session_secure`'s statement closure (`scripts/TrustedClosure.lean`).
+   - Preservation is an intermediate step in the headline proof (`RealPrims.lean`), checked by
+     Lean: a reader who trusts `signal_session_secure` need not inspect this file.
+
+2. **Why it stays in `Specifications/` and `Theorems/`.**
+   - `CompRefinementPreservationCli` is quantified over every run relation `R`: any implementation
+     whose runs refine the model (`CompRefinesCliFor R`) inherits all ten model security queries,
+     so a new build of `libsignal-cli` needs only a new refinement proof.
+   - Each query in `Symbolic/Specifications/Security/Model.lean` either ignores attacker knowledge
+     or uses it only as a hypothesis whose compromise excuse is a model trace event, so an attacker
+     that knows less cannot break a query.
+
+**RULE (do not demote):** Keep `CompRefinementPreservationCli` and
+`comp_refinement_preservation_cli` in `Symbolic/Specifications/Refinement/RefinementPreservation.lean`
+and `Symbolic/Theorems/RefinementPreservation.lean`; do not move, inline, or delete them as outside
+`signal_session_secure`'s TCB.
 -/
 
 @[expose] public section
@@ -28,14 +51,12 @@ set_option autoImplicit false
 
 namespace DY.Libsignal.Composed.Refinement.Cli
 
-open CryptoProofLib.Refinement (ExternInterpretation)
-open DY.Libsignal.Composed DY.Libsignal.Composed.Refinement
+open DY.Libsignal.Composed
 open DY.Libsignal.Composed.Security (SignalSessionSecureFor)
 open CryptoVerification.SignalSession (Inputs Outcome)
 
-/-- Preservation of the composed security bundle across trace refinement for run relation `R`. -/
-def CompRefinementPreservationCli {ω : Type} (Agree : ExternInterpretation → ω → Prop)
-    (R : ExternInterpretation → ω → Inputs → Option Outcome → Prop) : Prop :=
-  Security.AllModelSecurityQueriesHold → CompRefinesCli Agree R → SignalSessionSecureFor Agree R
+/-- Security preservation across trace refinement for CLI run relation `R`. -/
+def CompRefinementPreservationCli (R : Inputs → Option Outcome → Prop) : Prop :=
+  Security.AllModelSecurityQueriesHold → CompRefinesCliFor R → SignalSessionSecureFor R
 
 end DY.Libsignal.Composed.Refinement.Cli

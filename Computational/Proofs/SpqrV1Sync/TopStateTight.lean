@@ -18,7 +18,6 @@ import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidPhi
 import LibsignalBinary.Proofs.SpqrV1Sync.ChainSync
 import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
-import ProofLib.BV.WidthNorm
 
 /-!
 # SPQR V1 Tight Reachable-State Size Invariant

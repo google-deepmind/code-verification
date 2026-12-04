@@ -190,10 +190,9 @@ theorem stepBundleIds_run_of_not_init {ev : RunEvent}
   dsimp only [stepBundleIds]
   rcases ev.exit with _ | ⟨_ | code, out⟩
   · rfl
-  · cases hc : ev.cmd
-    · exact (h _ _ hc).elim
-    · rfl
-    · rfl
+  · cases hc : ev.cmd with
+    | init _ _ => exact (h _ _ hc).elim
+    | send _ | recv _ | keygen _ _ => rfl
   · rfl
 
 theorem foldl_stepBundleIds_of_no_init :
@@ -263,11 +262,29 @@ theorem ghostWF_of_append {g : Ghost} {v₁ v₂ : List VisEntry} (h : GhostWF g
   ⟨fun v hv => h.1 v (List.mem_append_left v₂ hv), h.2.1,
     fun v hv => h.2.2 v (List.mem_append_left v₂ hv)⟩
 
+@[expose] def isRecvReadStep : Step → Bool
+  | .messageDecrypt .. | .messageDecryptSkipped .. | .bobStart .. => true
+  | _ => false
+
+theorem not_stepReadsCollisionOn_of_isRecvReadStep_false {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace}
+    {vis₁ : List VisEntry} {salts : List _root_.DY.Bytes} {input : HwBytes} {m : Step}
+    (h : isRecvReadStep m = false) :
+    ¬ StepReadsCollisionOn interp r S g tr vis₁ salts input m := by
+  cases m <;> simp [isRecvReadStep, StepReadsCollisionOn] at h ⊢
+
+theorem stepReadsCollisionOn_cls_party {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace}
+    {vis₁ : List VisEntry} {salts : List _root_.DY.Bytes} {input : HwBytes} {m : Step}
+    (h : StepReadsCollisionOn interp r S g tr vis₁ salts input m) :
+    m.cls = .party := by
+  cases m <;> simp [StepReadsCollisionOn] at h <;> rfl
+
 theorem readCollisionCli_append {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss₁ : List Step} {evs : List CliEvent} (ss₂ : List Step) (more : List CliEvent)
     (h : ReadCollisionCliClassical interp r S g ss₁ evs) :
     ReadCollisionCliClassical interp r S g (ss₁ ++ ss₂) (evs ++ more) := by
-  obtain ⟨e₁, ev, e₂, s₁, s₂, m, vis₁, msgIdx, out, b, t, rfl, rfl, hrest⟩ := h
-  exact ⟨e₁, ev, e₂ ++ more, s₁, s₂ ++ ss₂, m, vis₁, msgIdx, out, b, t, by simp, by simp, hrest⟩
+  obtain ⟨e₁, ev, e₂, s₁, s₂, m, vis₁, out, rfl, rfl, hrest⟩ := h
+  exact ⟨e₁, ev, e₂ ++ more, s₁, s₂ ++ ss₂, m, vis₁, out, by simp, by simp, hrest⟩
 
 end Symbolic.Proofs.Swarm.UA.Base

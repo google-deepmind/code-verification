@@ -28,17 +28,17 @@ import Symbolic.Proofs.SpecLemmas.Refinement.Composed.Steps
 import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendRetBridge
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import LibsignalBinary.Specifications.CryptoGames.Party
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionSM
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhCorrectModel
@@ -330,7 +330,7 @@ open scoped DY.Libsignal.Composed in
 theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
   have hlen : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E),
       (tr.append e).length = tr.length + 1 := fun tr e => by
-    rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hat_keep : ∀ {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
       {tr : ExecTrace} {k : Nat} {x : E1} (e : E2),
       tr.at? k = some x → (tr.append e).at? k = some x :=
@@ -376,9 +376,9 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
         rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt tr e
           (by rw [List.mem_range'_1] at hj; omega)]
         exact hcur j hj
-      · simp only [Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2, show tr.length < tr.length + 1 by omega,
-          ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2, hnone]
+      · simp only [Trace.at?, DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2, show tr.length < tr.length + 1 by omega,
+          ↓reduceDIte, DY.Trace.at_eq_2, hnone]
   have hcur_ne : ∀ {tr : ExecTrace} {me me' : Participant}
       {st st' : DY.Libsignal.TripleRatchet.TRState} {k : Nat},
       tr.at? k = some (StT me st) → (me' != me) = true →
@@ -713,7 +713,7 @@ private theorem ghostWF_visAt_11_rng :
         exact Trace.at?_append tr (RndE 32)
       have hlen_enc : (encTr tr me stH st pq).length = tr.length + 7 := by
         unfold encTr
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       have hnr_eq : newRandoms tr (encTr tr me stH st pq) = (randTerm tr.length 32, 32) ::
           (List.range' (tr.length + 1) 6).filterMap (fun i =>
             ((encTr tr me stH st pq).at? i : Option DY.Random.ExecEntryT).map
@@ -800,16 +800,16 @@ private theorem lastSent_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
       some (encMsg st (rnd (tr.length + 1) 32) pq (rnd tr.length 32)) := by
   have hlen : (encTr tr me stH st pq).length = tr.length + 7 := by
     unfold encTr
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : tr.length < (encTr tr me stH st pq).length := by omega
   unfold lastSent
   simp only [hlt, ↓reduceIte]
   rw [hlen, show tr.length + 7 - 1 = tr.length + 6 by omega]
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Trace.getMessageSentAt_eq_1]
   unfold encTr
   dsimp only
   rw [at?_append_of_length_eq (by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2])]
 
 private theorem encSig_wire_dhs_eq {st₁ st₂ : DY.Libsignal.TripleRatchet.TRState}
     {c₁ pq₁ m₁ c₂ pq₂ m₂ : DY.Bytes}

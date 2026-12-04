@@ -12,14 +12,21 @@ Usage (from any directory): Symbolic/scripts/check_symbolic_deps.py [--root REPO
 
 Scans non-ignored `.lean` files outside `arm64-semantics/`, `.GeneratedLean/`, and
 `Symbolic/docs/` (except `lakefile.lean`), plus any materialized checkpoint files under
-`Symbolic/BugInjection/Disproofs/Impl/*/Call<k>/`. A module is local if its first component is a
+`BugInjection/Proofs/Binary/*/Call<k>/`. A module is local if its first component is a
 top-level repository directory or file; all other modules are treated as external packages.
 
-1. `Symbolic.*` imports only `Symbolic.*`, `LibsignalBinary.*`, `GeneratedLean.*`, and external
-   packages.
-2. `LibsignalBinary.*` imports only `LibsignalBinary.*`, `GeneratedLean.*`, and external packages
-   (never `Symbolic.*`).
-3. Modules outside `Symbolic/` do not import `Symbolic.*`, except `comparator/` (`COMPARATOR_DIRS`).
+1. `Symbolic.*` and symbolic `BugInjection.*` modules import only `Symbolic.*`, symbolic
+   `BugInjection.*`, `LibsignalBinary.*`, `GeneratedLean.*`, `DyLeanLemmas.*`, and external
+   packages (never `Computational.*` or computational `BugInjection.*`). Computational
+   bug-injection modules (`BugInjection/Framework/Computational*.lean`,
+   `BugInjection/Proofs/Computational/**`, and `BugInjection/**/DisproofComputational.lean`) may
+   import `Computational.*` (checked by `Computational/scripts/check_computational_deps.py`) and
+   other computational `BugInjection.*` modules, and must not import `Symbolic.*` or symbolic
+   `BugInjection.*` modules.
+2. `LibsignalBinary.*` imports only `LibsignalBinary.*`, `GeneratedLean.*`, `DyLeanLemmas.*`, and
+   external packages (never `Symbolic.*` or `BugInjection.*`).
+3. Modules outside `Symbolic/` and `BugInjection/` do not import `Symbolic.*` or `BugInjection.*`,
+   except `comparator/` (`COMPARATOR_DIRS`).
 4. The local import closure of `STATEMENT_ROOTS` contains no computational or CryptoGames module
    (`CRYPTO_GAMES`).
 5. The local import closure of `HEADLINE_ROOTS` contains no proof, test, bug-injection, bridge,
@@ -30,7 +37,8 @@ top-level repository directory or file; all other modules are treated as externa
    `comparator/ComparatorChallenge/Symbolic/*.lean` modules do not import proof, test,
    bug-injection, bridge, theorem, or computational modules.
 
-Rules 1 and 2 also report local `Symbolic.*` and `LibsignalBinary.*` imports with no source file.
+Rules 1 and 2 also report local `Symbolic.*`, `LibsignalBinary.*`, and `DyLeanLemmas.*` imports
+with no source file.
 Exits with status 1 if any rule is violated. Requires only Python 3 (and `git` in a worktree).
 """
 import argparse
@@ -46,8 +54,11 @@ EXCLUDE = ("arm64-semantics/", ".GeneratedLean/", "Symbolic/docs/")
 COMPARATOR_DIRS = ("comparator/",)
 IGNORE_DIRS = frozenset({".git", ".lake", "build", "target", "vendor", ".GeneratedLean"})
 SYMBOLIC = "Symbolic"
+BUG_INJECTION = "BugInjection"
 BINARY = "LibsignalBinary"
 GENERATED = "GeneratedLean"
+# Theorem-only lemmas for `DY.*` and `Comparse.*` (`DyLeanLemmas/README.md`), importable by any tree.
+DYLEAN_LEMMAS = "DyLeanLemmas"
 # Trusted statement roots of the machine-free symbolic chain (rule 4).
 STATEMENT_ROOTS = (
     # Symbolic protocol models and security queries.
@@ -61,8 +72,8 @@ STATEMENT_ROOTS = (
     # CLI refinement statement. `ElfBinding.lean`, `Security/Binary.lean`, and
     # `RefinementPreservation.lean` are checked under `HEADLINE_ROOTS` (rule 5) instead because
     # `HooksMatchInterpretation` imports `LibsignalBinary.Specifications.CryptoGames`;
-    # `machine_free_check.py` checks constant-level machine-freedom of `SignalSessionSecureFor`
-    # and `CompRefinementPreservationCli`.
+    # `machine_free_check.py` checks constant-level machine-freedom of `Statement.lean`,
+    # `CliSetup.lean`, and `Security/AsmSecure.lean`.
     "Symbolic.Specifications.Refinement.Statement",
     # Hardware-trace attacker and security queries.
     "Symbolic.Specifications.Security.AsmSecure",
@@ -71,8 +82,9 @@ STATEMENT_ROOTS = (
 CRYPTO_GAMES = ("Computational", "LibsignalBinary.Specifications.CryptoGames",
                 "LibsignalBinary.Proofs.CryptoGames")
 # Binary-level headline specification roots (rule 5). `LibsignalBinary.Specifications.CryptoGames`
-# is permitted here because `HooksMatchInterpretation` in `ElfBinding.lean` references CryptoGames
-# primitive definitions (`aesCbcEncrypt`, `bytesToKey32`, `bytesToBlock`).
+# is permitted here because `HooksMatchInterpretationKg` in `ElfBinding.lean` references CryptoGames
+# primitive definitions (`aesCbcEncrypt`, `bytesToKey32`, `bytesToBlock`, `kyber1024KeyPair`,
+# `realXeddsaSign`).
 HEADLINE_ROOTS = (
     "Symbolic.Specifications.Security.Binary",
     "Symbolic.Specifications.Refinement.ElfBinding",
@@ -82,8 +94,8 @@ HEADLINE_ROOTS = (
 HEADLINE_FORBIDDEN = (
     "Symbolic.Proofs",
     "Symbolic.Tests",
-    "Symbolic.BugInjection",
-    "Symbolic.DYBridge",
+    "BugInjection",
+    "DyLeanLemmas",
     "Symbolic.Theorems",
     "LibsignalBinary.Proofs",
     "LibsignalBinary.SpecAudit",
@@ -92,26 +104,109 @@ HEADLINE_FORBIDDEN = (
 THEOREM_PUBLIC_FORBIDDEN = (
     "Symbolic.Proofs",
     "Symbolic.Tests",
-    "Symbolic.BugInjection",
-    "Symbolic.DYBridge",
+    "BugInjection",
+    "DyLeanLemmas",
     "LibsignalBinary.Proofs",
     "Computational.Proofs",
 )
-# Gitignored per-call checkpoint directories generated by `scripts/bug_injection.py gen-ckpt`.
-# When `Call<k>/` does not exist on disk, rule 1 allows missing source files only for the
-# `{Call<k>.C<name>, Call<k>.Ckpt<dst>}` modules listed in `ckpt_chunk_plan.json` when imported
-# within that same `Call<k>`. Once `Call<k>/` exists (even if empty or partial), all planned
-# files must exist and `lean_files()` includes `Call<k>/*.lean` in rules 1-6.
-GENERATED_CKPT_CALL_PARENTS = (
-    "Symbolic/BugInjection/Disproofs/Impl/SmallSubgroup",
-    "Symbolic/BugInjection/Disproofs/Impl/WeakState",
-)
-GENERATED_CKPT_PLAN_REL = "Symbolic/BugInjection/Disproofs/Impl/ckpt_chunk_plan.json"
+# Gitignored per-call aggregators (`Call<k>.lean`) and checkpoint directories (`Call<k>/`)
+# generated at prove-time by `scripts/bug_injection.py gen-ckpt` from per-bug `calls_spec.json`.
+# - When `Call<k>.lean` and `Call<k>/` do not exist on disk, rule 1 allows a missing `Call<k>`
+#   import only from the matching `<BugDir>.NodesPlaced` module and only when `k` is explicitly
+#   declared in `<BugDir>/calls_spec.json`.
+# - When `Call<k>/` does not exist on disk, rule 1 allows missing `{Call<k>.C<name>, Call<k>.Ckpt<dst>}`
+#   imports only within that same declared `Call<k>` (or strictly matching `ckpt_chunk_plan.json`
+#   if a static plan file is present). Once `Call<k>/` exists (even if empty or partial), zero
+#   relaxation applies and `lean_files()` includes `Call<k>.lean` and `Call<k>/*.lean` in rules 1-6.
 GENERATED_CKPT_BUG_DIRS = {
     "small-subgroup": "SmallSubgroup",
     "weak-state": "WeakState",
+    "addr-key-leak": "AddrKeyLeak",
+    "unack-prekey-omitted": "UnackPrekeyOmitted",
+    "recv-chain-priv-retained": "RecvChainPrivRetained",
+    "keep-opk": "KeepOpk",
+    "verify-mac-skip": "VerifyMacSkip",
+    "promoted-prekey-headers": "PromotedPrekeyHeaders",
+    "implicit-reject-mac": "ImplicitRejectMac",
+    "evicted-chain-skipped-key": "EvictedChainSkippedKey",
+    "zero-base-key-pqxdh": "ZeroBaseKeyPqxdh",
+    "pqxdh-kem-ss-omitted": "PqxdhKemSsOmitted",
+    "dh-ratchet-no-send-step": "DhRatchetNoSendStep",
+    "decrypt-clone-not-persisted": "DecryptCloneNotPersisted",
+    "signal-msg-canonical-mac": "SignalMsgCanonicalMac",
+    "prekey-start-v3-accept": "PrekeyStartV3Accept",
+    "skipped-key-replay": "SkippedKeyReplay",
+    "exit1-eager-session-commit": "Exit1EagerSessionCommit",
+    "pre-abort-stdout-exfil": "PreAbortStdoutExfil",
+    # --- natural-02 ---
+    "02-pqxdh-missing-discontinuity-prefix": "N02PqxdhMissingDiscontinuityPrefix",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-03 ---
+    "03-pqxdh-canonicality-wrong-key": "N03PqxdhCanonicalityWrongKey",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-05 ---
+    "05-kem-ciphertext-prefix-slice": "N05KemCiphertextPrefixSlice",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-08 ---
+    "08-prekey-version-lt-bound": "N08PrekeyVersionLtBound",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-18 ---
+    "18-chain-key-hmac-swapped-key-and-seed": "N18ChainKeyHmacSwappedKeyAndSeed",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-19 ---
+    "19-root-key-create-chain-omits-prior-root-salt": "N19RootKeyCreateChainOmitsPriorRootSalt",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-20 ---
+    "20-skipped-message-key-find-without-remove": "N20SkippedMessageKeyFindWithoutRemove",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-22 ---
+    "22-consume-message-key-off-by-one-chain-update": "N22ConsumeMessageKeyOffByOneChainUpdate",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-25 ---
+    "25-signal-message-mac-omits-version-byte": "N25SignalMessageMacOmitsVersionByte",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-31 ---
+    "31-pqxdh-otpk-identity-key-dh": "N31PqxdhOtpkIdentityKeyDh",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-33 ---
+    "33-prekey-omitted-otpk-removal": "N33PrekeyOmittedOtpkRemoval",
+    # ----------------------------------------------------------------
+    #
+    # ----------------------------------------------------------------
+    # --- natural-39 ---
+    "39-signal-message-version-low-nibble-mask": "N39SignalMessageVersionLowNibbleMask",
+    # ----------------------------------------------------------------
 }
-GENERATED_CKPT_CALL_DIR_RE = re.compile(r"\ACall\d+\Z")
+GENERATED_CKPT_CALL_PARENTS = tuple(
+    f"BugInjection/Proofs/Binary/{d}"
+    for d in sorted(set(GENERATED_CKPT_BUG_DIRS.values()))
+)
+GENERATED_CKPT_PLAN_REL = "BugInjection/Proofs/Binary/ckpt_chunk_plan.json"
+GENERATED_CKPT_CALL_DIR_RE = re.compile(r"\ACall(?:K[01]|\d+)\Z")
+GENERATED_CKPT_CALL_FILE_RE = re.compile(r"\ACall(?:K[01]|\d+)\.lean\Z")
+GENERATED_CKPT_SHARD_MOD_RE = re.compile(
+    r"\ABugInjection\.Proofs\.Binary\.([A-Za-z0-9_]+)\.(Call(?:K[01]|\d+))\.(?:C|Ckpt)[0-9]+(?:s[0-9A-Za-z]+)?\Z"
+)
 
 _COMMENT_TOKEN = re.compile(r"/-|-/|--")
 _IMPORT = re.compile(r"(public\s+)?(?:meta\s+)?import\s+(?:all\s+)?(.+)")
@@ -177,19 +272,27 @@ def _is_git_worktree(root):
 
 
 def _generated_ckpt_lean_files(root):
-    """Returns materialized `.lean` files under gitignored `Disproofs/Impl/*/Call<k>/` directories."""
+    """Returns materialized gitignored `Call<k>.lean` and `Call<k>/*.lean` files under
+    `BugInjection/Proofs/Binary/*/`."""
     found = []
-    for rel_parent in GENERATED_CKPT_CALL_PARENTS:
+    bin_root = os.path.join(root, "BugInjection", "Proofs", "Binary")
+    parent_rels = set(GENERATED_CKPT_CALL_PARENTS)
+    if os.path.isdir(bin_root):
+        for name in os.listdir(bin_root):
+            if os.path.isdir(os.path.join(bin_root, name)):
+                parent_rels.add(f"BugInjection/Proofs/Binary/{name}")
+    for rel_parent in sorted(parent_rels):
         parent_dir = os.path.join(root, rel_parent)
         if not os.path.isdir(parent_dir):
             continue
         for entry in sorted(os.listdir(parent_dir)):
-            if not GENERATED_CKPT_CALL_DIR_RE.match(entry):
+            full = os.path.join(parent_dir, entry)
+            if GENERATED_CKPT_CALL_FILE_RE.match(entry) and os.path.isfile(full):
+                found.append(f"{rel_parent}/{entry}")
                 continue
-            call_dir = os.path.join(parent_dir, entry)
-            if not os.path.isdir(call_dir):
+            if not GENERATED_CKPT_CALL_DIR_RE.match(entry) or not os.path.isdir(full):
                 continue
-            for fn in sorted(os.listdir(call_dir)):
+            for fn in sorted(os.listdir(full)):
                 if fn.endswith(".lean"):
                     found.append(f"{rel_parent}/{entry}/{fn}")
     return found
@@ -252,68 +355,162 @@ def _format_chain(m, parent):
     return " <- ".join(chain)
 
 
+def _register_bug_call_plan(
+    label, bug_key, bug_dir, call_map, planned_by_call, owner_of_planned_mod, errors
+):
+    for call_str, chunks in sorted(call_map.items()):
+        if not (isinstance(call_str, str) and call_str.isdigit() and isinstance(chunks, list)):
+            errors.append(f"{label}: invalid call entry {bug_key}.{call_str!r}")
+            continue
+        call_tag = "K0" if call_str == "100" else ("K1" if call_str == "101" else call_str)
+        call_dir_rel = f"BugInjection/Proofs/Binary/{bug_dir}/Call{call_tag}"
+        call_mod = f"BugInjection.Proofs.Binary.{bug_dir}.Call{call_tag}"
+        expected = set()
+        valid_call = True
+        for ch in chunks:
+            if not isinstance(ch, dict) or not isinstance(ch.get("name"), str) or not ch["name"]:
+                errors.append(f"{label}: invalid chunk entry in {bug_key}.{call_str}")
+                valid_call = False
+                break
+            expected.add(f"{call_mod}.C{ch['name']}")
+            dst = ch.get("dst")
+            if dst is not None:
+                if not isinstance(dst, str) or not dst:
+                    errors.append(f"{label}: invalid dst in {bug_key}.{call_str}")
+                    valid_call = False
+                    break
+                expected.add(f"{call_mod}.Ckpt{dst}")
+        if valid_call:
+            frozen = frozenset(expected)
+            planned_by_call[call_mod] = (call_dir_rel, frozen)
+            for m in frozen:
+                owner_of_planned_mod[m] = call_mod
+
+
 def _load_planned_ckpt_modules(root):
-    """Loads planned `{Call<k>.C<name>, Call<k>.Ckpt<dst>}` modules from `ckpt_chunk_plan.json`.
+    """Loads planned `{Call<k>.C<name>, Call<k>.Ckpt<dst>}` modules from `ckpt_chunk_plan.json`
+    and any per-bug `BugInjection/Proofs/Binary/<BugDir>/ckpt_chunk_plan.json`.
 
     Returns `(planned_by_call, owner_of_planned_mod, plan_errors)` where:
       - `planned_by_call[call_mod] = (call_dir_rel, frozenset(expected_mods))`
       - `owner_of_planned_mod[imp_mod] = call_mod`
-      - `plan_errors` is non-empty if `ckpt_chunk_plan.json` exists and is malformed.
+      - `plan_errors` is non-empty if a `ckpt_chunk_plan.json` file exists and is malformed.
     """
-    plan_path = os.path.join(root, GENERATED_CKPT_PLAN_REL)
-    if not os.path.isfile(plan_path):
-        return {}, {}, []
-    try:
-        with open(plan_path, encoding="utf-8") as fp:
-            raw = json.load(fp)
-    except (OSError, ValueError) as exc:
-        return {}, {}, [f"{GENERATED_CKPT_PLAN_REL}: invalid JSON: {exc}"]
-    if not isinstance(raw, dict):
-        return {}, {}, [f"{GENERATED_CKPT_PLAN_REL}: root must be a JSON object"]
-
     planned_by_call = {}
     owner_of_planned_mod = {}
     errors = []
-    for bug_key, call_map in sorted(raw.items()):
-        bug_dir = GENERATED_CKPT_BUG_DIRS.get(bug_key)
-        if bug_dir is None or not isinstance(call_map, dict):
-            errors.append(f"{GENERATED_CKPT_PLAN_REL}: invalid bug entry {bug_key!r}")
-            continue
-        for call_str, chunks in sorted(call_map.items()):
-            if not (isinstance(call_str, str) and call_str.isdigit() and isinstance(chunks, list)):
-                errors.append(
-                    f"{GENERATED_CKPT_PLAN_REL}: invalid call entry {bug_key}.{call_str!r}"
-                )
+
+    plan_path = os.path.join(root, GENERATED_CKPT_PLAN_REL)
+    if os.path.isfile(plan_path):
+        try:
+            with open(plan_path, encoding="utf-8") as fp:
+                raw = json.load(fp)
+        except (OSError, ValueError) as exc:
+            return {}, {}, [f"{GENERATED_CKPT_PLAN_REL}: invalid JSON: {exc}"]
+        if not isinstance(raw, dict):
+            return {}, {}, [f"{GENERATED_CKPT_PLAN_REL}: root must be a JSON object"]
+        for bug_key, call_map in sorted(raw.items()):
+            bug_dir = GENERATED_CKPT_BUG_DIRS.get(bug_key)
+            if bug_dir is None or not isinstance(call_map, dict):
+                errors.append(f"{GENERATED_CKPT_PLAN_REL}: invalid bug entry {bug_key!r}")
                 continue
-            call_dir_rel = f"Symbolic/BugInjection/Disproofs/Impl/{bug_dir}/Call{call_str}"
-            call_mod = f"Symbolic.BugInjection.Disproofs.Impl.{bug_dir}.Call{call_str}"
-            expected = set()
-            valid_call = True
-            for ch in chunks:
-                if not isinstance(ch, dict) or not isinstance(ch.get("name"), str) or not ch["name"]:
-                    errors.append(
-                        f"{GENERATED_CKPT_PLAN_REL}: invalid chunk entry in {bug_key}.{call_str}"
-                    )
-                    valid_call = False
-                    break
-                expected.add(f"{call_mod}.C{ch['name']}")
-                dst = ch.get("dst")
-                if dst is not None:
-                    if not isinstance(dst, str) or not dst:
-                        errors.append(
-                            f"{GENERATED_CKPT_PLAN_REL}: invalid dst in {bug_key}.{call_str}"
-                        )
-                        valid_call = False
-                        break
-                    expected.add(f"{call_mod}.Ckpt{dst}")
-            if valid_call:
-                frozen = frozenset(expected)
-                planned_by_call[call_mod] = (call_dir_rel, frozen)
-                for m in frozen:
-                    owner_of_planned_mod[m] = call_mod
+            _register_bug_call_plan(
+                GENERATED_CKPT_PLAN_REL,
+                bug_key,
+                bug_dir,
+                call_map,
+                planned_by_call,
+                owner_of_planned_mod,
+                errors,
+            )
+
+    for bug_key, bug_dir in sorted(GENERATED_CKPT_BUG_DIRS.items()):
+        rel_per_bug = f"BugInjection/Proofs/Binary/{bug_dir}/ckpt_chunk_plan.json"
+        per_bug_path = os.path.join(root, rel_per_bug)
+        if not os.path.isfile(per_bug_path):
+            continue
+        try:
+            with open(per_bug_path, encoding="utf-8") as fp:
+                pb_raw = json.load(fp)
+        except (OSError, ValueError) as exc:
+            errors.append(f"{rel_per_bug}: invalid JSON: {exc}")
+            continue
+        if not isinstance(pb_raw, dict):
+            errors.append(f"{rel_per_bug}: root must be a JSON object")
+            continue
+        if bug_key in pb_raw and isinstance(pb_raw[bug_key], dict):
+            pb_calls = pb_raw[bug_key]
+        else:
+            pb_calls = pb_raw
+        _register_bug_call_plan(
+            rel_per_bug,
+            bug_key,
+            bug_dir,
+            pb_calls,
+            planned_by_call,
+            owner_of_planned_mod,
+            errors,
+        )
+
     if errors:
         return {}, {}, errors
     return planned_by_call, owner_of_planned_mod, []
+
+
+def _load_declared_ckpt_calls(root):
+    """Loads declared per-bug `Call<k>` modules from `BugInjection/Proofs/Binary/*/calls_spec.json`.
+
+    Returns `(declared_calls, spec_errors)` where:
+      - `declared_calls[call_mod] = (nodes_placed_mod, call_file_rel, call_dir_rel)`
+      - `spec_errors` is non-empty if any `calls_spec.json` is malformed.
+    """
+    declared_calls = {}
+    errors = []
+    bin_root = os.path.join(root, "BugInjection", "Proofs", "Binary")
+    if not os.path.isdir(bin_root):
+        return {}, []
+    for bug_dir in sorted(os.listdir(bin_root)):
+        rel_spec = f"BugInjection/Proofs/Binary/{bug_dir}/calls_spec.json"
+        spec_path = os.path.join(root, rel_spec)
+        if not os.path.isfile(spec_path):
+            continue
+        try:
+            with open(spec_path, encoding="utf-8") as fp:
+                raw = json.load(fp)
+        except (OSError, ValueError) as exc:
+            errors.append(f"{rel_spec}: invalid JSON: {exc}")
+            continue
+        if not isinstance(raw, dict):
+            errors.append(f"{rel_spec}: root must be a JSON object")
+            continue
+        calls = raw.get("calls")
+        if not isinstance(calls, list) or not calls:
+            errors.append(f"{rel_spec}: missing non-empty 'calls' array")
+            continue
+        seen_k = set()
+        nodes_placed_mod = f"BugInjection.Proofs.Binary.{bug_dir}.NodesPlaced"
+        for idx, item in enumerate(calls):
+            if (
+                not isinstance(item, dict)
+                or isinstance(item.get("call"), bool)
+                or not isinstance(item.get("call"), int)
+                or item["call"] < 0
+            ):
+                errors.append(f"{rel_spec}: calls[{idx}] missing non-negative integer 'call'")
+                continue
+            k = item["call"]
+            if k in seen_k:
+                errors.append(f"{rel_spec}: duplicate call index {k}")
+                continue
+            seen_k.add(k)
+            call_tag = "K0" if k == 100 else ("K1" if k == 101 else str(k))
+            call_mod = f"BugInjection.Proofs.Binary.{bug_dir}.Call{call_tag}"
+            call_file_rel = f"BugInjection/Proofs/Binary/{bug_dir}/Call{call_tag}.lean"
+            call_dir_rel = f"BugInjection/Proofs/Binary/{bug_dir}/Call{call_tag}"
+            declared_calls[call_mod] = (nodes_placed_mod, call_file_rel, call_dir_rel)
+    if errors:
+        return {}, errors
+    return declared_calls, []
 
 
 def main(argv=None):
@@ -339,22 +536,50 @@ def main(argv=None):
         t = top(imp)
         if t == GENERATED or t not in local_tops:
             return "external"
-        if t in (SYMBOLIC, BINARY):
+        if t in (SYMBOLIC, BUG_INJECTION, BINARY, DYLEAN_LEMMAS):
             return t
         return "computational"
 
     planned_by_call, owner_of_planned_mod, plan_errors = _load_planned_ckpt_modules(args.root)
+    declared_calls, spec_errors = _load_declared_ckpt_calls(args.root)
     violations = collections.defaultdict(list)
-    for err in plan_errors:
+    for err in plan_errors + spec_errors:
         violations[1].append(err)
+    def is_comp_bug_injection(rel):
+        return (
+            rel.startswith("BugInjection/Framework/Computational")
+            or rel.startswith("BugInjection/Proofs/Computational/")
+            or (rel.startswith("BugInjection/") and rel.endswith("/DisproofComputational.lean"))
+        )
+
     for mod in sorted(imports_of):
         f, t = path_of[mod], top(mod)
         for imp in imports_of[mod]:
             k = kind(imp)
-            if t == SYMBOLIC:
-                if k == "computational":
+            if t == BUG_INJECTION and is_comp_bug_injection(f):
+                if k == SYMBOLIC or (
+                    k == BUG_INJECTION and imp in path_of and not is_comp_bug_injection(path_of[imp])
+                ):
                     violations[1].append(f"{f}: imports {k} module {imp}")
                 elif k != "external" and imp not in path_of:
+                    violations[1].append(f"{f}: imports {imp}, which has no source file")
+            elif t in (SYMBOLIC, BUG_INJECTION):
+                if k == "computational" or (
+                    k == BUG_INJECTION and imp in path_of and is_comp_bug_injection(path_of[imp])
+                ):
+                    violations[1].append(f"{f}: imports {k} module {imp}")
+                elif k != "external" and imp not in path_of:
+                    decl_info = declared_calls.get(imp)
+                    if decl_info is not None:
+                        nodes_placed_mod, call_file_rel, call_dir_rel = decl_info
+                        call_file_abs = os.path.join(args.root, call_file_rel)
+                        call_dir_abs = os.path.join(args.root, call_dir_rel)
+                        if (
+                            mod == nodes_placed_mod
+                            and not os.path.lexists(call_file_abs)
+                            and not os.path.lexists(call_dir_abs)
+                        ):
+                            continue
                     owner_call_mod = owner_of_planned_mod.get(imp)
                     if owner_call_mod is not None:
                         call_dir_rel, expected_mods = planned_by_call[owner_call_mod]
@@ -366,13 +591,28 @@ def main(argv=None):
                             and not os.path.lexists(imp_abs)
                         ):
                             continue
+                    m_shard = GENERATED_CKPT_SHARD_MOD_RE.match(imp)
+                    if m_shard is not None:
+                        shard_bug_dir, shard_call_name = m_shard.group(1), m_shard.group(2)
+                        parent_call_mod = f"BugInjection.Proofs.Binary.{shard_bug_dir}.{shard_call_name}"
+                        shard_decl = declared_calls.get(parent_call_mod)
+                        if shard_decl is not None and parent_call_mod not in planned_by_call:
+                            _, _, shard_call_dir_rel = shard_decl
+                            shard_call_dir_abs = os.path.join(args.root, shard_call_dir_rel)
+                            imp_abs = os.path.join(args.root, imp.replace(".", "/") + ".lean")
+                            if (
+                                (mod == parent_call_mod or mod.startswith(parent_call_mod + "."))
+                                and not os.path.lexists(shard_call_dir_abs)
+                                and not os.path.lexists(imp_abs)
+                            ):
+                                continue
                     violations[1].append(f"{f}: imports {imp}, which has no source file")
             elif t == BINARY:
-                if k in ("computational", SYMBOLIC):
+                if k in ("computational", SYMBOLIC, BUG_INJECTION):
                     violations[2].append(f"{f}: imports {k} module {imp}")
                 elif k != "external" and imp not in path_of:
                     violations[2].append(f"{f}: imports {imp}, which has no source file")
-            elif k == SYMBOLIC and not f.startswith(COMPARATOR_DIRS):
+            elif k in (SYMBOLIC, BUG_INJECTION) and not f.startswith(COMPARATOR_DIRS):
                 violations[3].append(f"{f}: imports {imp}")
 
     # Rule 4: local import closure of `STATEMENT_ROOTS`.

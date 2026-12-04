@@ -19,7 +19,7 @@ import Computational.Proofs.ReductionDsl.FsAtomicMacros
 public import Computational.Proofs.ReductionDsl.FsAtomicBundles -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.FsAtomicSoundness -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.FsAtomicBounds
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
 public import Computational.Proofs.E2E.SignedFSBound -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.HiddenSaltBound -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out -- proof-setup: allow-public-import

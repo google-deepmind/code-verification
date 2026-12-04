@@ -18,11 +18,11 @@ import DY.Actions.Network
 import DY.Actions.ProtocolEvent
 public import Symbolic.Specifications.Security.Model
 import Symbolic.Proofs.Swarm.CREF.Cli.DirInvBridge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 import Symbolic.Proofs.SpecLemmas.ModelProofDefs
 import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
 import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces
@@ -124,7 +124,7 @@ private theorem stepIn_isSome (c : DY.ReachabilityConfig)
 private theorem view_variant_dhPk (sk : DY.Bytes) :
     (DY.DiffieHellman.dhPk sk).view? DY.X25519.Variant.SubF = none := by
   simp only [DY.DiffieHellman.dhPk, DY.DiffieHellman.CanDH.dhPk]
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF
+  exact DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF
     ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes)
 
 private theorem dhSkOf_x25519Key_dhPk (sk : DY.Bytes) :
@@ -142,8 +142,8 @@ private theorem hndl_tr0_len : (setupTrace hndlRecords).length = 22 := by
   rw [hndl_tr0_eq]
   simp [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
     Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
-    Symbolic.DYBridge.DY.Trace.append_eq_1,
-    Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1]
+    DY.Trace.append_eq_1,
+    DY.Trace.length_eq_2, DY.Trace.length_eq_1]
 
 private theorem hndl_tr0_at2 :
     ((setupTrace hndlRecords).at? 2 : Option DY.Network.ExecEntryT) =
@@ -158,8 +158,8 @@ private theorem hndl_tr0_at2 :
         (.IdentityRegistered "alice" (DY.DiffieHellman.dhPk (randTerm 0 32))
           (DY.Signature.vk (randTerm 0 32)) true)))
     (⟨DY.DiffieHellman.dhPk (randTerm 0 32)⟩ : DY.Network.ExecEntryT)
-  simpa [Symbolic.DYBridge.DY.Trace.append_eq_1,
-    Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1] using hlen
+  simpa [DY.Trace.append_eq_1,
+    DY.Trace.length_eq_2, DY.Trace.length_eq_1] using hlen
 
 private theorem hndl_le01 : setupTrace hndlRecords ≤ hndlTr1 := by
   dsimp only [hndlTr1, Symbolic.Swarm.CREF.iniAliceStartTr]
@@ -182,7 +182,7 @@ private theorem hndlStepInit_exec :
   have hlow : DY.Libsignal.TripleRatchet.x25519LowOrder (DY.DiffieHellman.dhPk (randTerm 10 32)) = false := by
     have hv_lit : (DY.DiffieHellman.dhPk (randTerm 10 32)).view? DY.Literal.Literal.SubF = none := by
       simp only [DY.DiffieHellman.dhPk, DY.DiffieHellman.CanDH.dhPk]
-      exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
+      exact DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
         ({ sk := randTerm 10 32 } : DY.DiffieHellman.DhPk.SubF DY.Bytes)
     simp only [DY.Libsignal.TripleRatchet.x25519LowOrder, DY.X25519.normalizeX25519Key,
       view_variant_dhPk, DY.Literal.bytesToLiteral, DY.Literal.CanMkLiteral.bytesToLiteral, hv_lit]
@@ -308,7 +308,7 @@ private theorem hndlInvertDH_exec :
   have hbrk : brokenDHB hndlTr2 = true := by
     unfold brokenDHB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
     rw [List.any_eq_true]
-    refine ⟨hndlTr1.length, List.mem_range.mpr (by simp [hndlTr2, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]), ?_⟩
+    refine ⟨hndlTr1.length, List.mem_range.mpr (by simp [hndlTr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2]), ?_⟩
     have hat : (hndlTr2.at? hndlTr1.length : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) =
         some ⟨PQXDHEvent.BrokenDH⟩ :=
       Symbolic.Swarm.CREF.TR.at?_append_self hndlTr1
@@ -319,7 +319,7 @@ private theorem hndlInvertDH_exec :
     at?_le_some (DY.Trace.le_trans _ _ _ hndl_le01 (DY.Trace.append_le _ _)) hndl_tr0_at2
   have hruns : Symbolic.Swarm.CREF.TR.Runs (DY.Libsignal.PQXDH.invertDH 2)
       hndlTr2 hndlTr2.length hndlTr3 := by
-    (unfold DY.Libsignal.PQXDH.invertDH; simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1])
+    (unfold DY.Libsignal.PQXDH.invertDH; simp only [DY.Network.receiveMessage_eq_1])
     refine Symbolic.Swarm.CREF.TR.Runs.bind
       (Symbolic.Swarm.CREF.TR.Runs.requireTracePredicate hbrk) ?_
     refine Symbolic.Swarm.CREF.TR.Runs.bind
@@ -342,7 +342,7 @@ private theorem hndlInvertDH_exec :
   unfold invertEntry lastSent
   rw [hnext]
   have hlen3 : hndlTr3.length = hndlTr2.length + 1 := by
-    simp [hndlTr3, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [hndlTr3, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt : hndlTr2.length < hndlTr3.length := by omega
   have hsub : hndlTr3.length - 1 = hndlTr2.length := by omega
   simp only [hlt, ↓reduceIte, hsub]
@@ -422,8 +422,8 @@ private def isSetupOrAliceDone : PQXDHEvent → Bool
 private theorem onlySetupOrAliceDone_nil :
     ∀ ev, (DY.Trace.nil : ExecTrace).EventLogged ev → isSetupOrAliceDone ev = true := by
   intro _ ⟨_, h⟩
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-    Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+  simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
+    DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
 private theorem onlySetupOrAliceDone_other {E : Type} [DY.ExecTraceTypes.Has E]
     {tr : ExecTrace} {e : E}

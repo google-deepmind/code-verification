@@ -292,7 +292,7 @@ theorem fgKeyInd1KeyGapDhProg_init_costUB (S : Setup) (K : Nat) :
 private theorem genSpk1KeyB_cost_le_min (S : Setup) (K : Nat) {Δ : List PT}
     (st1 : Var Δ gdh1KeyStateTy) (q : Var Δ keyIndQueryTy) (x : Var Δ (.prod .nat .nat)) :
     (genSpk1KeyB S K st1 q x).cost ≤
-      28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot + 11 * bits S.N_dh + 60890 := by
+      28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot + 11 * bits S.N_dh + 60986 := by
   have hEq : genSpk1KeyB S K st1 q x =
       .ite (.and (paPrinFlag (.fst (.fst (v st1))))
         (natEq (.fst (v x)) (paPrinIdx (.fst (.fst (v st1))))))
@@ -301,7 +301,7 @@ private theorem genSpk1KeyB_cost_le_min (S : Setup) (K : Nat) {Δ : List PT}
   rw [hEq]
   have hT := genSpk1KeyTargetArm_cost_le_min S K st1 x
   have hE : (callGdhHandle S K st1 q).cost ≤
-      28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot + 11 * bits S.N_dh + 60864 := by
+      28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot + 11 * bits S.N_dh + 60960 := by
     rw [callGdhHandle_cost]
     have := gdhHandle_cost_le_min S K
     omega
@@ -310,7 +310,7 @@ private theorem genSpk1KeyB_cost_le_min (S : Setup) (K : Nat) {Δ : List PT}
 
 private theorem gdh1KeyHandle_cost_le_min (S : Setup) (K : Nat) :
     (gdh1KeyHandle S K).cost ≤
-      28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot + 11 * bits S.N_dh + 60896 := by
+      28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot + 11 * bits S.N_dh + 60992 := by
   unfold gdh1KeyHandle
   refine Nat.le_of_add_right_le (k := 0) ?_
   refine caseSumV_cost_add_le _ _ _ ?_ ?_
@@ -365,11 +365,11 @@ theorem fgKeyInd1KeyGapDhProg_totalCost_le (S : Setup) (b : QueryBudget) :
   have hF := gdh1KeyFinish_cost_le_min S b.q_total
   have hmax : max 1 ((gdh1KeyHandle S b.q_total).cost + 32) ≤
       28015 * b.q_total + 27165 * min b.q_total S.N_dh +
-        14742 * min b.q_total S.N_sess_tot + 11 * bits S.N_dh + 60928 :=
+        14742 * min b.q_total S.N_sess_tot + 11 * bits S.N_dh + 61024 :=
     max_le (by clear hI hH hF; omega) ((Nat.add_le_add_right hH 32).trans (by clear hI hH hF; omega))
   have htot : (fgKeyInd1KeyGapDhProg S b.q_total).totalCost b.q_total ≤
       b.q_total * (28015 * b.q_total + 27165 * min b.q_total S.N_dh +
-        14742 * min b.q_total S.N_sess_tot + 11 * bits S.N_dh + 60928) +
+        14742 * min b.q_total S.N_sess_tot + 11 * bits S.N_dh + 61024) +
         69 * (min b.q_total S.N_dh) ^ 2 + 69 * b.q_total * min b.q_total S.N_dh +
         66 * min b.q_total S.N_dh * min b.q_total S.N_sess_tot +
         423 * min b.q_total S.N_dh + 263 * min b.q_total S.N_sess_tot +
@@ -382,7 +382,8 @@ theorem fgKeyInd1KeyGapDhProg_totalCost_le (S : Setup) (b : QueryBudget) :
   refine htot.trans ?_
   have hbits : bits S.N_dh = Nat.log 2 S.N_dh + 1 := rfl
   rw [hbits]
-  dsimp only [stepCostBudget, _root_.SignalPqxdh.Security.stepCostBudget]
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   set q := b.q_total
   set md := min b.q_total S.N_dh
   set ms := min b.q_total S.N_sess_tot
@@ -391,10 +392,10 @@ theorem fgKeyInd1KeyGapDhProg_totalCost_le (S : Setup) (b : QueryBudget) :
   have hdiff :
       2 ^ 16 * (q + 1) * (q + 1) + 2 ^ 15 * (q + 1) * (md + ms) +
         2 ^ 10 * (q + 1) * (ld + ls) + 2 ^ 11 * md ^ 2 + 2 ^ 8 * md * ms =
-      (q * (28015 * q + 27165 * md + 14742 * ms + 11 * (ld + 1) + 60928) +
+      (q * (28015 * q + 27165 * md + 14742 * ms + 11 * (ld + 1) + 61024) +
         69 * md ^ 2 + 69 * q * md + 66 * md * ms + 423 * md + 263 * ms +
         39 * (ld + 1) + 2132 * q + 623) +
-      (37521 * q ^ 2 + 68001 * q + 64874 + 5534 * q * md + 32345 * md +
+      (37521 * q ^ 2 + 67905 * q + 64874 + 5534 * q * md + 32345 * md +
         18026 * q * ms + 32505 * ms + 1013 * q * ld + 985 * ld +
         1024 * q * ls + 1024 * ls + 1979 * md ^ 2 + 190 * md * ms) := by ring
   omega
@@ -418,6 +419,11 @@ theorem securityStepCostBudget_le_legacy (S : Setup) (b : QueryBudget) :
   have ls : Nat.log 2 S.N_sess_tot ≤ S.N_sess_tot := hlog S.N_sess_tot
   unfold _root_.SignalPqxdh.Security.stepCostBudget _root_.SignalPqxdh.LegacyCosted.stepCostBudget
   dsimp only
+  obtain ⟨d, hd⟩ := Nat.exists_eq_add_of_le _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead
+  rw [hd]
+  have hdq : d * ((b.q_total + 1) * (b.q_total + 1)) ≤
+      d * ((b.q_total + S.N_dh + S.N_sess_tot + 1) ^ 2) :=
+    Nat.mul_le_mul_left d (by nlinarith)
   nlinarith [Nat.zero_le (b.q_total + 1), Nat.mul_le_mul md md, Nat.mul_le_mul md ms,
     Nat.mul_le_mul_left (b.q_total + 1) (Nat.add_le_add ld ls),
     Nat.mul_le_mul_left (b.q_total + 1) (Nat.add_le_add md ms)]
@@ -540,8 +546,8 @@ end AtomicSizeSimp
 theorem bits_q_total_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     bits b.q_total ≤ bits (_root_.SignalPqxdh.Security.stepCostBudget S b) := by
   refine bits_mono ?_
-  unfold _root_.SignalPqxdh.Security.stepCostBudget
-  dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have h1 : b.q_total ≤ 2 ^ 16 * (b.q_total + 1) := by omega
   have h2 : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
     Nat.le_mul_of_pos_right _ (Nat.succ_pos _)

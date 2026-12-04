@@ -7,10 +7,13 @@ Unless required by applicable law or agreed to in writing, software distributed 
 limitations under the License.
 -/
 
-import CaseStudies.Hashbrown.Theorems.Top
+module
+
+public import CaseStudies.Hashbrown.Theorems.Top
 
 /-!
-# Hashbrown Top-Level Theorems
+# Closed Top-Level Theorems for `CaseStudies.Hashbrown` (`CaseStudies.Hashbrown.Theorems`)
 
-Re-exports [`CaseStudies.Hashbrown.Theorems.Top`](Theorems/Top.lean).
+Umbrella target (`Role::Theorems`, audited by `scripts/axiom-audit --strict`) re-exporting
+`CaseStudies.Hashbrown.Theorems.Top`.
 -/

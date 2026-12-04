@@ -19,7 +19,7 @@ public import Computational.Proofs.ReductionDsl.SM.Theorem1 -- proof-setup: allo
 public import Computational.Proofs.SessionCostedBase
 import Computational.Proofs.GameHop.ReductionDsl.CostUB
 public import Computational.Proofs.SpecLemmas.Reductions.ReductionDsl.Core -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 
 /-!
 # Source AST cost bounds for Figure 8 `ReductionDsl` programs

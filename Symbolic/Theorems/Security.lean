@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 public import Symbolic.Specifications.Security.Binary
-import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.AsmLevelSecurityElf
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrims
 
 /-!
@@ -20,26 +19,29 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrims
 **Trusted: the statement.**
 
 Main symbolic security theorem for the SHA-256-pinned AArch64 `libsignal-cli` binary
-(`cliElfBytes`, `LibsignalBinary/Specifications/SignalSession/CliElf.lean`), covering PQXDH session
-setup with SPQR V1 composed with the Triple Ratchet. Built by `lake build CliElfLib`; see
-`Symbolic/README.md` for the proof architecture.
+(`cliElfBytes`, `LibsignalBinary/Specifications/SignalSession/CliElf.lean`) at the real primitives,
+starting from `emptyDirs` through ARM64 `keygen` (`0 ≤ nA, nB ≤ 100`, arbitrary valid
+`(aliceAddr, bobAddr)`), raw byte-copy `pinPeerIdentity` / `bundleFromPublic`, dual-list
+`CoinsFreshKeygen`, and closed `realOpaqueSem`, covering PQXDH session setup with SPQR V1 composed
+with the Triple Ratchet. Built by `lake build CliElfLib`; see `Symbolic/README.md` for the proof
+architecture.
 
 `signal_session_secure` combines:
 - `Symbolic/Theorems/ModelSecurity.lean`: the ten protocol security properties in the composed
   symbolic model;
-- `Symbolic/Theorems/Refinement.lean` (`comp_refines_cli`): trace refinement and progress of
-  `cliElfBytes` up to cryptographic collisions;
-- `Symbolic/Theorems/RefinementPreservation.lean` (`comp_refinement_preservation_cli`): transfer of
-  the ten security properties across trace refinement.
+- `Symbolic/Theorems/Refinement.lean` (`real_prims_admissible`, `comp_refines_cli`):
+  real-primitive admissibility, trace refinement, and progress of `cliElfBytes` up to cryptographic
+  collisions;
+- `Symbolic/Theorems/RefinementPreservation.lean` (`comp_refinement_preservation_cli`):
+  transfer of the ten security properties across trace refinement.
 
-Non-vacuity of the extern and hook hypotheses is proved by `comp_externsSatisfiable_cli` and
-`realAes256ContractsSatisfiable_cli` (`Symbolic/Tests/ExternWitness.lean`).
-
-**Trusted computing base.** Every instruction except the 18 Rust panic entry points (DEV-E7)
-executes directly from plain loaded ELF memory (`ElfImage.loadState`, zero initial memory patches),
-including `aes` and `spqr` CPU-feature probes against the pinned auxv (`AT_HWCAP = 0x1b`,
-`AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`). The 18 panic interception and 5 `SampleNTT`
-progress-exception addresses are resolved from the pinned ELF's `.symtab` (`resolveCliElfAddrs` in
+**Trusted computing base.** Every instruction executes directly from plain loaded ELF memory
+(`ElfImage.loadState`, zero initial memory patches, zero instruction overrides under
+`Program.pureMem`), including stock Rust `std` panics (running through musl `abort` to
+`.Signaled 6`) and `aes`, `sha2`, `spqr`, and `std_detect` LSE CPU-feature probes against the pinned
+auxv (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`). Only the 6 `SampleNTT`
+progress-exception addresses are resolved fail-closed from the pinned ELF's `.symtab`
+(`Obj.lookupUnique` in
 `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`; see
 `Computational/docs/TRUSTED_BASE.md`).
 -/
@@ -53,34 +55,13 @@ namespace Proven.Security
 open CryptoVerification.SignalSession (cliElfBytes)
 open DY.Libsignal.Composed.Security (SignalSessionSecure)
 
-/-- Symbolic security and progress for the SHA-256-pinned `libsignal-cli` AArch64 binary
-(`SignalSessionSecure cliElfBytes`, `Symbolic/Specifications/Security/Binary.lean`).
-`cliElfBytes` parses as an AArch64 ELF image whose 18 panic and 5 `SampleNTT` addresses resolve
-from `.symtab` (`resolveCliElfAddrs`), every reachable guarded CLI call running from plain ELF
-memory terminates with a process outcome except on a non-terminating `SampleNTT` matrix seed
-(`CliElfProgress`, DEV-CLI22), and under any valid cryptographic extern interpretation and matching
-CLI hooks, every guarded, coin-fresh execution trace of `cliRunElf` from `initDirs` is either
-explained by a reachable model run with all ten protocol security queries holding against
-`HwAttackerKnows`, or encounters a cryptographic collision after an explained prefix on which all
-ten queries hold over that prefix's `vis` (`SignalSessionSecureFor`,
+/-- Whole-process directory-opaque symbolic security and progress for the SHA-256-pinned
+`libsignal-cli` AArch64 binary starting from `emptyDirs` through ARM64 `keygen`
+(`0 ≤ nA, nB ≤ 100`), raw byte-copy `pinPeerIdentity` / `bundleFromPublic`, dual-list
+`CoinsFreshKeygen`, and closed `realOpaqueSem` (`SignalSessionSecure cliElfBytes`,
 `Symbolic/Specifications/Security/Binary.lean`). -/
 theorem signal_session_secure :
     SignalSessionSecure cliElfBytes :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Cli.signal_session_secure_proof
-
-open DY.Libsignal.Composed.Security (SignalSessionSecureReal)
-
-/-- Symbolic security and progress for the SHA-256-pinned `libsignal-cli` AArch64 binary at the
-real primitives (`SignalSessionSecureReal cliElfBytes`,
-`Symbolic/Specifications/Security/Binary.lean`): the real primitives obey the symbolic laws
-(`RealPrimsAdmissible`); `cliElfBytes` parses and resolves its `.symtab` addresses; every reachable
-guarded CLI call terminates except on a non-terminating `SampleNTT` seed (DEV-CLI22); and for every
-extern interpretation that satisfies the symbolic laws and agrees with `realCliHooks`, every guarded,
-coin-fresh execution trace of `cliRunElf` from `initDirs` (no `RealHooksAgreeOnInput` filter) is
-either explained by a reachable model run with all ten protocol security queries holding, or
-encounters a cryptographic collision after an explained prefix on which all ten queries hold. -/
-theorem signal_session_secure_real :
-    SignalSessionSecureReal cliElfBytes :=
-  Symbolic.Proofs.TopLevelHelpers.Composed.Cli.signal_session_secure_real_proof
 
 end Proven.Security

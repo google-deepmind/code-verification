@@ -41,10 +41,11 @@ import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptRelPureB
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.ExplainOKPure
 import Symbolic.Proofs.Swarm.CREF.TR.G1.G1RepPtAtomsTR
 import Symbolic.Proofs.Swarm.CREF.Xpl.PrefixReach
-import Symbolic.DYBridge.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Basic
 public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Cut-Polymorphic Non-Promote Pre-Key `recv` Slot Refinement
@@ -87,18 +88,8 @@ open Symbolic.Swarm.Coinsplit.Lift
 
 private theorem coinSplit_append_inv {σ₁ σ₂ τ : List MachineEvent}
     (h : CoinSplit (σ₁ ++ σ₂) τ) :
-    ∃ τ₁ τ₂, τ = τ₁ ++ τ₂ ∧ CoinSplit σ₁ τ₁ ∧ CoinSplit σ₂ τ₂ := by
-  induction σ₁ generalizing τ with
-  | nil => exact ⟨[], τ, rfl, .nil, by simpa using h⟩
-  | cons x σ₁' ih =>
-    simp only [List.cons_append] at h
-    cases h with
-    | keep hx hcs =>
-      obtain ⟨τ₁', τ₂, rfl, h₁, h₂⟩ := ih hcs
-      exact ⟨x :: τ₁', τ₂, rfl, .keep hx h₁, h₂⟩
-    | split hne hpref hcs =>
-      obtain ⟨τ₁', τ₂, rfl, h₁, h₂⟩ := ih hcs
-      exact ⟨_ ++ τ₁', τ₂, by simp [List.append_assoc], .split hne hpref h₁, h₂⟩
+    ∃ τ₁ τ₂, τ = τ₁ ++ τ₂ ∧ CoinSplit σ₁ τ₁ ∧ CoinSplit σ₂ τ₂ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.coinSplit_append_inv h
 
 private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool}
     {ms₀ δ : List Move}
@@ -114,14 +105,8 @@ private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool
 private theorem rngLengthsFaithfulCli_prefix {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ δ : List Move}
     (h : RngLengthsFaithfulCli interp r S g (ms₀ ++ δ)) :
-    RngLengthsFaithfulCli interp r S g ms₀ := by
-  intro i m hi
-  dsimp only
-  intro hrecv v t hv hvk hvl hvt
-  have hlt : i < ms₀.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hi' : (ms₀ ++ δ)[i]? = some m := by rwa [List.getElem?_append_left hlt]
-  have htk : (ms₀ ++ δ).take i = ms₀.take i := List.take_append_of_le_length hlt.le
-  exact h i m hi' (by simpa only [htk] using hrecv) v t (by simpa only [htk] using hv) hvk hvl hvt
+    RngLengthsFaithfulCli interp r S g ms₀ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.rngLengthsFaithfulCli_prefix h
 
 private theorem explainsCli_prefix_of_split {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
@@ -455,26 +440,16 @@ private theorem rpk_clean_snoc_bobStart {interpretation : ExternInterpretation}
     (hmp_out : MatchedPrefix interpretation r S who g
       (ms ++ [Move.bobStart r.bob r.alice kh 1 mh pqIdx spqrMsgIdx 3])
       (acc ++ [.recv b, .rng d, .accept pt]))
-    (hok : ok (callStarts acc).length = true) :
+    (hok : ok (callStarts acc).length = true)
+    (hnkm : ∀ p ek ct msg, parsePreKeyWire b = some p →
+      (runTraceMoves r ms).getMessageSentAt mh.ek = some ek →
+      (runTraceMoves r ms).getMessageSentAt mh.ct = some ct →
+      (runTraceMoves r ms).getMessageSentAt mh.msg = some msg →
+      ¬ KyberMismatchOn interpretation r S g p ⟨ek, ct, msg⟩) :
     Clean interpretation r S who ok g
       (ms ++ [Move.bobStart r.bob r.alice kh 1 mh pqIdx spqrMsgIdx 3])
-      (acc ++ [.recv b, .rng d, .accept pt]) := by
-  let mBob := Move.bobStart r.bob r.alice kh 1 mh pqIdx spqrMsgIdx 3
-  have hof_out : OutcomeFaithful r ok (ms ++ [mBob]) := by
-    intro i m hi
-    rcases Nat.lt_or_ge i ms.length with hlt | hge
-    · rw [List.getElem?_append_left hlt] at hi
-      simpa only [List.take_append_of_le_length hlt.le] using hc.1.2 i m hi
-    · rcases Nat.eq_or_lt_of_le hge with rfl | hgt
-      · simp only [List.getElem?_append_right (le_refl _), Nat.sub_self,
-          List.getElem?_cons_zero, Option.some.injEq] at hi
-        subst hi; dsimp only
-        rw [(by simp : (ms ++ [mBob]).take ms.length = ms), matchedPrefix_callCount_eq hc.matched]
-        exact ⟨(fun _ hrej => nomatch hrej), fun _ => hok⟩
-      · rw [List.getElem?_eq_none (by simp; omega)] at hi; cases hi
-  refine ⟨⟨hmp_out, hof_out⟩, not_readCollision_append_of_no_decrypt hc.not_readCollision
-    (matchedPrefix_length_eq hc.matched) ?_ (fun _ h => nomatch h)⟩
-  intro m hm _; simp only [List.mem_singleton] at hm; subst hm; rfl
+      (acc ++ [.recv b, .rng d, .accept pt]) :=
+  _root_.Symbolic.Swarm.CREF.CliPure.rpk_clean_snoc_bobStart hc hmp_out hok hnkm
 
 private theorem rpk_construct_bobStart {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
@@ -485,7 +460,6 @@ private theorem rpk_construct_bobStart {interpretation : ExternInterpretation}
     (hSeq : S = compSemOf interpretation r)
     (hA : RpkAcceptHypsPure interpretation r S who ok records sent accepted opkUsed
       acc b sm p d ct_wire pt)
-    (hnkm : ¬ KyberMismatch interpretation r p)
     (hc' : Clean interpretation r S who ok g' ms' acc)
     (hx' : x' ∈ preKeyRepresentations interpretation r S g' ms' b)
     (hnbsc : ¬ BobSessionStartCollidesOrImplicitRejects interpretation r S g' ms' p x') :
@@ -520,10 +494,11 @@ private theorem rpk_construct_bobStart {interpretation : ExternInterpretation}
   have hpq'_ne : gamma interpretation S g' msg'.pqRatchet ≠ [] := hpq'_gamma ▸ hC.pqRatchet_ne_nil
   obtain ⟨_, _, _, salt', seed', hbk', hcmk', hspqr', hbss', _⟩ :=
     bobSaltSeed_some_of_not_implicitReject hC.opk_ok hparse' hctr'_le hpq'_ne
+  have hnkm_s := CREF.MacInv.not_kyberMismatchOn_of_noBobStartCollision hnbsc_s
   obtain ⟨hsalt'_gamma, hseed'_gamma, _⟩ :=
-    TR.bobSaltSeed_gamma interpretation hext.1 r hwf S g' hc_s.matched.1 opkUsed b p hp hnkm
+    TR.bobSaltSeed_gamma interpretation hext.1 r hwf S g' hc_s.matched.1 opkUsed b p hp
       ct_wire hC.kyber_ct hC.ct_len hC.opk_ok hC.counter_le hC.pqRatchet_ne_nil
-      ms_s x' hx_s msg' salt' seed' hparse' hbss'
+      ms_s x' hnkm_s hx_s msg' salt' seed' hparse' hbss'
   have hlow' := x25519LowOrder_false_of_gamma_notLow interpretation hext.1 S g'
     (hrk'_gamma ▸ hC.ratchetKey_ok)
   have hek_eq : TR.ekBytes p = (p.baseKey.take 33).drop 1 := by simp [TR.ekBytes, List.drop_take]
@@ -553,9 +528,9 @@ private theorem rpk_construct_bobStart {interpretation : ExternInterpretation}
     rw [List.length_take, TR.length_hmacWith]; decide
   have hpt_mac : msg'.mac ∉ plaintextTerms (runVis r ms_s) := by
     simpa using TR.G1.g1_rep_ptAtoms_tr r ms_s [] (fun _ h => nomatch h) hparse'
-  obtain ⟨x, msg, salt, seed, pqSalt, m, hx, hcan, hparse, hlow, hbss, hpq_ak, hmac, hdec, hpt⟩ :=
+  obtain ⟨x, msg, salt, seed, pqSalt, m, hct_eq, hx, hcan, hparse, hlow, hbss, hpq_ak, hmac, hdec, hpt⟩ :=
     rpk_exactRep_of_not_bobStartCollision hwf hext.1 hext.2 hNotSpqrMac hSeedAk
-      hc_s.matched hp hnkm hC.kyber_ct hC.ct_len
+      hc_s.matched hp hC.kyber_ct hC.ct_len
       (hC.opk_ok.imp id fun ⟨h1, _, h2⟩ => ⟨h1, h2⟩) hx_s hnbsc_s hbk' hguard hparse' hcmk' hspqr'
       hbss' (hek'_rw ▸ hC.baseKey_ok.1) (hek'_rw ▸ hC.baseKey_ok.2.1) (hek'_rw ▸ hC.baseKey_ok.2.2)
       hlow' hctr'_le hcmac_len hmac_T_gamma hdec_salt'_seed' hpq'_ne hpt_mac
@@ -628,20 +603,30 @@ private theorem rpk_construct_bobStart {interpretation : ExternInterpretation}
       rw [Sanitize.runTrace_sanitizeMoves]
     have h1 : (runTraceMoves r ms₁).length = (runTraceMoves r ms_s).length + 1 := by
       dsimp only [ms₁]; rw [CREF.runTrace_snoc, b5_attackerSend_next]
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     have h2 : (runTraceMoves r ms₂).length = (runTraceMoves r ms₁).length + 1 := by
       dsimp only [ms₂]; rw [CREF.runTrace_snoc, b5_attackerSend_next]
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     have h3 : (runTraceMoves r ms₃).length = (runTraceMoves r ms₂).length + 1 := by
       dsimp only [ms₃]; rw [CREF.runTrace_snoc, b5_attackerSend_next]
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     have h4 : (runTraceMoves r ms₄).length = (runTraceMoves r ms₃).length + 1 := by
       dsimp only [ms₄]; rw [CREF.runTrace_snoc, b5_attackerSend_next]
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     omega
   refine ⟨g_out, δ, fun ts hts sz => hfr.1 ts (Nat.lt_of_lt_of_le hts hlen_le) sz,
     hms_eq ▸ hmp_out, fun hok_cs => ?_⟩
-  exact hms_eq ▸ rpk_clean_snoc_bobStart (cbadG2_cleanBy_transfer hfr hc₄) hmp_out hok_cs
+  have hnkm_x : ¬ KyberMismatchOn interpretation r S g' p x :=
+    (CREF.Stage1Kyber.kyberMismatchOn_congr_ct hct_eq).not.mpr hnkm_s
+  have hnkm_out : ¬ KyberMismatchOn interpretation r S g_out p x :=
+    cbadG2_not_kyberMismatchOn_transfer hfr hc₄.matched hx₄.2.1 hnkm_x
+  refine hms_eq ▸ rpk_clean_snoc_bobStart (cbadG2_cleanBy_transfer hfr hc₄) hmp_out hok_cs ?_
+  intro p' ek' ct' msg' hp' _ hct' _
+  cases hp.symm.trans hp'
+  have hct₄_get : (runTraceMoves r ms₄).getMessageSentAt mh.ct = some x.ct :=
+    rpkRel_getMessageSentAt_of_at? hct₄
+  cases hct₄_get.symm.trans hct'
+  exact (CREF.Stage1Kyber.kyberMismatchOn_congr_ct (x := ⟨ek', x.ct, msg'⟩) rfl).not.mpr hnkm_out
 
 private theorem rpk_accept_cRel_of_not_kyberMismatch {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
@@ -651,8 +636,7 @@ private theorem rpk_accept_cRel_of_not_kyberMismatch {interpretation : ExternInt
     (hSeq : S = compSemOf interpretation r)
     (hA : RpkAcceptHypsPure interpretation r S who ok records sent accepted opkUsed
       acc b sm pf d ct_wire pt)
-    (hBin : RpkAcceptBin pf sm) (hTie : AcceptD.AcceptTieD interpretation r pf d pt sm)
-    (hkm : ¬ KyberMismatch interpretation r pf) :
+    (hBin : RpkAcceptBin pf sm) (hTie : AcceptD.AcceptTieD interpretation r pf d pt sm) :
     PureCRel interpretation r S who ok
       (fun q => if q = r.bob then some sm.state else records q)
       sent (accepted ++ [pf.baseKey.take 33]) (acc ++ [.recv b, .rng d, .accept pt]) := by
@@ -717,8 +701,9 @@ private theorem rpk_accept_cRel_of_not_kyberMismatch {interpretation : ExternInt
     have ha : a = r.alice := rpk_peer_eq_of_peerFaithful hmp.2.1.2.2.2.2.2.1; subst ha
     obtain ⟨_, ⟨w⟩⟩ := rpkT_bobStart_block hB hpre
     have hrep := rpk_rep_of_readFaithful hB hpre hpost w hmp.2.2.2.2.1
+    have hkm := rpk_not_kyberMismatchOn_of_clean hB hpre hpost w hA.contract.parse hc.not_readCollision
     have hG := rpkT1_glue_of_rep hext.1 hwf hSeq hA.contract.parse hA.contract.d_len
-      hA.contract.opk_ok hkm hB hpre w hrep
+      hA.contract.opk_ok hB hpre w hkm hrep
       (rpk_skipped_fresh hB hpre w ha2₀ hA.contract.parse (hA.fresh pf hA.contract.parse))
     have hrecRel := rpkT1_of_glue hext.1 hTie hA.state_lt shown hG
     have hdhs :
@@ -829,17 +814,16 @@ private theorem rpkNew_accept_cliLiveAtCli (hGood : GoodExit0CutSpec)
       (fun g' ms' => hstdin.symm ▸ rpk_reps_nonempty_of_contract g' ms' hhon hcontract)
       τ₀ g₀ ms₀ hex₀ hnrc₀ hnk₀
     rwa [hstdin] at h0
-  have hnkm : ¬ KyberMismatch interp r pf := fun hkm => hnexc ⟨hrep₀, Or.inl hkm⟩
   have hex_star : ∃ τ₁' g' ms' x',
       ExplainsCli interp r S who ok σ_pre τ₁' g' ms' ∧ ¬ ReadCollision interp r S g' ms' τ₁' ∧
       x' ∈ preKeyRepresentations interp r S g' ms' b ∧
       ¬ BobSessionStartCollidesOrImplicitRejects interp r S g' ms' pf x' := by
     by_contra hno
-    exact hnexc ⟨hrep₀, Or.inr fun τ₁' g' ms' hex₁ hnrc₁ x' hx₁ =>
+    exact hnexc ⟨hrep₀, fun τ₁' g' ms' hex₁ hnrc₁ x' hx₁ =>
       Classical.byContradiction fun hnbsc => hno ⟨τ₁', g', ms', x', hex₁, hnrc₁, hx₁, hnbsc⟩⟩
   obtain ⟨τ_star, g_star, ms_star, x_star, hex_s, hnrc_s, hx_s, hnbsc_s⟩ := hex_star
   obtain ⟨g_out, δ, hfr_out, hmp_out, hclean_out⟩ :=
-    rpk_construct_bobStart hext hwf hSeq (hA_of_cut ⟨g_star, ms_star, hex_s, hnrc_s⟩) hnkm
+    rpk_construct_bobStart hext hwf hSeq (hA_of_cut ⟨g_star, ms_star, hex_s, hnrc_s⟩)
       (explainsCli_toClean hex_s hnrc_s) hx_s hnbsc_s
   refine ⟨⟨τ_star ++ [.recv b, .rng d, .accept pt], g_out,
       Sanitize.sanitizeMoves (setupTrace r) ms_star ++ δ,
@@ -871,7 +855,7 @@ private theorem rpkNew_accept_cliLiveAtCli (hGood : GoodExit0CutSpec)
     recv_accept_blk_eq hcontract.parse hcontract.d_len hfresh hA'_pre.who_cs
       hbook'_pre hcs_blk' hB' hmp'.2.2.1 hmp'.2.2.2.1 (hms'_eq ▸ hex'.2.2.2)
   subst hblk'_eq
-  exact ⟨by rw [hleak', hsent']; exact rpk_accept_cRel_of_not_kyberMismatch hext hwf hSeq hA'_pre hBin hTie hnkm,
+  exact ⟨by rw [hleak', hsent']; exact rpk_accept_cRel_of_not_kyberMismatch hext hwf hSeq hA'_pre hBin hTie,
     by rw [hopk']; exact rpk_accept_cOpk hA'_pre⟩
 
 /-! ## Directory Helpers and Top-Level `slot_rpk_new_over_cli` -/

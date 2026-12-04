@@ -1147,6 +1147,9 @@ private theorem eval_bindV_caseSumV {Δ : List (Ty pqSig)} {α β : Ty pqSig}
   refine bind_congr fun pre => ?_
   cases pre <;> rfl
 
+section
+attribute [local irreducible] liftCs1 a1sSendCheckLegC
+
 private theorem a1sArm_send_sim (S : Setup) (b : QueryBudget) (opk : Bool)
     (hArms : AllFgArmsSim S b) (hSendChk : SigSendCheckSim S b)
     (c : Fin 4 → ℕ) (s' : a1s2ShadowStTy.denote)
@@ -1291,6 +1294,8 @@ private theorem a1sArm_send_sim (S : Setup) (b : QueryBudget) (opk : Bool)
         | inr uUnit =>
           cases uUnit
           exact hDelBoth.2 p hp
+
+end
 
 private theorem a1s2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
     (hArms : AllFgArmsSim S b) (hSendChk : SigSendCheckSim S b)

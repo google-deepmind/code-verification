@@ -15,7 +15,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaReach
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Stamp Bounds for `BobDone` Base Keys
@@ -44,7 +44,7 @@ theorem g2b_bobDoneEk_stampsLt_of_reachable (i : ExternInterpretation) (S : Opaq
       StampsLt i S g ts ek := by
   have hlt := traceEntriesLt_of_reachable i S g ts hreach hlen
   intro j b a ikB ikA spk pqpk opk ek ct keys hj
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hj
+  simp only [DY.Trace.getEventAt_eq_1] at hj
   rcases hat : (tr.at? j : Option PQEvEntry) with _ | ⟨⟨ev⟩⟩ <;> rw [hat] at hj
   · cases hj
   · injection hj with hEq; subst hEq

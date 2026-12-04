@@ -1,0 +1,141 @@
+{
+  "bug_id": "natural-20-skipped-message-key-find-without-remove",
+  "impl_subdir": "N20SkippedMessageKeyFindWithoutRemove",
+  "spec_ident": "n20Spec",
+  "valid_thm": "n20Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural20SkippedMessageKeyFindWithoutRemove.ImplTraceReal",
+  "calls": {
+    "100": {
+      "run_thm": "n20RunK0",
+      "real_inp_expr": "n20FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n20KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n20KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastKgInpA",
+        "n20KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n20RunK1",
+      "real_inp_expr": "n20FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n20KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n20KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastKgInpB",
+        "n20KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n20Run0",
+      "real_inp_expr": "n20FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n20Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n20Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastInp0",
+        "n20Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n20Run1",
+      "real_inp_expr": "n20FastInp1",
+      "real_out_expr": ".exited 0 n20FastOut1 (filesOf n20Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastInp1",
+      "default_fast_stdout": "n20FastOut1",
+      "default_out_files": "n20Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastInp1",
+        "n20FastOut1",
+        "n20Files1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "n20Run2",
+      "real_inp_expr": "n20FastInp2",
+      "real_out_expr": ".exited 0 n20FastOut2 (filesOf n20Files2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastInp2",
+      "default_fast_stdout": "n20FastOut2",
+      "default_out_files": "n20Files2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastInp2",
+        "n20FastOut2",
+        "n20Files2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "n20Run3",
+      "real_inp_expr": "n20FastInp3",
+      "real_out_expr": ".exited 0 n20FastOut3 (filesOf n20Files3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastInp3",
+      "default_fast_stdout": "n20FastOut3",
+      "default_out_files": "n20Files3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastInp3",
+        "n20FastOut3",
+        "n20Files3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "n20Run4",
+      "real_inp_expr": "n20FastInp4",
+      "real_out_expr": ".exited 0 n20FastOut4 (filesOf n20Files4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastInp4",
+      "default_fast_stdout": "n20FastOut4",
+      "default_out_files": "n20Files4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastInp4",
+        "n20FastOut4",
+        "n20Files4"
+      ],
+      "exit_code": 0
+    },
+    "5": {
+      "run_thm": "n20Run5",
+      "real_inp_expr": "n20FastInp5",
+      "real_out_expr": ".exited 1 [] (filesOf n20Files5)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n20FastInp5",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n20Files5",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n20FastInp5",
+        "n20Files5"
+      ],
+      "exit_code": 1
+    }
+  }
+}

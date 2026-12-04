@@ -61,6 +61,14 @@ def sha256StateBytes (h : HMAC.ShaState) : List UInt8 := toU8 (h.toList.flatMap 
 /-- A SHA-512 chaining state as its 64 big-endian bytes. -/
 def sha512StateBytesBE (h : Sha512State) : List UInt8 := toU8 (h.toList.flatMap (HMAC.toBEBytes 8))
 
+/-- The 64 bytes of a SHA-512 chaining state as stored in little-endian `[u64; 8]` words. -/
+def sha512StateBytesLE (h : Sha512State) : List (BitVec 8) :=
+  h.toList.flatMap (LibsignalAesCbc.toLEBytes 8)
+
+/-- The 128-byte blocks of `bs` (a trailing partial block is dropped; as `HMAC.chunks64`). -/
+def chunks128 (bs : List (BitVec 8)) : List (List (BitVec 8)) :=
+  List.ofFn fun i : Fin (bs.length / 128) => (bs.drop (128 * i.val)).take 128
+
 /-! ## The fields with no binary counterpart -/
 
 /-- **The model's primitives that no handshake entry reaches**: XEdDSA public-key derivation and
@@ -81,6 +89,44 @@ structure UnreachedPqxdhPrimitives where
   pow8 : List UInt8 → List UInt8
   /-- `isValidDhTriple`. -/
   isValidDhTriple : List UInt8 → List UInt8 → List UInt8 → Bool
+
+/-- **The two permanently non-runtime mathematical oracles** remaining once `libsignal-cli keygen`
+reaches `sigPkGen`, `sigSign`, `scalarMul`, `scalarAdd`, and `kemKeyGen` in the ELF binary:
+Curve25519 cofactor projection (`pow8`) and the classical DDH oracle (`isValidDhTriple`). -/
+structure MathPqxdhOracles where
+  /-- Cofactor-clearing projection `pow8` (security-model KOSK/partnering). -/
+  pow8 : List UInt8 → List UInt8
+  /-- Classical DDH oracle `isValidDhTriple` (`GapSigEufCma` / `GapDhWithSign`). -/
+  isValidDhTriple : List UInt8 → List UInt8 → List UInt8 → Bool
+
+/-- **Extended PQXDH primitive bundle including the 5 runtime primitives executed by
+`libsignal-cli keygen`**: `PEParams` (`C`, `Q`) plus `sigPkGen`, `sigSign`, `scalarMul`,
+`scalarAdd`, and `kemKeyGen`. -/
+structure PEParamsWithKeygen where
+  /-- Base session + handshake primitives (`C : Crypto`, `Q : PqxdhPrims`). -/
+  base : PEParams
+  /-- Identity/signing public-key derivation (`curve25519` basepoint mul). -/
+  sigPkGen : List UInt8 → List UInt8
+  /-- XEdDSA signing `(sk, msg, rand64) ↦ sig64`. -/
+  sigSign : List UInt8 → List UInt8 → List UInt8 → List UInt8
+  /-- Curve25519 scalar multiplication mod `edOrderL`. -/
+  scalarMul : List UInt8 → List UInt8 → List UInt8
+  /-- Curve25519 scalar addition mod `edOrderL`. -/
+  scalarAdd : List UInt8 → List UInt8 → List UInt8
+  /-- Round-3 Kyber-1024 key generation `seed64 ↦ (pk1568, sk3168)`. -/
+  kemKeyGen : List UInt8 → List UInt8 × List UInt8
+
+/-- Convert `(M : MathPqxdhOracles, W : PEParamsWithKeygen)` into the 7-field
+`UnreachedPqxdhPrimitives` view (compatibility bridge for `blockLevelPrims` / `modelPrims`). -/
+def PEParamsWithKeygen.toUnreachedPrims (M : MathPqxdhOracles) (W : PEParamsWithKeygen) :
+    UnreachedPqxdhPrimitives where
+  sigPkGen := W.sigPkGen
+  sigSign := W.sigSign
+  scalarMul := W.scalarMul
+  scalarAdd := W.scalarAdd
+  kemKeyGen := W.kemKeyGen
+  pow8 := M.pow8
+  isValidDhTriple := M.isValidDhTriple
 
 /-! ## The primitives -/
 
@@ -162,5 +208,10 @@ def modelPrims (X : UnreachedPqxdhPrimitives) (W : PEParams) : SignalPqxdh.Primi
     deriveMsgKeys := SignalPqxdh.deriveMsgKeysRef B1
     aeadEnc := SignalPqxdh.aes256CbcHmacEncRef B1
     aeadDec := SignalPqxdh.aes256CbcHmacDecRef B1 }
+
+/-- `SignalPqxdh.Primitives` instantiated from `(M : MathPqxdhOracles, W : PEParamsWithKeygen)`. -/
+def modelPrimsWithKeygen (M : MathPqxdhOracles) (W : PEParamsWithKeygen) :
+    SignalPqxdh.Primitives :=
+  modelPrims (W.toUnreachedPrims M) W.base
 
 end CryptoVerification.E2E

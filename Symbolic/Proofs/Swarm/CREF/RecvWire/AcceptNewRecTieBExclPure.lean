@@ -27,7 +27,7 @@ import Symbolic.Proofs.Swarm.CREF.Xpl.NoRatchet
 import Symbolic.Proofs.Swarm.CREF.Xpl.SkippedHit
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.CREF.CBad -- proof-setup: allow-public-import
 
 /-!
@@ -323,7 +323,7 @@ theorem a2b_not_decryptSkipped_of_binStep
       srcIdx hst hc₀_mem hcons hsk hseq
   have hlog : (runTraceMoves r₀ (ms₀ ++ pre)).EventLoggedAt
       (TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s c₀.rIdx srcIdx) skIdx := by
-    rw [← hr, Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact hsk
+    rw [← hr, DY.Trace.EventLoggedAt_eq_1]; exact hsk
   have hlt : msg.counter < c₀.index :=
     ((hat.fresh p stateIdx st hp_mem hst hcurR.1).1.1 c₀ hc₀_mem).2 _ _ _ _ _ hlog
   exact UInt32.not_lt.mpr hle hlt

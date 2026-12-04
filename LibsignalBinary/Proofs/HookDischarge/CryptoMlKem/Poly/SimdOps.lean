@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 
@@ -31,7 +30,6 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (sqdmulh16 sqdmulh32)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane8 lane16 lane32 lane64 pack16x8 pack8x16 pack4x32 pack2x64 fin8_cases

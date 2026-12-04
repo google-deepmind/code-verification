@@ -14,17 +14,17 @@ import DY.Trace.Monad
 import DY.Trace.Manipulation
 import DY.Actions.Network
 import DY.Actions.ProtocolEvent
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.Steps
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.UA.PendingPreKey
 import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
 import Symbolic.Proofs.Swarm.UA.Base -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Environment-Step Explanation Extensions
@@ -86,8 +86,8 @@ theorem next_breakDH (tr : ExecTrace) :
         _root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsignal.PQXDH.PQXDHEvent) := by
   refine (stepIn_next _root_.DY.Libsignal.PQXDH.breakDH.reachability () tr).trans ?_
   dsimp only [_root_.DY.Libsignal.PQXDH.breakDH.reachability, _root_.DY.Libsignal.PQXDH.breakDH]
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.ProtocolEvent.logEvent_eq_1, Traceful.run_bind,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   dsimp only
   rw [Traceful.run_pure]
 
@@ -97,8 +97,8 @@ theorem next_breakKEM (tr : ExecTrace) :
         _root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsignal.PQXDH.PQXDHEvent) := by
   refine (stepIn_next _root_.DY.Libsignal.PQXDH.breakKEM.reachability () tr).trans ?_
   dsimp only [_root_.DY.Libsignal.PQXDH.breakKEM.reachability, _root_.DY.Libsignal.PQXDH.breakKEM]
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.ProtocolEvent.logEvent_eq_1, Traceful.run_bind,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   dsimp only
   rw [Traceful.run_pure]
 
@@ -106,8 +106,8 @@ theorem next_network (msg : _root_.DY.Bytes) (tr : ExecTrace) :
     (Step.network msg).next tr = tr.append (⟨msg⟩ : _root_.DY.Network.ExecEntryT) := by
   refine (stepIn_next _root_.DY.Network.reachability msg tr).trans ?_
   dsimp only [_root_.DY.Network.reachability]
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 theorem ok_invertDH_eq (pkIdx : Nat) (tr : ExecTrace) :
     (Step.invertDH pkIdx).ok tr =

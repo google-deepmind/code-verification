@@ -12,9 +12,7 @@ module
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeCKA
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePRNG
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
-public import ProofLib.Lemmas
 import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma9
-import ProofLib.SepLogic.WP.StateNorm
 public import Computational.Proofs.CryptoGames.CKA.CKAProofDefs
 public import Computational.Proofs.CryptoGames.SM.Engine -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Reductions -- proof-setup: allow-public-import

@@ -15,7 +15,6 @@ import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple8
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNELeaves1
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit4
 import Computational.Specifications.Pqxdh.Game
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # Non-Probe `deliver` Query Step Lemmas

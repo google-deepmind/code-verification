@@ -36,8 +36,9 @@ import Symbolic.Proofs.SR.RecvSpecWPure -- shake: keep
 import Symbolic.Proofs.Refinement.RngFree.SendSpecPure -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecStepPure
 
 /-!
 # DH-Ratchet Decrypt Step Lemmas at General Traces
@@ -110,12 +111,12 @@ private theorem a2b_eventLoggedAt_decRatchetPreTr_lt
     (tr : ExecTrace) (me : Participant) (st1 : TRState) (pk key : DY.Bytes)
     {ev : TREvent} {i : Nat} (hi : i < tr.length) :
     (decRatchetPreTr tr me st1 pk key).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  rw [DY.Trace.EventLoggedAt_eq_1, DY.Trace.EventLoggedAt_eq_1]
   unfold decRatchetPreTr
-  rw [at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+  rw [at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1,
+        DY.Trace.length_eq_2]; omega),
+      at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1,
+        DY.Trace.length_eq_2]; omega),
       at?_append_non_entry _ _ rfl,
       at?_append_non_entry _ _ rfl]
 
@@ -272,20 +273,8 @@ theorem a2b_trRecordStateInv_decRatchet_single
   · simp only [hqp, ↓reduceIte] at hqb; cases hqb
 
 private theorem a2b_findRecvChain_setRecvChain_isSome (recv : List RecvChain) (c : RecvChain) (pk : DY.Bytes) :
-    (findRecvChain (setRecvChain recv c) pk).isSome = (findRecvChain recv pk).isSome := by
-  unfold findRecvChain setRecvChain
-  induction recv with
-  | nil => rfl
-  | cons d tl ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons]
-    have hrk : (if (d.ratchetKey == c.ratchetKey) = true then c else d).ratchetKey = d.ratchetKey := by
-      cases h : d.ratchetKey == c.ratchetKey
-      · rfl
-      · exact (beq_iff_eq.mp h).symm
-    rw [hrk]
-    cases d.ratchetKey == pk
-    · exact ih
-    · rfl
+    (findRecvChain (setRecvChain recv c) pk).isSome = (findRecvChain recv pk).isSome :=
+  _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.findRecvChain_setRecvChain_isSome recv c pk
 
 private theorem a2b_drop_append_of_le {α : Type} :
     ∀ (xs ys : List α) (d : Nat), d ≤ xs.length → (xs ++ ys).drop d = xs.drop d ++ ys
@@ -310,7 +299,7 @@ private theorem a2b_eq_of_mem_of_nodup_map {α β : Type} (f : α → β) :
     · exact absurd (heq.symm ▸ List.mem_map_of_mem ha') hnd.1
     · exact a2b_eq_of_mem_of_nodup_map f hnd.2 ha' hb' heq
 
-private theorem a2b_findRecvChain_trDhRatchetState_self_isSome
+theorem a2b_findRecvChain_trDhRatchetState_self_isSome
     (st : TRState) (pk : DY.Bytes) (ts : Nat) (c' : RecvChain) (spqr' : DY.Bytes) :
     (findRecvChain
       { (trDhRatchetState st pk ts).1 with
@@ -326,7 +315,7 @@ private theorem a2b_findRecvChain_trDhRatchetState_self_isSome
   exact List.find?_isSome.mpr
     ⟨_, List.mem_append_right _ (List.Mem.head []), beq_self_eq_true pk⟩
 
-private theorem a2b_findRecvChain_trDhRatchetState_old_isSome
+theorem a2b_findRecvChain_trDhRatchetState_old_isSome
     {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost}
     {st : TRState} {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
     {rc' rc_new : ReceiverChain} {pk pk_k : DY.Bytes} {ts : Nat}
@@ -514,7 +503,7 @@ theorem a2b_skippedOk_ratchet_decTail
       hrsiSk _ hc_old _ hk_old
     have hlt_tr : skIdx_k < tr.length := by
       have hlog' := hlog
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog'
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
       have := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr skIdx_k
       rw [hlog'] at this; exact this
     have hlt_pre : skIdx_k < tr_pre.length := by

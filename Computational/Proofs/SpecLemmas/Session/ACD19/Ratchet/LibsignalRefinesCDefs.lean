@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalSimC -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalSpqrHyp -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem1Reductions -- proof-setup: allow-public-import

@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit -- proof-setup: allow-public-import
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.StateInv -- shake: keep
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv -- shake: keep
 import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma10Aux

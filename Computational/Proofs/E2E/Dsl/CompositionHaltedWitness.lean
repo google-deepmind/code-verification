@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedKeyInd -- proof-setup: allow-public-import
@@ -652,7 +652,7 @@ theorem HaltedSimInv.setBit {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ}
   dr_le := h.dr_le
   mirror := ⟨h.mirror.prins_le, h.mirror.bundles_le, h.mirror.opks_le,
     h.mirror.sends_le, h.mirror.corrPrins_le, h.mirror.insts_le,
-    h.mirror.instMeta_le, h.mirror.revSpks_le⟩
+    h.mirror.instMeta_le, h.mirror.revSpks_le, h.mirror.consumedOpks_le⟩
   metaAligned := h.metaAligned
   sessions := h.sessions
   kiReach := h.kiReach
@@ -889,40 +889,66 @@ theorem localStartSessionTracked_preserves {τ : Type} {S : SignalPqxdh.Setup} {
     }, fun _ hk => hk⟩
   | some val =>
     rcases val with ⟨_, _, ⟨u, j⟩⟩
-    simp only [hg, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-    rcases hout with ⟨⟨kr1, st1⟩, h1, ⟨kr2, st2⟩, h2, ac, -, rfl⟩
+    simp only [hg, mem_support_bind_iff] at hout
+    rcases hout with ⟨⟨kr1, st1⟩, h1, hout⟩
     have ⟨hSet1, _, hEq1⟩ :=
       pqxdhKeyIndImpl1KeyReal_preserves_setupBounded (.testSession sid) hInv.kiReach.setup h1
-    have ⟨hSet2, _, hEq2⟩ :=
-      pqxdhKeyIndImpl1KeyReal_preserves_setupBounded (.revealSpkSk u j) hSet1 h2
-    have hKi2 : KeyIndReachBounded S qKiDone st2 := by
-      refine ⟨hSet2, ?_⟩
-      rw [hEq2 (fun _ h => nomatch h), hEq1 (fun _ h => nomatch h)]
-      exact hInv.kiReach.advKeys_le
-    have hInvSt2 : HaltedSimInv TrackInv C K b qStart qDR qKiDone qStartDone qDrDone
-        ({ σ with st := st2 }, tracks) := {
-      ki_le := hInv.ki_le
-      start_le := hInv.start_le
-      dr_le := hInv.dr_le
-      mirror := ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
-        hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
-        hInv.mirror.instMeta_le, hInv.mirror.revSpks_le⟩
-      metaAligned := hInv.metaAligned
-      sessions := hInv.sessions
-      kiReach := hKi2
-      tracks_len := hInv.tracks_len
-      tracks_inv := hInv.tracks_inv
-    }
-    change SignalPqxdh.KeyIndResponse at kr1 kr2
-    have hFin := finishStartSpkTracked_preserves hT C K bMode? hInvSt2 hStartNext sid kr1 kr2 ac
-    dsimp only at hFin ⊢
-    dsimp only [Computational.Proofs.E2E.Dsl.KindRedHalted.bhE2EFinishStartSpkTracked] at hFin ⊢
-    unfold HaltedPausedInv at hFin ⊢
-    rcases hFinEq : CryptoVerification.E2E.bhE2EFinishStartSpk C K bMode?
-        { σ with st := st2 } sid kr1 kr2 ac with ⟨idx?, σ'⟩
-    rw [hFinEq] at hFin
-    dsimp only at hFin ⊢
-    cases idx? <;> cases kr1 <;> exact hFin
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨kr2, st2⟩, h2, ac, -, rfl⟩
+      have ⟨hSet2, _, hEq2⟩ :=
+        pqxdhKeyIndImpl1KeyReal_preserves_setupBounded (.revealSpkSk u j) hSet1 h2
+      have hKi2 : KeyIndReachBounded S qKiDone st2 := by
+        refine ⟨hSet2, ?_⟩
+        rw [hEq2 (fun _ h => nomatch h), hEq1 (fun _ h => nomatch h)]
+        exact hInv.kiReach.advKeys_le
+      have hInvSt2 : HaltedSimInv TrackInv C K b qStart qDR qKiDone qStartDone qDrDone
+          ({ σ with st := st2 }, tracks) := {
+        ki_le := hInv.ki_le
+        start_le := hInv.start_le
+        dr_le := hInv.dr_le
+        mirror := ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
+          hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
+          hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
+        metaAligned := hInv.metaAligned
+        sessions := hInv.sessions
+        kiReach := hKi2
+        tracks_len := hInv.tracks_len
+        tracks_inv := hInv.tracks_inv
+      }
+      change SignalPqxdh.KeyIndResponse at kr2
+      have hFin := finishStartSpkTracked_preserves hT C K bMode? hInvSt2 hStartNext sid (.drKeyResp dk) kr2 ac
+      dsimp only at hFin ⊢
+      dsimp only [Computational.Proofs.E2E.Dsl.KindRedHalted.bhE2EFinishStartSpkTracked] at hFin ⊢
+      unfold HaltedPausedInv at hFin ⊢
+      rcases hFinEq : CryptoVerification.E2E.bhE2EFinishStartSpk C K bMode?
+          { σ with st := st2 } sid (.drKeyResp dk) kr2 ac with ⟨idx?, σ'⟩
+      rw [hFinEq] at hFin
+      dsimp only at hFin ⊢
+      cases idx? <;> exact hFin
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hout
+      subst hout
+      have hKi1 : KeyIndReachBounded S qKiDone st1 := by
+        refine ⟨hSet1, ?_⟩
+        rw [hEq1 (fun _ h => nomatch h)]
+        exact hInv.kiReach.advKeys_le
+      exact ⟨{
+        ki_le := hInv.ki_le
+        start_le := hStartNext
+        dr_le := hInv.dr_le
+        mirror := (⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
+          hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
+          hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩ :
+            DrvMirrorBounded _ _ _ _ _ _ { σ with st := st1 }).mono
+          (le_refl _) (le_refl _) (le_refl _) (le_refl _) (le_refl _) (Nat.le_succ _)
+        metaAligned := hInv.metaAligned
+        sessions := hInv.sessions
+        kiReach := hKi1
+        tracks_len := hInv.tracks_len
+        tracks_inv := hInv.tracks_inv
+      }, fun _ hk => hk⟩
 
 theorem stepLocalSmSessionTracked_preserves {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     {T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey τ}
@@ -979,7 +1005,7 @@ theorem stepLocalSmSessionTracked_preserves {τ : Type} {S : SignalPqxdh.Setup} 
             dr_le := hDrNext
             mirror := ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
               hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
-              by simp [hInv.mirror.instMeta_le], hInv.mirror.revSpks_le⟩
+              by simp [hInv.mirror.instMeta_le], hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
             metaAligned := by
               have hm := hInv.metaAligned
               simp [DrvMetaAligned] at hm ⊢; exact hm
@@ -1040,7 +1066,7 @@ theorem stepLocalSmSessionTracked_preserves {τ : Type} {S : SignalPqxdh.Setup} 
                 mirror := ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
                   hInv.mirror.sends_le, hInv.mirror.corrPrins_le,
                   by simp [hInv.mirror.insts_le], by simp [hInv.mirror.instMeta_le],
-                  hInv.mirror.revSpks_le⟩
+                  hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
                 metaAligned := by
                   have hm := hInv.metaAligned
                   simp [DrvMetaAligned] at hm ⊢; exact hm
@@ -1119,7 +1145,8 @@ theorem promoteSlotK_paused_preserves {τ : Type} {S : SignalPqxdh.Setup} {ℓ :
     dr_le := hInv.dr_le
     mirror := ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
       hInv.mirror.sends_le, hInv.mirror.corrPrins_le,
-      by simp [insts', hInv.mirror.insts_le], hInv.mirror.instMeta_le, hInv.mirror.revSpks_le⟩
+      by simp [insts', hInv.mirror.insts_le], hInv.mirror.instMeta_le, hInv.mirror.revSpks_le,
+      hInv.mirror.consumedOpks_le⟩
     metaAligned := by
       have hm := hInv.metaAligned
       simp [DrvMetaAligned, insts'] at hm ⊢; exact hm
@@ -1159,17 +1186,18 @@ theorem commitExtSm_preserves {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ}
   have hFields :
       σ1.prins = σ.prins ∧ σ1.bundles = σ.bundles ∧ σ1.opks = σ.opks ∧
       σ1.sends = σ.sends ∧ σ1.corrPrins = σ.corrPrins ∧ σ1.revealedSpks = σ.revealedSpks ∧
+      σ1.consumedOpks = σ.consumedOpks ∧
       σ1.insts = σ.insts ∧ σ1.instMeta.length = σ.instMeta.length ∧ σ1.st = σ.st := by
     dsimp only [σ1, CryptoVerification.E2E.bhShallowCommitExtSm]
     split_ifs
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · cases σ.insts[k]? <;> cases σ.instMeta[k]?
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · dsimp only
-        split_ifs <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp, rfl⟩
-  rcases hFields with ⟨hP, hB, hO, hS, hCp, hRv, hInsts, hMetaL, hSt⟩
+        split_ifs <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp, rfl⟩
+  rcases hFields with ⟨hP, hB, hO, hS, hCp, hRv, hCo, hInsts, hMetaL, hSt⟩
   refine ⟨{
     ki_le := hInv.ki_le
     start_le := hInv.start_le
@@ -1181,7 +1209,8 @@ theorem commitExtSm_preserves {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ}
       by rw [hCp]; exact hInv.mirror.corrPrins_le,
       by rw [hInsts]; exact hInv.mirror.insts_le,
       by rw [hMetaL]; exact hInv.mirror.instMeta_le,
-      by rw [hRv]; exact hInv.mirror.revSpks_le⟩
+      by rw [hRv]; exact hInv.mirror.revSpks_le,
+      by rw [hCo]; exact hInv.mirror.consumedOpks_le⟩
     metaAligned := by
       unfold DrvMetaAligned
       rw [hMetaL, hInsts]; exact hInv.metaAligned

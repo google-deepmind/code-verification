@@ -724,7 +724,8 @@ private theorem mapLogS2_cliDrvStartM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ)
           | some spk =>
             rcases spk with ⟨_, respSpkEntry⟩
             dsimp only
-            have htail : ∀ opkSk? : Option (Option (ℕ × SignalPqxdh.Bytes)),
+            have htail : ∀ (opkSk? : Option (Option (ℕ × SignalPqxdh.Bytes)))
+                (st' : SignalPqxdh.KeyIndState S),
                 mapLogS2 sendTapesOfInputs ((do
                   let some opkOpt := opkSk? | return none
                   let some meA := mkMeEStrict u_init.val initPrinEntry.secIKA0 | return none
@@ -752,7 +753,7 @@ private theorem mapLogS2_cliDrvStartM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ)
                   let bi : ModelDriverInstance S ℓ := { bi0 with gs := gs }
                   let im0 : ModelDriverInstanceMeta S :=
                     { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-                  StateT.lift (set st)
+                  StateT.lift (set st')
                   set { ds with bhInsts := ds.bhInsts ++ [bi], instMeta := ds.instMeta ++ [im0],
                                 instGs := ds.instGs ++ [gsDir] }
                   return some ds.bhInsts.length) : CliDrvMT S ℓ LogM (Option ℕ)) = pureByteS2 ((do
@@ -782,11 +783,11 @@ private theorem mapLogS2_cliDrvStartM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ)
                   let bi : ModelDriverInstance S ℓ := { bi0 with gs := gs }
                   let im0 : ModelDriverInstanceMeta S :=
                     { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-                  StateT.lift (set st)
+                  StateT.lift (set st')
                   set { ds with bhInsts := ds.bhInsts ++ [bi], instMeta := ds.instMeta ++ [im0],
                                 instGs := ds.instGs ++ [gsDir] }
                   return some ds.bhInsts.length) : CliDrvM S ℓ (Option ℕ)) := by
-              intro opkSk?
+              intro opkSk? st'
               cases opkSk? with
               | none => exact hpure
               | some opkOpt =>
@@ -841,18 +842,23 @@ private theorem mapLogS2_cliDrvStartM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ)
             | none =>
               dsimp only
               simp only [pure_bind]
-              exact htail (some none)
+              exact htail (some none) st
             | some opkId =>
               dsimp only
               cases st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) with
               | none =>
                 dsimp only
                 simp only [pure_bind]
-                exact htail none
+                exact htail none st
               | some oe =>
                 dsimp only
-                simp only [pure_bind]
-                exact htail (some (some (opkId.toNat, oe.2.opkSk)))
+                cases hcon : oe.2.consumed with
+                | true =>
+                  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind]
+                  exact htail none st
+                | false =>
+                  simp only [Bool.not_false, ↓reduceIte, pure_bind]
+                  exact htail (some (some (opkId.toNat, oe.2.opkSk))) _
 
 private theorem mapLogS2_bhLiftCliM_eq {S : SignalPqxdh.Setup} {ℓ : ℕ} {α : Type}
     (m : BHDrvM S ℓ α) :

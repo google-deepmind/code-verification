@@ -49,25 +49,26 @@ import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.Comparse.Basic
-import Symbolic.DYBridge.DY.Comparse
-import Symbolic.DYBridge.DY.EquationalTheory.Literal
-import Symbolic.DYBridge.DY.EquationalTheory.Concat
-import Symbolic.DYBridge.DY.EquationalTheory.DiffieHellman
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.EquationalTheory.Sign
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.Comparse.Basic
+import DyLeanLemmas.DY.Comparse
+import DyLeanLemmas.DY.EquationalTheory.Literal
+import DyLeanLemmas.DY.EquationalTheory.Concat
+import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Attacker-Known Diffie-Hellman Inversion (`DhSafe`)
@@ -204,52 +205,52 @@ unseal DY.Bytes
 theorem dhSafe_random (T : ExecTrace) (r : DY.Random.SubF DY.Bytes) :
     DhSafe T (DY.Random.Random.pack r) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_literal (T : ExecTrace) (b : ByteArray) :
     DhSafe T (Literal.literalToBytes b) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_kdfExtract (T : ExecTrace) (s i : DY.Bytes) :
     DhSafe T (KdfExtract.kdfExtract s i) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_trunc8 (T : ExecTrace) (inp : DY.Bytes) :
     DhSafe T (Trunc.trunc8 inp) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_kemEncap_fst (T : ExecTrace) (pk e : DY.Bytes) :
     DhSafe T (PQKem.kemEncap pk e).1 := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_kemEncap_snd (T : ExecTrace) (pk e : DY.Bytes) :
     DhSafe T (PQKem.kemEncap pk e).2 := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 private theorem dhSafe_kemRejKey (T : ExecTrace) (sk ct : DY.Bytes) :
     DhSafe T (PQKem.kemRejKey sk ct) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_vk (T : ExecTrace) (sk : DY.Bytes) :
     DhSafe T (Signature.vk sk) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_sign (T : ExecTrace) (sk m r : DY.Bytes) :
     DhSafe T (Signature.sign sk m r) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_spqrChainKey (T : ExecTrace) (k p i : DY.Bytes) :
     DhSafe T (Spqr.spqrChainKey k p i) := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_spqrSend_state {T : ExecTrace} {st coins : DY.Bytes}
     (hst : DhSafe T st) (hc : DhSafe T coins) :
@@ -261,12 +262,12 @@ theorem dhSafe_spqrSend_key (T : ExecTrace) (st coins : DY.Bytes) :
   rcases spqrSend_snd_fst_eq_dh st coins with ⟨k, p, i, heq⟩ | ⟨x, heq⟩ <;> rw [heq]
   · exact dhSafe_spqrChainKey T k p i
   · refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-      exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+      exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_spqrSend_msg (T : ExecTrace) (st coins : DY.Bytes) :
     DhSafe T (Spqr.spqrSend st coins).2.2 := by
   refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_spqrRecv_state {T : ExecTrace} {st msg : DY.Bytes} {idx : UInt32} {r : DY.Bytes × DY.Bytes}
     (hrecv : Spqr.spqrRecv st msg idx = some r) (hst : DhSafe T st) (hmsg : DhSafe T msg) :
@@ -281,7 +282,7 @@ theorem dhSafe_spqrRecv_key {T : ExecTrace} {st msg : DY.Bytes} {idx : UInt32} {
   · exact dhSafe_literal T _
   · exact dhSafe_spqrChainKey T k p i
   · refine .atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-      exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+      exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem dhSafe_dhPk_iff {T : ExecTrace} (sk : DY.Bytes) :
     DhSafe T (DiffieHellman.dhPk sk) ↔ DhSafe T sk ∧ (sk.AttackerKnows T ∨ ∃ n, sk = randTerm n 32) := by
@@ -292,7 +293,7 @@ theorem dhSafe_dhPk_iff {T : ExecTrace} (sk : DY.Bytes) :
   cases hs
   case atom hdp _ _ _ _ _ _ _ _ _ => rw [hdp] at hview; contradiction
   case dhPk hsk h => have heq := dhPk_inj_dh hx; subst heq; exact ⟨hsk, h⟩
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_kemPk_iff {T : ExecTrace} (sk : DY.Bytes) :
     DhSafe T (PQKem.kemPk sk) ↔ DhSafe T sk := by
@@ -303,7 +304,7 @@ theorem dhSafe_kemPk_iff {T : ExecTrace} (sk : DY.Bytes) :
   cases hs
   case atom _ _ _ _ _ _ _ _ _ hkp => rw [hkp] at hview; contradiction
   case kemPk h => have hsk := kemPk_inj_dh hx; subst hsk; exact h
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_dh_iff {T : ExecTrace} (d : DiffieHellman.Dh.SubF DY.Bytes) :
     DhSafe T d.pack ↔ (∃ p0 s0, d.pack = DiffieHellman.dh p0 s0 ∧ p0.AttackerKnows T ∧ s0.AttackerKnows T) := by
@@ -314,7 +315,7 @@ theorem dhSafe_dh_iff {T : ExecTrace} (d : DiffieHellman.Dh.SubF DY.Bytes) :
   cases hs
   case atom _ hd _ _ _ _ _ _ _ _ => rw [hd] at hview; contradiction
   case dh d' h => have hd := pack_inj_dh hx; subst hd; exact h
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_concat_iff {T : ExecTrace} (l r : DY.Bytes) :
     DhSafe T (Concat.concat l r) ↔ DhSafe T l ∧ DhSafe T r := by
@@ -325,7 +326,7 @@ theorem dhSafe_concat_iff {T : ExecTrace} (l r : DY.Bytes) :
   cases hs
   case atom _ _ hc _ _ _ _ _ _ _ => rw [hc] at hview; contradiction
   case concat hl hr => obtain ⟨hl', hr'⟩ := concat_inj_dh hx; subst hl'; subst hr'; exact ⟨hl, hr⟩
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_symEnc_iff {T : ExecTrace} (k iv m : DY.Bytes) :
     DhSafe T (SymEnc.symEnc k iv m) ↔ DhSafe T m := by
@@ -336,7 +337,7 @@ theorem dhSafe_symEnc_iff {T : ExecTrace} (k iv m : DY.Bytes) :
   cases hs
   case atom _ _ _ he _ _ _ _ _ _ => rw [he] at hview; contradiction
   case symEnc hm => obtain ⟨_, _, hm'⟩ := symEnc_inj_dh hx; subst hm'; exact hm
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_trWireMsg_iff {T : ExecTrace} (w : TrWire.TrWireMsg.SubF DY.Bytes) :
     DhSafe T w.pack ↔ DhSafe T w.senderRatchetKey ∧ DhSafe T w.ciphertext ∧ DhSafe T w.pqRatchet := by
@@ -347,7 +348,7 @@ theorem dhSafe_trWireMsg_iff {T : ExecTrace} (w : TrWire.TrWireMsg.SubF DY.Bytes
   cases hs
   case atom _ _ _ _ htw _ _ _ _ _ => rw [htw] at hview; contradiction
   case trWireMsg w' h1 h2 h3 => have hw := pack_inj_dh hx; subst hw; exact ⟨h1, h2, h3⟩
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_variant_iff {T : ExecTrace} (v : X25519.Variant.SubF DY.Bytes) :
     DhSafe T v.pack ↔ DhSafe T v.key := by
@@ -358,7 +359,7 @@ theorem dhSafe_variant_iff {T : ExecTrace} (v : X25519.Variant.SubF DY.Bytes) :
   cases hs
   case atom _ _ _ _ _ hv _ _ _ _ => rw [hv] at hview; contradiction
   case variant v' hk => have hv := pack_inj_dh hx; subst hv; exact hk
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_spqrInit_iff {T : ExecTrace} (x : Spqr.InitState.SubF DY.Bytes) :
     DhSafe T x.pack ↔ DhSafe T x.authKey ∧ DhSafe T x.params := by
@@ -369,7 +370,7 @@ theorem dhSafe_spqrInit_iff {T : ExecTrace} (x : Spqr.InitState.SubF DY.Bytes) :
   cases hs
   case atom _ _ _ _ _ _ hi _ _ _ => rw [hi] at hview; contradiction
   case spqrInit x' hk hp => have hx' := pack_inj_dh hx; subst hx'; exact ⟨hk, hp⟩
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_spqrSendState_iff {T : ExecTrace} (x : Spqr.SendState.SubF DY.Bytes) :
     DhSafe T x.pack ↔ DhSafe T x.st ∧ DhSafe T x.coins := by
@@ -380,7 +381,7 @@ theorem dhSafe_spqrSendState_iff {T : ExecTrace} (x : Spqr.SendState.SubF DY.Byt
   cases hs
   case atom _ _ _ _ _ _ _ hs' _ _ => rw [hs'] at hview; contradiction
   case spqrSendState x' hst hc => have hx' := pack_inj_dh hx; subst hx'; exact ⟨hst, hc⟩
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_spqrRecvState_iff {T : ExecTrace} (x : Spqr.RecvState.SubF DY.Bytes) :
     DhSafe T x.pack ↔ DhSafe T x.st ∧ DhSafe T x.msg := by
@@ -391,7 +392,7 @@ theorem dhSafe_spqrRecvState_iff {T : ExecTrace} (x : Spqr.RecvState.SubF DY.Byt
   cases hs
   case atom _ _ _ _ _ _ _ _ hr _ => rw [hr] at hview; contradiction
   case spqrRecvState x' hst hm => have hx' := pack_inj_dh hx; subst hx'; exact ⟨hst, hm⟩
-  all_goals erw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
+  all_goals erw [DY.BytesView.view?_pack_eq_none _ _] at hview; cases hview
 
 theorem dhSafe_dh_pack_inv {T : ExecTrace} {pk₀ sk₀ : DY.Bytes}
     (h : DhSafe T (({ pk := pk₀, sk := sk₀ } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack)) :
@@ -457,40 +458,40 @@ theorem attackerKnows_imp_dhSafe {tr T : ExecTrace} (hle : tr ≤ T)
     dsimp [DY.Libsignal.Composed.attackerKnowledge]; apply SubAttackerKnowledge.combine.implies
     rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, _⟩
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Random.attackerKnowledge]
-      intro x hx; rw [Symbolic.DYBridge.DY.Random.attKnowsRand_pred] at hx; exact hx.elim
+      intro x hx; rw [DY.Random.attKnowsRand_pred] at hx; exact hx.elim
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Literal.attackerKnowledge]
       apply SubAttackerKnowledge.combine'.implies
       rintro ⟨_ | n, _⟩ <;> [skip; omega]
       intro x hx; dsimp [Literal.attackerKnowledge.internal] at hx
-      rw [Symbolic.DYBridge.DY.Literal.literalToBytes.attackerKnowledge_pred] at hx
+      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hx
       rcases hx with ⟨bs, rfl⟩; exact ⟨Literal.attacker_knows_literalToBytes bs tr, dhSafe_literal T bs⟩
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Concat.attackerKnowledge]
       apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | _ | n, _⟩ <;> try omega
       · intro x hx; dsimp [Concat.attackerKnowledge.internal] at hx
-        rw [Symbolic.DYBridge.DY.Concat.concat.attackerKnowledge_pred] at hx
+        rw [DY.Concat.concat.attackerKnowledge_pred] at hx
         rcases hx with ⟨lhs, rhs, rfl, ⟨hl_ak, hl_s⟩, ⟨hr_ak, hr_s⟩⟩
         exact ⟨Concat.attacker_knows_concat lhs rhs tr hl_ak hr_ak, DhSafe.concat hl_s hr_s⟩
       · intro x hx; dsimp [Concat.attackerKnowledge.internal] at hx
-        rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred] at hx
+        rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hx
         rcases hx with ⟨inp, rhs, i, hsplit, ⟨hinp_ak, hinp_s⟩⟩
         exact ⟨DY.Bytes.AttackerKnows.prove Concat.splitLeft.attackerKnowledge x tr
-          (by rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred]; exact ⟨inp, rhs, i, hsplit, hinp_ak⟩),
+          (by rw [DY.Concat.splitLeft.attackerKnowledge_pred]; exact ⟨inp, rhs, i, hsplit, hinp_ak⟩),
           ((dhSafe_concat_iff x rhs).mp (Concat.concat_split inp i x rhs hsplit.symm ▸ hinp_s)).1⟩
       · intro x hx; dsimp [Concat.attackerKnowledge.internal] at hx
-        rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred] at hx
+        rw [DY.Concat.splitRight.attackerKnowledge_pred] at hx
         rcases hx with ⟨inp, lhs, i, hsplit, ⟨hinp_ak, hinp_s⟩⟩
         exact ⟨DY.Bytes.AttackerKnows.prove Concat.splitRight.attackerKnowledge x tr
-          (by rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred]; exact ⟨inp, lhs, i, hsplit, hinp_ak⟩),
+          (by rw [DY.Concat.splitRight.attackerKnowledge_pred]; exact ⟨inp, lhs, i, hsplit, hinp_ak⟩),
           ((dhSafe_concat_iff lhs x).mp (Concat.concat_split inp i lhs x hsplit.symm ▸ hinp_s)).2⟩
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, DiffieHellman.attackerKnowledge]
       apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | n, _⟩ <;> try omega
       · intro x hx; dsimp [DiffieHellman.attackerKnowledge.internal] at hx
-        rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hx
+        rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hx
         rcases hx with ⟨sk, rfl, ⟨hsk_ak, hsk_s⟩⟩
         exact ⟨DiffieHellman.attacker_knows_dhPk sk tr hsk_ak,
           DhSafe.dhPk hsk_s (.inl (DY.Bytes.AttackerKnows_le sk tr T hle hsk_ak))⟩
       · intro x hx; dsimp [DiffieHellman.attackerKnowledge.internal] at hx
-        rw [Symbolic.DYBridge.DY.DiffieHellman.dh.attackerKnowledge_pred] at hx
+        rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hx
         rcases hx with ⟨pk, sk, rfl, ⟨hpk_ak, _⟩, ⟨hsk_ak, _⟩⟩
         obtain ⟨p₀, s₀, hdheq⟩ := dh_eq_pack_dh pk sk
         refine ⟨DiffieHellman.attacker_knows_dh pk sk tr hpk_ak hsk_ak, ?_⟩; rw [hdheq]
@@ -500,7 +501,7 @@ theorem attackerKnows_imp_dhSafe {tr T : ExecTrace} (hle : tr ≤ T)
       apply SubAttackerKnowledge.combine'.implies
       rintro ⟨_ | n, _⟩ <;> [skip; omega]
       intro x hx; dsimp [KdfExtract.attackerKnowledge.internal] at hx
-      rw [Symbolic.DYBridge.DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hx
+      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hx
       rcases hx with ⟨salt, ikm, rfl, ⟨hs_ak, _⟩, ⟨hi_ak, _⟩⟩
       exact ⟨KdfExtract.attacker_knows_kdfExtract salt ikm tr hs_ak hi_ak, dhSafe_kdfExtract T salt ikm⟩
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, SymEnc.attackerKnowledge]
@@ -543,11 +544,11 @@ theorem attackerKnows_imp_dhSafe {tr T : ExecTrace} (hle : tr ≤ T)
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Signature.attackerKnowledge]
       apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | n, _⟩ <;> try omega
       · intro x hx; dsimp [Signature.attackerKnowledge.internal] at hx
-        rw [Symbolic.DYBridge.DY.Signature.vk.attackerKnowledge_pred] at hx
+        rw [DY.Signature.vk.attackerKnowledge_pred] at hx
         rcases hx with ⟨sk, rfl, ⟨hsk_ak, _⟩⟩
         exact ⟨Signature.attacker_knows_vk sk tr hsk_ak, dhSafe_vk T sk⟩
       · intro x hx; dsimp [Signature.attackerKnowledge.internal] at hx
-        rw [Symbolic.DYBridge.DY.Signature.sign.attackerKnowledge_pred] at hx
+        rw [DY.Signature.sign.attackerKnowledge_pred] at hx
         rcases hx with ⟨sk, m, r, rfl, ⟨hsk_ak, _⟩, ⟨hm_ak, _⟩, ⟨hr_ak, _⟩⟩
         exact ⟨Signature.attacker_knows_sign sk m r tr hsk_ak hm_ak hr_ak, dhSafe_sign T sk m r⟩
     · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Spqr.attackerKnowledge]
@@ -594,7 +595,7 @@ theorem attackerKnows_imp_dhSafe {tr T : ExecTrace} (hle : tr ≤ T)
         exacts [hargs_s.1, hargs_s.2.1, hargs_s.2.2]
     · omega
   · intro x hx
-    simp [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
+    simp [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
     exact ⟨DY.Bytes.AttackerKnows.prove_from_base x tr hx, h_base x hx⟩
 
 /-! ## Monotonicity, key-schedule helpers, and `DhSafeCoreInv` preservation -/
@@ -673,10 +674,10 @@ structure DhSafeCoreInv (tr : ExecTrace) : Prop where
   spqrSafe : ∀ me st idx, TRStoredAt tr me st idx → DhSafe tr st.spqr
 
 theorem dhSafeCoreInv_nil : DhSafeCoreInv Trace.nil :=
-  { baseSafe := fun b h => False.elim (Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_1 b ▸ h)
+  { baseSafe := fun b h => False.elim (DY.Trace.BaseAttackerKnows_eq_1 b ▸ h)
     spqrSafe := fun _ _ _ h => by
       unfold TRStoredAt at h; rw [Trace.at?_eq_some] at h
-      exact False.elim (Symbolic.DYBridge.DY.Trace.nil_length_not_lt _ h.1) }
+      exact False.elim (DY.Trace.nil_length_not_lt _ h.1) }
 
 theorem DhSafeCoreInv.of_attackerKnows {tr : ExecTrace} (hc : DhSafeCoreInv tr) {b : DY.Bytes} (hk : b.AttackerKnows tr) :
     DhSafe tr b := attackerKnows_imp_dhSafe (Trace.le_refl tr) hc.baseSafe hk
@@ -766,7 +767,7 @@ theorem dhSafe_receiveSignalMsg_at {tr : ExecTrace} (hc : DhSafeCoreInv tr) {α 
 theorem dhSafe_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) (tr : ExecTrace) (hc : DhSafeCoreInv tr) :
     DhSafeCoreInv ((aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hc (hc.append_rnd 32)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ => ?_
   have htl : ∀ {α : Type} (g : Nat → Traceful α) (t : ExecTrace),
@@ -790,8 +791,8 @@ theorem dhSafe_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Na
   rw [CompTrace.run_genRand_bind_snd]; dsimp only
   rw [CompPresTRExp.run_sendMessage_bind_snd, CompPresTRExp.run_sendMessage_bind_snd, htl,
     CompPresTRExp.run_logEvent_bind_snd, CompPresTRExp.run_logEvent_bind_snd, CompPresTRExp.run_logEvent_bind_snd]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   change DhSafeCoreInv (tr8.append (TRStE a stA))
   have hc3 : DhSafeCoreInv tr3 := ((hc.append_rnd 32).append_rnd 32).append_rnd 32
   have hc4 : DhSafeCoreInv tr4 := hc3.append_net_of_safe (dhSafe_dhPk_rand _ _)
@@ -855,7 +856,7 @@ theorem dhSafe_bobStart_commit {tr : ExecTrace} (hc : DhSafeCoreInv tr)
 theorem dhSafe_preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : DhSafeCoreInv tr) :
     DhSafeCoreInv ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hc
     fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ _ _ _ hbob => ?_
   refine dhSafe_receiveSignalMsg_at hc mh.msg fun msg hpq => ?_; dsimp only
@@ -968,11 +969,11 @@ theorem dhSafe_preserves_messageDecryptSkipped (me : Participant)
 theorem dhSafe_preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr : ExecTrace) (hc : DhSafeCoreInv tr) :
     DhSafeCoreInv ((DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   apply CompTrace.bind_getLocalState_tr_at me stateIdx tr hc; intro st hst
   have hspqr0 : DhSafe tr st.spqr := hc.spqrSafe me st stateIdx hst
   apply dhSafe_receiveSignalMsg_at hc msgIdx; intro msg hpq_safe
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
   rcases hfind : findRecvChain st.recv msg.ratchetKey with _ | c
   · dsimp only; rcases hlow : x25519LowOrder msg.ratchetKey with _ | _
     · simp only [Bool.false_eq_true, ↓reduceIte, DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
@@ -1087,7 +1088,7 @@ theorem dhSafe_preserves_exposeSkipped (skippedKeyEventIdx : Nat)
   | SkippedKeyStored s pk n seed rIdx src =>
     dsimp only
     obtain ⟨_, _, _, _, hseed⟩ := hinv.skipOK s pk n seed rIdx src skippedKeyEventIdx
-      (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1])
+      (by rwa [DY.Trace.EventLoggedAt_eq_1])
     apply CompPresTRExp.bind_guardTrace_at _ tr hc; intro _
     rw [CompPresTRExp.run_logEvent_bind_snd (Ev := TREvent), CompPresTRExp.run_sendMessage_snd]
     let tr1 := tr.append (TREvE (TREvent.ExposedMK s seed n rIdx))
@@ -1107,19 +1108,19 @@ theorem dhSafeCoreInv_of_reachable {tr : ExecTrace} (hr : ReachableTrace tr) : D
         ((PersistentLocalState.storeLocalState p s >>= k).run t).2.val =
           ((k t.length).run (t.append (⟨⟨p, s⟩⟩ : PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState S)))).2.val :=
       fun p s k t => by
-        simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-          Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+        simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+          DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1]
         rw [CompTrace.run_bind_snd, Traceful.run_mk]
     have hst_snd : ∀ {S : Type} [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT S)]
         (p : Participant) (s : S) (t : ExecTrace),
         ((PersistentLocalState.storeLocalState p s).run t).2.val =
           t.append (⟨⟨p, s⟩⟩ : PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState S)) :=
       fun p s t => by
-        simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-          Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+        simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+          DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
     have hlog_snd : ∀ {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)] (ev : E) (t : ExecTrace),
         ((ProtocolEvent.logEvent ev).run t).2.val = t.append (⟨ev⟩ : ProtocolEvent.ExecEntryT E) := fun ev t => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1]
       rw [CompTrace.run_bind_snd, Traceful.run_mk]; dsimp only; rw [Traceful.run_pure]
     rcases input with ⟨⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | k, _⟩, inp⟩
     · change DY.Bytes at inp; change DhSafeCoreInv ((Network.sendMessage inp).run _).2.val; rw [CompPresTRExp.run_sendMessage_snd]

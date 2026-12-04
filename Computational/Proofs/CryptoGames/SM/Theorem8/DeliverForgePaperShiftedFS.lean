@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.HeadlineV1.DeliverForgeShifted -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperDefs
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFS
-import ProofLib.SepLogic.WP.StateNorm
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeFS -- proof-setup: allow-public-import
 /-!
 # Shifted-Paper Definitions and Hop 3

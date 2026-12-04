@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.ReductionDsl.SpkLeakRed -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel
+public import Computational.Proofs.ReductionDsl.IoHonest -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.Notation
@@ -1467,20 +1468,17 @@ theorem gRedBounded_mono_costBudget {S : Sig} {O : Ops S} {ι κ : Type}
     {C : GameCodec S G} {rIn aIn aOut out : Ty S}
     {R : CostedReduction O I G C rIn aIn aOut out}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ}
-    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂)
+    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) (hIo : IoHonest O I C)
     (h : GRedBounded R wTag wSamp q qOut B₁) :
     GRedBounded R wTag wSamp q qOut B₂ := by
-  rcases h with ⟨hCost, hSize, hQueries, hOps, hSamp, hRun⟩
+  rcases h with ⟨hCost, hSize, hQueries, hOps, hSamp, hSig, hNoTbl, -, hRun⟩
   have hbits : bits B₁ ≤ bits B₂ := bits_mono hB
-  refine ⟨Nat.le_trans hCost hB, by omega, hQueries, hOps, hSamp, ?_⟩
+  refine ⟨Nat.le_trans hCost hB, by omega, hQueries, hOps, hSamp, hSig, hNoTbl,
+    fun W => R.time_le_timeBudget_of_ioHonest hIo (Nat.le_trans hCost hB) _, ?_⟩
   intro B hA A hb hfit x hx
-  have hRunB := hRun B hA A hb hfit x hx
-  have hw : 2 * (B₁ + q + 1) * (B + 1) ≤ 2 * (B₂ + q + 1) * (B + 1) := by nlinarith
-  refine ⟨fun y hy => ?_, fun r0 hr0 r1 hr1 => ?_⟩
-  · exact (costedFits_iff_fits _ out y).2
-      (Ty.fits_mono hw out y ((costedFits_iff_fits _ out y).1 (hRunB.1 y hy)))
-  · exact (costedFits_iff_fits _ R.σ r1.2).2
-      (Ty.fits_mono hw R.σ r1.2 ((costedFits_iff_fits _ R.σ r1.2).1 (hRunB.2 r0 hr0 r1 hr1)))
+  have hw : 2 * (B₁ + q + 1) * (B + 1) ≤ 2 * (B₂ + q + 1) * (B + 1) :=
+    Nat.mul_le_mul_right _ (by omega)
+  exact (hRun B hA A hb hfit x hx).mono hw
 
 /-- Selects whichever of `R₁` or `R₂` has the smaller cost budget, preserving `GRedBounded` at `min B₁ B₂`. -/
 theorem gRedBounded_select_min {S : Sig} {O : Ops S} {ι κ : Type}

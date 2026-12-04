@@ -21,12 +21,13 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SkippedKeyNoNewPure
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Trace Preservation of `SkippedKeySrcLt` and Frame Wrappers
@@ -170,8 +171,8 @@ private theorem PreservesSkSrcFrom.bobStartTail {n₀ : Nat} (b : Participant) (
       TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
         msg.counter c.rIdx childIdx st').run tr).2.val = tr₃ := by
     simp only [TripleRatchet.traceLength, TripleRatchet.logMessageKeyAndStore,
-      Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+      DY.ProtocolEvent.logEvent_eq_1, DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_pure, Traceful.run_mk,
       RecvDec.logSkippedKeys_run]
     rfl
@@ -181,12 +182,12 @@ private theorem PreservesSkSrcFrom.bobStartTail {n₀ : Nat} (b : Participant) (
     logSkippedKeysTr_length (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped tr
   have hlen₃ : tr₃.length = tr.length + skipped + 3 := by
     dsimp only [tr₃, tr₂]
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     omega
   rw [hlen₃]
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hev
   rw [at?_append_non_entry _ (⟨⟨b, st'⟩⟩ : StEntry) rfl i] at hev
-  rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev
+  rw [← DY.Trace.EventLoggedAt_eq_1] at hev
   have hev₂ := eventLoggedAt_append_trEntry_ne tr₂ _ _ (by rintro ⟨⟩) i hev
   have hev₁ := eventLoggedAt_append_trEntry_ne tr₁ _ _ (by rintro ⟨⟩) i hev₂
   rcases eventLoggedAt_logSkippedKeysTr_iff (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx
@@ -233,7 +234,7 @@ private theorem PreservesSkSrcFrom.bobStart {n₀ : Nat} (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     PreservesSkSrcFrom n₀
       (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]; tr_sksrc
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]; tr_sksrc
 
 theorem skippedKeySrcLt_move_next (m : Move) {tr : ExecTrace} (h : SkippedKeySrcLt tr) :
     SkippedKeySrcLt (m.next tr) := by
@@ -257,7 +258,7 @@ theorem skippedKeySrcLt_move_next (m : Move) {tr : ExecTrace} (h : SkippedKeySrc
   | encryptFail me stateIdx coinsLen =>
     exact PreservesSkSrcFrom.of_noNewSk (by unfold Move.act TripleRatchet.messageEncrypt; tr_nosk)
   | decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped =>
-    unfold Move.act; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; tr_sksrc
+    unfold Move.act; sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; tr_sksrc
   | decryptSkipped me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx wrapped =>
     exact PreservesSkSrcFrom.of_noNewSk
       (by unfold Move.act TripleRatchet.messageDecryptSkipped; tr_nosk)
@@ -297,8 +298,8 @@ theorem skippedKeySrcLt_setupTrace (r₀ : ProtocolSetup) : SkippedKeySrcLt (set
   exact skippedKeySrcLt_move_next (.setup r₀.alice r₀.bob r₀.withOpk)
     (fun _ _ _ _ _ _ i h => by
       have hlen := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) (Trace.nil : ExecTrace) i
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h
-      rw [h, Symbolic.DYBridge.DY.Trace.length_eq_1] at hlen
+      rw [DY.Trace.EventLoggedAt_eq_1] at h
+      rw [h, DY.Trace.length_eq_1] at hlen
       omega)
 
 theorem skippedKeySrcLt_runTrace (r₀ : ProtocolSetup) (ms : List Move) :

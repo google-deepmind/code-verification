@@ -15,12 +15,9 @@ public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Hybrid
 /-!
 # Hybrid games and reductions of ACD19 Thm 5, with an AD-dependent ideal ciphertext
 
-**Trusted in part.** The CLI security theorems (`Theorems/Main.lean` under `Computational/`,
-`Oom/Supporting.lean` under `Computational/Proofs/LibsignalCli/`) use only `IndexedOtccaSpec` and
-`slotToHybridHopIndex` from this file: read them. The rest is used by no theorem of
-`Computational/Theorems/`. The Thm 5 hybrids and reductions among it are part of the statement of
-`theorem5`: read them to trust it. Every proof is checked by Lean. See
-`Computational/docs/TRUSTED_BASE.md`.
+**Checked by Lean.** No promoted theorem of `Computational/Theorems/` or `Symbolic/Theorems/`
+unfolds definitions from this file. The Thm 5 hybrids and reductions here are part of the
+statement of standalone `theorem5`. See `Computational/docs/TRUSTED_BASE.md`.
 
 Hybrid encrypting oracle (`encIdxWith`, `otOpsWith`), `(ℕ × AD)`-indexed OT-CCA interface
 (`IndexedOtccaSpec`, `IndexedOtccaState`, `otImpl`), multi-slot OT-CCA reduction

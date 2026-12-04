@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- proof-setup: allow-public-import
@@ -32,7 +31,6 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Cbd
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   Poly Poly16 mlkemQ bytesToBits samplePolyCbd2
 )

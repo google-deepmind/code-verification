@@ -14,7 +14,6 @@ public import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync -- proof-setup: allow-
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalSpqrWindowHonest -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Varint
 import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
-import ProofLib.BV.WidthNorm
 
 /-!
 # SPQR V1 Ghost-Log Agreement, Good Runs, and Honest FIFO Acceptance

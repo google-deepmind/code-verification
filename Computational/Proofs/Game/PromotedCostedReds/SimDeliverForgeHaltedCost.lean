@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInitCost
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
@@ -917,6 +918,9 @@ theorem simDeliverForgeRedProgHalted_gRedBounded
     (simDeliverForgeRedProgHalted_totalQueries_le C K idA idB Dh encPt encT decT lam qep q)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.fig8SmIfaceDF_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 end
 

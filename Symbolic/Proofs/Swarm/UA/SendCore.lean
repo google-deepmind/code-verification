@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-import Symbolic.Proofs.Swarm.CREF.SendWire.WhisperPureA
+public import Symbolic.Proofs.Swarm.CREF.SendWire.WhisperPureA -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import Symbolic.Proofs.Swarm.CREF.Cli.DirStepAux
 import Symbolic.Proofs.Swarm.CREF.Cli.DirStepBridge
@@ -73,6 +74,10 @@ open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.SignalSession (Inputs partyAddress filesOf encodeDir pqSendInputs)
 open Proofs.libsignal.Hooks2 (cryptoOf' cryptoOf'_F)
 open Proofs.libsignal.SR (interpW)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs
+  (UAMode CollisionAfterExplainedPrefixM UASlotPostM UASlotSendSpecM XlateInvSpecM
+   explainsM_iff uaInvM_iff uaSlotPostM_iff uaSlotSendSpecM_iff xlateInvSpecM_iff
+   collisionAtCliM_append explainsM_snoc_rejected)
 open Symbolic.Proofs.Swarm.UA.Defs
   (UASlotSendSpec UASlotPost UAInv XlateInvSpec AliceRecordPendingInSession
    SchedFits callsOf flatEvents failedSend)
@@ -119,8 +124,8 @@ attribute [local instance 2000]
   _root_.DY.Libsignal.Composed.HasExecBytes.toPQXDHExecBytes _root_.DY.Libsignal.Composed.toTripleRatchet
   _root_.DY.Libsignal.Composed.toPQXDHSpqr
 
-/-- Contract for the exit-`0` whisper `send` branch (`¬ PureRecPending`). -/
-def SendWBranchSpec : Prop :=
+/-- Parametric contract for the exit-`0` whisper `send` branch (`¬ PureRecPending`). -/
+abbrev SendWBranchSpecM (m : UAMode) : Prop :=
   ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
     ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
     ∀ {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
@@ -140,7 +145,11 @@ def SendWBranchSpec : Prop :=
       PqModelRel interp P i (some (.exited code out files)) →
       code = 0 →
       (∀ rec_, t_clean.leakRecords r c.party = some rec_ → ¬ PureRecPending rec_) →
-      UASlotPost interp P r t t_clean c code out files accepted evs_pre
+      UASlotPostM m interp P r t t_clean c code out files accepted evs_pre
+
+/-- Contract for the exit-`0` whisper `send` branch (`¬ PureRecPending`). -/
+def SendWBranchSpec : Prop :=
+  SendWBranchSpecM .classical
 
 private theorem sched_send_ok_facts {evs_pre : List CliEvent} {c : CliCall} {out : HwBytes}
     {who : List Participant} {ok : Nat → Bool}
@@ -172,7 +181,7 @@ private theorem sched_send_ok_facts {evs_pre : List CliEvent} {c : CliCall} {out
       (by rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl)
   exact ⟨hfs, hsched_pre, hwho_k, hok_k⟩
 
-private theorem leakRecords_alice_eq_after {interp' : ExternInterpretation} {P : PEParams}
+theorem leakRecords_alice_eq_after {interp' : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {t t_clean t_clean' : CliTurn}
     {accepted accepted' : List HwBytes} {c : CliCall} {code : Nat} {out : HwBytes} {files : DirectorySnapshot}
     (hsim : PqTurnSim1A interp' P r t t_clean accepted)
@@ -201,13 +210,15 @@ private theorem leakRecords_alice_eq_after {interp' : ExternInterpretation} {P :
     · simp [ha, hd0]
   rw [hdir_eq]
 
-/-- `UASlotSendSpec` parameterized by `XlateInvSpec` and `SendWBranchSpec`. -/
-theorem slot_send_of_xlate_and_w
-    (hXInv : XlateInvSpec)
-    (hSendW : SendWBranchSpec) :
-    UASlotSendSpec := by
+/-- Parametric `UASlotSendSpecM` from `XlateInvSpecM` and `SendWBranchSpecM`. -/
+theorem slot_send_of_xlate_and_wM {mode : UAMode}
+    (hXInv : XlateInvSpecM mode)
+    (hSendW : SendWBranchSpecM mode) :
+    UASlotSendSpecM mode := by
+  rw [uaSlotSendSpecM_iff]
   intro interp P r hext hagree hwf t t_clean c i code out files accepted evs_pre
     hsim hp hcmd hbun hcoins hsb hfb hbca hsent hrec_ne hin hRel
+  rw [uaSlotPostM_iff]
   let interp' := interpOfParams interp P
   let S := compSemOf interp' r
   have hext' : ExternContractsHoldCli interp' := externContractsHoldCli_interpOfParams P hext
@@ -262,8 +273,9 @@ theorem slot_send_of_xlate_and_w
           rw [hleak_rec, Option.some.injEq] at hr0
           subst hr0
           exact hnpend_pure
-        exact hSendW interp P r hext hagree hwf hsim hp hcmd hbun hcoins hsb hfb hbca hsent
-          hrec_ne hin hRel rfl hnpend_t
+        exact (uaSlotPostM_iff (m := mode)).mp
+          (hSendW interp P r hext hagree hwf hsim hp hcmd hbun hcoins hsb hfb hbca hsent
+            hrec_ne hin hRel rfl hnpend_t)
       ·
         have hmod' : CryptoVerification.SignalSession.pqSendModel P st c.stdin c.coins =
             some (some (st', out)) := hmod
@@ -296,9 +308,10 @@ theorem slot_send_of_xlate_and_w
         refine ⟨t_clean', accepted', hsim', fun who ok hsched hinv_pre => ?_⟩
         let ev := runEventOf c (some (0, out))
         let evs := evs_pre ++ [.run ev]
+        rw [uaInvM_iff] at hinv_pre ⊢
         rcases hinv_pre with hcol_pre | ⟨hlive, harps_all, g₀, ss₀, vis₀, hex₀, hnrc₀⟩
-        · exact Or.inl (Base.collisionAtCli_append _ hcol_pre)
-        · by_cases hcol : CollisionAfterExplainedPrefixClassical interp' r S evs
+        · exact Or.inl (collisionAtCliM_append _ hcol_pre)
+        · by_cases hcol : CollisionAfterExplainedPrefixM mode interp' r S evs
           · exact Or.inl hcol
           · obtain ⟨hfs_false, hsched_pre, hwho_k, hok_k⟩ := sched_send_ok_facts hsched
             have hflat_evs : flatEvents evs =
@@ -311,7 +324,7 @@ theorem slot_send_of_xlate_and_w
             have hpend_pure : PureRecPending rec_ :=
               recPending_iff_pureRecPending.mp ((recPending_encodeRecordX_iff hwf_st hsess).mpr hp_b)
             obtain ⟨τ₀, ms₀, hex_cli₀, hnrc_cli₀, htr_eq, _, _, _⟩ :=
-              hXInv hwf hReady hsched_pre hex₀ hnrc₀
+              (xlateInvSpecM_iff (m := mode)).mp hXInv hwf hReady hsched_pre hex₀ hnrc₀
             have hc₀ := explainsCli_toClean hex_cli₀ hnrc_cli₀
             obtain ⟨hrel₀, _⟩ := hlive.cutRel τ₀ ⟨g₀, ms₀, hex_cli₀, hnrc_cli₀⟩
             obtain ⟨⟨hrecs₀, hbook₀, _, _⟩, _⟩ := hrel₀.clean g₀ ms₀ hc₀
@@ -382,7 +395,7 @@ theorem slot_send_of_xlate_and_w
               refine ⟨fun items₁ kpk₁ hp₁ hk₁ => ?_, fun hp_none => ?_⟩
               · refine ⟨((harps_all g₀ ss₀ vis₀ hex₀ hnrc₀ rec_ sess hrec_alice₀ hrc).1
                     items₁ kpk₁ hp₁ hk₁).1, ?_⟩
-                exact PendingPreKey.alicePendingKeysOn_of_explains_append hwf hex hnrc
+                exact PendingPreKey.alicePendingKeysOn_of_explainsM_append hwf hex hnrc
                   (by intro ev' hev'
                       simp only [List.mem_singleton, CliEvent.run.injEq] at hev'
                       subst hev'
@@ -408,7 +421,8 @@ theorem slot_send_of_xlate_and_w
                 hap_keys₀ stateIdx₀ st₀ hget_ss₀ hcur_ss₀
               let ts := (runTrace r ss₀).length
               let g' := sendPendingGhost g₀ ts c.stdin coins
-              have hReach₀ := runSteps_reachable ss₀ hex₀.2.2.1.2.1 hex₀.2.2.1.2.2.1
+              have hex₀' := (explainsM_iff (m := mode)).mp hex₀
+              have hReach₀ := runSteps_reachable ss₀ hex₀'.2.2.1.2.1 hex₀'.2.2.1.2.2.1
               obtain ⟨hek_lt, hct_lt0⟩ :=
                 SendTransfer.pendingPreKey_stampsLt_send (interp := interp') (S := S) (g := g₀)
                   hReach₀ (Nat.le_refl ts) hppk_tr
@@ -501,7 +515,7 @@ theorem slot_send_of_xlate_and_w
                     Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.encMsg
                       st₀ coins.length ts] := by
                 simpa only [hinp_ev] using hsend_match
-              exact SendTransfer.explains_and_clean_snoc_pending hwf hReady hex₀ hnrc₀
+              exact SendTransfer.explains_and_clean_snoc_pendingM hwf hReady hex₀ hnrc₀
                 hpA hcmd rfl hget_ss₀ hcur_ss₀ hns₀ hppk_tr hpref hcoins_len hsend_match'
     ·
       let files₁ := filesOf (pqSendInputs P st c1.stdin coinsVec).files
@@ -525,8 +539,9 @@ theorem slot_send_of_xlate_and_w
         pqTurnSim1A_caller_after hwf hsim hbca hp hn3 hn1 hDir', fun who ok _hsched hinv_pre => ?_⟩
       let ev := runEventOf c (some (1, []))
       let evs := evs_pre ++ [.run ev]
+      rw [uaInvM_iff] at hinv_pre ⊢
       rcases hinv_pre with hcol_pre | ⟨hlive, harps_all, g₀, ss₀, vis₀, hex₀, hnrc₀⟩
-      · exact Or.inl (Base.collisionAtCli_append _ hcol_pre)
+      · exact Or.inl (collisionAtCliM_append _ hcol_pre)
       · have hfs : failedSend ev = true :=
           (Base.failedSend_runEventOf c 1 []).mpr ⟨⟨peerOf r c.party, hcmd⟩, by decide⟩
         have hflat_eq : flatEvents evs = flatEvents evs_pre := by
@@ -537,7 +552,7 @@ theorem slot_send_of_xlate_and_w
             rw [hlr_fail, hsent_fail, hopk_fail]
             exact hlive.cutRel τ' hinh⟩
         · intro g ss vis hex hnrc
-          exact PendingPreKey.aliceRecordPendingInSession_of_explains_append hwf hex hnrc
+          exact PendingPreKey.aliceRecordPendingInSession_of_explainsM_append hwf hex hnrc
             (by intro ev' hev'
                 simp only [List.mem_singleton, CliEvent.run.injEq] at hev'
                 subst hev'
@@ -547,15 +562,26 @@ theorem slot_send_of_xlate_and_w
             (fun ss₁ vis₁ hex₁ hnrc₁ => harps_all g ss₁ vis₁ hex₁ hnrc₁)
         · have hrej : RunRejected ev := fun out' h => by simp [ev, runEventOf] at h
           have hcmd_ev : ev.cmd = .send (peerOf r c.party) := hcmd
-          exact ⟨g₀, ss₀, vis₀, Base.explains_snoc_rejected hrej hex₀,
-            SendTransfer.not_readCollisionCli_snoc_send_rejected hcmd_ev hnrc₀⟩
+          exact ⟨g₀, ss₀, vis₀, explainsM_snoc_rejected hrej hex₀,
+            SendTransfer.not_readCollisionCliM_snoc_send_rejected hcmd_ev hnrc₀⟩
+
+/-- `UASlotSendSpec` parameterized by `XlateInvSpec` and `SendWBranchSpec`. -/
+theorem slot_send_of_xlate_and_w
+    (hXInv : XlateInvSpec)
+    (hSendW : SendWBranchSpec) :
+    UASlotSendSpec :=
+  slot_send_of_xlate_and_wM (mode := .classical) hXInv hSendW
+
+/-- Parametric `UASlotSendSpecM` from `XlateInvSpecM`. -/
+theorem slot_send_of_xlateM {mode : UAMode} (hXInv : XlateInvSpecM mode) : UASlotSendSpecM mode :=
+  slot_send_of_xlate_and_wM hXInv
+    (SendW.send_w_branchM hXInv
+      (fun hwf hReady hex₀ hnrc₀ hp_ev hcmd_ev hexit_ev hst₀ hcur₀ hns₀ hppk₀ hpref hcoins_len hout =>
+        SendTransfer.explains_and_clean_snoc_whisperM
+          hwf hReady hex₀ hnrc₀ hp_ev hcmd_ev hexit_ev hst₀ hcur₀ hns₀ hppk₀ hpref hcoins_len hout))
 
 /-- `UASlotSendSpec` parameterized by `XlateInvSpec`. -/
 theorem slot_send_of_xlate (hXInv : XlateInvSpec) : UASlotSendSpec :=
-  slot_send_of_xlate_and_w hXInv
-    (SendW.send_w_branch hXInv
-      (fun hwf hReady hex₀ hnrc₀ hp_ev hcmd_ev hexit_ev hst₀ hcur₀ hns₀ hppk₀ hpref hcoins_len hout =>
-        SendTransfer.explains_and_clean_snoc_whisper
-          hwf hReady hex₀ hnrc₀ hp_ev hcmd_ev hexit_ev hst₀ hcur₀ hns₀ hppk₀ hpref hcoins_len hout))
+  slot_send_of_xlateM (mode := .classical) hXInv
 
 end Symbolic.Proofs.Swarm.UA.SendCore

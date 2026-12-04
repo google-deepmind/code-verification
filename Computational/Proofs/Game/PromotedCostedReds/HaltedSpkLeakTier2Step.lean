@@ -26,9 +26,9 @@ import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables
-import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-import Computational.Specifications.Reductions.ReductionDsl.Core
-import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 
 /-!
 # Relational Init, Transmit, and Challenge Proofs for `HaltedSpkLeakTier2`

@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECell -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Ratchet.LibsignalSimDF -- proof-setup: allow-public-import
-import ProofLib.BV.WidthNorm
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.CryptoGames.FSAEAD.HybridLazy
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On

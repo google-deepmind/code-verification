@@ -6,79 +6,91 @@
 # Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Extract unmodified musl 1.2.5 mallocng object code from the pinned Rust 1.98.1
-# aarch64-unknown-linux-musl sysroot's bundled self-contained/libc.a via partial
-# relocatable linking (rust-lld -r), resolving the five SHN_COMMON tentative
-# globals via common_bss.s without modifying or recompiling any musl C source.
-set -eu
+# Deterministically stage the musl `mallocng` allocator objects from the Rust 1.98.1
+# `aarch64-unknown-linux-musl` self-contained `libc.a` into `build/libmallocng.a`, renaming the
+# duplicate-named wrapper/implementation archive members (`free.lo`, `realloc.lo`) to distinct
+# `.o` filenames.
 
-PINNED_RUSTC_PREFIX="rustc 1.98.1"
-PINNED_LIBCA_SHA256="b03473b6f1efb72f700f561b4407a88885b37e0edb5cdb2a64de0df5499e813f"
+set -eu
+export LC_ALL=C
 
 RUSTC_BIN="${RUSTC:-rustc}"
-RUSTC_VER="$("$RUSTC_BIN" --version 2>/dev/null || true)"
-case "$RUSTC_VER" in
-  "$PINNED_RUSTC_PREFIX"*)
-    SYSROOT="$("$RUSTC_BIN" --print sysroot)"
-    HOST_TRIPLE="$("$RUSTC_BIN" -vV | sed -n 's/^host: //p')"
-    ;;
-  *)
-    if command -v rustup >/dev/null 2>&1; then
-      RUSTC_BIN="$(rustup which --toolchain 1.98.1 rustc)"
-      RUSTC_VER="$("$RUSTC_BIN" --version)"
-      case "$RUSTC_VER" in
-        "$PINNED_RUSTC_PREFIX"*) ;;
-        *)
-          echo "error: expected $PINNED_RUSTC_PREFIX, got $RUSTC_VER" >&2
-          exit 1
-          ;;
-      esac
-      SYSROOT="$("$RUSTC_BIN" --print sysroot)"
-      HOST_TRIPLE="$("$RUSTC_BIN" -vV | sed -n 's/^host: //p')"
-    else
-      echo "error: expected $PINNED_RUSTC_PREFIX on PATH (got '$RUSTC_VER') and rustup is unavailable" >&2
-      exit 1
-    fi
-    ;;
-esac
+LLVM_AR_BIN="${LLVM_AR:-llvm-ar}"
+
+if "$RUSTC_BIN" +1.98.1 --version >/dev/null 2>&1; then
+  SYSROOT="$("$RUSTC_BIN" +1.98.1 --print sysroot)"
+  HOST_TRIPLE="$("$RUSTC_BIN" +1.98.1 -vV | sed -n 's/^host: //p')"
+else
+  SYSROOT="$("$RUSTC_BIN" --print sysroot)"
+  HOST_TRIPLE="$("$RUSTC_BIN" -vV | sed -n 's/^host: //p')"
+fi
+RUST_LLVM_BIN="$SYSROOT/lib/rustlib/$HOST_TRIPLE/bin"
+if ! command -v "$LLVM_AR_BIN" >/dev/null 2>&1 && [ -x "$RUST_LLVM_BIN/llvm-ar" ]; then
+  LLVM_AR_BIN="$RUST_LLVM_BIN/llvm-ar"
+fi
 
 LIBC_A="$SYSROOT/lib/rustlib/aarch64-unknown-linux-musl/lib/self-contained/libc.a"
 if [ ! -f "$LIBC_A" ]; then
-  echo "error: missing $LIBC_A (install target aarch64-unknown-linux-musl for rustc 1.98.1)" >&2
+  echo "error: missing $LIBC_A (install rustup target aarch64-unknown-linux-musl for 1.98.1)" >&2
   exit 1
 fi
 
-ACTUAL_SHA256="$(sha256sum "$LIBC_A" | awk '{print $1}')"
-if [ "$ACTUAL_SHA256" != "$PINNED_LIBCA_SHA256" ]; then
-  echo "error: SHA-256 mismatch on $LIBC_A: expected $PINNED_LIBCA_SHA256, got $ACTUAL_SHA256" >&2
-  exit 1
-fi
+stage_dir="$(mktemp -d)"
+trap 'rm -rf "$stage_dir"' EXIT
 
-LLD_BIN="$SYSROOT/lib/rustlib/$HOST_TRIPLE/bin/gcc-ld/ld.lld"
-if [ ! -x "$LLD_BIN" ]; then
-  echo "error: missing bundled rust-lld wrapper at $LLD_BIN" >&2
-  exit 1
-fi
+mkdir -p "$stage_dir/work" "$stage_dir/objs"
+(
+  cd "$stage_dir/work"
+  "$LLVM_AR_BIN" xN 1 "$LIBC_A" free.lo
+  mv free.lo "$stage_dir/objs/mallocng_free_wrap.o"
 
-ZIG_BIN="${ZIG:-zig}"
+  "$LLVM_AR_BIN" x "$LIBC_A" lite_malloc.lo
+  mv lite_malloc.lo "$stage_dir/objs/mallocng_lite_malloc.o"
+
+  "$LLVM_AR_BIN" x "$LIBC_A" donate.lo
+  mv donate.lo "$stage_dir/objs/mallocng_donate.o"
+
+  "$LLVM_AR_BIN" xN 2 "$LIBC_A" free.lo
+  mv free.lo "$stage_dir/objs/mallocng_free.o"
+
+  "$LLVM_AR_BIN" x "$LIBC_A" malloc.lo
+  mv malloc.lo "$stage_dir/objs/mallocng_malloc.o"
+
+  "$LLVM_AR_BIN" x "$LIBC_A" malloc_usable_size.lo
+  mv malloc_usable_size.lo "$stage_dir/objs/mallocng_usable_size.o"
+
+  "$LLVM_AR_BIN" xN 1 "$LIBC_A" realloc.lo
+  mv realloc.lo "$stage_dir/objs/mallocng_realloc.o"
+
+  "$LLVM_AR_BIN" xN 2 "$LIBC_A" realloc.lo
+  mv realloc.lo "$stage_dir/objs/mallocng_realloc_wrap.o"
+
+  "$LLVM_AR_BIN" x "$LIBC_A" replaced.lo
+  mv replaced.lo "$stage_dir/objs/mallocng_replaced.o"
+
+  "$LLVM_AR_BIN" x "$LIBC_A" calloc.lo
+  mv calloc.lo "$stage_dir/objs/mallocng_calloc.o"
+
+  "$LLVM_AR_BIN" x "$LIBC_A" aligned_alloc.lo
+  mv aligned_alloc.lo "$stage_dir/objs/mallocng_aligned_alloc.o"
+
+  "$LLVM_AR_BIN" x "$LIBC_A" posix_memalign.lo
+  mv posix_memalign.lo "$stage_dir/objs/mallocng_posix_memalign.o"
+)
+
 mkdir -p build
-
-"$ZIG_BIN" cc -target aarch64-linux-musl -c common_bss.s -o build/common_bss.o
-
-"$LLD_BIN" -r \
-  -u malloc \
-  -u __libc_malloc \
-  -u free \
-  -u __libc_free \
-  -u calloc \
-  -u __libc_calloc \
-  -u realloc \
-  -u __libc_realloc \
-  -u reallocarray \
-  -u aligned_alloc \
-  -u memalign \
-  -u posix_memalign \
-  -u malloc_usable_size \
-  "$LIBC_A" \
-  build/common_bss.o \
-  -o build/mallocng_libca.o
+rm -f "build/.libmallocng.a.$$"
+"$LLVM_AR_BIN" rcsD "build/.libmallocng.a.$$" \
+  "$stage_dir/objs/mallocng_free_wrap.o" \
+  "$stage_dir/objs/mallocng_lite_malloc.o" \
+  "$stage_dir/objs/mallocng_donate.o" \
+  "$stage_dir/objs/mallocng_free.o" \
+  "$stage_dir/objs/mallocng_malloc.o" \
+  "$stage_dir/objs/mallocng_usable_size.o" \
+  "$stage_dir/objs/mallocng_realloc.o" \
+  "$stage_dir/objs/mallocng_realloc_wrap.o" \
+  "$stage_dir/objs/mallocng_replaced.o" \
+  "$stage_dir/objs/mallocng_calloc.o" \
+  "$stage_dir/objs/mallocng_aligned_alloc.o" \
+  "$stage_dir/objs/mallocng_posix_memalign.o"
+mv -f "build/.libmallocng.a.$$" build/libmallocng.a

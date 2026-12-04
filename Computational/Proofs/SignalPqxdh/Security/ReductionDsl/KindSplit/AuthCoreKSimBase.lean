@@ -34,6 +34,8 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase
 
+open _root_.SignalPqxdh (authMaxMsgLen authMaxWireLen authMaxAdLen)
+
 open OracleSpec OracleComp
 open _root_.ReductionDsl
   (Ty Var Env Expr Comp Iface CostedReduction TwoStageCostedReduction
@@ -373,8 +375,8 @@ abbrev prfMsgKeysOldAtomicProg := prfMkOldAtomicProg
 
 @[expose] def aeadCpaOldAtomicProg (S : Setup) (b : QueryBudget) :
     TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
-      .unit .unit .bool (.prod (PB 158) (.prod (PB 32) (PB 32)))
-      (.opt (PB 32)) .bool :=
+      .unit .unit .bool (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
+      (.opt (PB authMaxWireLen)) .bool :=
   liftAuth2Stage tlAuthPrim S (aeadCpaRedProg1Key S b.q_total)
 
 @[expose] def prfHmacOldAtomicProg (S : Setup) (b : QueryBudget) :

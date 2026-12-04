@@ -47,6 +47,7 @@ public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allo
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
 import Symbolic.Proofs.Swarm.CREF.Sanitize
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Cut-Polymorphic Whisper `recv` Slot Refinement
@@ -138,17 +139,8 @@ private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool
 private theorem rngLengthsFaithfulCli_prefix {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ δ : List Move}
     (hrng : RngLengthsFaithfulCli interp r S g (ms₀ ++ δ)) :
-    RngLengthsFaithfulCli interp r S g ms₀ := by
-  intro i m hi
-  have hi_lt : i < ms₀.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hi_app : (ms₀ ++ δ)[i]? = some m := by
-    rw [List.getElem?_append_left hi_lt]; exact hi
-  have htake : (ms₀ ++ δ).take i = ms₀.take i :=
-    List.take_append_of_le_length (Nat.le_of_lt hi_lt)
-  have h := hrng i m hi_app
-  dsimp only at h
-  rw [htake] at h
-  exact h
+    RngLengthsFaithfulCli interp r S g ms₀ :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.rngLengthsFaithfulCli_prefix hrng
 
 private theorem explainsCli_clean_split_recv {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}

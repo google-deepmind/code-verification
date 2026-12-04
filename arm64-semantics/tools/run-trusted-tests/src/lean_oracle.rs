@@ -524,5 +524,112 @@ mod tests {
             }
             other => panic!("expected Ok outcomes from Lean and Sail FPSR probe, got {other:?}"),
         }
+
+        // Probe MRS/MSR DIT (`0x5a15`), `MSR DIT, #imm4`, `LD4R`, and scalar `SHL Dd, Dn, #shift`
+        // across LeanOracle and authoritative SailOracle (`armv9.4-a`).
+        let data_base: u64 = 0x20000;
+        let mut dit_init = CpuState::new(CODE_BASE, STACK_BASE);
+        dit_init.set_x(0, u64::MAX);
+        dit_init.set_x(6, data_base);
+        dit_init.set_v(10, u128::MAX);
+        let dit_words = vec![
+            0xd53b_42a1, // mrs x1, dit             -> 0
+            0xd51b_42a0, // msr dit, x0 (~0)        -> dit = 1 (RES0 masked)
+            0xd53b_42a2, // mrs x2, dit             -> 0x0100_0000
+            0xb100_041f, // adds xzr, x0, #1        -> updates NZCV without clobbering DIT
+            0xd53b_42a3, // mrs x3, dit             -> 0x0100_0000
+            0xd503_4e5f, // msr dit, #14 (imm4[0]=0)-> dit = 0
+            0xd53b_42a4, // mrs x4, dit             -> 0
+            0xd503_415f, // msr dit, #1             -> dit = 1
+            0xd53b_42a5, // mrs x5, dit             -> 0x0100_0000
+            0x4dff_e8de, // ld4r {v30.4s..v1.4s}, [x6], #16
+            0x5f47_57ca, // shl d10, d30, #7
+        ];
+        let dit_exit_pc = CODE_BASE + (dit_words.len() as u64) * 4;
+        let dit_input = TestInput {
+            state: dit_init,
+            code: vec![(CODE_BASE, dit_words)],
+            mem: vec![(
+                data_base,
+                vec![
+                    0x44, 0x33, 0x22, 0x11, 0x88, 0x77, 0x66, 0x55, 0xcc, 0xbb, 0xaa, 0x99, 0x00,
+                    0xff, 0xee, 0xdd,
+                ],
+            )],
+            mapped: vec![
+                CODE_BASE..(CODE_BASE + 0x1000),
+                data_base..(data_base + 0x1000),
+            ],
+            watch: Vec::new(),
+            exit_pc: dit_exit_pc,
+            max_steps: 16,
+        };
+        let lean_dit = oracle.run(&dit_input);
+        let sail_dit = sail.run(&dit_input);
+        match (&lean_dit, &sail_dit) {
+            (Outcome::Ok { state: ls, .. }, Outcome::Ok { .. }) => {
+                assert_eq!(ls.x(1), 0);
+                assert_eq!(ls.x(2), 1 << 24);
+                assert_eq!(ls.x(3), 1 << 24);
+                assert_eq!(ls.x(4), 0);
+                assert_eq!(ls.x(5), 1 << 24);
+                assert_eq!(ls.x(6), data_base + 16);
+                assert_eq!(ls.v(30), 0x11223344_11223344_11223344_11223344u128);
+                assert_eq!(ls.v(1), 0xddeeff00_ddeeff00_ddeeff00_ddeeff00u128);
+                assert_eq!(ls.v(10), ((0x11223344_11223344u64 << 7) as u128));
+                let mismatches = isa_oracle::diff(&lean_dit, &sail_dit, &isa_oracle::Policy::default());
+                assert!(
+                    mismatches.is_empty(),
+                    "Lean vs Sail mismatch on DIT/LD4R/scalar SHL probe: {mismatches:?}"
+                );
+            }
+            other => panic!("expected Ok outcomes from Lean and Sail DIT probe, got {other:?}"),
+        }
+
+        // Probe AdvSIMD scalar FP (`FABD`, `SCVTF`/`UCVTF`, `FCVTZS`/`FCVTZU`, `FADDP`) and
+        // `FMUL Vd.2S, Vn.2S, Vm.S[idx]` across LeanOracle and SailOracle (`armv9.4-a`).
+        let mut sfp_init = CpuState::new(CODE_BASE, STACK_BASE);
+        sfp_init.set_v(0, 0xffff_ffff_ffff_ffff_ffff_ffff_40a0_0000u128); // 5.0f
+        sfp_init.set_v(1, 0xffff_ffff_ffff_ffff_ffff_ffff_c040_0000u128); // -3.0f / i32
+        sfp_init.set_v(3, 0xffff_ffff_ffff_ffff_3fc0_0000_4000_0000u128); // [2.0f, 1.5f]
+        sfp_init.set_v(4, 0xdead_beef_cafe_babe_bf00_0000_4040_0000u128); // [3.0f, -0.5f]
+        sfp_init.set_v(5, 0xffff_ffff_ffff_ffff_ffff_ffff_ff80_0001u128); // -sNaN
+        sfp_init.set_v(6, 0x0000_0000_0000_0000_0000_0000_3f80_0000u128); // 1.0f
+        let sfp_words = vec![
+            0x7ea0_d420, // fabd s0, s1, s0        -> |-3.0 - 5.0| = 8.0f (0x41000000)
+            0x5ea1_b800, // fcvtzs s0, s0          -> 8
+            0x7e21_d800, // ucvtf s0, s0           -> 8.0f (0x41000000)
+            0x5e21_d821, // scvtf s1, s1           -> f32(-1069547520)
+            0x7e61_d821, // ucvtf d1, d1           -> f64(u64_from_s1)
+            0x7ea5_d4c5, // fabd s5, s6, s5        -> quieted +NaN (0x7fc00001), IOC
+            0x0f83_9083, // fmul v3.2s, v4.2s, v3.s[0] -> [6.0f, -1.0f], upper 64b zeroed
+            0x7e30_d863, // faddp s3, v3.2s        -> 5.0f (0x40a00000), upper 96b zeroed
+        ];
+        let sfp_exit_pc = CODE_BASE + (sfp_words.len() as u64) * 4;
+        let sfp_input = TestInput {
+            state: sfp_init,
+            code: vec![(CODE_BASE, sfp_words)],
+            mem: Vec::new(),
+            mapped: vec![CODE_BASE..(CODE_BASE + 0x1000)],
+            watch: Vec::new(),
+            exit_pc: sfp_exit_pc,
+            max_steps: 16,
+        };
+        let lean_sfp = oracle.run(&sfp_input);
+        let sail_sfp = sail.run(&sfp_input);
+        match (&lean_sfp, &sail_sfp) {
+            (Outcome::Ok { state: ls, .. }, Outcome::Ok { .. }) => {
+                assert_eq!(ls.v(0), 0x4100_0000u128);
+                assert_eq!(ls.v(3), 0x40a0_0000u128);
+                assert_eq!(ls.v(5), 0x7fc0_0001u128);
+                let mismatches =
+                    isa_oracle::diff(&lean_sfp, &sail_sfp, &isa_oracle::Policy::default());
+                assert!(
+                    mismatches.is_empty(),
+                    "Lean vs Sail mismatch on AdvSIMD scalar/2S FP probe: {mismatches:?}"
+                );
+            }
+            other => panic!("expected Ok outcomes from Lean and Sail AdvSIMD FP probe, got {other:?}"),
+        }
     }
 }

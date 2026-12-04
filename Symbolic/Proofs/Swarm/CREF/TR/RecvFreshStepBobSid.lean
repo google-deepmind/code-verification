@@ -19,20 +19,20 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 public import Symbolic.Proofs.Swarm.COMPOSED.CompInvDefs
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import Symbolic.Proofs.Swarm.COMPOSED.CompInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompRatchet
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Responder Session Identifier Freshness
@@ -105,7 +105,7 @@ theorem ikAt_spkAt_ne {T : ExecTrace} {b : Participant} {sB sS : Bytes}
   obtain ⟨t', ht', -, hr, -⟩ := hS
   obtain ⟨rfl, -⟩ := rnd_inj ht'
   unfold RandAt at hr
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hev
   rw [Trace.at?_eq_some] at hr hev
   obtain ⟨_, hr⟩ := hr
   obtain ⟨_, hev⟩ := hev
@@ -119,11 +119,11 @@ theorem bobHandshake_run_snd (b a : Participant) (kh : PQXDH.BobKeyHandles)
       fun _ => (pure () : Traceful Unit))).run tr).2.val =
       ((PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run tr).2.val := by
     rw [Traceful.run_bind]; rcases (PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run tr with
-      ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+      ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
   rw [← hpure]
   exact Symbolic.Swarm.COMPOSED.CompTrace.bind_bobHandshake_at (Inv := fun t => t = tr)
     b a kh regIdxA ekIdx ctIdx tr rfl fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by
-      rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+      rw [DY.Traceful.run_eq_1]; rfl
 
 theorem bobHandshake_run_keys {T : ExecTrace} {b a : Participant} {kh : PQXDH.BobKeyHandles}
     {regIdxA ekIdx ctIdx : Nat} {o : PQXDH.BobHandshakeOut}
@@ -150,11 +150,11 @@ theorem bobHandshake_run_keys {T : ExecTrace} {b a : Participant} {kh : PQXDH.Bo
         (PQXDH.errToOption (PQKem.kemDecap pqsk ct)).getD (PQKem.kemRejKey pqsk ct),
         opkSk.map (agree ek ·), ?_⟩
       exact (Option.some.inj hagree).symm
-    · exact Or.inl (by rw [Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl)
+    · exact Or.inl (by rw [DY.Traceful.run_eq_1]; rfl)
   have htr_eq : (((Random.genRand 32 >>= fun _ => pure () : Traceful Unit).run T).2.val) =
       T.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
     rfl
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, ho] at hstep
   dsimp only at hstep
@@ -163,7 +163,7 @@ theorem bobHandshake_run_keys {T : ExecTrace} {b a : Participant} {kh : PQXDH.Bo
   rw [ite_eq_left_iff.mpr fun h => absurd rfl h, htr_eq] at hstep
   rcases hstep with heq | hgoal
   · have hlen := congrArg Trace.length heq
-    simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hlen
+    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hlen
   · exact hgoal
 
 /-- A logged `BobDone` event and a fresh `bobHandshake` output with equal root key `rk` have
@@ -210,14 +210,14 @@ theorem mem_bobDoneBaseKeys_of {T : ExecTrace} {b a : Participant}
     List.mem_range]
   have hlt : d < T.length := by
     have h' := h
-    simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h'
+    simp only [DY.Trace.EventLoggedAt_eq_1] at h'
     rw [Trace.at?_eq_some] at h'
     exact h'.1
   refine ⟨d, hlt, ?_⟩
   have hget : T.getEventAt PQXDHEvent d =
       some (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) := by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
-    simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h
+    simp only [DY.Trace.getEventAt_eq_1]
+    simp only [DY.Trace.EventLoggedAt_eq_1] at h
     rw [h]
   rw [hget]
 

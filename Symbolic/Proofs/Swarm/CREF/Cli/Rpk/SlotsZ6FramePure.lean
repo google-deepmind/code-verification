@@ -19,10 +19,10 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Frame Preservation of `SkippedInstallByteFresh`
@@ -141,15 +141,15 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
   let k := n.toNat - c.index.toNat
   let tr1 := logSkippedKeysTr (st.sessionInfo me) pk c.rIdx stH c.chainKey c.index k tr
   have hlog_tr1 : tr1.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+    rw [DY.Trace.EventLoggedAt_eq_1]
     have hlog' := hlog
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog'
+    rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
     unfold decTailTr at hlog'
     dsimp only at hlog'
     rw [at?_append_non_entry _ _ rfl] at hlog'
     rcases Nat.lt_or_ge i' (tr1.length + 1) with hlt1 | hge1
     · rw [at?_append_of_lt _ _
-        (by dsimp only [tr1, k] at hlt1 ⊢; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at hlog'
+        (by dsimp only [tr1, k] at hlt1 ⊢; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at hlog'
       rcases Nat.lt_or_ge i' tr1.length with hlt0 | hge0
       · rw [at?_append_of_lt _ _ hlt0] at hlog'
         exact hlog'
@@ -160,23 +160,23 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
     · rcases Nat.eq_or_lt_of_le hge1 with heq1 | hgt1
       · have hlen_rcv : tr1.length + 1 =
             (tr1.append (⟨TREvent.Received me st.peer pk n ptTerm⟩ : TREntry)).length := by
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         rw [← heq1, hlen_rcv, Trace.at?_append] at hlog'
         nomatch hlog'
       · rw [Symbolic.Swarm.CREF.TR.RecvDec.at?_eq_none_of_le _
-          (by dsimp only [tr1, k] at hgt1 ⊢; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at hlog'
+          (by dsimp only [tr1, k] at hgt1 ⊢; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at hlog'
         nomatch hlog'
   rcases Nat.lt_or_ge i' tr.length with hi_lt | hi_ge
   · have hlog_tr : tr.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+      rw [DY.Trace.EventLoggedAt_eq_1]
       have hlog_tr1' := hlog_tr1
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog_tr1'
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog_tr1'
       rwa [at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ hi_lt] at hlog_tr1'
     have hlog0 := hno_new_pre s' pk' n' seed' rIdx' src' i' hlog_tr
     have hi0_lt : i' < (runTraceMoves r₀ ms).length := by
       have hlen := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) (runTraceMoves r₀ ms) i'
       have hlog0' := hlog0
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog0'
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog0'
       rwa [hlog0'] at hlen
     have hsrc_lt0 : src' < (runTraceMoves r₀ ms).length :=
       hsrc_lt s' pk' n' seed' rIdx' src' i' hlog0
@@ -184,7 +184,7 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
   · have hi_lt1 : i' < tr1.length := by
       have hlen := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr1 i'
       have hlog_tr1_at := hlog_tr1
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog_tr1_at
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog_tr1_at
       rwa [hlog_tr1_at] at hlen
     have htr1_len : tr1.length = tr.length + k :=
       logSkippedKeysTr_length (st.sessionInfo me) pk c.rIdx stH c.chainKey c.index k tr
@@ -193,7 +193,7 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
     have hat_add := at?_trEntry_logSkippedKeysTr_add
       (st.sessionInfo me) pk c.rIdx stH c.chainKey c.index k tr hj_lt
     have hlog_tr1' := hlog_tr1
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog_tr1'
+    rw [DY.Trace.EventLoggedAt_eq_1] at hlog_tr1'
     rw [hi_eq, hat_add] at hlog_tr1'
     injection hlog_tr1' with hE
     injection hE with hE'
@@ -210,7 +210,7 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
       unfold decTailTr at hst₀'
       dsimp only at hst₀'
       rw [at?_append_of_lt _ _
-          (by dsimp only [tr1, k] at htr1_len; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+          (by dsimp only [tr1, k] at htr1_len; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
           at?_append_non_entry _ _ rfl,
           at?_append_non_entry _ _ rfl, at?_stEntry_logSkippedKeysTr] at hst₀'
       exact hst₀'

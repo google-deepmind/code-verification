@@ -201,49 +201,6 @@ theorem edOnCurve_of_curve_eq {P : EdPoint}
   simp only [Fp.ofNat_fpMul, Fp.ofNat_fpAdd, Fp.ofNat_fpSub, Fp.ofNat_fpSq, Fp.ofNat_one] at hfp
   grind
 
-theorem decodeEdRfc_encodeEd {P : EdPoint} (hP : edOnCurve P = true) :
-    decodeEdRfc (encodeEd P) = some P := by
-  have hx : P.x < p25519 := edOnCurve_x_lt hP
-  have hy : P.y < p25519 := edOnCurve_y_lt hP
-  have hp_lt : p25519 < 2 ^ 255 := by unfold p25519; decide
-  have h256 : 256 ^ 32 = 2 ^ 256 := by decide
-  have h255_mul2 : 2 ^ 255 * 2 = 2 ^ 256 := by decide
-  let sign := P.x % 2
-  have hsign_lt : sign < 2 := Nat.mod_lt P.x (by omega)
-  let n := P.y + sign * 2 ^ 255
-  have hn_lt : n < 256 ^ 32 := by
-    rw [h256]
-    omega
-  have henc : encodeEd P = natToLeBytes 32 n := by
-    unfold encodeEd
-    dsimp only []
-    rw [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy]
-  unfold decodeEdRfc
-  rw [encodeEd_length]
-  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-  rw [henc, leBytesToNat_natToLeBytes_of_lt hn_lt]
-  have hyRaw : n % 2 ^ 255 = P.y := by
-    dsimp only [n]
-    omega
-  have hsignRaw : (n / 2 ^ 255) % 2 = sign := by
-    dsimp only [n]
-    have hdiv : (P.y + sign * 2 ^ 255) / 2 ^ 255 = sign := by omega
-    rw [hdiv, Nat.mod_eq_of_lt hsign_lt]
-  rw [hyRaw, hsignRaw]
-  have hy_ge : ¬ (P.y ≥ p25519) := by omega
-  simp only [hy_ge, ↓reduceIte]
-  rw [recoverXEven_of_curve_eq (edOnCurve_curve_eq hP)]
-  dsimp only []
-  have hnot_neg_zero : (fpEvenRep P.x == 0 && (sign == 1)) = false := by
-    cases h0 : fpEvenRep P.x == 0
-    · simp
-    · have hx0 : P.x = 0 := (fpEvenRep_eq_zero_iff hx).mp (beq_iff_eq.mp h0)
-      simp [sign, hx0]
-  rw [hnot_neg_zero]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  rw [restore_sign_fpEvenRep hx]
-
-
 private def decodeDalekWith (recFn : Nat → Option Nat) (bs : List (BitVec 8)) : Option EdPoint :=
   if bs.length != 32 then none
   else
@@ -278,6 +235,53 @@ private theorem decodeEdDalek_eq_with (bs : List (BitVec 8)) :
 
 private theorem decodeEdRfc_eq_with (bs : List (BitVec 8)) :
     decodeEdRfc bs = decodeRfcWith recoverXEven bs := rfl
+
+private theorem decodeRfcWith_encodeEd (recFn : Nat → Option Nat) {P : EdPoint}
+    (hP : edOnCurve P = true) (hrec : recFn P.y = some (fpEvenRep P.x)) :
+    decodeRfcWith recFn (encodeEd P) = some P := by
+  have hx : P.x < p25519 := edOnCurve_x_lt hP
+  have hy : P.y < p25519 := edOnCurve_y_lt hP
+  have hp_lt : p25519 < 2 ^ 255 := by unfold p25519; decide
+  have h256 : 256 ^ 32 = 2 ^ 256 := by decide
+  let sign := P.x % 2
+  have hsign_lt : sign < 2 := Nat.mod_lt P.x (by omega)
+  let n := P.y + sign * 2 ^ 255
+  have hn_lt : n < 256 ^ 32 := by
+    rw [h256]
+    omega
+  have henc : encodeEd P = natToLeBytes 32 n := by
+    unfold encodeEd
+    dsimp only []
+    rw [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy]
+  unfold decodeRfcWith
+  rw [encodeEd_length]
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  rw [henc, leBytesToNat_natToLeBytes_of_lt hn_lt]
+  have hyRaw : n % 2 ^ 255 = P.y := by
+    dsimp only [n]
+    omega
+  have hsignRaw : (n / 2 ^ 255) % 2 = sign := by
+    dsimp only [n]
+    have hdiv : (P.y + sign * 2 ^ 255) / 2 ^ 255 = sign := by omega
+    rw [hdiv, Nat.mod_eq_of_lt hsign_lt]
+  rw [hyRaw, hsignRaw]
+  have hy_ge : ¬ (P.y ≥ p25519) := by omega
+  simp only [hy_ge, ↓reduceIte]
+  rw [hrec]
+  dsimp only [decodeEdDalek.match_1]
+  have hnot_neg_zero : (fpEvenRep P.x == 0 && (sign == 1)) = false := by
+    cases h0 : fpEvenRep P.x == 0
+    · simp
+    · have hx0 : P.x = 0 := (fpEvenRep_eq_zero_iff hx).mp (beq_iff_eq.mp h0)
+      simp [sign, hx0]
+  rw [hnot_neg_zero]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [restore_sign_fpEvenRep hx]
+
+theorem decodeEdRfc_encodeEd {P : EdPoint} (hP : edOnCurve P = true) :
+    decodeEdRfc (encodeEd P) = some P := by
+  rw [decodeEdRfc_eq_with]
+  exact decodeRfcWith_encodeEd recoverXEven hP (recoverXEven_of_curve_eq (edOnCurve_curve_eq hP))
 
 private theorem decodeDalekWith_of_decodeRfcWith (recFn : Nat → Option Nat)
     {bs : List (BitVec 8)} {P : EdPoint}

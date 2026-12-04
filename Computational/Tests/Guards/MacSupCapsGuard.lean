@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel
 public import Computational.Specifications.Session.SpkHop2Red
 
 /-!

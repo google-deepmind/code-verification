@@ -22,6 +22,7 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.TRREF.B3DefsPure -- shake: keep
 public import Symbolic.Proofs.Swarm.CREF.RecvWire.AcceptNewRecTieSeedShapePure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Ratchet-Key Alias Discharger for Whisper Receive
@@ -155,13 +156,13 @@ theorem spk_pres_lookupIdentity {r : ProtocolSetup} (p : Participant) (h : Nat) 
 
 theorem spk_pres_dhRatchetStep {r : ProtocolSetup} (st : TRState) (pk : DY.Bytes) :
     Preserves (SpkOwnerBob r) (DY.Libsignal.TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact Preserves.bind (Preserves.guardP _) fun _ =>
     Preserves.bind (spk_pres_genRand 32) fun _ => Preserves.pure _
 
 theorem spk_pres_ensureReceiverChain {r : ProtocolSetup} (st : TRState) (pk : DY.Bytes) :
     Preserves (SpkOwnerBob r) (DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact Preserves.pure _
   · exact Preserves.bind (spk_pres_dhRatchetStep st pk) fun _ => Preserves.pure _
@@ -219,7 +220,7 @@ theorem spk_pres_bobHandshake {r : ProtocolSetup} (b a : Participant)
 theorem spk_pres_aliceStart {r : ProtocolSetup} (a b : Participant) (idStateIdx regIdxB : Nat)
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves (SpkOwnerBob r) (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine Preserves.bind (spk_pres_aliceHandshake a b idStateIdx regIdxB h) fun _ => ?_
   spk_tac
 
@@ -228,7 +229,7 @@ theorem spk_pres_bobStart {r : ProtocolSetup} (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves (SpkOwnerBob r)
       (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine Preserves.bind (spk_pres_bobHandshake b a kh regIdxA mh.ek mh.ct) fun _ => ?_
   spk_tac
 
@@ -261,7 +262,7 @@ theorem spkOwnerBob_move_next {r : ProtocolSetup} (m : Move) (hsetup : m.isSetup
   | encryptFail me stateIdx coinsLen =>
     unfold Move.act DY.Libsignal.TripleRatchet.messageEncrypt; spk_tac
   | decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped =>
-    unfold Move.act; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; spk_tac
+    unfold Move.act; sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; spk_tac
   | decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped =>
     unfold Move.act DY.Libsignal.TripleRatchet.messageDecryptSkipped; spk_tac
   | reject draws =>

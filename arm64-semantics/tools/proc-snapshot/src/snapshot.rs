@@ -11,13 +11,15 @@
 //! - **Trust Role:** `[CASE-STUDIES TCB]` — the snapshot is the initial machine state a process-snapshot
 //!   proof starts from (trusted only by snapshot-based proofs, outside the core engine `[tcb]`).
 //!   This file decides which memory is dumped and checks the facts those proofs rely on.
-//! - **Purpose:** `proc-snapshot snapshot` spawns `qemu-aarch64 -g <port> -seed 0 -0 <argv0> [-E <env>...] <elf> [<arg>...]` with
-//!   a cleared host environment, attaches over GDB RSP, and writes `entry.snapshot.{json,bin}` at
+//! - **Purpose:** `proc-snapshot snapshot` spawns `qemu-aarch64 -U MALLOC_ARENA_MAX -g <port> -seed 0 -0 <argv0> [-E <env>...] <elf> [<arg>...]` with
+//!   a cleared host environment except `MALLOC_ARENA_MAX=1` (stripped from the guest via `-U`),
+//!   attaches over GDB RSP, and writes `entry.snapshot.{json,bin}` at
 //!   the first guest instruction (pc == `e_entry`) plus (unless `--entry-only` is set)
 //!   `<stop>.snapshot.{json,bin}` at a breakpoint on the stop symbol (default `main`).
-//!   Runs are reproducible: host ASLR is off (`ADDR_NO_RANDOMIZE`) and `-seed 0` fixes the
-//!   guest's `AT_RANDOM` bytes (the remaining run-to-run difference is the host tid libc
-//!   stores before `main`).
+//!   Runs are reproducible: host ASLR is off (`ADDR_NO_RANDOMIZE`), `MALLOC_ARENA_MAX=1` prevents
+//!   qemu's RCU thread from racing to map a 128 MiB glibc thread arena before `setup_arg_pages()`,
+//!   and `-seed 0` fixes the guest's `AT_RANDOM` bytes (the remaining run-to-run difference is
+//!   the host tid libc stores before `main`).
 //!   Regions: every PT_LOAD rounded out to 4 KiB pages (perm from `p_flags`), the stack
 //!   `[pagefloor(sp) - 16 KiB, top)` (top probed page by page), and the brk area if it holds
 //!   readable pages. Checks: pc values, stack layout (`argc`, `argv`, `envp`) and unmapped gap
@@ -220,8 +222,19 @@ fn spawn_qemu(
     for _ in 0..5 {
         let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
         let mut cmd = Command::new(qemu);
-        cmd.env_clear()
-            .args(["-g", &port.to_string(), "-seed", "0", "-0", argv0]);
+        // Pin host glibc to a single malloc arena so qemu's background RCU thread cannot race with
+        // `setup_arg_pages()` to map a 128 MiB thread arena and shift the guest stack address;
+        // `-U MALLOC_ARENA_MAX` removes it from the guest `envp` before any caller `-E` entries.
+        cmd.env_clear().env("MALLOC_ARENA_MAX", "1").args([
+            "-U",
+            "MALLOC_ARENA_MAX",
+            "-g",
+            &port.to_string(),
+            "-seed",
+            "0",
+            "-0",
+            argv0,
+        ]);
         // `qemu-aarch64` inserts each `-E` at the head of its `envlist`, so pass in reverse
         // to preserve the caller's `envs` order in the guest `envp` array.
         for e in envs.iter().rev() {

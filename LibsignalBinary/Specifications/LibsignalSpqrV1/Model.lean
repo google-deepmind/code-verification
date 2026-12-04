@@ -14,8 +14,9 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 /-!
 # SPQR V1: assembled models (`spqrV1`, `spqrV1Recv`)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use `spqrV1`; `spqrV1Recv` is checked
-by Lean (see `Computational/docs/TRUSTED_BASE.md`).
+**Trusted: definitions used by the statement.** The theorems of `Computational/Theorems/` use
+`spqrV1`, and the real-primitive headlines of `Symbolic/Theorems/` use both `spqrV1` and
+`spqrV1Recv` via `RealSpqrMatch` (see `Computational/docs/TRUSTED_BASE.md`).
 
 Packages the concrete SPQR V1 models over `F : ShaCompress` and `K : MlKem` (`Assemble.lean`):
 `spqrV1 F K : SpqrModel` for the session model and `spqrV1Recv F K : SpqrRecvModel` returning the

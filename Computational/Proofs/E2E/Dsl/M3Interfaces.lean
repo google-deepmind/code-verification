@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.Dsl.M2Interfaces -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers
 
 /-!
@@ -36,7 +36,7 @@ open CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey GhostState)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (Bytes ModelDriverBase ModelDriverInstanceMeta BHModelInst
   BHE2EDrvState BHE2ESmResp BHPrefixCtx bhIdKeyOf bhDrvSessionInitPrin? bhInitRegId
-  bhDrvKiQueryOk bhNoOpkRespPromoted bhBaseMirror bhE2EMirror bhE2EGuard bhE2EDrvInstClean
+  bhDrvKiQueryOk bhKiRefusedByInstMeta bhNoOpkRespPromoted bhBaseMirror bhE2EMirror bhE2EGuard bhE2EDrvInstClean
   bhE2EDrvWon bhE2EInstIkACorr
   bhIsBobRecvSMQuery bhIsBobAcceptSMResp bhDecodePreKeyMsgE bhExpectedPreKeyMsg bhHdrOfPreKeyMsg
   shortCiphertext wirePrekey bhPackSmResp bhUnpackSmResp bhE2EStepLocalSm bhE2EFinishStartSpk
@@ -190,11 +190,12 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
     | some g => simp [e2eModelInstEnc, e2eModelInstDec, hgs g rfl]
 
 /-- Bounded-list `ReductionDsl` representation of `BHE2EDrvState S ℓ`:
-`(base, (corrPrins, (revealedSpks, (insts, (instMeta, (st, (b, paused)))))))`. -/
+`(base, (corrPrins, ((revealedSpks, consumedOpks), (insts, (instMeta, (st, (b, paused)))))))`. -/
 @[expose, reducible] def e2eDrvStateTy (S : SignalPqxdh.Setup) (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .prod (e2eMirrorBaseTy S ℓ)
     (.prod (.list (FinT S.N_id))
-      (.prod (.list (.prod (FinT S.N_id) (FinT S.N_recv)))
+      (.prod (.prod (.list (.prod (FinT S.N_id) (FinT S.N_recv)))
+                    (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))))
         (.prod (.list (e2eModelInstTy S ℓ))
           (.prod (.list (e2eInstMetaTy S ℓ))
             (.prod (e2eKeyIndStateTy ℓ S)
@@ -204,7 +205,7 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
     (e2eDrvStateTy S ℓ).denote :=
   (e2eMirrorBaseEnc σ.toModelDriverBase,
    (σ.corrPrins,
-    (σ.revealedSpks,
+    ((σ.revealedSpks, σ.consumedOpks),
      (σ.insts.map e2eModelInstEnc,
       (σ.instMeta.map e2eInstMetaEnc,
        (e2eKeyIndStateToVal σ.st,
@@ -214,7 +215,8 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
     (v : (e2eDrvStateTy S ℓ).denote) : BHE2EDrvState S ℓ :=
   { toModelDriverBase := e2eMirrorBaseDec v.1
     corrPrins := v.2.1
-    revealedSpks := v.2.2.1
+    revealedSpks := v.2.2.1.1
+    consumedOpks := v.2.2.1.2
     insts := v.2.2.2.1.map e2eModelInstDec
     instMeta := v.2.2.2.2.1.map e2eInstMetaDec
     st := e2eValToKeyIndState v.2.2.2.2.2.1
@@ -233,6 +235,10 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
 @[simp] theorem e2eDrvStateDec_revealedSpks {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (σ : BHE2EDrvState S ℓ) :
     (e2eDrvStateDec (e2eDrvStateEnc σ)).revealedSpks = σ.revealedSpks := rfl
+
+@[simp] theorem e2eDrvStateDec_consumedOpks {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    (σ : BHE2EDrvState S ℓ) :
+    (e2eDrvStateDec (e2eDrvStateEnc σ)).consumedOpks = σ.consumedOpks := rfl
 
 @[simp] theorem e2eDrvStateDec_insts_length {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (σ : BHE2EDrvState S ℓ) :
@@ -280,14 +286,14 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
   rcases hs : σ.sends.find? (fun x => x.1 == sid) with _ | ⟨_, bnd, hdr⟩
   · simp [hs]
   · have h3 : (e2eDrvStateDec (e2eDrvStateEnc σ)).corrPrins = σ.corrPrins := rfl
-    simp only [hs, h2 hdr.ekAPk, h3]
+    simp only [hs, h2 hdr.ekAPk, h3, e2eDrvStateDec_instMeta, e2eDrvStateDec_consumedOpks]
 
 theorem e2eDrvStateDec_e2eDrvStateEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (σ : BHE2EDrvState S ℓ)
     (hgs : ∀ d ∈ σ.insts, ∀ gs ∈ d.gs, e2eGsDec (e2eGsEnc gs) = gs) :
     e2eDrvStateDec (e2eDrvStateEnc σ) = σ := by
   cases σ with
-  | mk base corr advRev insts metaL st b paused =>
+  | mk base corr advRev consOpks insts metaL st b paused =>
     have hinst :
         ∀ (l : List (BHModelInst S ℓ)),
           (∀ d ∈ l, ∀ gs ∈ d.gs, e2eGsDec (e2eGsEnc gs) = gs) →
@@ -426,12 +432,13 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
   {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
   {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
 
-/-- Per-instance reveal check (`DEV-C17`): `(respPrin, respSpkIdx)` is known and not in
+/-- Per-instance reveal check (`DEV-C17`): `(respPrin, respSpkIdx)` is known and either Bob has
+already accepted (post-accept SPK compromise preserves forward secrecy) or `(u, j)` is not in
 `revealedSpks`. -/
 @[expose] def respNotRevealed {S : SignalPqxdh.Setup} (im : ModelDriverInstanceMeta S)
     (revSpks : List (Fin S.N_id × Fin S.N_recv)) : Bool :=
   match im.respPrin, im.respSpkIdx with
-  | some u, some j => !revSpks.contains (u, j)
+  | some u, some j => im.bobAccepted || !revSpks.contains (u, j)
   | _, _ => false
 
 @[expose] def respNotRevealedE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -441,9 +448,10 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
   eLet (.pair imE revE) fun p =>
     eCaseOpt (.fst (.snd (.snd (.fst (v p))))) (.bool false) fun u =>
       eCaseOpt (.fst (.snd (.snd (.snd (.fst (v p)))))) (.bool false) fun j =>
-        .not (eAny nCorr (.snd (v p)) fun e =>
-          .and (e2ePureOp (.finEq S.N_id) (.pair (.fst (v e)) (v u)))
-            (e2ePureOp (.finEq S.N_recv) (.pair (.snd (v e)) (v j))))
+        .ite (.fst (.fst (v p))) (.bool true)
+          (.not (eAny nCorr (.snd (v p)) fun e =>
+            .and (e2ePureOp (.finEq S.N_id) (.pair (.fst (v e)) (v u)))
+              (e2ePureOp (.finEq S.N_recv) (.pair (.snd (v e)) (v j)))))
 
 private theorem any_finEq_pair_eq_contains {n m : ℕ} (l : List (Fin n × Fin m))
     (u : Fin n) (j : Fin m) :
@@ -470,7 +478,10 @@ theorem eval_respNotRevealedE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     e2eInstMetaEnc, List.take_of_length_le hlen]
   rcases im.respPrin with _ | u <;> rcases im.respSpkIdx with _ | j <;>
     simp only [eval_e2ePureOp, E2EPureOp.eval, Expr.eval, ReductionDsl.Env.get]
-  exact congrArg (fun b => !b) (any_finEq_pair_eq_contains revSpks u j)
+  cases im.bobAccepted
+  · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_or]
+    exact congrArg (fun b => !b) (any_finEq_pair_eq_contains revSpks u j)
+  · simp only [↓reduceIte, Bool.true_or]
 
 theorem cost_respNotRevealedE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (imE : Expr (e2eOps ℓ P C K decT encT) Γ (e2eInstMetaTy S ℓ))
@@ -600,6 +611,40 @@ theorem size_mkRevealSpkSkE {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : ReductionDs
     (mkRevealSpkSkE ujE).size = ujE.size + 13 := by
   simp [mkRevealSpkSkE, Expr.size]
 
+/-- Returns `true` iff `kr` is the `.drKeyResp _` variant of `keyIndRT`. -/
+@[expose] def krIsDrKeyRespE {ℓ : ℕ} {O : ReductionDsl.Ops (e2eSig ℓ)}
+    {Γ : List (Ty (e2eSig ℓ))} (krE : Expr O Γ keyIndRT) : Expr O Γ .bool :=
+  .caseSum krE (.bool false)
+    (.caseSum .v0 (.bool false)
+      (.caseSum .v0 (.bool false)
+        (.caseSum .v0 (.bool false)
+          (.caseSum .v0 (.bool false)
+            (.caseSum .v0 (.bool false)
+              (.caseSum .v0 (.bool false)
+                (.caseSum .v0 (.bool false)
+                  (.caseSum .v0 (.bool true) (.bool false)))))))))
+
+@[simp] theorem eval_krIsDrKeyRespE {ℓ : ℕ} {O : ReductionDsl.Ops (e2eSig ℓ)}
+    {Γ : List (Ty (e2eSig ℓ))} (krE : Expr O Γ keyIndRT) (ρ : Env Γ) :
+    (krIsDrKeyRespE krE).eval ρ =
+      match keyIndRdec (krE.eval ρ) with | .drKeyResp _ => true | _ => false := by
+  set r := keyIndRdec (krE.eval ρ)
+  have hr : krE.eval ρ = keyIndRenc r := (keyIndRenc_keyIndRdec (krE.eval ρ)).symm
+  rw [krIsDrKeyRespE]
+  simp only [Expr.eval, Expr.v0, Env.get, hr]
+  cases r <;> rfl
+
+theorem cost_krIsDrKeyRespE {ℓ : ℕ} {O : ReductionDsl.Ops (e2eSig ℓ)}
+    {Γ : List (Ty (e2eSig ℓ))} (krE : Expr O Γ keyIndRT) :
+    (krIsDrKeyRespE krE).cost = krE.cost + 18 := by
+  simp only [krIsDrKeyRespE, Expr.cost, Expr.v0, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte,
+    Nat.reduceAdd]
+
+theorem size_krIsDrKeyRespE {ℓ : ℕ} {O : ReductionDsl.Ops (e2eSig ℓ)}
+    {Γ : List (Ty (e2eSig ℓ))} (krE : Expr O Γ keyIndRT) :
+    (krIsDrKeyRespE krE).size = krE.size + 27 := by
+  simp only [krIsDrKeyRespE, Expr.size, Expr.v0, Nat.reduceAdd]
+
 theorem size_defaultPrefixCtxE {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
     {Γ : List (Ty (e2eSig ℓ))} :
@@ -628,6 +673,8 @@ structure DrvMirrorBounded {S : SignalPqxdh.Setup} {ℓ : ℕ}
   instMeta_le : σ.instMeta.length ≤ qStart
   /-- Adversarial `revealSpkSk` mirror list (`DEV-C17`), bounded by the same mirror budget. -/
   revSpks_le : σ.revealedSpks.length ≤ nCorr
+  /-- Responder `acceptOPK` consumed-OPK mirror list, bounded by the same mirror budget. -/
+  consumedOpks_le : σ.consumedOpks.length ≤ nCorr
 
 /-- Single-budget specialization of `DrvMirrorBounded` after `qMir` mirrored queries and `qStart`
 promoted instances. -/
@@ -673,7 +720,7 @@ theorem DrvMirrorBounded.empty {S : SignalPqxdh.Setup} {ℓ : ℕ}
     DrvMirrorBounded nPrins nBundles nOpks nSends nCorr qStart
       ({ b := b } : BHE2EDrvState S ℓ) :=
   ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
-   Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
+   Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
 
 theorem DrvMirrorBounded.mono {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {nP nP' nB nB' nO nO' nS nS' nC nC' qS qS' : ℕ} {σ : BHE2EDrvState S ℓ}
@@ -683,7 +730,7 @@ theorem DrvMirrorBounded.mono {S : SignalPqxdh.Setup} {ℓ : ℕ}
     DrvMirrorBounded nP' nB' nO' nS' nC' qS' σ :=
   ⟨h.prins_le.trans hP, h.bundles_le.trans hB, h.opks_le.trans hO,
    h.sends_le.trans hS, h.corrPrins_le.trans hC, h.insts_le.trans hQ,
-   h.instMeta_le.trans hQ, h.revSpks_le.trans hC⟩
+   h.instMeta_le.trans hQ, h.revSpks_le.trans hC, h.consumedOpks_le.trans hC⟩
 
 theorem drvMetaAligned_empty {S : SignalPqxdh.Setup} {ℓ : ℕ} (b : Bool) :
     DrvMetaAligned ({ b := b } : BHE2EDrvState S ℓ) := rfl
@@ -714,12 +761,15 @@ theorem DrvMirrorBounded.mirror {S : SignalPqxdh.Setup} {ℓ : ℕ}
     cases kq <;> cases kr <;> simp [bhE2EMirror]
   have hrev : (bhE2EMirror σ kq kr).revealedSpks.length ≤ σ.revealedSpks.length + 1 := by
     cases kq <;> cases kr <;> simp [bhE2EMirror]
+  have hcons : (bhE2EMirror σ kq kr).consumedOpks.length ≤ σ.consumedOpks.length + 1 := by
+    cases kq <;> cases kr <;> simp [bhE2EMirror]
   exact ⟨hbase.1.trans (Nat.succ_le_succ h.prins_le),
          hbase.2.1.trans (Nat.succ_le_succ h.bundles_le),
          hbase.2.2.1.trans (Nat.succ_le_succ h.opks_le),
          hbase.2.2.2.trans (Nat.succ_le_succ h.sends_le),
          hcorr.trans (Nat.succ_le_succ h.corrPrins_le),
-         h.insts_le, h.instMeta_le, hrev.trans (Nat.succ_le_succ h.revSpks_le)⟩
+         h.insts_le, h.instMeta_le, hrev.trans (Nat.succ_le_succ h.revSpks_le),
+         hcons.trans (Nat.succ_le_succ h.consumedOpks_le)⟩
 
 theorem drvMetaAligned_mirror {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {σ : BHE2EDrvState S ℓ} (h : DrvMetaAligned σ)
@@ -747,7 +797,7 @@ theorem DrvMirrorBounded.finishStartSpk {S : SignalPqxdh.Setup} {ℓ : ℕ}
              by simp only [List.length_append, List.length_singleton]
                 exact Nat.succ_le_succ h.insts_le,
              by simp only [List.length_append, List.length_singleton]
-                exact Nat.succ_le_succ h.instMeta_le, h.revSpks_le⟩
+                exact Nat.succ_le_succ h.instMeta_le, h.revSpks_le, h.consumedOpks_le⟩
     · exact h.mono (le_refl _) (le_refl _) (le_refl _) (le_refl _) (le_refl _) (Nat.le_succ _)
   · exact h.mono (le_refl _) (le_refl _) (le_refl _) (le_refl _) (le_refl _) (Nat.le_succ _)
 
@@ -923,7 +973,8 @@ theorem bhE2EStepLocalSm_preserves {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Typ
         · simp only [hcorr, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hout
           subst hout
           exact ⟨⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le,
-                  hMir.corrPrins_le, hMir.insts_le, by simp [hMir.instMeta_le], hMir.revSpks_le⟩,
+                  hMir.corrPrins_le, hMir.insts_le, by simp [hMir.instMeta_le], hMir.revSpks_le,
+                  hMir.consumedOpks_le⟩,
                  by simp [DrvMetaAligned] at hMeta ⊢; exact hMeta,
                  hSess.mono (Nat.le_succ _), rfl⟩
         · simp only [hcorr, Bool.false_eq_true, ↓reduceIte] at hout
@@ -961,7 +1012,7 @@ theorem bhE2EStepLocalSm_preserves {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Typ
                   hgsInv hstep
               refine ⟨⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le,
                        hMir.corrPrins_le, by simp [hMir.insts_le], by simp [hMir.instMeta_le],
-                       hMir.revSpks_le⟩,
+                       hMir.revSpks_le, hMir.consumedOpks_le⟩,
                       by simp [DrvMetaAligned] at hMeta ⊢; exact hMeta, ?_, rfl⟩
               intro d' hd' gs0 hgs0
               rcases mem_set_or σ.insts i { d with gs := some gs' } d' hd' with rfl | hmem
@@ -1063,7 +1114,7 @@ structure DrvStateGuardFreshIface (ℓ : ℕ) (S : SignalPqxdh.Setup) {Pt : Type
     σ.instMeta.length ≤ qStart →
     (kiQueryOkE nPrins qStart σE kqE).eval ρ =
       (bhDrvKiQueryOk P σ.toModelDriverBase kq &&
-        !(match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false))
+        !bhKiRefusedByInstMeta σ.instMeta kq)
 
   mirrorE : ∀ {Γ : List (Ty (e2eSig ℓ))},
     Expr (e2eOps ℓ P C K decT encT) Γ (e2eDrvStateTy S ℓ) →

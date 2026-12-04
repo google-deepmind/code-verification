@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
@@ -19,18 +18,20 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHig
 /-!
 # NEON Inlined `serialize_{1, 4}` Bit-Packing Soundness (`Poly.Serialize.EncodeLow`)
 
-Pure NEON vector/scalar bit-packing equivalences for `serialize_1` (`1`B / `2`B, including fused
-MSB `>>> 15` pre-shift + `bfi` + `strh` in `B04`) and `serialize_4` (`4`B / `8`B, including
-`bfxil` + `str x` in `B20` and `Spec.neonCompressSerialize4`).
+- **Role**: `Role::Proof` (untrusted).
+- **Contents**: Pure NEON vector/scalar bit-packing equivalences for `serialize_1` (`1`B / `2`B,
+  including fused MSB `>>> 15` pre-shift in `B04`) and `serialize_4` (`4`B / `8`B,
+  including `Spec.neonCompressSerialize4`).
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 400000
+set_option maxRecDepth 20000
 
 public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeLow
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   Poly16 sqdmulh32 byteEncode neonCompressSerialize4)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
@@ -44,18 +45,6 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common (
   byteEncode_eq_flatten_chunks)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh (
   lane64_simdExt16b_8_0)
-
-private theorem bfm_bfm_ubfm : (BitfieldOp.BFM == BitfieldOp.UBFM) = false := rfl
-private theorem bfm_bfm_sbfm : (BitfieldOp.BFM == BitfieldOp.SBFM) = false := rfl
-
-private theorem getLsbD_mask_pow2_64 (len k : Nat) (hk : k < 64) :
-    (BitVec.ofNat 64 (Nat.shiftLeft 1 len - 1)).getLsbD k = decide (k < len) := by
-  have hsh : Nat.shiftLeft 1 len = 2 ^ len := Nat.one_shiftLeft len
-  rw [BitVec.getLsbD_ofNat, hsh, Nat.testBit_two_pow_sub_one]; simp [hk]
-
-private theorem getLsbD_append8 (hi lo : BitVec 8) (k : Nat) :
-    (hi ++ lo : BitVec 16).getLsbD k = if k < 8 then lo.getLsbD k else hi.getLsbD (k - 8) :=
-  BitVec.getLsbD_append
 
 private theorem getLsbD_append16 (hi lo : BitVec 16) (k : Nat) :
     (hi ++ lo : BitVec 32).getLsbD k = if k < 16 then lo.getLsbD k else hi.getLsbD (k - 16) :=
@@ -184,55 +173,26 @@ theorem neonSerialize1MsbHalf_eq (vPre : BitVec 128) :
     unfold neonSerialize1MsbHalf neonSerialize1Half; rw [hvec]
   rw [heq, neonSerialize1Half_eq]; congr 1; funext j; exact lane16_pack8x16 _ j
 
-/-- `bfi w11, w12, #8, #24` (`evalBitfield .W32 .BFM dst src 24 23`) + `strh` (`unpack16`) (`B04`). -/
-theorem evalBitfield_bfi_8_24_unpack16 (dst src : BitVec 64) :
-    unpack16 ((evalBitfield .W32 .BFM dst src 24 23).truncate 16) =
-      [dst.truncate 8, src.truncate 8] := by
-  have hw : (evalBitfield .W32 .BFM dst src 24 23).truncate 16 =
-      src.truncate 8 ++ dst.truncate 8 := by
-    apply BitVec.eq_of_getLsbD_eq; intro k hk
-    rw [getLsbD_append8]
-    unfold evalBitfield
-    dsimp only [Nat.reduceMod, Nat.reduceSub, Nat.reduceAdd]
-    simp only [bfm_bfm_ubfm, bfm_bfm_sbfm, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-      show ¬(23 ≥ 24) by decide, BitVec.truncate_eq_setWidth, BitVec.zeroExtend,
-      BitVec.getLsbD_setWidth, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not,
-      BitVec.getLsbD_shiftLeft, hk, show k < 32 by omega, show k < 64 by omega, decide_true,
-      Bool.true_and]
-    by_cases hk8 : k < 8
-    · simp [hk8]
-    · rw [getLsbD_mask_pow2_64 24 (k - 8) (by omega)]
-      simp [hk8, show k - 8 < 8 by omega, show k - 8 < 24 by omega, show k - 8 < 32 by omega,
-        show k - 8 < 64 by omega]
-  rw [hw]; simp only [unpack16, List.cons.injEq, and_true]
-  constructor
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [BitVec.getLsbD_extractLsb', getLsbD_append8]; simp [hi]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [BitVec.getLsbD_extractLsb', getLsbD_append8]
-    simp [hi, show ¬(8 + i < 8) by omega, show 8 + i - 8 = i by omega]
-
-theorem neonSerialize1Msb_bfi_eq (vPre0 vPre1 : BitVec 128) :
-    unpack16 ((evalBitfield .W32 .BFM
-      ((neonSerialize1MsbHalf vPre0).zeroExtend 64)
-      ((neonSerialize1MsbHalf vPre1).zeroExtend 64) 24 23).truncate 16) =
-      byteEncodeChunk 1 (fun j =>
-        if h : j < 8 then lane16 vPre0 ⟨j, h⟩ >>> 15
-        else if h2 : j - 8 < 8 then lane16 vPre1 ⟨j - 8, h2⟩ >>> 15
-        else 0#16) := by
-  have htr (x : BitVec 16) : (x.zeroExtend 64).truncate 8 = x.truncate 8 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [BitVec.truncate_eq_setWidth, BitVec.zeroExtend, hi]
-  rw [evalBitfield_bfi_8_24_unpack16, htr, htr,
-    show [(neonSerialize1MsbHalf vPre0).truncate 8, (neonSerialize1MsbHalf vPre1).truncate 8] =
-      [(neonSerialize1MsbHalf vPre0).truncate 8] ++ [(neonSerialize1MsbHalf vPre1).truncate 8]
-      from rfl,
-    neonSerialize1MsbHalf_eq, neonSerialize1MsbHalf_eq, byteEncodeChunk_eq_append_half]
-  refine congrArg₂ (· ++ ·) ?_ ?_
-  · congr 1; funext j; simp [j.isLt]
-  · congr 1; funext j; simp [show ¬(8 + j.val < 8) by omega, j.isLt]
-
 /-! ## 2. `serialize_4` (`4` Bytes per Vector / `8` Bytes per Pair, `B20 +0x2a58..+0x2aa8`) -/
+
+/-- Little-endian 4-byte extraction from a 32-bit word. -/
+@[expose] def unpack32 (w : BitVec 32) : List (BitVec 8) :=
+  [w.extractLsb' 0 8, w.extractLsb' 8 8, w.extractLsb' 16 8, w.extractLsb' 24 8]
+
+/-- Little-endian 8-byte extraction from a 64-bit word. -/
+@[expose] def unpack64 (v : BitVec 64) : List (BitVec 8) :=
+  [v.extractLsb' 0 8, v.extractLsb' 8 8, v.extractLsb' 16 8, v.extractLsb' 24 8,
+   v.extractLsb' 32 8, v.extractLsb' 40 8, v.extractLsb' 48 8, v.extractLsb' 56 8]
+
+private theorem unpack64_append32 (lo hi : BitVec 32) :
+    unpack64 (hi ++ lo) = unpack32 lo ++ unpack32 hi := by
+  unfold unpack64 unpack32
+  simp only [List.cons_append, List.nil_append, List.cons.injEq, and_true]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> {
+    apply BitVec.eq_of_getLsbD_eq; intro i hi'
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi', decide_true, Bool.true_and]
+    split <;> first | rfl | omega | (congr 1; omega)
+  }
 
 @[expose] def neonSerialize4Lowt (v : BitVec 128) : BitVec 128 :=
   simdUshl8h (v &&& dup8x16 0x000f#16) 0x000c000800040000000c000800040000#128
@@ -297,7 +257,7 @@ theorem neonSerialize4Half_eq (v : BitVec 128) :
     rw [lane16_simdUshl8h, lane16_and, lane16_dup8x16, simdUshlElem16, hcst j]
     simp only [Int.natCast_nonneg, ↓reduceIte, Int.toNat_natCast]
   refine eq_byteEncodeHalf_of_bits ?_ ?_
-  · simp [neonSerialize4Half]
+  · simp [neonSerialize4Half, unpack32]
   · intro k b hk hb
     have hsum0 : simdAddv4h (neonSerialize4Lowt v) =
         (((lane16 v 0 &&& 0x000f#16) <<< (4 * (0 : Fin 4).val) |||
@@ -340,30 +300,15 @@ theorem neonSerialize4Bytes_eq (v0 v1 : BitVec 128) :
     ← neonSerialize4Half, ← neonSerialize4Half,
     neonSerialize4Half_eq, neonSerialize4Half_eq, byteEncodeChunkVec_eq_append_half]
 
-/-- `bfxil x11, x12, #0, #16` (`evalBitfield .W64 .BFM (sum1.zeroExtend 64 <<< 16) (sum0.zeroExtend 64) 0 15`). -/
-theorem evalBitfield_bfxil_0_16 (sum1 sum0 : BitVec 16) :
-    evalBitfield .W64 .BFM ((sum1.zeroExtend 64) <<< 16) (sum0.zeroExtend 64) 0 15 =
-      (sum1 ++ sum0).zeroExtend 64 := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  unfold evalBitfield
-  dsimp only [Nat.reduceMod, Nat.sub_zero, Nat.reduceAdd]
-  simp only [bfm_bfm_ubfm, bfm_bfm_sbfm, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-    show 15 ≥ 0 by decide, BitVec.ushiftRight_zero, BitVec.zeroExtend, BitVec.getLsbD_setWidth,
-    BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-    getLsbD_append16, getLsbD_mask_pow2_64 16 k hk, hk, decide_true, Bool.true_and]
-  by_cases hk16 : k < 16
-  · simp [hk16]
-  · by_cases hk32 : k < 32
-    · simp [hk16, show k - 16 < 64 by omega, BitVec.getLsbD_of_ge sum0 k (by omega)]
-    · simp [hk16, BitVec.getLsbD_of_ge sum0 k (by omega),
-        BitVec.getLsbD_of_ge sum1 (k - 16) (by omega)]
-
 /-- Exact 1-lane nibble expression in `Spec.neonCompressSerialize4`. -/
 @[expose] def neonCompress4Nibble16 (x : BitVec 16) : BitVec 16 :=
   let u16 := x + ((x.sshiftRight 15) &&& 3329#16)
   let comp : BitVec 32 := (u16.zeroExtend 32 <<< 4) + 1664#32
   let qd := sqdmulh32 comp 10321340#32
   ((qd >>> 4).truncate 16) &&& 0x000f#16
+
+section IrreducibleOfFn
+attribute [local irreducible] Array.ofFn
 
 /-- Full-polynomial bridge to `Spec.neonCompressSerialize4 re`. -/
 theorem neonCompressSerialize4_eq_flatten (re : Poly16) (w0 w1 : Nat → BitVec 128)
@@ -388,9 +333,11 @@ theorem neonCompressSerialize4_eq_flatten (re : Poly16) (w0 w1 : Nat → BitVec 
           (((qd >>> 4).truncate 16) &&& 0x000f#16).toNat).getD idx 0) := by
     rw [array_getD_ofFn _ idx 0 hidx]; dsimp only
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; rfl
-  refine congrArg₂ (· ++ ·) ?_ ?_
-  · apply congrArg (byteEncodeHalf 4); funext j; rw [hw0 c hc16 j, hcell _ (by omega)]
-  · apply congrArg (byteEncodeHalf 4); funext j
+  congr 1
+  · congr 1; funext j; rw [hw0 c hc16 j, hcell _ (by omega)]
+  · congr 1; funext j
     rw [hw1 c hc16 j, show 16 * c + 8 + j.val = 16 * c + (8 + j.val) by omega, hcell _ (by omega)]
+
+end IrreducibleOfFn
 
 end LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeLow

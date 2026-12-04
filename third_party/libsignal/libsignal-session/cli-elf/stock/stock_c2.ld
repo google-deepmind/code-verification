@@ -134,6 +134,8 @@ SECTIONS
   .data.crate : {
     *lib0_*.o(.data .data.*)
     *lib2_*.o(.data._RNvNtNtNtCseLFX6RtqVKc_3aes5armv88features12features_aes7STORAGE)
+    *lib2_*.o(.data._RNvNtNtCsbvWyylYiyxg_4sha26sha25610sha2_hwcap7STORAGE.0)
+    *lib2_*.o(.data._RNvNtNtCsbvWyylYiyxg_4sha26sha51210sha3_hwcap7STORAGE.0)
     main.o(.data .data.*)
     */main.o(.data .data.*)
     *extern_stubs_clean.o(.data .data.*)

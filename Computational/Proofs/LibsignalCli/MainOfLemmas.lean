@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.Composition.StatementModel
-public import Computational.Specifications.LibsignalCli.StatementPqElf
-public import Computational.Specifications.LibsignalCli.StatementPqElfAnyKem
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElfAnyKem
 public import Computational.Proofs.LibsignalCli.StatementPqSecure -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.ConcreteX25519Prims
 import Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses
@@ -23,14 +23,13 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
 import VCVio.EvalDist.Monad.Basic
 
 /-!
-# ELF-Direct KEM-Generic CLI Security from Lemmas 1–4, No-OOM, and Halted-Game Composition
+# KEM-Generic CLI Security from Lemmas 1–4 and Halted-Game Composition
 
 **Checked by Lean.** Combines PQXDH key-indistinguishability (`L1`), session and model security
-(`L2`, `L3`) with the halted-game composition interface `CliHaltedBoundProp`, ELF-direct CLI
-functional correctness up to `.OutOfMemory` and `SampleNTT` seed divergence (`L4`, DEV-CLI15,
-DEV-CLI22), and pointwise OOM-freedom (`hNoOOM`) to derive
-`CliPqxdhBinaryCorrectAndSecureAnyKem bytes` (`main_of_lemmas`). No proof of `L1`–`L4` or `hNoOOM`
-lies in this file's transitive import closure.
+(`L2`, `L3`) with the halted-game composition interface `CliHaltedBoundProp`, and whole-process CLI
+functional correctness up to `SampleNTT` seed divergence (`L4`, DEV-CLI22) to derive
+`CliPqxdhBinaryCorrectAndSecureAnyKem bytes` (`main_of_lemmas`). No proof of `L1`–`L4` lies
+in this file's transitive import closure.
 -/
 
 public section
@@ -54,10 +53,8 @@ open CryptoVerification.E2E (CliAdapterCostBounded CliGameAdversary
   bhPrefixFullBoundMixV1With cliCoinsTape? cliGameAdversaryReassoc cliPqxdhExpFlagged
   keyIndReductionBudget modelPrims stageOneAsProbComp withExcusedAbortTerm)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open CryptoVerification.SignalSession (CliElfAddrs CliPqxdhBinaryCorrect CliPqxdhElfCorrect
-  CliPqxdhInputs CliReachesOOMElf CliReachesSampleNttStuckElf CliRun CliSpecPqxdh
-  CliSpecPqxdhOrExcusedAbort Inputs Outcome OutcomeOrExcusedAbort cliExcusedElf cliRunElf
-  realPEParams resolveCliElfAddrs)
+open CryptoVerification.SignalSession (CliPqxdhBinaryCorrect
+  CliReachesSampleNttStuck CliRun CliSpecPqxdh CliSpecPqxdhOrExcusedAbort cliRun realPEParams)
 open Computational.Proofs.LibsignalCli.Oom.PatchRun (cliSpecPq_patchRun patchRun patchRun_eq_of_not)
 open Computational.Proofs.LibsignalCli.Oom.Transfer (cliPqAdvantage_le_add_kemFail
   cliPqAdvantage_le_add_kemFail_and_badProb)
@@ -81,16 +78,15 @@ abbrev CliHaltedRedsBounded {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableTy
       (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
       CompositionCostedReductionFamilyBounded P C K qep decT encT (reds P C K qep decT encT)))
 
-/-- Halted-game CLI composition interface packaging costed reductions `(L_cli, D, reds)` that bound
-`cliPqxdhExpFlagged` away from `KemFailBad` via a halted experiment. -/
-@[expose] def CliHaltedBoundProp {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (S : SignalPqxdh.Setup) (ℓ : ℕ) : Prop :=
-  ∃ (L_cli : ∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+/-- Witness-explicit body of `CliHaltedBoundProp` at `(L_cli, D, reds)`. -/
+abbrev CliHaltedBoundAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (L_cli : ∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
         CliToModelAdapterProg S ℓ decT encT)
     (D : SessionCostedReductionFamily Pt ℓ)
     (reds : ∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
         (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
-        CompositionCostedReductionFamily S ℓ P C K qep decT encT),
+        CompositionCostedReductionFamily S ℓ P C K qep decT encT) : Prop :=
     CliHaltedRedsBounded S ℓ L_cli D reds ∧
     ∀ (run : CliRun) (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
       (_hCli : CliSpecPqxdh run X Wp)
@@ -134,6 +130,18 @@ abbrev CliHaltedRedsBounded {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableTy
           2 * SignalPqxdh.KeyInd1KeyRealAdvantage S P advK + prefixSum +
             SignalPqxdh.Security.kemDecapsFailureTerm S δ_kem
 
+/-- Halted-game CLI composition interface packaging costed reductions `(L_cli, D, reds)` that bound
+`cliPqxdhExpFlagged` away from `KemFailBad` via a halted experiment. -/
+@[expose] def CliHaltedBoundProp {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) : Prop :=
+  ∃ (L_cli : ∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+        CliToModelAdapterProg S ℓ decT encT)
+    (D : SessionCostedReductionFamily Pt ℓ)
+    (reds : ∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+        (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+        CompositionCostedReductionFamily S ℓ P C K qep decT encT),
+    CliHaltedBoundAt S ℓ L_cli D reds
+
 /-! ## Assembling `LibsignalCliPqSecure` -/
 
 /-- Derives `LibsignalCliPqSecure S ℓ` from `PqxdhCorrectAndSecureδ` and `CliHaltedBoundProp`. -/
@@ -174,72 +182,35 @@ theorem libsignalCliPqSecure_of_halted
   dsimp only [withExcusedAbortTerm]
   gcongr
 
-/-! ## ELF-direct binary security assembly -/
+/-! ## Binary security assembly -/
 
 private abbrev CliPqxdhElfSecureLocal {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) (addrs : CliElfAddrs) : Prop :=
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) : Prop :=
   CryptoVerification.E2E.CliPqxdhSecurityForAbstract (Pt := Pt) S ℓ fun Bound =>
     ∀ (X : UnreachedPqxdhPrimitives),
-      Bound (cliRunElf elf addrs) X realPEParams
-        (some (CliReachesSampleNttStuckElf elf addrs))
+      Bound (cliRun elf) X realPEParams
+        (some (CliReachesSampleNttStuck elf))
 
 abbrev CliPqxdhBinaryCorrectAndSecureAnyKem (bytes : List (BitVec 8)) : Prop :=
   CryptoVerification.LibsignalCli.CliPqxdhBinaryCorrectAndSecureAnyKem bytes
 
-private theorem outcomeOrExcusedAbort_of_or_not_left
-    {exc₁ exc₂ : Inputs → Prop} {run : CliRun} {i : Inputs} {P : Outcome → Prop}
-    (h : OutcomeOrExcusedAbort (fun j => exc₁ j ∨ exc₂ j) run i P)
-    (hno : ¬ exc₁ i) :
-    OutcomeOrExcusedAbort exc₂ run i P := by
-  rcases h with hok | ⟨hnone, h₁ | h₂⟩
-  · exact .inl hok
-  · exact False.elim (hno h₁)
-  · exact .inr ⟨hnone, h₂⟩
-
-private theorem cliSpecPqxdhOrExcusedAbort_of_noOOM
-    {elf : ElfImage} {addrs : CliElfAddrs} {X : UnreachedPqxdhPrimitives}
-    (h : CliSpecPqxdhOrExcusedAbort (cliExcusedElf elf addrs)
-      (cliRunElf elf addrs) X realPEParams)
-    (hAlloc : ∀ i : Inputs, CliPqxdhInputs realPEParams i → ¬ CliReachesOOMElf elf addrs i) :
-    CliSpecPqxdhOrExcusedAbort (CliReachesSampleNttStuckElf elf addrs)
-      (cliRunElf elf addrs) X realPEParams := by
-  intro st hst
-  obtain ⟨hInit, hSend, hWhisper, hPrekey, hBad⟩ := h st hst
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · intro b t hnone
-    exact outcomeOrExcusedAbort_of_or_not_left (hInit b t hnone)
-      (hAlloc _ ⟨st, hst, .inl ⟨hnone, b, t, rfl⟩⟩)
-  · intro m r hm
-    exact outcomeOrExcusedAbort_of_or_not_left (hSend m r hm)
-      (hAlloc _ ⟨st, hst, .inr (.inl ⟨m, r, hm, rfl⟩)⟩)
-  · intro c rc hc
-    exact outcomeOrExcusedAbort_of_or_not_left (hWhisper c rc hc)
-      (hAlloc _ ⟨st, hst, .inr (.inr (.inl ⟨c, rc, hc, rfl⟩))⟩)
-  · intro m rc hm hmatch
-    exact outcomeOrExcusedAbort_of_or_not_left (hPrekey m rc hm hmatch)
-      (hAlloc _ ⟨st, hst, .inr (.inr (.inr (.inl ⟨m, rc, hm, rfl⟩)))⟩)
-  · intro c rc hc h2 h3
-    exact outcomeOrExcusedAbort_of_or_not_left (hBad c rc hc h2 h3)
-      (hAlloc _ ⟨st, hst, .inr (.inr (.inr (.inr ⟨c, rc, hc, h2, h3, rfl⟩)))⟩)
-
 private theorem libsignalCliPqElfSecure_of_halted
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {elf : ElfImage} {addrs : CliElfAddrs}
+    {elf : ElfImage}
     (S : SignalPqxdh.Setup) (ℓ : ℕ)
     (hL1 : SignalPqxdh.Security.PqxdhCorrectAndSecureδ)
     (hHalt : CliHaltedBoundProp (Pt := Pt) S ℓ)
     (hSpec : ∀ (X : UnreachedPqxdhPrimitives),
-      CliSpecPqxdhOrExcusedAbort (CliReachesSampleNttStuckElf elf addrs)
-        (cliRunElf elf addrs) X realPEParams) :
-    CliPqxdhElfSecureLocal (Pt := Pt) S ℓ elf addrs := by
+      CliSpecPqxdhOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) X realPEParams) :
+    CliPqxdhElfSecureLocal (Pt := Pt) S ℓ elf := by
   rcases hL1.keyInd S with ⟨RK, hCostRK, hSimRK, hKiBound⟩
   rcases hHalt with ⟨L_cli, D, reds, ⟨hSlotD, hBounds⟩, hMainH⟩
   refine ⟨L_cli, RK, D, reds, hCostRK, hSimRK, hSlotD, hBounds, ?_⟩
   intro X hP δ_kem hKemBin Dh encPt encT decT qep hℓ hDh hX hdec
     hdum hz hkerAll b qStart qs hq32 δ hδ A hA P qDR qInst qTot B_A Re b_ki advK
-  let run := cliRunElf elf addrs
+  let run := cliRun elf
   let Wp : PEParams := realPEParams
-  let exc := CliReachesSampleNttStuckElf elf addrs
+  let exc := CliReachesSampleNttStuck elf
   let run₀ := patchRun exc run X Wp
   have hCli₀ : CliSpecPqxdh run₀ X Wp := cliSpecPq_patchRun (hSpec X)
   have hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K :=
@@ -278,8 +249,7 @@ private theorem libsignalCliPqElfSecure_of_halted
   dsimp only [withExcusedAbortTerm]
   gcongr
 
-/-- Derives `CliPqxdhBinaryCorrectAndSecureAnyKem bytes` from Lemmas 1–4, pointwise OOM-freedom
-`hNoOOM`, and `CliHaltedBoundProp`. -/
+/-- Derives `CliPqxdhBinaryCorrectAndSecureAnyKem bytes` from Lemmas 1–4 and `CliHaltedBoundProp`. -/
 theorem main_of_lemmas {bytes : List (BitVec 8)}
     (hL1 : SignalPqxdh.Security.PqxdhCorrectAndSecureδ)
     (_hL2 : ∀ {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (ℓ : ℕ),
@@ -287,21 +257,15 @@ theorem main_of_lemmas {bytes : List (BitVec 8)}
     (_hL3 : ∀ {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ),
       ModelSecure (Pt := Pt) S ℓ)
     (hL4 : CliPqxdhBinaryCorrect bytes)
-    (hNoOOM : ∀ (elf : ElfImage) (addrs : CliElfAddrs),
-      ElfImage.parse bytes = .ok elf →
-      resolveCliElfAddrs bytes elf = .ok addrs →
-      ∀ (i : Inputs), CliPqxdhInputs realPEParams i →
-        ¬ CliReachesOOMElf elf addrs i)
     (hHalt : ∀ {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
       (S : SignalPqxdh.Setup) (ℓ : ℕ), CliHaltedBoundProp (Pt := Pt) S ℓ) :
     CliPqxdhBinaryCorrectAndSecureAnyKem bytes := by
-  rcases hL4 with ⟨elf, addrs, hParse, hRes, hElfBin⟩
-  have hNoOOMF := hNoOOM elf addrs hParse hRes
-  refine ⟨elf, addrs, hParse, hRes, hElfBin, ?_⟩
+  rcases hL4 with ⟨elf, hParse, hElfBin⟩
+  refine ⟨elf, hParse, hElfBin, ?_⟩
   intro S ℓ
   exact Computational.Proofs.LibsignalCli.ConcreteX25519Prims.cliPqxdhElfSecureAnyKem_of_abstract
-    S ℓ elf addrs
+    S ℓ elf
     (libsignalCliPqElfSecure_of_halted (Pt := CryptoGames.RFC7748.X25519Pt) S ℓ hL1 (hHalt S ℓ)
-      (fun X => cliSpecPqxdhOrExcusedAbort_of_noOOM (hElfBin X).1 hNoOOMF))
+      (fun X => (hElfBin X).1))
 
 end Computational.Proofs.LibsignalCli.MainOfLemmas

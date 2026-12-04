@@ -1,6 +1,6 @@
 import Lean
 import ScratchFixture.PF2Pure
-import Arm64.Trusted.ISA.State
+import Arm64.Trusted.Linux.State
 
 namespace ScratchFixture.PF2Realizer
 

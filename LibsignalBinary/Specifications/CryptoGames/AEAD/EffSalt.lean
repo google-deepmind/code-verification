@@ -14,10 +14,10 @@ public import Mathlib.Data.Vector.Defs
 /-!
 # The effective 32-byte HKDF salt (DEV-LS25)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use the general-length normaliser
-`effectiveHkdfSalt` and `fit32` (Lemma 1's one-key first-message `Auth` game,
-`Computational/Specifications/Pqxdh/Security/Auth/Game.lean`, `effectiveHkdfSaltBytes`): read them.
-`effectiveHkdfSalt32` is checked by Lean. See `Computational/docs/TRUSTED_BASE.md`.
+**Checked by Lean.** `effectiveHkdfSalt` and `fit32` are used by `effectiveHkdfSaltBytes`
+(`Computational/Specifications/Pqxdh/Security/Auth/Game.lean`, for the legacy `ReductionDsl`
+interface in `Computational/Proofs/LegacySpec/`) and proof-side `HKDFProofDefs.lean`; no headline
+theorem or word-RAM statement unfolds them. See `Computational/docs/TRUSTED_BASE.md`.
 
 In `MessageKeys::derive_keys`, `HKDF-Extract` computes `HMAC-SHA256(salt, ikm)` with `None` mapped
 to 32 zero bytes. Because HMAC zero-pads keys of length at most 64 to the 64-byte block, any salt

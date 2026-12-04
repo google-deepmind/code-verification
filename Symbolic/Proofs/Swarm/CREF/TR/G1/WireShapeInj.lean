@@ -41,19 +41,20 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Honest Wire Representation Upgrade and DH Public-Key Shape Inversion
@@ -100,23 +101,23 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep (shape_kdfExtract_tr shape_concat_tr)
 unseal DY.Bytes in
 private instance subKdf0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subConcat0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSym0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhPkWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subTrunc0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem kdfExtract_injective {s₁ i₁ s₂ i₂ : DY.Bytes}
     (h : KdfExtract.kdfExtract s₁ i₁ = KdfExtract.kdfExtract s₂ i₂) : s₁ = s₂ ∧ i₁ = i₂ := by
@@ -252,7 +253,7 @@ theorem gamma_m_eq_ptext_of_decOk
 unseal DY.Bytes in
 private instance subLit0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem shape_literalToBytes (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : ByteArray) :
     (gamma' i S g (Literal.literalToBytes b)).shape = Literal.literalToBytes b := by
@@ -272,7 +273,7 @@ theorem version_eq_messageVersion_of_recvSeed {st₀ : TRState} {msg₀ : TRSign
 theorem length_hmac_tr (k m : DY.Bytes) :
     (hmac k m).length = 32 := by
   simp only [hmac, KdfExtract.kdfExtract]
-  grind [Symbolic.DYBridge.DY.KdfExtract.KdfExtract.SubF.length_eq_1]
+  grind [DY.KdfExtract.KdfExtract.SubF.length_eq_1]
 
 theorem length_computeMac_tr (macKey senderIk receiverIk wire : DY.Bytes) :
     (computeMac macKey senderIk receiverIk wire).length = Trunc.trunc8Length := by
@@ -478,71 +479,71 @@ theorem g1b_honest_send_branch_core
 unseal DY.Bytes in
 private instance subRandomWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSpqrInitWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSpqrSendStateWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSpqrSendKeyWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSpqrSendMsgWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSpqrRecvStateWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSpqrRecvKeyWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSpqrChainKeyWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subTrWire0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKemPkWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKemEncapWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKemSSWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKemRejWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVkWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subSignWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 /-- A term `u` whose `.shape` under `gamma'` is identically `u` (holds for all pure DR terms). -/
 @[expose] def ShapeId (u : DY.Bytes) : Prop :=
@@ -586,17 +587,6 @@ theorem shapeId_dhPk {sk : DY.Bytes} (hsk : ShapeId sk) : ShapeId (dhPk sk) := b
   intro i S g
   rw [shape_dhPk_tr, hsk i S g]
 
-private theorem wsi_container_pack_inj_sub
-    (f g : Type → Type)
-    [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
-    [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g]
-    (x : f (DY.ALaCarte.ContainerFor g)) :
-    DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x) =
-      DY.ALaCarte.Container.pack f x := by
-  have hv := DY.ALaCarte.Container.pack_view g (DY.ALaCarte.Container.pack f x)
-  rw [Symbolic.DYBridge.DY.ALaCarte.Container.view_pack_cross f g x] at hv
-  exact hv
-
 private theorem wsi_lift_partialFunDep
     {f g : Type → Type} [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
     [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g]
@@ -605,9 +595,8 @@ private theorem wsi_lift_partialFunDep
     (x : f (DY.ALaCarte.ContainerFor g))
     (rec : ∀ y : DY.ALaCarte.ContainerFor g,
       sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf (DY.ALaCarte.SubFunctorTC.inj (g := g) x) → motive y) :
-    motive (DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x)) := by
-  rw [wsi_container_pack_inj_sub f g x]
-  exact h x fun y hy => rec y (DY.ALaCarte.SubFunctorTC.sizeOf_inj (g := g) x ▸ hy)
+    motive (DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x)) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.lift_partialFunDep h x rec
 
 unseal DY.Bytes in
 private theorem partialFunDep_not_dhPk
@@ -622,7 +611,7 @@ private theorem partialFunDep_not_dhPk
           some { sk := sh_sk } →
         ∃ sk : DY.Bytes, u = dhPk sk ∧ (gamma' i S g sk).shape = sh_sk) := by
   intro x _ hview
-  rw [← Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x] at hview
+  rw [← DY.BytesView.pack_eq_container_pack x] at hview
   change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.DiffieHellman.DhPk.SubF = _ at hview
   rw [DY.Bytes.rec_eq gF (concretizeAll i S g) x, hg x _] at hview
   contradiction
@@ -636,7 +625,7 @@ private theorem partialFunDep_dhPk
           some { sk := sh_sk } →
         ∃ sk : DY.Bytes, u = dhPk sk ∧ (gamma' i S g sk).shape = sh_sk) := by
   intro x _ hview
-  rw [← Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x] at hview ⊢
+  rw [← DY.BytesView.pack_eq_container_pack x] at hview ⊢
   change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.DiffieHellman.DhPk.SubF = _ at hview
   rw [DY.Bytes.rec_eq (concretizeDhPk i) (concretizeAll i S g) x] at hview
   dsimp only [concretizeDhPk, node] at hview
@@ -660,72 +649,72 @@ theorem view?_dhPk_shape_eq_some_inv
   match id with
   | 0 =>
     exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeRandom g)
-      (fun _ _ => by dsimp only [concretizeRandom]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) val rec
+      (fun _ _ => by dsimp only [concretizeRandom]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) val rec
   | 1 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeLit (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeLit (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 2 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeConcat (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeConcat (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 3 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
     | 0 => exact wsi_lift_partialFunDep (partialFunDep_dhPk i S g sh_sk) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeDh i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeDh i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 2 => omega
   | 4 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKdf i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKdf i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 5 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSym i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSym i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 6 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeTrunc (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeTrunc (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 7 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeVariant i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeVariant i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 8 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemPk S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemEncap i) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemSS i S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemRej S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemPk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemEncap i) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemSS i S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemRej S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 4 => omega
   | 9 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeVk S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSign S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeVk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSign S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 2 => omega
   | 10 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrInit S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendState S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendKey S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendMsg S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 4 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrRecvState S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 5 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrRecvKey S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 6 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrChainKey S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrInit S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendMsg S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 4 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrRecvState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 5 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrRecvKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 6 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrChainKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 7 => omega
   | 11 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeTrWire g) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeTrWire g) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | n + 12 => omega
 
@@ -742,7 +731,7 @@ private theorem partialFunDep_not_random
           some { timestamp := t, size := 32 } →
         u = randTerm t 32) := by
   intro x _ hview
-  rw [← Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x] at hview
+  rw [← DY.BytesView.pack_eq_container_pack x] at hview
   change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.Random.Random = _ at hview
   rw [DY.Bytes.rec_eq gF (concretizeAll i S g) x, hg x _] at hview
   contradiction
@@ -756,13 +745,13 @@ private theorem partialFunDep_random
           some { timestamp := t, size := 32 } →
         u = randTerm t 32) := by
   intro (x : DY.Random.Random DY.Bytes) _ hview
-  rw [← Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x] at hview ⊢
+  rw [← DY.BytesView.pack_eq_container_pack x] at hview ⊢
   change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.Random.Random = _ at hview
   rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll i S g) x] at hview
   dsimp only [concretizeRandom] at hview
   split at hview
   · dsimp only [litOf, Literal.literalToBytes, Literal.CanMkLiteral.literalToBytes] at hview
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random] at hview
+    rw [DY.BytesView.view?_pack_eq_none DY.Random.Random] at hview
     contradiction
   · dsimp only [node] at hview
     rw [DY.BytesView.view_pack (SubF := DY.Random.Random)] at hview
@@ -790,68 +779,68 @@ theorem view?_random32_shape_eq_some_inv
   | 1 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeLit (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeLit (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 2 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeConcat (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeConcat (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 3 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeDhPk i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeDh i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeDhPk i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeDh i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 2 => omega
   | 4 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKdf i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKdf i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 5 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSym i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSym i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 6 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeTrunc (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeTrunc (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 7 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeVariant i) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeVariant i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | 8 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemPk S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemEncap i) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemSS i S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemRej S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemPk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemEncap i) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemSS i S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemRej S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 4 => omega
   | 9 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeVk S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSign S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeVk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSign S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 2 => omega
   | 10 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrInit S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendState S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendKey S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendMsg S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 4 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrRecvState S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 5 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrRecvKey S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 6 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrChainKey S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrInit S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendMsg S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 4 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrRecvState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 5 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrRecvKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 6 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrChainKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 7 => omega
   | 11 =>
     rcases val with ⟨⟨sid, hsid⟩, v⟩
     match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeTrWire g) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)) v rec
+    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeTrWire g) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
     | n + 1 => omega
   | n + 12 => omega
 

@@ -30,15 +30,15 @@ import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Opk
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.SpecLemmas.LeakableSecretProofDefs
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
@@ -47,6 +47,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 import Symbolic.Proofs.Swarm.CREF.TR.SlotsZ6Pure
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Leak-Phase Stepping for `Clean`, `PureCRel`, and `COpkRelC`
@@ -83,36 +84,36 @@ private theorem eventIdx_isAliceDone_of_leakKind (tr : ExecTrace) {m : Move} (hk
     rw [TR.newIndices_append_pair] at hi
     rcases List.mem_cons.mp hi with rfl | hi
     · have hlt : tr.length < (tr.append (⟨ev⟩ : LeakTREntry)).length := by
-        simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       have h0 : (((tr.append (⟨ev⟩ : LeakTREntry)).append (⟨msg⟩ : Network.ExecEntryT)).getEventAt
           PQXDHEvent tr.length) = none := by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+        simp only [DY.Trace.getEventAt_eq_1]
         rw [TR.at?_append_of_lt _ _ hlt, TR.at?_append_eq_of_proj _ _ rfl none rfl]
       simp [h0]
     · rcases List.mem_singleton.mp hi with rfl
       have h1 : (((tr.append (⟨ev⟩ : LeakTREntry)).append (⟨msg⟩ : Network.ExecEntryT)).getEventAt
           PQXDHEvent (tr.length + 1)) = none := by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+        simp only [DY.Trace.getEventAt_eq_1]
         rw [TR.at?_append_eq_of_proj (tr.append _) _ (i := tr.length + 1)
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]) none rfl]
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]) none rfl]
       simp [h1]
   · rw [hnext] at hi ⊢
     rw [TR.newIndices_append_pair] at hi
     rcases List.mem_cons.mp hi with rfl | hi
     · have hlt : tr.length < (tr.append (TR.EvE ev)).length := by
-        simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       have h0 : (((tr.append (TR.EvE ev)).append (TR.NetE msg)).getEventAt
           PQXDHEvent tr.length) = some ev := by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+        simp only [DY.Trace.getEventAt_eq_1]
         rw [TR.at?_append_of_lt _ _ hlt, TR.at?_append_self]
       rw [h0]
       cases ev <;> simp_all [TR.pqLeakKind, isAliceDone]
     · rcases List.mem_singleton.mp hi with rfl
       have h1 : (((tr.append (TR.EvE ev)).append (TR.NetE msg)).getEventAt
           PQXDHEvent (tr.length + 1)) = none := by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+        simp only [DY.Trace.getEventAt_eq_1]
         rw [TR.at?_append_eq_of_proj (tr.append _) _ (i := tr.length + 1)
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]) none rfl]
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]) none rfl]
       simp [h1]
 
 theorem clean_snoc_leakKind {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -134,18 +135,8 @@ theorem clean_snoc_leakKind {interpretation : ExternInterpretation} {r : Protoco
 private theorem find?_eq_some_of_mem_of_map_nodup {α β : Type} (f : α → β) {l : List α}
     (hnd : (l.map f).Nodup) {x : α} (hx : x ∈ l) (p : α → Bool)
     (hpx : p x = true) (hpf : ∀ y, p y = true → f y = f x) :
-    l.find? p = some x := by
-  induction l with
-  | nil => cases hx
-  | cons a xs ih =>
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    rcases List.mem_cons.mp hx with rfl | hx'
-    · simp [List.find?, hpx]
-    · have hpa : p a = false := by
-        cases hp : p a
-        · rfl
-        · exact False.elim (hnd.1 ⟨x, hx', (hpf a hp).symm⟩)
-      simp [List.find?, hpa, ih hnd.2 hx']
+    l.find? p = some x :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.find?_eq_some_of_mem_nodup f hnd hx p hpx hpf
 
 private theorem stateRel_fields {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {st : TRState} {rec : RecordRec} (hsr : TR.StateRel interpretation S g st rec) :
@@ -336,7 +327,7 @@ private theorem single_record_leak_step
     exact TR.exposeKey_appendsOnlyExposure p stateIdx (.ckr c₀.ratchetKey) (runTraceMoves r₀ ms)
   · obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, _, hru, hgam, _, _⟩ := hkeys rc hrc mk hmk
     have hlog' := hlog
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog'
+    rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
     refine ⟨.exposeSkipped skIdx, trivial,
       TR.matchedPrefix_snoc_env hmp (TR.modelRun_snoc_exposeSkipped r₀ ms skIdx hmp.2.1)
         rfl rfl hnocs

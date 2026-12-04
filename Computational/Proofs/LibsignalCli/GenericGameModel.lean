@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.LibsignalCli.KeyInd1RealReds -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.PrefixCouplingWithCore
 import Computational.Proofs.LibsignalCli.PrefixCouplingWith
-import ProofLib.BV.WidthNorm
 import VCVio.EvalDist.Monad.Basic
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Composition.ModelLazyCond -- proof-setup: allow-public-import

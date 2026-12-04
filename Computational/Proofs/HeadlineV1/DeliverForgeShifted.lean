@@ -15,7 +15,6 @@ public import Computational.Proofs.HeadlineV1.DeliverForgeDir2 -- proof-setup: a
 import Computational.Proofs.HeadlineV1.SendShortC
 import Computational.Proofs.HeadlineV1.SignedRefineC
 import Computational.Proofs.SpqrV1Sync.SendTotal
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.StateInv -- shake: keep
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Defs
 public import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma11Aux -- proof-setup: allow-public-import

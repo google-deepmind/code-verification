@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrLoop -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrProofs
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthCoreSim
@@ -95,13 +95,14 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
 
 end Branches1Key
 
-/-- `ReductionDsl` version of `shcrReductionAuthCore1Key S b` (`Q = b.q_total`, list bound `K`). -/
+/-- `ReductionDsl` version of `shcrReductionAuthCore1Key S b` (`Q = b.q_total`, list bound `K`).
+The send-slot guess is clamped to `min Q S.N_send_tot` (`shcrInit1KeyC`). -/
 @[expose] def shcrReductionAuthProg1Key (S : Setup) (Q K : Nat) :
     TwoStageCostedReduction pqxdhOps pqPrimIface (authSpec S) (authCodec S)
       (.prod (B 1568) (B 3168)) .unit .bool (B 1568) (.prod (B 32) (B 1568)) (B 1568) where
   σ := shcrStTy
   π := pauseTy
-  init := (shcrReductionAuthProg S Q K).init
+  init := shcrInit1KeyC S Q
   handlePre := shcrPre1KeyC S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy])
     (Δ := [shcrStTy, authQueryTy]) .vz .vz
   chDone := (shcrReductionAuthProg S Q K).chDone
@@ -135,8 +136,8 @@ theorem initPrin1KeyB_queries_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
 
 @[expose, reducible] def authQueryRestTy : Ty pqSig :=
   .sum .nat (.sum (.prod .nat .nat) (.sum (.prod .nat (.prod .nat .nat))
-  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B 32) (B 32)))))
-  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B 32) (B 32)))))
+  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B authMaxMsgLen) (B authMaxMsgLen)))))
+  (.sum (.prod .nat (.prod .nat (.prod bundleT (.prod (B authMaxMsgLen) (B authMaxMsgLen)))))
   (.sum (.prod .nat (.prod .nat (.prod .nat preKeyMsgT)))
   (.sum (.prod .nat (.prod .nat (.prod .nat preKeyMsgT)))
   (.sum (B 192) (.sum (.prod (B 32) (B 32)) (.sum .unit (B 32))))))))))
@@ -237,6 +238,31 @@ theorem shcrPre1KeyC_queries_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty
   simp only [shcrPre1KeyC, shcrPreC, bindV, caseOptV, Comp.queries]
   omega
 
+theorem shcrInit1KeyC_cost_le (S : Setup) (Q K : Nat) :
+    (shcrInit1KeyC S Q).cost ≤ (shcrReductionAuthProg S Q K).init.cost := by
+  have hb : bits (min Q S.N_send_tot) ≤ bits S.N_send_tot := bits_mono (min_le_right _ _)
+  dsimp only [shcrInit1KeyC, shcrReductionAuthProg]
+  split_ifs with h1 h2 h2
+  · exact le_rfl
+  · simp [emptyAuthStE, stMk, scMk, bindV, Comp.cost, Expr.cost, Comp.sampleIndex,
+      Comp.sampleBool, pqPrimIface, pqSamplers, PSamp.cost]
+    omega
+  · exfalso
+    rcases Nat.mul_eq_zero.mp h2 with h | h
+    · exact h1 (by simp [h])
+    · exact h1 (by simp [h])
+  · simp [emptyAuthStE, stMk, scMk, bindV, Comp.cost, Expr.cost, Comp.sampleIndex,
+      Comp.sampleBool, pqPrimIface, pqSamplers, PSamp.cost]
+    omega
+
+theorem shcrInit1KeyC_queries (S : Setup) (Q : Nat) :
+    (shcrInit1KeyC S Q).queries primW primWS = 0 := by
+  dsimp only [shcrInit1KeyC]
+  split_ifs <;> simp [bindV, Comp.sampleIndex, Comp.sampleBool, primWS, Comp.queries]
+
+theorem shcrReductionAuthProg1Key_init_eq (S : Setup) (Q K : Nat) :
+    (shcrReductionAuthProg1Key S Q K).init = shcrInit1KeyC S Q := rfl
+
 theorem shcrReductionAuthProg1Key_totalCost_le_twoKey (S : Setup) (Q K fuel : Nat) :
     (shcrReductionAuthProg1Key S Q K).totalCost fuel ≤ (shcrReductionAuthProg S Q K).totalCost fuel := by
   have hPre : (shcrReductionAuthProg1Key S Q K).handlePre.cost ≤
@@ -256,42 +282,44 @@ theorem shcrReductionAuthProg1Key_totalCost_le_twoKey (S : Setup) (Q K fuel : Na
       (le_trans (Nat.add_le_add_right (max_le (le_trans hPre (le_max_left _ _))
         (le_trans hPost (le_max_right _ _))) _) (le_max_right _ _))
   have hMul := Nat.mul_le_mul_left fuel hMax
+  have hI : (shcrReductionAuthProg1Key S Q K).init.cost ≤ (shcrReductionAuthProg S Q K).init.cost := by
+    rw [shcrReductionAuthProg1Key_init_eq]; exact shcrInit1KeyC_cost_le S Q K
   unfold TwoStageCostedReduction.totalCost
-  change (shcrReductionAuthProg S Q K).init.cost + _ +
+  change (shcrReductionAuthProg1Key S Q K).init.cost + _ +
       max (shcrReductionAuthProg S Q K).chDone.cost (shcrReductionAuthProg S Q K).resume.cost +
       (shcrReductionAuthProg S Q K).finish.cost ≤ _
-  omega
+  exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add hI hMul) _) _
 
-theorem shcrReductionAuthProg1Key_totalQueries_le_twoKey (S : Setup) (Q K fuel : Nat)
-    (w : pqPrimIface.Tag → ℕ) (ws : pqPrimIface.smp.Samp → ℕ) :
-    (shcrReductionAuthProg1Key S Q K).totalQueries w ws fuel ≤
-      (shcrReductionAuthProg S Q K).totalQueries w ws fuel := by
-  have hPre : (shcrReductionAuthProg1Key S Q K).handlePre.queries w ws ≤
-      (shcrReductionAuthProg S Q K).handlePre.queries w ws :=
+theorem shcrReductionAuthProg1Key_totalQueries_le_twoKey (S : Setup) (Q K fuel : Nat) :
+    (shcrReductionAuthProg1Key S Q K).totalQueries primW primWS fuel ≤
+      (shcrReductionAuthProg S Q K).totalQueries primW primWS fuel := by
+  have hPre : (shcrReductionAuthProg1Key S Q K).handlePre.queries primW primWS ≤
+      (shcrReductionAuthProg S Q K).handlePre.queries primW primWS :=
     shcrPre1KeyC_queries_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy])
-      (Δ := [shcrStTy, authQueryTy]) .vz .vz w ws
-  have hPost : (shcrReductionAuthProg1Key S Q K).handlePost.queries w ws ≤
-      (shcrReductionAuthProg S Q K).handlePost.queries w ws :=
+      (Δ := [shcrStTy, authQueryTy]) .vz .vz primW primWS
+  have hPost : (shcrReductionAuthProg1Key S Q K).handlePost.queries primW primWS ≤
+      (shcrReductionAuthProg S Q K).handlePost.queries primW primWS :=
     shcrPost1KeyC_queries_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy])
-      (Δ := [shcrStTy, authQueryTy]) .vz .vz w ws
+      (Δ := [shcrStTy, authQueryTy]) .vz .vz primW primWS
   have hMax :
-      max ((shcrReductionAuthProg1Key S Q K).handlePre.queries w ws)
-        ((shcrReductionAuthProg1Key S Q K).handlePost.queries w ws) ≤
-      max ((shcrReductionAuthProg S Q K).handlePre.queries w ws)
-        ((shcrReductionAuthProg S Q K).handlePost.queries w ws) :=
+      max ((shcrReductionAuthProg1Key S Q K).handlePre.queries primW primWS)
+        ((shcrReductionAuthProg1Key S Q K).handlePost.queries primW primWS) ≤
+      max ((shcrReductionAuthProg S Q K).handlePre.queries primW primWS)
+        ((shcrReductionAuthProg S Q K).handlePost.queries primW primWS) :=
     max_le (le_trans hPre (le_max_left _ _)) (le_trans hPost (le_max_right _ _))
   have hMul := Nat.mul_le_mul_left fuel hMax
+  have hI : (shcrReductionAuthProg1Key S Q K).init.queries primW primWS = 0 := by
+    rw [shcrReductionAuthProg1Key_init_eq]; exact shcrInit1KeyC_queries S Q
   unfold TwoStageCostedReduction.totalQueries
-  change (shcrReductionAuthProg S Q K).init.queries w ws + _ +
-      max ((shcrReductionAuthProg S Q K).chDone.queries w ws)
-        ((shcrReductionAuthProg S Q K).resume.queries w ws) +
-      (shcrReductionAuthProg S Q K).finish.queries w ws ≤ _
+  change (shcrReductionAuthProg1Key S Q K).init.queries primW primWS + _ +
+      max ((shcrReductionAuthProg S Q K).chDone.queries primW primWS)
+        ((shcrReductionAuthProg S Q K).resume.queries primW primWS) +
+      (shcrReductionAuthProg S Q K).finish.queries primW primWS ≤ _
   omega
 
 theorem shcrAuth1KeyDslProg_totalQueries_le (S : Setup) (b : QueryBudget) :
     (shcrAuth1KeyDslProg S b).totalQueries primW primWS b.q_total ≤ primQueryBudget S b :=
-  (shcrReductionAuthProg1Key_totalQueries_le_twoKey S b.q_total b.q_total b.q_total
-    primW primWS).trans (shcrReductionAuthProg_totalQueries_le S b)
+  (shcrReductionAuthProg1Key_totalQueries_le_twoKey S b.q_total b.q_total b.q_total).trans (shcrReductionAuthProg_totalQueries_le S b)
 
 /-! ## Branch evaluation and invariants -/
 

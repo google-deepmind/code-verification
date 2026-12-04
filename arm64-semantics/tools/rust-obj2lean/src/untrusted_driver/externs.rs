@@ -5,16 +5,16 @@
 // Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Undefined external symbol classification (`ExternDecl`) for `.rlib` and C archive extraction
+//! Undefined external symbol classification (`ExternDecl`) for `.rlib`/C extraction
 //! (`untrusted_driver::externs`).
 //!
 //! # Purpose & Trust Role
 //! - **Trust Role:** `[OUTSIDE TCB]` (`[infra]`). Pre-link `Obj.ExtractedObj` emission
-//!   ([`crate::trusted_extractor::extracted_obj`]) and placed-library generation
-//!   ([`crate::untrusted_placed`]) operate directly on [`ObjObject`]s without `ExternDecl` records;
+//!   ([`crate::trusted_extractor::extracted_obj`]) and fine-grained atom generation
+//!   ([`crate::untrusted_atoms`]) operate directly on [`ObjObject`]s without `ExternDecl` records;
 //!   `Arm64.Obj.LabelsFromObjects` checks undefined external symbols inside the Lean kernel. This
 //!   module synthesizes `ExternDecl` records (`Func` / `Object` / `Tls`, size, alignment, origin)
-//!   under the Q1 rule for [`crate::untrusted_driver::extract`] and `spec-oracle`.
+//!   under the Q1 rule for [`crate::untrusted_driver::extract`], `snapshot-link`, and `spec-oracle`.
 //! - **Key Types & Functions:** [`NeededExtern`], [`RlibDef`], [`needed_externs`],
 //!   [`resolve_externs`], [`resolve_externs_with_config`], [`check_extern_collisions`].
 //! - **When to Read This File:** Read when inspecting Q1 external symbol classification against
@@ -49,11 +49,13 @@ pub struct NeededExtern {
 /// Undefined symbols referenced by relocations of extracted sections and not defined as a
 /// global in any object, in order of first reference (object, section, relocation).
 pub fn needed_externs(objects: &[ObjObject]) -> Result<Vec<NeededExtern>> {
-    // Global/weak definitions in extracted sections, by demangled name (what `load` consults).
+    // Global/weak definitions in extracted sections (or SHN_COMMON), by demangled name.
     let mut globals: BTreeMap<&str, &str> = BTreeMap::new();
     for o in objects {
         for s in &o.symbols {
-            if s.bind != SymBind::Local && matches!(s.sec, SymSection::Sec(_)) {
+            if s.bind != SymBind::Local
+                && matches!(s.sec, SymSection::Sec(_) | SymSection::Common)
+            {
                 globals.entry(&s.name).or_insert(&s.raw_name);
             }
         }
@@ -324,7 +326,9 @@ pub fn check_extern_collisions(objects: &[ObjObject], externs: &[ExternDecl]) ->
         .iter()
         .flat_map(|o| o.symbols.iter())
         .filter(|s| {
-            is_defined_entity(s) || (s.bind != SymBind::Local && matches!(s.sec, SymSection::Sec(_)))
+            is_defined_entity(s)
+                || (s.bind != SymBind::Local
+                    && matches!(s.sec, SymSection::Sec(_) | SymSection::Common))
         })
         .map(|s| s.name.as_str())
         .collect();
@@ -343,6 +347,30 @@ pub fn check_extern_collisions(objects: &[ObjObject], externs: &[ExternDecl]) ->
                 x.raw_name,
                 x.name
             );
+        }
+    }
+    Ok(())
+}
+
+/// Fail if two strong (`STB_GLOBAL`) defined entities in extracted sections share a demangled name.
+/// Allows weak (`STB_WEAK`) symbols to coexist with strong overrides or duplicate weak stubs in
+/// multi-object `Carbon.ObjLink` bundles.
+pub fn check_strong_name_collisions(objects: &[ObjObject]) -> Result<()> {
+    let mut seen: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+    for o in objects {
+        for s in o
+            .symbols
+            .iter()
+            .filter(|s| is_defined_entity(s) && s.bind == SymBind::Global)
+        {
+            if let Some((prev_obj, prev_raw)) = seen.insert(&s.name, (&o.name, &s.raw_name)) {
+                bail!(
+                    "strong symbol collision: `{}` is defined strongly as `{prev_raw}` ({prev_obj}) and `{}` ({})",
+                    s.name,
+                    s.raw_name,
+                    o.name
+                );
+            }
         }
     }
     Ok(())

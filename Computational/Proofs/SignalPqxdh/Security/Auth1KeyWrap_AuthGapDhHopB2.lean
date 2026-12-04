@@ -18,6 +18,7 @@ import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_AuthGapDhHop
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_AuthGapDhHopA
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_AuthGapDhHopB1 -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyHybrid
+import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_AuthShcrClampZero
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_Collisions
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_CollisionsB
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_ReductionsAuthHandshake -- proof-setup: allow-public-import
@@ -365,12 +366,12 @@ theorem simulateQ_resumePausedAuthPrim1Key (S : Setup) (P : Primitives)
   rw [hRecy] at hRecz
   omega
 
-theorem kemShCrExp_shcrReductionAuthAt_eq1Key (S : Setup) (P : Primitives)
+theorem kemShCrExp_shcrReductionAuthAtPair_eq1Key (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (b : QueryBudget)
-    (idx : ℕ) (A : AuthAdversary S) (hA : QueryBounded A b) :
-    kemShCrExp P (shcrReductionAuthAt1Key S b idx A) =
-      kemShCrExpProb P (shcrChoosePkAuthAt1Key S P (idx / S.N_send_tot) (idx % S.N_send_tot) A) := by
-  unfold kemShCrExp shcrReductionAuthAt1Key kemShCrExpProb shcrChoosePkAuthAt1Key shcrChoosePkGenericAt
+    (bIdx sIdx : ℕ) (A : AuthAdversary S) (hA : QueryBounded A b) :
+    kemShCrExp P (shcrReductionAuthAtPair1Key S b bIdx sIdx A) =
+      kemShCrExpProb P (shcrChoosePkAuthAt1Key S P bIdx sIdx A) := by
+  unfold kemShCrExp shcrReductionAuthAtPair1Key kemShCrExpProb shcrChoosePkAuthAt1Key shcrChoosePkGenericAt
     choosePkAuthPrimAt1Key findCollisionAuthPrim1Key
   dsimp only
   congr 1; ext ⟨pk, sk⟩
@@ -378,7 +379,7 @@ theorem kemShCrExp_shcrReductionAuthAt_eq1Key (S : Setup) (P : Primitives)
   refine bind_congr (fun secb => ?_)
   let initSt : AuthShCrState S := {
     base        := AuthState.empty S secb
-    targetBIdx? := some (idx / S.N_send_tot)
+    targetBIdx? := some bIdx
     targetPk    := pk
     targetSk    := sk
   }
@@ -386,7 +387,7 @@ theorem kemShCrExp_shcrReductionAuthAt_eq1Key (S : Setup) (P : Primitives)
   have hV0 : ValidAuthSim S P initSt.base :=
     ⟨hNil.1, hNil.2.1, hNil.2.2.1, fun _ h => False.elim (List.not_mem_nil h)⟩
   have ⟨hSimStep, hSupStep⟩ :=
-    simulateQ_stepUntilShCrFuelAuthPrim1Key S P (idx % S.N_send_tot) A.run initSt b.q_total hV0
+    simulateQ_stepUntilShCrFuelAuthPrim1Key S P sIdx A.run initSt b.q_total hV0
       (SignalPqxdh.QueryBounded.auth_total hA)
   have h_rec0 : initSt.recvKemRecs.length + b.q_total = b.q_total := by
     change ([] : List _root_.Proofs.SignalPqxdh.Security.RecvKemRecord).length + b.q_total =
@@ -394,7 +395,7 @@ theorem kemShCrExp_shcrReductionAuthAt_eq1Key (S : Setup) (P : Primitives)
     simp
   rw [← hSimStep, bind_map_left]
   refine bind_congr_of_support
-    (simulateQ (primBaseImpl P) (stepUntilShCrFuelAuthPrim1Key S (idx % S.N_send_tot) A.run initSt
+    (simulateQ (primBaseImpl P) (stepUntilShCrFuelAuthPrim1Key S sIdx A.run initSt
       b.q_total))
     _ _ (fun res hres => ?_)
   have hValidRes := hSupStep res hres
@@ -430,44 +431,86 @@ theorem kemShCrExp_shcrReductionAuthAt_eq1Key (S : Setup) (P : Primitives)
           pure_bind]
       exact kemShCrWin_pure_eq_of_cwf P hP hEnc
 
+theorem kemShCrExp_shcrReductionAuthAt_eq1Key (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (b : QueryBudget)
+    (idx : ℕ) (A : AuthAdversary S) (hA : QueryBounded A b) :
+    kemShCrExp P (shcrReductionAuthAt1Key S b idx A) =
+      kemShCrExpProb P (shcrChoosePkAuthAt1Key S P (idx / S.N_send_tot) (idx % S.N_send_tot) A) :=
+  kemShCrExp_shcrReductionAuthAtPair_eq1Key S P hP b (idx / S.N_send_tot) (idx % S.N_send_tot) A hA
+
 theorem mul_kemShCr_shcrReductionAuth_eq_sum1Key (S : Setup) (P : Primitives)
     (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
-    ((S.N_spk_tot * S.N_send_tot : ℕ) : ℝ) * KemShCrReal P (shcrReductionAuth1Key S b A) =
-      ∑ idx ∈ Finset.range (S.N_spk_tot * S.N_send_tot),
-        KemShCrReal P (shcrReductionAuthAt1Key S b idx A.val) := by
+    ((S.N_spk_tot * min b.q_total S.N_send_tot : ℕ) : ℝ) *
+        KemShCrReal P (shcrReductionAuth1Key S b A) =
+      ∑ idx ∈ Finset.range (S.N_spk_tot * min b.q_total S.N_send_tot),
+        KemShCrReal P (shcrReductionAuthAtPair1Key S b (idx / min b.q_total S.N_send_tot)
+          (idx % min b.q_total S.N_send_tot) A.val) := by
   have hSwap :
       𝒟[kemShCrExp P (shcrReductionAuth1Key S b A)] =
-      𝒟[sampleIndexRange (S.N_spk_tot * S.N_send_tot) >>= fun idx =>
-        kemShCrExp P (shcrReductionAuthAt1Key S b idx A.val)] := by
+      𝒟[sampleIndexRange (S.N_spk_tot * min b.q_total S.N_send_tot) >>= fun idx =>
+        kemShCrExp P (shcrReductionAuthAtPair1Key S b (idx / min b.q_total S.N_send_tot)
+          (idx % min b.q_total S.N_send_tot) A.val)] := by
     unfold kemShCrExp _root_.SignalPqxdh.Security.shcrReductionAuth1Key
       _root_.SignalPqxdh.Security.shcrReductionAuthCore1Key
-      _root_.SignalPqxdh.Security.shcrReductionAuthAt1Key
+      _root_.SignalPqxdh.Security.shcrReductionAuthAtPair1Key
     dsimp only
     simp only [simulateQ_bind, simulateQ_embedUnif, bind_assoc]
     rw [OracleComp.evalDist_bind_bind_swap]
     rfl
   unfold KemShCrReal KemShCr
   rw [hSwap]
-  exact mul_toReal_sampleIndexRange_bind_eq_sum (S.N_spk_tot * S.N_send_tot)
-    (fun idx => kemShCrExp P (shcrReductionAuthAt1Key S b idx A.val))
+  exact mul_toReal_sampleIndexRange_bind_eq_sum (S.N_spk_tot * min b.q_total S.N_send_tot)
+    (fun idx => kemShCrExp P (shcrReductionAuthAtPair1Key S b (idx / min b.q_total S.N_send_tot)
+      (idx % min b.q_total S.N_send_tot) A.val))
 
+/-- The one-key `Auth` bad `KemShCr` event is bounded by `N_spk_tot * N_send_tot` times the
+`KemShCr` advantage of the clamped reduction. Internally the reduction only guesses send slots
+below `min q_total N_send_tot`; slots `≥ q_total` contribute zero (zero-slot lemma), and the
+clamped factor is weakened to `N_spk_tot * N_send_tot`. -/
 theorem badKemShCrProbAuth_le_kemShCr1Key (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P)
     (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
     badKemShCrProbAuth1Key S P A.val ≤
       (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * KemShCrReal P (shcrReductionAuth1Key S b A) := by
+  have hMN : min b.q_total S.N_send_tot ≤ S.N_send_tot := Nat.min_le_right _ _
+  have hNonneg : 0 ≤ KemShCrReal P (shcrReductionAuth1Key S b A) := ENNReal.toReal_nonneg
   calc badKemShCrProbAuth1Key S P A.val
-      ≤ ∑ idx ∈ Finset.range (S.N_spk_tot * S.N_send_tot), badKemShCrProbAuthAt1Key S P idx A.val :=
-        badKemShCrProbAuth_le_sum1Key S P A.val
-    _ ≤ ∑ idx ∈ Finset.range (S.N_spk_tot * S.N_send_tot),
-          KemShCrReal P (shcrReductionAuthAt1Key S b idx A.val) := by
-        refine Finset.sum_le_sum (fun idx _ => ?_)
+      ≤ ∑ idx ∈ Finset.range (S.N_spk_tot * min b.q_total S.N_send_tot),
+          badKemShCrProbAuthAt1Key S P
+            ((idx / min b.q_total S.N_send_tot) * S.N_send_tot +
+              idx % min b.q_total S.N_send_tot) A.val :=
+        badKemShCrProbAuth_le_sum_clamp1Key S P b.q_total A.val
+          (SignalPqxdh.QueryBounded.auth_total A.property)
+    _ ≤ ∑ idx ∈ Finset.range (S.N_spk_tot * min b.q_total S.N_send_tot),
+          KemShCrReal P (shcrReductionAuthAtPair1Key S b (idx / min b.q_total S.N_send_tot)
+            (idx % min b.q_total S.N_send_tot) A.val) := by
+        refine Finset.sum_le_sum (fun idx hidx => ?_)
+        have hMpos : 0 < min b.q_total S.N_send_tot := by
+          rcases Nat.eq_zero_or_pos (min b.q_total S.N_send_tot) with h0 | h0
+          · rw [h0, Nat.mul_zero] at hidx; simp at hidx
+          · exact h0
+        have hlt : idx % min b.q_total S.N_send_tot < S.N_send_tot :=
+          lt_of_lt_of_le (Nat.mod_lt _ hMpos) hMN
+        have hNpos : 0 < S.N_send_tot := lt_of_lt_of_le hMpos hMN
+        have hDiv : ((idx / min b.q_total S.N_send_tot) * S.N_send_tot +
+            idx % min b.q_total S.N_send_tot) / S.N_send_tot = idx / min b.q_total S.N_send_tot := by
+          rw [Nat.add_comm, Nat.add_mul_div_right _ _ hNpos, Nat.div_eq_of_lt hlt, Nat.zero_add]
+        have hMod : ((idx / min b.q_total S.N_send_tot) * S.N_send_tot +
+            idx % min b.q_total S.N_send_tot) % S.N_send_tot = idx % min b.q_total S.N_send_tot := by
+          rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlt]
+        have h := badKemShCrProbAuthAt_le_kemShCrProb1Key S P
+          ((idx / min b.q_total S.N_send_tot) * S.N_send_tot +
+            idx % min b.q_total S.N_send_tot) A.val
+        rw [hDiv, hMod] at h
         unfold KemShCrReal KemShCr
-        rw [kemShCrExp_shcrReductionAuthAt_eq1Key S P hP b idx A.val A.property]
-        exact badKemShCrProbAuthAt_le_kemShCrProb1Key S P idx A.val
-    _ = ((S.N_spk_tot * S.N_send_tot : ℕ) : ℝ) * KemShCrReal P (shcrReductionAuth1Key S b A) :=
+        rw [kemShCrExp_shcrReductionAuthAtPair_eq1Key S P hP b _ _ A.val A.property]
+        exact h
+    _ = ((S.N_spk_tot * min b.q_total S.N_send_tot : ℕ) : ℝ) *
+          KemShCrReal P (shcrReductionAuth1Key S b A) :=
         (mul_kemShCr_shcrReductionAuth_eq_sum1Key S P b A).symm
-    _ = (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * KemShCrReal P (shcrReductionAuth1Key S b A) := by
-        push_cast; ring
+    _ ≤ (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * KemShCrReal P (shcrReductionAuth1Key S b A) := by
+        push_cast
+        refine mul_le_mul_of_nonneg_right ?_ hNonneg
+        exact mul_le_mul_of_nonneg_left (by exact_mod_cast hMN) (Nat.cast_nonneg _)
 
 end Proofs.SignalPqxdh.Security

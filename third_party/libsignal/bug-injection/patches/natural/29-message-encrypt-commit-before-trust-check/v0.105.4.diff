@@ -1,0 +1,31 @@
+diff --git a/rust/protocol/src/session_management.rs b/rust/protocol/src/session_management.rs
+index d1b18fb..d7feab8 100644
+--- a/rust/protocol/src/session_management.rs
++++ b/rust/protocol/src/session_management.rs
+@@ -118,6 +118,13 @@ pub async fn message_encrypt<R: Rng + CryptoRng>(
+         CiphertextMessage::SignalMessage(signal_message)
+     };
+ 
++    // Commit and save session state changes.
++    session.apply_to_session_state(session_state);
++
++    session_store
++        .store_session(remote_address, &session_record)
++        .await?;
++
+     // In clients, `is_trusted_identity` for the Sending direction checks
+     // whether the session's identity key matches the stored key AND whether the
+     // user has approved it (safety number changes, verification status). This
+@@ -141,12 +148,6 @@ pub async fn message_encrypt<R: Rng + CryptoRng>(
+         .save_identity(remote_address, &their_identity_key)
+         .await?;
+ 
+-    // Commit and save session state changes.
+-    session.apply_to_session_state(session_state);
+-
+-    session_store
+-        .store_session(remote_address, &session_record)
+-        .await?;
+     Ok(message)
+ }
+ 

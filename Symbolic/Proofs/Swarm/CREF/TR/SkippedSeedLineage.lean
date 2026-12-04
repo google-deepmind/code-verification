@@ -16,7 +16,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.COMPOSED.CompSchedule
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Cross-Epoch Skipped-Key and Chain-Seed Disjointness
@@ -65,7 +65,7 @@ theorem rIdx_and_counter_eq_of_skippedSeed_eq_chainKeyAt
   obtain ⟨hc_pos, _, _, ck₀, hroot_c, hck_c⟩ := hrecv c hc
   obtain ⟨hs_pos, _, _, ikm_s, dh₁_s, ck₀_s, _, hroot_s, hseed_s⟩ :=
     hInv.eventOK (TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx)
-      ⟨skIdx, by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]⟩
+      ⟨skIdx, by rwa [DY.Trace.EventLoggedAt_eq_1]⟩
   have hchain_eq :
       chainKeyAt ck₀_s ctr.toNat = chainKeyAt ck₀ (c.index.toNat + j) := by
     apply kdfCk_snd_inj

@@ -24,6 +24,7 @@ import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_TwoKeyAndAuthState
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrapBase
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyShallowSims -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
+import Computational.Proofs.GameHop.StateSim
 
 /-!
 # One-key multi-user AEAD integrity query bounds
@@ -124,6 +125,56 @@ theorem aeadMuIntReductionAuth_bounded1Key (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) :
     (aeadMuIntReductionAuth1Key S b A).Bounded :=
   muBounded_aeadMuIntReductionAuthRun1Key S b A
+
+private theorem muBounded_aeadMuIntReductionAuthRun1Key_of (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) (ns nr : Nat)
+    (hs : OracleComp.IsQueryBoundP A.1.run isAuthSendQuery ns)
+    (hr : OracleComp.IsQueryBoundP A.1.run isAuthRecvQuery nr) :
+    MuBounded (aeadMuIntReductionAuthRun1Key S A.1)
+      ns nr (b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5) := by
+  unfold aeadMuIntReductionAuthRun1Key
+  refine muBounded_bind_le ns nr
+    (b.q_total * perQueryAuthPrimBudget S + S.N_dh * 5)
+    (muBounded_unifMu ($ᵗ Bool) 0 0 0) (fun secb => ?_)
+  have hStep : MuBounded
+      (runWithMuStep (stepAuthMuPrim1Key S) A.1.run (AuthHybridStateFixed.empty S secb))
+      ns nr (b.q_total * perQueryAuthPrimBudget S) :=
+    ⟨isQueryBoundP_runWithMuStep_counted isMuEncQuery (fun _ h => by cases h)
+      isAuthSendQuery (fun _ h => by cases h) (stepAuthMuPrim1Key S)
+      (fun gq st => (muBounded_stepAuthMuPrim1Key S gq st).1)
+      A.1.run ns hs (AuthHybridStateFixed.empty S secb),
+     isQueryBoundP_runWithMuStep_counted isMuForgeQuery (fun _ h => by cases h)
+      isAuthRecvQuery (fun _ h => by cases h) (stepAuthMuPrim1Key S)
+      (fun gq st => (muBounded_stepAuthMuPrim1Key S gq st).2.1)
+      A.1.run nr hr (AuthHybridStateFixed.empty S secb),
+     isQueryBoundP_runWithMuStep_prim
+      (stepAuthMuPrim1Key S) (perQueryAuthPrimBudget S)
+      (fun gq st => (muBounded_stepAuthMuPrim1Key S gq st).2.2)
+      A.1.run b.q_total (QueryBounded.auth_total A.2) (AuthHybridStateFixed.empty S secb)⟩
+  exact muBounded_bind_le 0 0 (S.N_dh * 5) hStep (fun _ => muBounded_pure')
+
+private theorem isQueryBoundP_min_total1Key {S : Setup} {p : Nat ⊕ AuthQuery S → Prop}
+    [DecidablePred p] (hp : ∀ q, p q → isGameQuery q = true) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) (n : Nat) (h : OracleComp.IsQueryBoundP A.1.run p n) :
+    OracleComp.IsQueryBoundP A.1.run p (min b.q_total n) := by
+  rcases le_total b.q_total n with hle | hle
+  · rw [min_eq_left hle]
+    exact Computational.Proofs.GameHop.StateSim.isQueryBoundP_of_imp hp (QueryBounded.auth_total A.2)
+  · rw [min_eq_right hle]; exact h
+
+/-- The clamped one-key multi-key INT-CTXT simulator respects its declared query bounds. -/
+theorem aeadMuIntReductionAuth_bounded1KeyC (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    (aeadMuIntReductionAuth1KeyC S b A).Bounded :=
+  muBounded_aeadMuIntReductionAuthRun1Key_of S b A _ _
+    (isQueryBoundP_min_total1Key (fun q h => by
+        rcases q with _ | q
+        · exact absurd h (by simp [isAuthSendQuery])
+        · rfl) b A _ (QueryBounded.auth_send A.2))
+    (isQueryBoundP_min_total1Key (fun q h => by
+        rcases q with _ | q
+        · exact absurd h (by simp [isAuthRecvQuery])
+        · rfl) b A _ (QueryBounded.auth_recv A.2))
 
 theorem aeadMuIntReductionAuth_queries1Key (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) :

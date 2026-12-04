@@ -1,0 +1,107 @@
+{
+  "bug_id": "natural-22-consume-message-key-off-by-one-chain-update",
+  "impl_subdir": "N22ConsumeMessageKeyOffByOneChainUpdate",
+  "spec_ident": "n22Spec",
+  "valid_thm": "n22Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural22ConsumeMessageKeyOffByOneChainUpdate.ImplTraceReal",
+  "calls": {
+    "100": {
+      "run_thm": "n22RunK0",
+      "real_inp_expr": "n22FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n22KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n22FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n22KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n22FastKgInpA",
+        "n22KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n22RunK1",
+      "real_inp_expr": "n22FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n22KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n22FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n22KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n22FastKgInpB",
+        "n22KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n22Run0",
+      "real_inp_expr": "n22FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n22Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n22FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n22Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n22FastInp0",
+        "n22Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n22Run1",
+      "real_inp_expr": "n22FastInp1",
+      "real_out_expr": ".exited 0 n22FastOut1 (filesOf n22Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n22FastInp1",
+      "default_fast_stdout": "n22FastOut1",
+      "default_out_files": "n22Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n22FastInp1",
+        "n22FastOut1",
+        "n22Files1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "n22Run2",
+      "real_inp_expr": "n22FastInp2",
+      "real_out_expr": ".exited 0 n22FastOut2 (filesOf n22Files2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n22FastInp2",
+      "default_fast_stdout": "n22FastOut2",
+      "default_out_files": "n22Files2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n22FastInp2",
+        "n22FastOut2",
+        "n22Files2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "n22Run3",
+      "real_inp_expr": "n22FastInp3",
+      "real_out_expr": ".exited 1 [] (filesOf n22Files3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n22FastInp3",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n22Files3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n22FastInp3",
+        "n22Files3"
+      ],
+      "exit_code": 1
+    }
+  }
+}

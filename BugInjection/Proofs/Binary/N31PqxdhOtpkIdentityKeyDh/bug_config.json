@@ -1,0 +1,74 @@
+{
+  "bug_id": "natural-31-pqxdh-otpk-identity-key-dh",
+  "impl_subdir": "N31PqxdhOtpkIdentityKeyDh",
+  "spec_ident": "n31Spec",
+  "valid_thm": "n31Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural31PqxdhOtpkIdentityKeyDh.ImplTraceReal",
+  "calls": {
+    "100": {
+      "run_thm": "n31RunK0",
+      "real_inp_expr": "n31FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n31KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n31FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n31KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n31FastKgInpA",
+        "n31KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n31RunK1",
+      "real_inp_expr": "n31FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n31KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n31FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n31KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n31FastKgInpB",
+        "n31KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n31Run0",
+      "real_inp_expr": "n31FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n31Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n31FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n31Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n31FastInp0",
+        "n31Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n31Run1",
+      "real_inp_expr": "n31FastInp1",
+      "real_out_expr": ".exited 0 n31FastOut1 (filesOf n31Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n31FastInp1",
+      "default_fast_stdout": "n31FastOut1",
+      "default_out_files": "n31Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n31FastInp1",
+        "n31FastOut1",
+        "n31Files1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

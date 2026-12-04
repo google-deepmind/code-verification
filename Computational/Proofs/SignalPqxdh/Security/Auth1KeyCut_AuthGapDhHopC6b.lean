@@ -250,13 +250,15 @@ theorem respRecs_length_pqxdhAuthAdvStageImpl1Key {S : Setup} (stage : AuthHybri
     simp only [StateT_run_mk, MonadAttach.mem_support_bind, support_pure,
       Set.mem_singleton_iff] at hy
     rcases hy with ⟨⟨_, _⟩, _, rfl⟩
-    simp [authRecvStepInc]
+    simp only [authRecvStepInc]
+    split_ifs <;> simp
   | recvNoOPK k j l msg =>
     unfold pqxdhAuthAdvStageImpl1Key at hy
     simp only [StateT_run_mk, MonadAttach.mem_support_bind, support_pure,
       Set.mem_singleton_iff] at hy
     rcases hy with ⟨⟨_, _⟩, _, rfl⟩
-    simp [authRecvStepInc]
+    simp only [authRecvStepInc]
+    split_ifs <;> simp
   | initPrin u =>
     unfold pqxdhAuthAdvStageImpl1Key at hy
     simp only [StateT_run_mk, MonadAttach.mem_support_bind, support_pure,

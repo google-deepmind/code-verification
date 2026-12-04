@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #08: Accepting Skipped Keys from Evicted Receiver Chains (evicted-chain-skipped-key) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How maxReceiverChains = 5 and findRecvChain in SignalSessionSecure catch synthetic-evicted-chain-skipped-key when RatchetState::dh_ratchet_step omits receiver-chain eviction.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Evicted-Chain Skipped Keys</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link active" href="evicted-chain-skipped-key.html" aria-current="page"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link active" href="evicted-chain-skipped-key.html" aria-current="page"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #08: evicted-chain-skipped-key</div>
+        <h1>Mutant #08: Accepting Skipped Keys from Evicted Receiver Chains (<code>evicted-chain-skipped-key</code>)</h1>
+        <p class="lead">
+          To handle out-of-order network delivery without sacrificing Forward Secrecy forever, <code>libsignal v0.105.4</code> caches skipped message keys inside each <code>Chain</code> entry of a bounded 5-element FIFO ring buffer (<code>MAX_RECEIVER_CHAINS = 5</code>): once five newer peer DH ratchets arrive, the oldest receiver chain and all of its unconsumed skipped keys are permanently evicted and erased. This mutant deletes that eviction loop, retaining skipped message keys across arbitrarily many epochs—and is caught because our symbolic and binary specifications enforce the exact 5-chain retention window.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-evicted-chain-skipped-key</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/double_ratchet.rs:307&ndash;312</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug08/witness.json</code><br>(25 CLI calls across 5 DH ratchets)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-verified">maxReceiverChains = 5 Cap</span><br><span class="tag tag-verified">Comp Lemma 4</span></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          In <code>RatchetState::dh_ratchet_step</code> (<code>rust/protocol/src/double_ratchet.rs</code>), every time a peer sends a message under a new Curve25519 ratchet public key, <code>libsignal</code> appends a new <code>Chain</code> to <code>self.receiver_chains</code> and trims the front of the vector whenever <code>self.receiver_chains.len() &gt; consts::MAX_RECEIVER_CHAINS</code> (<code>5</code>). Because skipped message keys live inside <code>receiver_chains[i].message_keys</code>, removing index <code>0</code> simultaneously bounds memory growth and enforces bounded-window Forward Secrecy for undelivered packets.
+        </p>
+        <p>
+          The <code>synthetic-evicted-chain-skipped-key</code> patch removes those three lines:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/double_ratchet.rs (lines 307–312)</strong><span>synthetic-evicted-chain-skipped-key: deletes MAX_RECEIVER_CHAINS = 5 FIFO eviction loop</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">            chain_key: Some(receiver_chain_key.to_pb()),</span><span class="code-line">            message_keys: vec![],</span><span class="code-line">        });</span><span class="code-line diff-del">-        while self.receiver_chains.len() &gt; consts::MAX_RECEIVER_CHAINS {</span><span class="code-line diff-del">-            self.receiver_chains.remove(0);</span><span class="code-line diff-del">-        }</span><span class="code-line"></span><span class="code-line">        self.sender_chain = Some(SenderChain {</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Unbounded Retention of Ancient Decryption Keys &amp; State DoS</div>
+          <div class="callout-body">
+            <p>
+              If an attacker drops a single packet in epoch 0, Bob&rsquo;s session file retains that skipped message key on disk forever—even years and thousands of DH ratchets later—breaking bounded-window Forward Secrecy upon later device compromise while letting an attacker grow Bob&rsquo;s persisted session file without bound.
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          Alice sends two messages on her initial ratchet chain <code>pk_A0</code>; the network holds back message 0 (<code>"skip-0"</code>) while delivering message 1 (so Bob caches message 0&rsquo;s key), runs five full ping-pong DH ratchets (<code>pk_A1..pk_A5</code>), and then delivers message 0 on Call 24:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>25-Call CLI Witness Trace (BugInjection/Mutants/Synthetic/Bug08/witness.json)</strong><span>Clean v0.105.4 evicts epoch 0 after 5 peer ratchets (exit 1) · Mutant retains &amp; decrypts delayed m0 (exit 0)</span></div>
+          <pre><code><span class="code-line"># Calls 0–2: Alice sends counter 0 (&#x27;skip-0&#x27;) and counter 1 (&#x27;init-1&#x27;) on initial chain pk_A0</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;skip-0&quot; &gt; m0_skip.bin # exit 0 (delayed in transit!)</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;init-1&quot; &gt; m1_init.bin # exit 0</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 3: Bob receives &#x27;init-1&#x27; -&gt; caches skipped message key (pk_A0, counter = 0) in receiver_chains[0]</span>
+<span class="code-line">$ libsignal-cli recv --party bob &lt; m1_init.bin               # exit 0 (&quot;init-1&quot;)</span>
+<span class="code-line"></span>
+<span class="code-line"># Calls 4–23: Five full ping-pong DH ratchet rounds (pk_A1, pk_A2, pk_A3, pk_A4, pk_A5)</span>
+<span class="code-line">#   -&gt; Pushes 5 newer chains onto Bob&#x27;s receiver_chains (MAX_RECEIVER_CHAINS = 5 evicts pk_A0!)</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 24: Network finally delivers delayed m0_skip.bin from epoch pk_A0</span>
+<span class="code-line">$ libsignal-cli recv --party bob &lt; m0_skip.bin</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (pk_A0 chain &amp; its skipped keys were evicted and erased)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (&quot;skip-0&quot; — retains skipped keys forever across all epochs!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>Bob&rsquo;s <code>receiver_chains</code> Ring Buffer</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev3</code></td>
+                <td><code>[pk_A0 (skip key #0)]</code> (len 1)</td>
+                <td><code>exit 0</code> (<code>"init-1"</code>)</td>
+                <td><code>exit 0</code> (<code>"init-1"</code>)</td>
+              </tr>
+              <tr>
+                <td><code>ev4..ev23</code></td>
+                <td>5 peer ratchets <code>pk_A1..pk_A5</code></td>
+                <td>Evicts <code>pk_A0</code> (len capped at 5)</td>
+                <td>Keeps <code>pk_A0..pk_A5</code> (len grows to 6!)</td>
+              </tr>
+              <tr>
+                <td><strong><code>ev24</code></strong></td>
+                <td><strong>Delayed delivery of <code>m0_skip.bin</code> (<code>pk_A0</code>)</strong></td>
+                <td><span class="tag tag-verified">exit 1</span> <code>pk_A0</code> evicted</td>
+                <td><span class="tag tag-universal">exit 0</span> Decrypts <code>"skip-0"</code>!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
+        <p>
+          In the symbolic model, skipped message keys are recorded in trace facts (<code>SkippedKeyStored</code>), while active receiver chains live in the bounded list <code>st.toDRState.recv</code> maintained by <code>pushRecvChain</code> (<code>maxReceiverChains = 5</code>). Crucially, our current specification checks active membership <code>(findRecvChain st.toDRState.recv pk).isSome</code> in <strong>all three places</strong> where a skipped key could ever be used—honest decryption, disk leaks, and collision trial decryption:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 244" role="img" aria-label="Diagram showing Bob's 5-element st.toDRState.recv FIFO ring buffer evicting pk_A0 after pk_A1..pk_A5, blocking messageDecryptSkipped, exposeSkipped, and whisperTrials on Call 24">
+            <title>How the 5-Chain FIFO Cap Catches evicted-chain-skipped-key Across All Three Gates</title>
+            <defs>
+              <marker id="ecs-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="224" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <!-- Left: Ring Buffer State -->
+            <rect x="22" y="34" width="252" height="176" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="148" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">After 5 Peer Ratchets (ev23)</text>
+            <rect x="36" y="68" width="224" height="44" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+            <text x="148" y="86" text-anchor="middle" font-family="monospace" font-size="9.3" font-weight="700" fill="#065f46">st.toDRState.recv (cap = 5):</text>
+            <text x="148" y="101" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#047857">[pk_A1, pk_A2, pk_A3, pk_A4, pk_A5]</text>
+            <rect x="36" y="122" width="224" height="72" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="148" y="142" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#9f1239">findRecvChain recv pk_A0 = none!</text>
+            <text x="148" y="160" text-anchor="middle" font-family="sans-serif" font-size="9.3" fill="#be123c">Call 24 delivers delayed m0 (pk_A0)</text>
+            <text x="148" y="177" text-anchor="middle" font-family="sans-serif" font-size="9.2" font-weight="600" fill="#9f1239">Mutant accepts (exit 0)</text>
+
+            <path d="M 274 82 L 324 56" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#ecs-red)"/>
+            <path d="M 274 122 L 324 122" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#ecs-red)"/>
+            <path d="M 274 162 L 324 188" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#ecs-red)"/>
+
+            <!-- Gate 1: Decrypt -->
+            <rect x="330" y="22" width="466" height="60" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="563" y="42" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="#065f46">1. Honest Skipped-Key Decryption (messageDecryptSkipped)</text>
+            <text x="563" y="60" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#047857">Checks (findRecvChain st.toDRState.recv pk_A0).isSome &rarr; false (Explains FAILS)</text>
+
+            <!-- Gate 2: Leak -->
+            <rect x="330" y="92" width="466" height="60" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="563" y="112" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="#065f46">2. Post-Eviction Disk Leak (Step.LocalOk .exposeSkipped)</text>
+            <text x="563" y="130" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#047857">Also guarded by (findRecvChain st.toDRState.recv pk_A0).isSome &rarr; cannot leak evicted key</text>
+
+            <!-- Gate 3: Collision Trials -->
+            <rect x="330" y="162" width="466" height="60" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="563" y="182" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="#1e40af">3. Collision Trial Decryption (whisperTrials &amp; storedRatchetKeys)</text>
+            <text x="563" y="200" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#1d4ed8">Filters SkippedKeyStored by findRecvChain.isSome &rarr; seed? = none (REJECTED!)</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 8.1:</strong> Evicting <code>pk_A0</code> from <code>st.toDRState.recv</code> after five newer peer ratchets simultaneously disables <code>messageDecryptSkipped</code>, post-eviction <code>.exposeSkipped</code> leaks, and <code>whisperTrials</code> collision seeds.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. <code>pushRecvChain</code> Evicts <code>pk_A0</code> After 5 Peer Ratchets</span>
+              <span class="tag tag-verified">TripleRatchet.lean</span>
+            </div>
+            <p>
+              Every peer DH ratchet calls <code>pushRecvChain</code> with <code>maxReceiverChains = 5</code>. After Calls 4–23 push <code>pk_A1..pk_A5</code>, <code>findRecvChain st.toDRState.recv pk_A0</code> evaluates to <code>none</code>. Because <code>messageDecryptSkipped</code> explicitly checks <code>(findRecvChain st.toDRState.recv pk).isSome</code> (and starting a brand-new receiver chain on an old key fails MAC verification under Bob&rsquo;s advanced root key), no honest symbolic step can explain Call 24&rsquo;s <code>exit 0</code>.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. <code>whisperTrials</code> Excludes Evicted Chains on the Collision Branch</span>
+              <span class="tag tag-accent">Machine-Checked Disproof</span>
+            </div>
+            <p>
+              If <code>whisperTrials</code> looked up historical <code>SkippedKeyStored</code> trace entries without checking whether their chain was still active, Call 24&rsquo;s genuine Alice MAC on <code>m0_skip.bin</code> would look like a &ldquo;MAC collision&rdquo; against an active trial! Filtering both <code>whisperTrials</code> and <code>storedRatchetKeys</code> by <code>(findRecvChain st.toDRState.recv pk).isSome</code> ensures an evicted chain produces <code>seed? = none</code>, refuting <code>MacTagForgeryOrCollision</code> under real SHA-256.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Caught (Proved)</span></div>
+            <p>Machine-checked spec-half refutation in <code>BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.Top</code>.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p>Fails already on the 6th receiver-chain push (session file exceeds the 5-chain ring cap) and on Call 24&rsquo;s <code>exit 0</code>.</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification &amp; Disproof References (<code>evicted-chain-skipped-key</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>5-chain FIFO &amp; decryption guard:</strong> <code>maxReceiverChains</code>, <code>pushRecvChain</code>, and <code>messageDecryptSkipped</code> in <code>Symbolic/Specifications/Model/TripleRatchet.lean</code>.</li>
+              <li><strong>Collision &amp; coin-length guards:</strong> <code>whisperTrials</code> and <code>storedRatchetKeys</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>; <code>coinsLen &isin; {0, 32, 64}</code> in <code>Statement.lean</code>.</li>
+              <li><strong>Machine-checked disproof &amp; witness:</strong> <code>BugInjection/Proofs/Spec/SyntheticEvictedChainSkippedKey/Top.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug08/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug08/NonVacuity.lean</code>, and <code>BugInjection/Mutants/Synthetic/Bug08/DisproofSymbolic.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="implicit-reject-mac.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#07: Accepting Unauthenticated Handshakes on Kyber Implicit Rejection (implicit-reject-mac)</span></a>
+          <a class="pager-link next" href="zero-base-key-pqxdh.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#09: Accepting Zero / Low-Order base_key in PQXDH Handshakes (zero-base-key-pqxdh)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 public import Computational.Proofs.ReductionDsl.Ratchet.LibsignalSimDF -- proof-setup: allow-public-import
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
@@ -1817,6 +1818,9 @@ theorem kemFailRedProg_gRedBounded {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
       qep q mkReal Empty.elim))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem kemFailRedProg_eval {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)

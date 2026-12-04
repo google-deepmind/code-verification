@@ -41,7 +41,7 @@ open _root_.SignalPqxdh.LegacyCosted (sigAndDdhOracle pqxdhOps B pqSigAndDdhIfac
 open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (Ext PT eLet2 eCaseOpt v natEq
   sig1KeyStTy keyIndRespTy keyIndQueryTy keyIndQueryRestTy preKeyBundleTy initQTy initPrin1KeyB
   keyIndLoopBound
-  letV bindV caseSumV caseOptV s1Prim s1Fg eqB s1Base s1Pk s1Forgery s1Target s1Mk s1Upd
+  letV bindV caseSumV caseOptV s1Prim s1Fg eqB lenB s1Base s1Pk s1Forgery s1Target s1Mk s1Upd
   honestPeerC buIkB buSpkB buSpkSig buPqspkB buPqspkSig buOpkB buSpkId buPqspkId buMk
   qSigVerify encEC encKEM widenEC eAny eFind stSpks stPrin stOpks stSess stUpd
   sbSpkPk sbPqspkPk sbMk rNone rInitPrin rBundle rPk rInitUnfresh rHdr
@@ -92,24 +92,32 @@ abbrev S1ARS : PT := .prod keyIndRespTy sig1KeyActiveStTy
     (st : Var Γ₁ sig1KeyActiveStTy) (bu : Var Γ₂ preKeyBundleTy) :
     Comp pqxdhOps pqSigAndDdhIface Δ (.opt (.prod (B 1569) (B 64))) :=
   letV (saInner (v st)) fun s =>
-  bindV (s1Prim (letV (s1Base (v s)) fun g => honestPeerC S K g (buIkB (v bu)))) fun peer =>
-  bindV (s1Prim (qSigVerify 33
-      (.pair (s1Pk (v s)) (.pair (encEC (buSpkB (v bu))) (buSpkSig (v bu)))))) fun v1 =>
-  bindV (s1Prim (qSigVerify 1569
-      (.pair (s1Pk (v s)) (.pair (encKEM (buPqspkB (v bu))) (buPqspkSig (v bu)))))) fun v2 =>
-  .ret (eCaseOpt (s1Forgery (v s))
-    (eCaseOpt (v peer) .none fun k =>
-      .ite (optNatMatchesE (saTP (v st)) (v k))
-        (.ite (.and (v v1) (.not (eAny K (stSpks (s1Base (v s))) fun e =>
-            .and (natEq (.fst (.fst (v e))) (v k)) (eqB (sbSpkPk (.snd (v e))) (buSpkB (v bu))))))
-          (.some (.pair (widenEC (encEC (buSpkB (v bu)))) (buSpkSig (v bu))))
-          (.ite (.and (v v2) (.not (eAny K (stSpks (s1Base (v s))) fun e =>
-              .and (natEq (.fst (.fst (v e))) (v k))
-                (eqB (sbPqspkPk (.snd (v e))) (buPqspkB (v bu))))))
-            (.some (.pair (encKEM (buPqspkB (v bu))) (buPqspkSig (v bu))))
-            .none))
-        .none)
-    fun fg => .some (v fg))
+  let lenOk := Expr.and
+    (.and (.and (.and (natEq (lenB (buIkB (v bu))) (.nat 32))
+        (natEq (lenB (buSpkB (v bu))) (.nat 32)))
+        (natEq (lenB (buPqspkB (v bu))) (.nat 1568)))
+        (natEq (lenB (buSpkSig (v bu))) (.nat 64)))
+    (natEq (lenB (buPqspkSig (v bu))) (.nat 64))
+  .ite lenOk
+    (bindV (s1Prim (letV (s1Base (v s)) fun g => honestPeerC S K g (buIkB (v bu)))) fun peer =>
+     bindV (s1Prim (qSigVerify 33
+         (.pair (s1Pk (v s)) (.pair (encEC (buSpkB (v bu))) (buSpkSig (v bu)))))) fun v1 =>
+     bindV (s1Prim (qSigVerify 1569
+         (.pair (s1Pk (v s)) (.pair (encKEM (buPqspkB (v bu))) (buPqspkSig (v bu)))))) fun v2 =>
+     .ret (eCaseOpt (s1Forgery (v s))
+       (eCaseOpt (v peer) .none fun k =>
+         .ite (optNatMatchesE (saTP (v st)) (v k))
+           (.ite (.and (v v1) (.not (eAny K (stSpks (s1Base (v s))) fun e =>
+               .and (natEq (.fst (.fst (v e))) (v k)) (eqB (sbSpkPk (.snd (v e))) (buSpkB (v bu))))))
+             (.some (.pair (widenEC (encEC (buSpkB (v bu)))) (buSpkSig (v bu))))
+             (.ite (.and (v v2) (.not (eAny K (stSpks (s1Base (v s))) fun e =>
+                 .and (natEq (.fst (.fst (v e))) (v k))
+                   (eqB (sbPqspkPk (.snd (v e))) (buPqspkB (v bu))))))
+               (.some (.pair (encKEM (buPqspkB (v bu))) (buPqspkSig (v bu))))
+               .none))
+           .none)
+       fun fg => .some (v fg)))
+    (.ret (eCaseOpt (s1Forgery (v s)) .none fun fg => .some (v fg)))
 
 @[expose] def sig1KeyActiveInitPrinB (K : Nat) {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (st : Var Γ₁ sig1KeyActiveStTy) (u : Var Γ₂ .nat) :

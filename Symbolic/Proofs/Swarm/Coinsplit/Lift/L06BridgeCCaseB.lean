@@ -40,8 +40,9 @@ import Symbolic.Proofs.Swarm.CREF.TR.TrStateRkCkIk
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.Xpl.NoRatchet
 import Symbolic.Proofs.Swarm.CREF.Xpl.SkippedHit
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.CREF.Cli.HooksBridge
+import Symbolic.Proofs.Swarm.Coinsplit.Lift.L05BridgeCCaseA
 
 /-!
 # Ratchet Decrypt Collision Bridge
@@ -102,56 +103,8 @@ private theorem binarySessionDecryptOk_tryDecryptW
       Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW
         (cryptoOf' interp') (interpW interp') (pureSpqr (spqrModelOf interp'))
         ((pqxdhSessionParams P).expectedAddrs g_st.party)
-        inner msgType rc (pqSession x g_st).state = (.ok out, s') := by
-  intro interp'
-  obtain ⟨_hme, _hinv, hwfSt, hsess, _hrec, _hlen, _hhon, htry, hcases⟩ := hbin
-  have hb : ModelHookBridge interp' P := modelHookBridge_interpOfParams hagree
-  have hcan_q := recordCanonical_Q_of_wfPq hwfSt hsess
-  rcases hcases with ⟨rfl, hmod⟩ | ⟨q, hparse_w, rfl, _hfm, hmod⟩
-  · unfold pqRecvWhisperModel at hmod
-    rw [hsess, htry] at hmod
-    dsimp only at hmod
-    unfold pqxdhSessionDecryptModel at hmod
-    rcases hdec : SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P)
-        ((pqxdhSessionParams P).expectedAddrs g_st.party) inner .whisper rc g_st.session with ⟨err | pt0, s'⟩
-    · rw [hdec] at hmod; cases err <;> simp at hmod
-    · rw [hdec] at hmod; dsimp only at hmod
-      rcases hk : s'.remoteIdentity with _ | k
-      · simp [hk] at hmod
-      · rw [hk] at hmod; dsimp only at hmod
-        split_ifs at hmod
-        · simp at hmod
-        · simp only [Option.some.injEq, Prod.mk.injEq] at hmod
-          rcases hmod with ⟨_, rfl⟩
-          refine ⟨wireWhisperTag, inner_wire, .whisper, s', rfl, ?_, hcan_q, ?_⟩
-          · simp [RecvMsgBody]
-          · change Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW
-                (cryptoOf' interp') (interpW interp') (Cli.pureSpqrOf interp')
-                ((pqxdhSessionParams P).expectedAddrs g_st.party) inner .whisper rc g_st.session = (.ok pt0, s')
-            rw [← tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_bridge hb]
-            exact hdec
-  · obtain ⟨s', _htrusts, _hrem, hdec, _hst'⟩ := pqRecvMatchingFieldsModel_ok_inv hmod
-    unfold parsePreKeyWire at hparse_w
-    cases w with
-    | nil => simp at hparse_w
-    | cons tag w_tl =>
-      dsimp only at hparse_w
-      split at hparse_w
-      · next htag =>
-        obtain ⟨_, _, htry_q, _⟩ := parsePreKey_some_inv hparse_w
-        have hinner_eq : q.inner = inner := by
-          rw [htry] at htry_q
-          injection htry_q with hq_eq
-          exact hq_eq.symm
-        rw [hinner_eq] at hdec
-        refine ⟨tag, w_tl, .preKey, s', rfl, ?_, hcan_q, ?_⟩
-        · simp [RecvMsgBody, parsePreKeyWire, htag, hparse_w]
-        · change Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW
-              (cryptoOf' interp') (interpW interp') (Cli.pureSpqrOf interp')
-              ((pqxdhSessionParams P).expectedAddrs g_st.party) inner .preKey rc g_st.session = (.ok out, s')
-          rw [← tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_bridge hb]
-          exact hdec
-      · simp at hparse_w
+        inner msgType rc (pqSession x g_st).state = (.ok out, s') :=
+  _root_.Symbolic.Swarm.Coinsplit.Lift.L05.binarySessionDecryptOk_tryDecryptW hagree hbin
 
 private theorem pinCoins_keyToBytes32 (rc : BitVec 256) :
     Symbolic.Swarm.CREF.CliPure.RpkCli.pinCoins (some (HMAC.keyToBytes32 rc)) = rc := by
@@ -207,7 +160,7 @@ private theorem seed_shape_eq_contradicts_freshAll
     Symbolic.Swarm.COMPOSED.CompRatchet.consumeMessageKey_compSchedule hcNew_sched hcons
   have hrIdx_cNew : cNew.rIdx - 1 = st₀.rIdx + 1 := rfl
   rw [hrIdx_cNew] at hroot_c'
-  rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hsk
+  rw [← DY.Trace.EventLoggedAt_eq_1] at hsk
   obtain ⟨_hs_pos, _, doneIdx_s, ikm_s, dh₁_s, ck₀_s, hs_s, hroot_s, hseed_s⟩ :=
     hInv.eventOK (_root_.DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
       (st₀.sessionInfo me) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx) ⟨skIdx, hsk⟩
@@ -559,7 +512,7 @@ private theorem recvCollision_of_skipped_and_ratchet
       cases hsk
     have hget_sk : (runTraceMoves r ms₁).getEventAt _root_.DY.Libsignal.TripleRatchet.TREvent skIdx =
         some (.SkippedKeyStored (st₀.sessionInfo me) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx) := by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+      simp only [DY.Trace.getEventAt_eq_1]
       rw [hsk]
     have hctx₀ := Stage1Wire.mem_whisperTrials_of_skippedKeyStored
       (interpretation := interp') (S := S) (g := g₁) hver hst_av hfind_sk hsk_lt hget_sk rfl rfl

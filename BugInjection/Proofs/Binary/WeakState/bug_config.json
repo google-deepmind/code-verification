@@ -1,0 +1,158 @@
+{
+  "bug_id": "cheval26-weak-state",
+  "impl_subdir": "WeakState",
+  "spec_ident": "wsSpec",
+  "valid_thm": "wsSpec_valid",
+  "impl_trace_mod": "",
+  "calls": {
+    "100": {
+      "run_thm": "wsRunK0",
+      "real_inp_expr": "wsFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf wsKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wsKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastKgInpA",
+        "wsKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "wsRunK1",
+      "real_inp_expr": "wsFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf wsKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wsKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastKgInpB",
+        "wsKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "wsRun0",
+      "real_inp_expr": "wsFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf wsFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wsFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastInp0",
+        "wsFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "wsRun1",
+      "real_inp_expr": "wsFastInp1",
+      "real_out_expr": ".exited 0 wsFastOut1 (filesOf wsFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastInp1",
+      "default_fast_stdout": "wsFastOut1",
+      "default_out_files": "wsFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastInp1",
+        "wsFastOut1",
+        "wsFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "wsRun2",
+      "real_inp_expr": "wsFastInp2",
+      "real_out_expr": ".exited 0 wsFastOut2 (filesOf wsFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastInp2",
+      "default_fast_stdout": "wsFastOut2",
+      "default_out_files": "wsFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastInp2",
+        "wsFastOut2",
+        "wsFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "wsRun3",
+      "real_inp_expr": "wsFastInp3",
+      "real_out_expr": ".exited 0 wsFastOut3 (filesOf wsFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastInp3",
+      "default_fast_stdout": "wsFastOut3",
+      "default_out_files": "wsFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastInp3",
+        "wsFastOut3",
+        "wsFiles3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "wsRun4",
+      "real_inp_expr": "wsFastInp4",
+      "real_out_expr": ".exited 0 [] (filesOf wsFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastInp4",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wsFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastInp4",
+        "wsFiles4"
+      ],
+      "exit_code": 0
+    },
+    "5": {
+      "run_thm": "wsRun5",
+      "real_inp_expr": "wsFastInp5",
+      "real_out_expr": ".exited 0 wsFastOut5 (filesOf wsFiles5)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastInp5",
+      "default_fast_stdout": "wsFastOut5",
+      "default_out_files": "wsFiles5",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastInp5",
+        "wsFastOut5",
+        "wsFiles5"
+      ],
+      "exit_code": 0
+    },
+    "6": {
+      "run_thm": "wsRun6",
+      "real_inp_expr": "wsFastInp6",
+      "real_out_expr": ".exited 0 wsFastOut6 (filesOf wsFiles6)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsFastInp6",
+      "default_fast_stdout": "wsFastOut6",
+      "default_out_files": "wsFiles6",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsFastInp6",
+        "wsFastOut6",
+        "wsFiles6"
+      ],
+      "exit_code": 0
+    }
+  }
+}

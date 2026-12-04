@@ -10,7 +10,11 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Assumptions.Kyber1024Correct
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Specifications.Assumptions.KemCorrect
+public import Computational.Specifications.LibsignalCli.ElfNative
+public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen
+public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
+public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 
 /-!
 # Concrete Round-3 CRYSTALS-Kyber-1024 `δ_kem` Correctness Statement (`Kyber1024Delta`)
@@ -21,15 +25,15 @@ public import Computational.Specifications.LibsignalCli.StatementPqElf
 `modelPrims (realUnreachedPrims kyber1024KemKeyGen) realPEParams` satisfy both the wire-length
 validity premise `_hKemValid` (`1568`-byte public keys, `3168`-byte secret keys) and, for any `ε`
 with `KyberNoiseGap ε`, the `δ_kem`-correctness premise
-`KemDeltaCorrect P (ε + 1 / 2 ^ 112)` of `CliPqxdhSecurityForAnyKem`
-(`StatementPqElfAnyKem.lean`), instantiating `δ_kem = ε + 1 / 2 ^ 112` in the Main Theorem
-`CliPqxdhSecurityFor` (`StatementPqElf.lean`, DEV-PQ21).
+`KemDeltaCorrect P (ε + 1 / 2 ^ 112)` of `CliPqxdhSecurityForAnyKemAbstractAt`, instantiating
+`δ_kem = ε + 1 / 2 ^ 112` in `CliPqxdhSecurityForAbstractAt` (`LibsignalCli/HeadlineAbstract.lean`,
+DEV-PQ21).
 
 Unlike the heuristic `2^-174` figure in the Kyber v3.02 specification (which treats compression
-rounding errors as uniform and independent), `1 / 2 ^ 112` holds rigorously over every `SampleNTT`
-(`SHAKE-128`) matrix `Â` (with no uniformity assumption on `SHAKE-128`), concrete `SHA3-256` message
-hash, exact `Compress_{11,5,1}` / `Decompress_{11,5,1}` rounding, and Fujisaki–Okamoto
-re-encryption, assuming only `KyberNoiseGap ε` (proved by `kyber1024_kem_delta_correct` in
+rounding errors as uniform and independent), `1 / 2 ^ 112` holds over every `SampleNTT` (`SHAKE-128`)
+matrix `Â` (with no uniformity assumption on `SHAKE-128`), concrete `SHA3-256` message hash, exact
+`Compress_{11,5,1}` / `Decompress_{11,5,1}` rounding, and Fujisaki–Okamoto re-encryption, assuming
+only `KyberNoiseGap ε` (proved by `kyber1024_kem_delta_correct` in
 `Computational/Theorems/Lemmas.lean`).
 -/
 
@@ -45,8 +49,8 @@ open CryptoVerification.SignalSession (realPEParams)
 /-- Concrete Round-3 CRYSTALS-Kyber-1024 key-generation length validity (`(1568B, 3168B)`) and
 `δ_kem = ε + 1 / 2 ^ 112` decapsulation-failure bound for
 `modelPrims (realUnreachedPrims kyber1024KemKeyGen) realPEParams` under `KyberNoiseGap ε`,
-discharging `_hKemValid` and `_hKemBin` of `CliPqxdhSecurityForAnyKem` (`StatementPqElfAnyKem.lean`)
-to establish `CliPqxdhSecurityFor` (`StatementPqElf.lean`). -/
+discharging `_hKemValid` and `_hKemBin` of `CliPqxdhSecurityForAnyKemAbstractAt` to establish
+`CliPqxdhSecurityForAbstractAt` (`LibsignalCli/HeadlineAbstract.lean`). -/
 def Kyber1024KemDeltaCorrect : Prop :=
   (∀ seed : List UInt8,
     (CryptoGames.MLKEM.kyber1024KemKeyGen seed).1.length = SignalPqxdh.kyberPkLen ∧

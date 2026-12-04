@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overview &amp; Catalog (17 Symbolic + 5 Computational) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="Plain-language catalog of 17 Symbolic synthetic mutants and 5 Computational-only boundary mutants used for mutation testing of formal libsignal specifications.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Overview &amp; Catalog</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link active" href="index.html" aria-current="page"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link active" href="index.html" aria-current="page"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <h1>libsignal Synthetic Mutants</h1>
+        <p class="lead">
+          This catalog covers only the synthetic mutants used to test our verification—not the <a href="../historical/index.html">historical <code>libsignal</code> CVE disproofs</a> described in <a href="https://google-deepmind.github.io/code-verification/#sec-bug-injection" target="_blank" rel="noopener">Section 6 of the paper</a>. Mutation testing checks whether a formal specification is strong enough by intentionally introducing bugs—called <em>mutants</em>—into the target implementation and verifying that the security theorem fails on every mutated binary. These mutants do not need to be realistic bugs; rather, they are meant to measure the equivalent of &ldquo;test coverage&rdquo; for specifications, revealing any gap or vacuity where assumptions, wire checks, or state-transition invariants must be tightened (see <a href="https://google-deepmind.github.io/code-verification/#sec-spec" target="_blank" rel="noopener">Section 2.1 (Specification Writing) of the paper</a>).
+        </p>
+        <p>
+          Below are <strong>17 synthetic mutants</strong> targeting core Signal protocol and process-boundary guarantees, followed by <strong>5 additional mutants (<code>C01</code>&ndash;<code>C05</code>)</strong> covering the post-quantum SPQR ratchet, local key-store layout, and concrete cryptographic checks. Each individual page shows the mutant&rsquo;s Rust/CLI diff, concrete attack or witness trace, and why the verification rejects it.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Target Implementation</span>
+            <span class="meta-value"><code>libsignal v0.105.4</code><br>(<code>libsignal-cli</code> ARM64 ELF)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Protocol &amp; Boundary Mutants</span>
+            <span class="meta-value">17 Mutants (<code>#01</code>&ndash;<code>#17</code>)<br><span class="tag tag-accent">PQXDH, Triple Ratchet &amp; CLI</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Refutation Status</span>
+            <span class="meta-value">17 / 17 Symbolic Disproofs<br><span class="tag tag-verified">Machine-Checked (0 sorry)</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Additional Suite</span>
+            <span class="meta-value">5 Mutants (<code>C01&ndash;C05</code>)<br><span class="tag tag-neutral">SPQR V1, Store &amp; Crypto</span></span>
+          </div>
+        </div>
+
+        <h2 id="symbolic-mutants"><span class="sec-num">Part 1</span> Synthetic Protocol &amp; Process Mutants (<code>#01</code>&ndash;<code>#17</code>)</h2>
+        <p>
+          Each mutant below weakens a specific Signal protocol guarantee—such as message authentication, forward secrecy, post-compromise healing, replay protection, or process-level secret isolation—in <code>libsignal v0.105.4</code>:
+        </p>
+
+        <div class="issue-directory">
+          <a class="issue-card" href="addr-key-leak.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #01 &middot; synthetic-addr-key-leak</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Leaking the Per-Message MAC Key in Wire Metadata (<code>protocol.rs:88</code>)</div>
+            <p>This mutant breaks message confidentiality and integrity by writing the per-message authentication key in cleartext into outgoing packet metadata. Instead of serializing the sender and recipient UUIDs into <code>SignalMessage</code> field 6, it embeds the raw 32-byte <code>mac_key</code> on the wire.</p>
+          </a>
+
+          <a class="issue-card" href="unack-prekey-omitted.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #02 &middot; synthetic-unack-prekey-omitted</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Omitting the Initial <code>PreKeySignalMessage</code> Envelope (<code>session.rs:267</code>)</div>
+            <p>This mutant breaks PQXDH session establishment by sending an ordinary message frame before the responder has received the handshake keys needed to derive the session. It drops the unacknowledged pre-key state during bundle processing so Alice&rsquo;s first packet omits the <code>PreKeySignalMessage</code> envelope.</p>
+          </a>
+
+          <a class="issue-card" href="recv-chain-priv-retained.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #03 &middot; synthetic-recv-chain-priv-retained</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Retaining Rotated-Out Ratchet Private Keys on Disk (<code>double_ratchet.rs:303</code>)</div>
+            <p>This mutant weakens forward secrecy and post-compromise security by leaving old Diffie&ndash;Hellman ratchet private keys in persisted session state after rotation. Instead of clearing rotated-out <code>sender_private_key</code> scalars, it copies them into the stored receiver-chain list where a later disk compromise can recover them.</p>
+          </a>
+
+          <a class="issue-card" href="keep-opk.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #04 &middot; synthetic-keep-opk</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Failing to Delete a Consumed One-Time Pre-Key (<code>session_management.rs:279</code>)</div>
+            <p>This mutant weakens PQXDH forward secrecy and handshake replay protection by failing to delete a one-time pre-key after use. By skipping <code>pre_key_store.remove_pre_key</code> after Bob decrypts an initial message, it allows the same one-time pre-key to be reused across sessions or exposed by a later disk leak.</p>
+          </a>
+
+          <a class="issue-card" href="verify-mac-skip.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #05 &middot; synthetic-verify-mac-skip</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Skipping Ciphertext MAC Verification (<code>protocol.rs:169</code>)</div>
+            <p>This mutant completely disables ciphertext authentication, allowing an active attacker to forge arbitrary messages without knowing any session keys. It replaces constant-time HMAC verification in <code>SignalMessage::verify_mac</code> with an unconditional <code>Ok(true)</code>.</p>
+          </a>
+
+          <a class="issue-card" href="promoted-prekey-headers.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #06 &middot; synthetic-promoted-prekey-headers</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Skipping Outer Identity &amp; Version Checks on Session Promotion (<code>session.rs:55</code>)</div>
+            <p>This mutant weakens sender identity binding during handshake promotion by accepting an unauthenticated outer identity key without checking trust-on-first-use (TOFU). It promotes a matching <code>base_key</code> session before running <code>is_trusted_identity</code>, allowing a network attacker to swap the outer identity header.</p>
+          </a>
+
+          <a class="issue-card" href="implicit-reject-mac.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #07 &middot; synthetic-implicit-reject-mac</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Accepting Unauthenticated Handshakes on Kyber Implicit Rejection (<code>session_management.rs:258</code>)</div>
+            <p>This mutant breaks handshake authentication when an ML-KEM-1024 ciphertext is corrupted, allowing an attacker to pass off unauthenticated handshake data as valid. When decapsulation falls back to the implicit-rejection secret, it swallows inner MAC verification failures via <code>.unwrap_or_default()</code> instead of aborting.</p>
+          </a>
+
+          <a class="issue-card" href="evicted-chain-skipped-key.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #08 &middot; synthetic-evicted-chain-skipped-key</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Accepting Skipped Keys from Evicted Receiver Chains (<code>double_ratchet.rs:307</code>)</div>
+            <p>This mutant weakens forward secrecy for out-of-order messages by retaining old receiving chains and their skipped message keys indefinitely. It removes the 5-chain FIFO eviction limit in <code>dh_ratchet_step</code>, leaving stale decryption keys on disk across arbitrarily many ratchet epochs.</p>
+          </a>
+
+          <a class="issue-card" href="zero-base-key-pqxdh.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #09 &middot; synthetic-zero-base-key-pqxdh</span>
+              <span class="tag tag-universal">Spec Gap Closed &amp; Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Accepting Zero / Low-Order <code>base_key</code> in PQXDH Handshakes (<code>pqxdh.rs:324</code>)</div>
+            <p>This mutant weakens key-compromise impersonation resistance in PQXDH by accepting all-zero or low-order Curve25519 ephemeral base keys. Omitting canonicality checks lets an attacker force the Diffie&ndash;Hellman shared secrets to a predictable all-zero value and forge handshakes with probability 1.</p>
+          </a>
+
+          <a class="issue-card" href="pqxdh-kem-ss-omitted.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #10 &middot; synthetic-pqxdh-kem-ss-omitted</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">PQXDH ML-KEM-1024 Shared-Secret KDF Binding (<code>pqxdh.rs:224, 365</code>)</div>
+            <p>This mutant silently strips post-quantum security from the PQXDH handshake, leaving sessions vulnerable to harvest-now, decrypt-later quantum attacks. Both endpoints still transmit and decapsulate the 1,568-byte Kyber ciphertext on the wire, but omit its shared secret from the root key derivation.</p>
+          </a>
+
+          <a class="issue-card" href="dh-ratchet-no-send-step.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #11 &middot; synthetic-dh-ratchet-no-send-step</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Double Ratchet Sending Half-Step &amp; Key Rotation (<code>double_ratchet.rs:285</code>)</div>
+            <p>This mutant breaks post-compromise security by disabling ephemeral sending-key rotation during the Double Ratchet. Bob still advances his receiving chain on incoming messages, but skips generating a fresh sending DH keypair and continues replying under his static signed pre-key.</p>
+          </a>
+
+          <a class="issue-card" href="decrypt-clone-not-persisted.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #12 &middot; synthetic-decrypt-clone-not-persisted</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Active-Session State Commit &amp; Anti-Replay (<code>session_management.rs:429</code>)</div>
+            <p>This mutant defeats message replay protection and forward secrecy by discarding the advanced session state after decrypting a message. It decrypts using an in-memory clone and deletes <code>record.set_session_state</code>, leaving the pre-decrypt keys on disk so the same ciphertext can be replayed.</p>
+          </a>
+
+          <a class="issue-card" href="signal-msg-canonical-mac.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #13 &middot; synthetic-signal-msg-canonical-mac</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Raw-Wire Encrypt-then-MAC Canonicality (<code>protocol.rs:281</code>)</div>
+            <p>This mutant weakens ciphertext integrity by verifying the MAC over a re-serialized protobuf rather than the exact wire bytes received. An attacker can mutate non-canonical protobuf framing or version bits on the wire without invalidating the 8-byte HMAC tag.</p>
+          </a>
+
+          <a class="issue-card" href="prekey-start-v3-accept.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #14 &middot; synthetic-prekey-start-v3-accept</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Accepting Downgraded <code>0x33</code> (v3) Outer <code>PreKeySignalMessage</code>s (<code>session.rs:121</code>)</div>
+            <p>This mutant weakens protocol version enforcement by allowing an attacker to downgrade initial PQXDH handshake headers from v4 (<code>0x44</code>) to legacy v3 (<code>0x33</code>). Deleting the pre-Kyber version check lets downgraded outer envelopes initiate sessions.</p>
+          </a>
+
+          <a class="issue-card" href="skipped-key-replay.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #15 &middot; synthetic-skipped-key-replay</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Retaining Consumed Skipped Message Keys Across Replays (<code>double_ratchet.rs:337</code>)</div>
+            <p>This mutant breaks replay protection and forward secrecy for out-of-order messages by keeping cached skipped message keys after they are used. Replacing <code>keys.remove(pos)</code> with <code>keys[pos].clone()</code> lets an attacker replay delayed packets indefinitely.</p>
+          </a>
+
+          <a class="issue-card" href="exit1-eager-session-commit.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #16 &middot; synthetic-exit1-eager-session-commit</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Persisting Unauthenticated Session State on Rejected <code>recv</code> (<code>session_management.rs</code> + <code>cli/stores.rs</code>)</div>
+            <p>This mutant breaks atomic error rollback by persisting an unauthenticated session to disk before MAC verification fails. Although the failed receive still exits with status <code>1</code>, subsequent sends succeed using the uncommitted session state.</p>
+          </a>
+
+          <a class="issue-card" href="pre-abort-stdout-exfil.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant #17 &middot; synthetic-pre-abort-stdout-exfil</span>
+              <span class="tag tag-universal">Spec Gap Closed &amp; Refuted (0 sorry)</span>
+            </div>
+            <div class="issue-card-title">Exfiltrating Identity Keys &amp; Plaintext to Stdout Before <code>SIGABRT</code> (<code>cli/src/lib.rs:90</code>)</div>
+            <p>This mutant breaks secret confidentiality at the process boundary by printing the long-term identity key pair and message plaintext to standard output right before aborting. Flushing 1,750 bytes to <code>stdout</code> immediately before <code>panic!()</code> leaks secrets even though the process terminates with <code>SIGABRT</code>.</p>
+          </a>
+        </div>
+
+        <h2 id="computational-only"><span class="sec-num">Part 2</span> Post-Quantum Ratchet, Store &amp; Crypto Boundary Mutants (<code>C01</code>&ndash;<code>C05</code>)</h2>
+        <p>
+          These five additional mutants exercise protocol components outside the scope of the core handshake and Double Ratchet subset above—specifically the SPQR V1 post-quantum ratchet, local <code>.base-keys</code> store layout, and concrete Curve25519/HMAC domain-separation checks:
+        </p>
+
+        <div class="issue-directory">
+          <a class="issue-card" href="spqr-key-drop.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant C01 &middot; spqr-key-drop</span>
+              <span class="tag tag-neutral">SPQR V1 Post-Quantum Ratchet</span>
+            </div>
+            <div class="issue-card-title">Dropping the Post-Quantum Ratchet Key (<code>ratchet/keys.rs:32</code>)</div>
+            <p>This mutant silently strips SPQR&rsquo;s post-quantum contribution from message keys, leaving ongoing messages protected only by classical Diffie&ndash;Hellman. It discards the 32-byte <code>pqr_key</code> before HKDF message-key derivation while keeping normal SPQR wire tokens intact.</p>
+          </a>
+
+          <a class="issue-card" href="spqr-send-state-uncommitted.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant C02 &middot; spqr-send-state-uncommitted</span>
+              <span class="tag tag-neutral">SPQR V1 Post-Quantum Ratchet</span>
+            </div>
+            <div class="issue-card-title">SPQR V1 Post-Quantum Ratchet Send Progression (<code>triple_ratchet.rs:129</code>)</div>
+            <p>This mutant freezes the post-quantum SPQR ratchet state across consecutive sends, causing key reuse and stalled post-compromise healing. Alice&rsquo;s first message looks normal, but her second message re-emits the same epoch-1 header and reuses <code>pqr_key_0</code>.</p>
+          </a>
+
+          <a class="issue-card" href="base-keys-secret-append.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant C03 &middot; base-keys-secret-append</span>
+              <span class="tag tag-accent">Caught by Comp Lemma 4</span>
+            </div>
+            <div class="issue-card-title">Appending Secret Identity Bytes to <code>.base-keys</code> (<code>cli/src/stores.rs:444</code>)</div>
+            <p>This mutant breaks secret isolation in the local key store by writing private identity-key material into a public replay-tracking file. It appends 32 secret bytes from <code>identity-key-pair</code> onto each 37-byte record in <code>last-resort-kyber-pre-keys/&lt;id&gt;.base-keys</code>.</p>
+          </a>
+
+          <a class="issue-card" href="curve-scalar-range-skip.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant C04 &middot; curve-scalar-range-skip</span>
+              <span class="tag tag-accent">Caught by Comp Lemma 4</span>
+            </div>
+            <div class="issue-card-title">Non-Canonical Curve25519 High-Bit Handshake Replay (<code>rust/core/src/curve.rs:175</code>)</div>
+            <p>This mutant weakens Curve25519 key canonicality, allowing an attacker to bypass handshake replay deduplication by flipping the ignored high bit of an ephemeral public key. Replacing <code>scalar_is_in_range</code> with <code>true</code> lets <code>ek<sub>0</sub> | 2<sup>255</sup></code> pass as a fresh key while producing the same DH secret.</p>
+          </a>
+
+          <a class="issue-card" href="mac-identity-prefix-omitted.html">
+            <div class="issue-card-top">
+              <span class="issue-card-num">Mutant C05 &middot; mac-identity-prefix-omitted</span>
+              <span class="tag tag-accent">Caught by Comp Lemma 4</span>
+            </div>
+            <div class="issue-card-title">Omitting 66-Byte Endpoint Identity Keys in <code>compute_mac</code> (<code>protocol.rs:223</code>)</div>
+            <p>This mutant weakens domain separation in message authentication by removing both endpoints&rsquo; identity keys from the HMAC input. Deleting the 33-byte sender and 33-byte receiver identity-key prefixes decouples the MAC tag from the communicating identities.</p>
+          </a>
+        </div>
+
+        <nav class="pager" aria-label="Page navigation">
+          <div></div>
+          <a class="pager-link next" href="addr-key-leak.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#01: Leaking the MAC Key in Wire Metadata (addr-key-leak)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

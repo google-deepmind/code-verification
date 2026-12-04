@@ -26,7 +26,6 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.HelpersC
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementWeak.Honest
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementWeak.Inject
-import ProofLib.SepLogic.WP.StepsCore
 import LibsignalBinary.Proofs.SpqrV1.KemFailFindFacts -- shake: keep
 import Computational.Proofs.HeadlineV1.SignedRefineC -- shake: keep
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.StateInv -- shake: keep

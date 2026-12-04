@@ -23,15 +23,17 @@ import DY.Trace.Monad
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.Monad
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.Monad
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.RecvWire.AcceptFramePure
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Promoted Prekey Receive Trace Frame
@@ -146,25 +148,25 @@ private theorem promRcvFrameFx (p : Participant) (tr₀ : ExecTrace) :
     promRcvFx (promRcvFrame p tr₀) p tr₀ where
   send _ := by
     intro _ h
-    rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_mk]
     exact promRcvFrame_append_other rfl rfl rfl h
   rand _ := by
     intro _ h
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact promRcvFrame_append_other rfl rfl rfl h
   tr _ hev := by
     intro _ h
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact promRcvFrame_append (fun _ hp => by cases hp)
       (fun _ hp => by rw [CompTrace.proj_inj_eq] at hp; cases hp; exact hev) rfl h
   store _ := by
     intro _ h
-    rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    rw [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact promRcvFrame_append
       (fun _ hp => by rw [CompTrace.proj_inj_eq] at hp; cases hp; rfl) (fun _ hp => by cases hp) rfl h
 
@@ -188,14 +190,14 @@ private theorem prom_rcv_logMKStore {Inv : ExecTrace → Prop} {p : Participant}
 private theorem prom_rcv_dhRatchetStep {Inv : ExecTrace → Prop} {p : Participant} {tr₀ : ExecTrace}
     (fx : promRcvFx Inv p tr₀) (st : TRState) (pk : DY.Bytes) :
     CompTrace.Preserves Inv (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ =>
     CompTrace.Preserves.bind (fx.rand 32) fun _ => CompTrace.Preserves.pure _
 
 private theorem prom_rcv_ensureReceiverChain {Inv : ExecTrace → Prop} {p : Participant}
     {tr₀ : ExecTrace} (fx : promRcvFx Inv p tr₀) (st₀ : TRState) (pk : DY.Bytes) :
     CompTrace.Preserves Inv (ensureReceiverChain st₀ pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact CompTrace.Preserves.pure _
   · exact CompTrace.Preserves.bind (prom_rcv_dhRatchetStep fx st₀ pk) fun _ =>
@@ -206,7 +208,7 @@ private theorem prom_rcv_messageDecrypt {Inv : ExecTrace → Prop} {p : Particip
     (fx : promRcvFx Inv p tr₀) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     CompTrace.Preserves Inv
       (DY.Libsignal.TripleRatchet.messageDecrypt p stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr p stateIdx) fun st =>
     CompTrace.Preserves.bind (CompTrace.Preserves.receiveSignalMsg msgIdx) fun msg =>
     CompTrace.Preserves.bind (prom_rcv_ensureReceiverChain fx st msg.ratchetKey) fun r => ?_
@@ -238,13 +240,8 @@ private theorem prom_rcv_getEntry_tr_at {Inv : ExecTrace → Prop} {α : Type}
     (tr : ExecTrace) (hInv : Inv tr)
     (hf : ∀ e : CompTrace.TREntry,
       (tr.at? skIdx : Option CompTrace.TREntry) = some e → Inv ((f e).run tr).2.val) :
-    Inv (((DY.getEntry skIdx >>= f).run tr).2.val) := by
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
-  rw [CompTrace.run_bind_snd, Traceful.run_mk]
-  dsimp only
-  rcases he : (tr.at? skIdx : Option CompTrace.TREntry) with _ | e
-  · exact hInv
-  · exact hf e he
+    Inv (((DY.getEntry skIdx >>= f).run tr).2.val) :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.rcv_getEntry_tr_at skIdx tr hInv hf
 
 private theorem prom_rcv_messageDecryptSkipped {p : Participant} (stateIdx msgIdx skIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr₀ : ExecTrace) :

@@ -818,12 +818,18 @@ private theorem sigAuth1KeyStep_sess (S : Setup) (maxLen : ℕ) (q : AuthQuery S
       dsimp only
       refine sigAuth1KeyDelegate_ddhStep (q := .recvOPK k j o msg) (Q := SessListsPost st.fg.sim) hRefl ?_ trivial
       exact fgRunRecvOPKAuthGdh_step S maxLen k j o msg
-        { st.fg.sim with respRecs := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: st.fg.sim.respRecs }
+        { st.fg.sim with respRecs :=
+            if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+              { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: st.fg.sim.respRecs
+            else st.fg.sim.respRecs }
     | recvNoOPK k j l msg =>
       dsimp only
       refine sigAuth1KeyDelegate_ddhStep (q := .recvNoOPK k j l msg) (Q := SessListsPost st.fg.sim) hRefl ?_ trivial
       exact fgRunRecvNoOPKAuthGdh_step S maxLen k j l msg
-        { st.fg.sim with respRecs := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: st.fg.sim.respRecs }
+        { st.fg.sim with respRecs :=
+            if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+              { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: st.fg.sim.respRecs
+            else st.fg.sim.respRecs }
     | _ => simp [isAuthSessionQ] at hq
 
 private theorem sigAuth1KeyStep_other (S : Setup) (maxLen : ℕ) (q : AuthQuery S)

@@ -1,0 +1,91 @@
+{
+  "bug_id": "cheval26-small-subgroup",
+  "impl_subdir": "SmallSubgroup",
+  "spec_ident": "ssSpec",
+  "valid_thm": "ssSpec_valid",
+  "impl_trace_mod": "",
+  "calls": {
+    "100": {
+      "run_thm": "ssRunK0",
+      "real_inp_expr": "ssFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf ssKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "ssFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "ssKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "ssFastKgInpA",
+        "ssKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "ssRunK1",
+      "real_inp_expr": "ssFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf ssKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "ssFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "ssKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "ssFastKgInpB",
+        "ssKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "ssRun0",
+      "real_inp_expr": "ssFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf ssFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "ssFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "ssFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "ssFastInp0",
+        "ssFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "ssRun1",
+      "real_inp_expr": "ssFastInp1",
+      "real_out_expr": ".exited 0 ssFastOut1 (filesOf ssFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "ssFastInp1",
+      "default_fast_stdout": "ssFastOut1",
+      "default_out_files": "ssFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "ssFastInp1",
+        "ssFastOut1",
+        "ssFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "ssRun2",
+      "real_inp_expr": "ssFastInp2",
+      "real_out_expr": ".exited 0 ssFastOut2 (filesOf ssFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "ssFastInp2",
+      "default_fast_stdout": "ssFastOut2",
+      "default_out_files": "ssFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "ssFastInp2",
+        "ssFastOut2",
+        "ssFiles2"
+      ],
+      "exit_code": 0
+    }
+  }
+}

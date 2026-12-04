@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
-public import Computational.Specifications.LibsignalCli.StatementPqElfAnyKem
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElfAnyKem
 public import Computational.Proofs.LibsignalCli.StatementPqSecure
 import Computational.Proofs.LibsignalCli.ConcreteX25519Prims
 
@@ -163,46 +163,45 @@ theorem cliPqxdhSecurityForOld_eq_abstract :
 
 /-- Abstract-group form of `CliPqxdhElfSecure`. -/
 abbrev CliPqxdhElfSecureOld {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) (addrs : CliElfAddrs) : Prop :=
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) : Prop :=
   CliPqxdhSecurityForOld (Pt := Pt) S ℓ fun Bound =>
     ∀ (X : UnreachedPqxdhPrimitives),
-      Bound (cliRunElf elf addrs) X realPEParams
-        (some (CliReachesSampleNttStuckElf elf addrs))
+      Bound (cliRun elf) X realPEParams
+        (some (CliReachesSampleNttStuck elf))
 
 /-- Abstract-group form of `CliPqxdhBinaryCorrectAndSecure`. -/
 def CliPqxdhBinaryCorrectAndSecureOld (bytes : List (BitVec 8)) : Prop :=
-  ∃ elf addrs, ElfImage.parse bytes = .ok elf ∧
-    resolveCliElfAddrs bytes elf = .ok addrs ∧
-    CliPqxdhElfCorrect elf addrs ∧
+  ∃ elf, ElfImage.parse bytes = .ok elf ∧
+    CliPqxdhElfCorrect elf ∧
     ∀ {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (S : SignalPqxdh.Setup) (ℓ : ℕ),
-      CliPqxdhElfSecureOld (Pt := Pt) S ℓ elf addrs
+      CliPqxdhElfSecureOld (Pt := Pt) S ℓ elf
 
 /-- The concrete X25519 `CliPqxdhElfSecureAnyKem` statement follows from the abstract-group
 statement instantiated at `X25519Pt`, `realUnreachedPrims kemKeyGen`, `x25519Dh`, and
 `x25519Delta = 1 / 2 ^ 250`. -/
 theorem cliPqxdhElfSecure_of_old
-    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) (addrs : CliElfAddrs)
-    (hOld : CliPqxdhElfSecureOld (Pt := X25519Pt) S ℓ elf addrs) :
-    CliPqxdhElfSecureAnyKem S ℓ elf addrs :=
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage)
+    (hOld : CliPqxdhElfSecureOld (Pt := X25519Pt) S ℓ elf) :
+    CliPqxdhElfSecureAnyKem S ℓ elf :=
   Computational.Proofs.LibsignalCli.ConcreteX25519Prims.cliPqxdhElfSecureAnyKem_of_abstract
-    S ℓ elf addrs (by simpa [CliPqxdhElfSecureOld, cliPqxdhSecurityForOld_eq_abstract] using hOld)
+    S ℓ elf (by simpa [CliPqxdhElfSecureOld, cliPqxdhSecurityForOld_eq_abstract] using hOld)
 
 /-- The concrete X25519 `CliPqxdhBinaryCorrectAndSecureAnyKem` statement follows from the
 abstract-group statement. -/
 theorem cliPqxdhBinaryCorrectAndSecure_of_old (bytes : List (BitVec 8))
     (hOld : CliPqxdhBinaryCorrectAndSecureOld bytes) :
     CliPqxdhBinaryCorrectAndSecureAnyKem bytes := by
-  rcases hOld with ⟨elf, addrs, hParse, hRes, hCorr, hSec⟩
-  exact ⟨elf, addrs, hParse, hRes, hCorr, fun S ℓ =>
-    cliPqxdhElfSecure_of_old S ℓ elf addrs (hSec (Pt := X25519Pt) S ℓ)⟩
+  rcases hOld with ⟨elf, hParse, hCorr, hSec⟩
+  exact ⟨elf, hParse, hCorr, fun S ℓ =>
+    cliPqxdhElfSecure_of_old S ℓ elf (hSec (Pt := X25519Pt) S ℓ)⟩
 
 /-- Converse check at the concrete X25519 instance: `CliPqxdhElfSecureAnyKem` implies the
 abstract-group conclusion (`CliPqxdhOldConclusion`) instantiated at `X25519Pt`,
 `realUnreachedPrims kemKeyGen`, `realPEParams`, `x25519Dh`, `(x25519EncPt, x25519EncT, x25519DecT)`,
 and `x25519Delta`, with the discharged curve and primitive premises accepted as extra hypotheses. -/
 theorem cliPqxdhElfSecure_converse_at_concrete
-    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) (addrs : CliElfAddrs)
-    (hNew : CliPqxdhElfSecureAnyKem S ℓ elf addrs) :
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage)
+    (hNew : CliPqxdhElfSecureAnyKem S ℓ elf) :
     ∃ (L_cli : CliToModelAdapterProg S ℓ x25519DecT x25519EncT)
       (RK : SignalPqxdh.Security.KeyIndCostedReductionFamily S)
       (D : SessionCostedReductionFamily X25519Pt ℓ)
@@ -236,8 +235,8 @@ theorem cliPqxdhElfSecure_converse_at_concrete
               x25519Delta)
           (A : CliGameAdversary S ℓ (BitVec 512))
           (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs),
-          CliPqxdhOldConclusion S ℓ (cliRunElf elf addrs) X realPEParams
-            (some (CliReachesSampleNttStuckElf elf addrs))
+          CliPqxdhOldConclusion S ℓ (cliRun elf) X realPEParams
+            (some (CliReachesSampleNttStuck elf))
             δ_kem x25519Dh x25519EncPt x25519EncT x25519DecT qep
             L_cli RK D reds b qStart qs x25519Delta A := by
   rcases hNew with ⟨L_cli, RK, D, reds, hRKb, hRKq, hDb, hBnd, hRuns⟩
@@ -251,8 +250,8 @@ attribute [local irreducible] CryptoGames.MLKEM.kyber1024KemKeyGen
 /-- Converse check on the Kyber-1024 headline `CliPqxdhElfSecure`: implies `CliPqxdhOldConclusion`
 at `kyber1024KemKeyGen` and `δ_kem := ε + 1 / 2 ^ 112` under `KyberNoiseGap ε`. -/
 theorem cliPqxdhElfSecure_kyber1024_converse_at_concrete
-    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage) (addrs : CliElfAddrs)
-    (hNew : CliPqxdhElfSecure S ℓ elf addrs) :
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) (elf : ElfImage)
+    (hNew : CliPqxdhElfSecure S ℓ elf) :
     ∃ (L_cli : CliToModelAdapterProg S ℓ x25519DecT x25519EncT)
       (RK : SignalPqxdh.Security.KeyIndCostedReductionFamily S)
       (D : SessionCostedReductionFamily X25519Pt ℓ)
@@ -275,8 +274,8 @@ theorem cliPqxdhElfSecure_kyber1024_converse_at_concrete
         (_hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
         (A : CliGameAdversary S ℓ (BitVec 512))
         (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs),
-        CliPqxdhOldConclusion S ℓ (cliRunElf elf addrs) X realPEParams
-          (some (CliReachesSampleNttStuckElf elf addrs))
+        CliPqxdhOldConclusion S ℓ (cliRun elf) X realPEParams
+          (some (CliReachesSampleNttStuck elf))
           (ε + 1 / 2 ^ 112) x25519Dh x25519EncPt x25519EncT x25519DecT qep
           L_cli RK D reds b qStart qs x25519Delta A := by
   rcases hNew with ⟨L_cli, RK, D, reds, hRKb, hRKq, hDb, hBnd, hRuns⟩

@@ -9,18 +9,16 @@ limitations under the License.
 
 module
 
-public import Arm64
-public import ProofLib
-public import LibsignalBinary.Specifications.LibsignalHmac
+public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Ref -- proof-setup: allow-public-import
 meta import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 meta import LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Ref
 
 /-!
-# `CryptoGames.HMAC` Adapter, FIPS 180-4 & RFC 4231 Test Vectors, and State-Bytes Lemmas
+# `CryptoGames.HMAC` Adapter and FIPS 180-4 & RFC 4231 Test Vectors
 
 Connects `Sha256Ref.sha256CompressBlock` to `CryptoGames.HMAC.ShaState` (`sha256CompressState`),
-`CryptoGames.HMAC.sha256With`, `CryptoGames.HMAC.hmacWith`, and `LibsignalHmac.shaStateBytes`.
+`CryptoGames.HMAC.sha256With`, and `CryptoGames.HMAC.hmacWith`.
 Checks official NIST FIPS 180-4 SHA-256 vectors (`[]`, `"abc"`, 448-bit two-block message, plus
 55/63/64-byte padding boundaries) and RFC 4231 HMAC-SHA-256 Test Cases 1, 2, 3, and 6 via `#guard`.
 -/
@@ -31,10 +29,7 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math
 
-open Arm64 ProofLib
 open CryptoGames.HMAC (ShaState toBEBytes chunks64 sha256With hmacWith)
-open CryptoVerification.LibsignalAesCbc (toLEBytes)
-open CryptoVerification.LibsignalHmac (shaStateBytes)
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Ref
   (beBytesOfU32 sha256CompressBlock)
 
@@ -174,47 +169,5 @@ theorem foldl_sha256CompressState_toList (blocks : List (List (BitVec 8))) (st :
    0x0d#8, 0x8a#8, 0x26#8, 0xaa#8, 0xcb#8, 0xf5#8, 0xb7#8, 0x7f#8,
    0x8e#8, 0x0b#8, 0xc6#8, 0x21#8, 0x37#8, 0x28#8, 0xc5#8, 0x14#8,
    0x05#8, 0x46#8, 0x04#8, 0x0f#8, 0x0e#8, 0xe3#8, 0x7f#8, 0x54#8]
-
-/-! ## 3. Little-Endian 32-Bit Chaining-State Encoding (`shaStateBytes`) -/
-
-@[simp]
-theorem toLEBytes_4_eq_unpack32 (w : BitVec 32) :
-    toLEBytes 4 w = unpack32 w := rfl
-
-theorem pointsToBytes_toLEBytes_4 (a : BitVec 64) (w : BitVec 32) :
-    (a ↦ₛ toLEBytes 4 w) = (a ↦₃₂ w) :=
-  (pointsTo32_eq_pointsToBytes a w).symm
-
-theorem pointsToBytes_shaStateBytes_list (a : BitVec 64) (st : List (BitVec 32))
-    (hst : st.length = 8) :
-    (a ↦ₛ st.flatMap (toLEBytes 4)) =
-      ((a ↦₃₂ st.getD 0 0#32) ∗
-       ((a + 4#64) ↦₃₂ st.getD 1 0#32) ∗
-       ((a + 8#64) ↦₃₂ st.getD 2 0#32) ∗
-       ((a + 12#64) ↦₃₂ st.getD 3 0#32) ∗
-       ((a + 16#64) ↦₃₂ st.getD 4 0#32) ∗
-       ((a + 20#64) ↦₃₂ st.getD 5 0#32) ∗
-       ((a + 24#64) ↦₃₂ st.getD 6 0#32) ∗
-       ((a + 28#64) ↦₃₂ st.getD 7 0#32)) := by
-  rcases st with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
-    try (simp at hst)
-  change (a ↦ₛ (toLEBytes 4 w0 ++ (toLEBytes 4 w1 ++ (toLEBytes 4 w2 ++ (toLEBytes 4 w3 ++
-    (toLEBytes 4 w4 ++ (toLEBytes 4 w5 ++ (toLEBytes 4 w6 ++ (toLEBytes 4 w7 ++ []))))))))) = _
-  rw [List.append_nil]
-  repeat rw [pointsToBytes_append, toLEBytes_4_eq_unpack32, unpack32_length, ← pointsTo32_eq_pointsToBytes]
-  rw [toLEBytes_4_eq_unpack32, ← pointsTo32_eq_pointsToBytes]
-  simp only [List.getD_cons_zero, List.getD_cons_succ, BitVec.add_assoc, BitVec.reduceAdd]
-
-theorem pointsToBytes_shaStateBytes (a : BitVec 64) (st : ShaState) :
-    (a ↦ₛ shaStateBytes st) =
-      ((a ↦₃₂ st.toList.getD 0 0#32) ∗
-       ((a + 4#64) ↦₃₂ st.toList.getD 1 0#32) ∗
-       ((a + 8#64) ↦₃₂ st.toList.getD 2 0#32) ∗
-       ((a + 12#64) ↦₃₂ st.toList.getD 3 0#32) ∗
-       ((a + 16#64) ↦₃₂ st.toList.getD 4 0#32) ∗
-       ((a + 20#64) ↦₃₂ st.toList.getD 5 0#32) ∗
-       ((a + 24#64) ↦₃₂ st.toList.getD 6 0#32) ∗
-       ((a + 28#64) ↦₃₂ st.toList.getD 7 0#32)) :=
-  pointsToBytes_shaStateBytes_list a st.toList st.2
 
 end LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math

@@ -139,7 +139,7 @@ private theorem eMap_eq_of_le {Γ : List (Ty pqSig)} {τ σ : Ty pqSig} {K₁ K�
 
 private theorem fhstSetBase_stUpd_principals_congr {Γ : List (Ty pqSig)}
     (fhstE : Expr pqxdhOps Γ authHybridStateFixedTy)
-    (stE : Expr pqxdhOps Γ authStateTy)
+    (stE : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy)
     (p₁ p₂ : Expr pqxdhOps Γ (.list (.prod .nat principalEntryTy))) (ρ : Env Γ)
     (hp : p₁.eval ρ = p₂.eval ρ) :
     (fhstSetBase fhstE (stUpd stE (asSecb stE) (asHasWonAuth stE) p₁)).eval ρ =

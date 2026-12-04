@@ -34,23 +34,24 @@ import Symbolic.Specifications.Model.EquationalTheory.X25519
 import Symbolic.Specifications.Model.EquationalTheory.Kem
 import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Stored Ratchet-Key Knowledge and Double-Ratchet Key Spine
@@ -111,7 +112,7 @@ theorem attackerKnows_of_at?_network
     (hat : (tr.at? msgIdx : Option Network.ExecEntryT) = some e) :
     e.msg.AttackerKnows tr := by
   apply getMessageSentAt_attackerKnows (i := msgIdx)
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Trace.getMessageSentAt_eq_1]
   rw [hat]
 
 /-- Any `TRSignalMsg` parsed from an attacker-known wire term `t` has attacker-known `ratchetKey`
@@ -234,7 +235,7 @@ def TraceStatesStoredRkKnown (tr : ExecTrace) : Prop :=
   ∀ j (hj : j < tr.length), EntryStatesStoredRkKnown tr (tr.at j hj)
 
 theorem traceStatesStoredRkKnown_nil : TraceStatesStoredRkKnown (DY.Trace.nil : ExecTrace) :=
-  fun _ hj => by simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at hj
+  fun _ hj => by simp [DY.Trace.length_eq_1] at hj
 
 theorem traceStatesStoredRkKnown_append {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
     (hent : EntryStatesStoredRkKnown (tr.append e) (TraceEntryHas.inj e))
@@ -246,10 +247,10 @@ theorem traceStatesStoredRkKnown_append {E : Type} [ExecTraceTypes.Has E] {tr : 
   · rw [← DY.Trace.at_le tr (tr.append e) j hlt hle]
     exact ⟨fun stEnt hproj => ((htr j hlt).1 stEnt hproj).mono hle, (htr j hlt).2⟩
   · have heq : j = tr.length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj
       omega
     subst heq
-    simpa [Symbolic.DYBridge.DY.Trace.append_eq_1, DY.Trace.snoc, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.nil_length_not_lt, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] using hent
+    simpa [DY.Trace.append_eq_1, DY.Trace.snoc, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, DY.Trace.length_eq_1, DY.Trace.length_eq_2] using hent
 
 theorem traceStatesStoredRkKnown_at?_st {tr : ExecTrace} (htr : TraceStatesStoredRkKnown tr)
     {j : Nat} {e : StEntry} (h : (tr.at? j : Option StEntry) = some e) :
@@ -286,21 +287,15 @@ private theorem run_bind_fst_rkat {α β : Type} (x : Traceful α) (f : α → T
     ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
-      | none => none := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => none :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_fst x f tr
 
 private theorem run_bind_snd_rkat {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
-      | none => (x.run tr).2.val := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => (x.run tr).2.val :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd x f tr
 
 theorem TracefulRkAt.bind {tr : ExecTrace} {α β : Type}
     {Q₁ : ExecTrace → α → Prop} {Q₂ : ExecTrace → β → Prop}
@@ -346,20 +341,20 @@ theorem TracefulRkAt.getEntry_any {tr : ExecTrace} {E : Type} [ExecTraceTypes.Ha
     TracefulRkAt tr (fun _ (_ : E) => True) (getEntry j : Traceful E) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+  simp only [DY.getEntry_eq_1, Traceful.run_mk]
   exact ⟨htr, fun _ _ => trivial⟩
 
 theorem TracefulRkAt.getEntry_st {tr : ExecTrace} (j : Nat) :
     TracefulRkAt tr (fun tr₁ (e : StEntry) => TrStateStoredRkKnown tr₁ e.st.state) (getEntry j) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+  simp only [DY.getEntry_eq_1, Traceful.run_mk]
   exact ⟨htr, fun _ he => traceStatesStoredRkKnown_at?_st htr he⟩
 
 theorem TracefulRkAt.receiveMessage {tr : ExecTrace} (j : Nat) :
     TracefulRkAt tr (fun tr₁ (b : DY.Bytes) => b.AttackerKnows tr₁) (Network.receiveMessage j) := by
   intro htr
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   rw [run_bind_fst_rkat, run_bind_snd_rkat, Traceful.run_mk]
   rcases hat : (tr.at? j : Option Network.ExecEntryT) with _ | e
   · dsimp only; exact ⟨htr, fun _ h => by cases h⟩
@@ -384,7 +379,7 @@ theorem tracefulRkAt_receiveSignalMsg {tr : ExecTrace} (msgIdx : Nat) :
 theorem TracefulRkAt.getLocalState {tr : ExecTrace} (p : Participant) (j : Nat) :
     TracefulRkAt tr (fun tr₁ (st : TRState) => TrStateStoredRkKnown tr₁ st)
       (PersistentLocalState.getLocalState p j) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   refine TracefulRkAt.bind
     (TracefulRkAt.bind (TracefulRkAt.getEntry_st j) fun tr₁ _ _ he =>
       TracefulRkAt.pure
@@ -399,28 +394,28 @@ theorem TracefulRkAt.genRand_eq {tr : ExecTrace} (n : Nat) :
       (DY.Random.genRand n) := by
   unfold TracefulRkAt
   intro htr
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
     run_bind_fst_rkat, run_bind_snd_rkat, Traceful.run_mk]
   dsimp only
   rw [Traceful.run_pure]
   dsimp only
   refine ⟨traceStatesStoredRkKnown_append ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ htr, fun a ha => ?_⟩
   injection ha with ha
-  exact ⟨ha.symm, by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]⟩
+  exact ⟨ha.symm, by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]⟩
 
 theorem TracefulRkAt.genRand {tr : ExecTrace} (n : Nat) :
     TracefulRkAt tr (fun _ _ => True) (DY.Random.genRand n) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact ⟨traceStatesStoredRkKnown_append ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ htr, fun _ _ => trivial⟩
 
 theorem TracefulRkAt.sendMessage {tr : ExecTrace} (msg : DY.Bytes) :
     TracefulRkAt tr (fun _ _ => True) (Network.sendMessage msg) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_mk]
   exact ⟨traceStatesStoredRkKnown_append ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ htr, fun _ _ => trivial⟩
 
@@ -428,8 +423,8 @@ theorem TracefulRkAt.logEvent {tr : ExecTrace} (ev : TREvent) :
     TracefulRkAt tr (fun _ _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact ⟨traceStatesStoredRkKnown_append ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ htr, fun _ _ => trivial⟩
 
 theorem TracefulRkAt.storeLocalState {tr : ExecTrace} (p : Participant) {st : TRState}
@@ -437,9 +432,9 @@ theorem TracefulRkAt.storeLocalState {tr : ExecTrace} (p : Participant) {st : TR
     TracefulRkAt tr (fun _ _ => True) (PersistentLocalState.storeLocalState p st) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   refine ⟨traceStatesStoredRkKnown_append ⟨?_, fun _ h => (by cases h)⟩ htr, fun _ _ => trivial⟩
   intro e h
   rw [proj_inj_rk] at h
@@ -521,7 +516,7 @@ theorem tracefulRkAt_dhRatchetStep {tr : ExecTrace} {st : TRState} {pk : DY.Byte
         TrStateStoredRkKnown tr₁ p.1 ∧
         (RkKnownOrInit tr₁ p.2.ratchetKey ∧ DRKeySpine tr₁ p.2.chainKey))
       (dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   refine TracefulRkAt.bind (TracefulRkAt.guardP _) fun tr₁ _ hle₁ _ => ?_
   refine TracefulRkAt.bind (TracefulRkAt.genRand_eq 32) fun tr₂ dhs' hle₂ ⟨hdhs', _⟩ => ?_
   have hle := DY.Trace.le_trans _ _ _ hle₁ hle₂
@@ -549,7 +544,7 @@ theorem tracefulRkAt_ensureReceiverChain {tr : ExecTrace} {st : TRState} {pk : D
         TrStateStoredRkKnown tr₁ p.1 ∧
         (RkKnownOrInit tr₁ p.2.1.ratchetKey ∧ DRKeySpine tr₁ p.2.1.chainKey))
       (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · next c hr =>
     exact TracefulRkAt.pure ⟨hst, rkKnownOrInit_recvChainFor hst hpk hr⟩
@@ -600,7 +595,7 @@ theorem tracefulRkAt_messageEncryptAbort {tr : ExecTrace} (me : Participant) (st
 theorem tracefulRkAt_messageDecrypt {tr : ExecTrace}
     (me : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     TracefulRkAt tr (fun _ _ => True) (messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine TracefulRkAt.bind (TracefulRkAt.getLocalState me stateIdx) fun _ st₀ _ hst₀ =>
     TracefulRkAt.bind (tracefulRkAt_receiveSignalMsg msgIdx) fun _ msg hle₁ hrk => ?_
   refine TracefulRkAt.bind
@@ -697,8 +692,8 @@ theorem TracefulRkAt.logEventPQ {tr : ExecTrace} (ev : DY.Libsignal.PQXDH.PQXDHE
     TracefulRkAt tr (fun _ _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact ⟨traceStatesStoredRkKnown_append ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ htr,
     fun _ _ => trivial⟩
 
@@ -706,8 +701,8 @@ theorem TracefulRkAt.logEventC {tr : ExecTrace} (ev : DY.Libsignal.Composed.Comp
     TracefulRkAt tr (fun _ _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact ⟨traceStatesStoredRkKnown_append ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ htr,
     fun _ _ => trivial⟩
 
@@ -715,7 +710,7 @@ theorem TracefulRkAt.getEntry_pq {tr : ExecTrace} (j : Nat) :
     TracefulRkAt tr (fun _ (e : PQStEntry) => PQStateSpkRand e.st.state) (getEntry j) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+  simp only [DY.getEntry_eq_1, Traceful.run_mk]
   refine ⟨htr, fun e he => ?_⟩
   unfold DY.Trace.at? at he
   split at he
@@ -725,7 +720,7 @@ theorem TracefulRkAt.getEntry_pq {tr : ExecTrace} (j : Nat) :
 theorem TracefulRkAt.getLocalStatePQ {tr : ExecTrace} (p : Participant) (j : Nat) :
     TracefulRkAt tr (fun _ (st : DY.Libsignal.PQXDH.PQXDHState) => PQStateSpkRand st)
       (PersistentLocalState.getLocalState p j) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   refine TracefulRkAt.bind
     (TracefulRkAt.bind (TracefulRkAt.getEntry_pq j) fun tr₁ _ _ he =>
       TracefulRkAt.pure
@@ -792,9 +787,9 @@ theorem TracefulRkAt.storeLocalStatePQ {tr : ExecTrace} (p : Participant)
     TracefulRkAt tr (fun _ _ => True) (PersistentLocalState.storeLocalState p st) := by
   unfold TracefulRkAt
   intro htr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   refine ⟨traceStatesStoredRkKnown_append ⟨fun _ h => (by cases h), ?_⟩ htr, fun _ _ => trivial⟩
   intro e h
   rw [proj_inj_rk] at h
@@ -907,7 +902,7 @@ theorem tracefulRkAt_aliceStart {tr : ExecTrace} (a b : Participant) (idStateIdx
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     TracefulRkAt tr (fun _ _ => True)
       (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TracefulRkAt.bind (tracefulRkAt_aliceHandshake a b idStateIdx regIdxB h)
     fun tr₁ o _ ho => TracefulRkAt.bind (TracefulRkAt.genRand_eq 32) fun tr₂ dhsA hle₂ hdhs => ?_
   obtain ⟨hdhsA, -⟩ := hdhs
@@ -972,7 +967,7 @@ theorem tracefulRkAt_bobStart {tr : ExecTrace} (b a : Participant)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     TracefulRkAt tr (fun _ _ => True)
       (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine TracefulRkAt.bind (tracefulRkAt_bobHandshake b a kh regIdxA mh.ek mh.ct)
     fun tr₁ o _ ho => TracefulRkAt.bind (tracefulRkAt_receiveSignalMsg mh.msg)
     fun tr₂ msg hle₁ hrk => ?_

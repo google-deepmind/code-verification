@@ -43,7 +43,7 @@ def pushU32LE (ba : ByteArray) (v : UInt32) : ByteArray :=
 
 /-- Loaded session state for `diff_eval --serve`. -/
 structure ServedSession where
-  state    : State := {}
+  state    : State := { os := {} }
   fpcr     : UInt64 := 0
   fpsr     : UInt64 := 0
   watch    : Array (UInt64 × Nat) := #[]
@@ -163,7 +163,7 @@ def decodeTestInput (ba : ByteArray) (off0 : Nat) : Option (ServedSession × Nat
     let len := if e >= s then (e - s).toNat else 0
     watch := watch.push (s, len)
 
-  let initMem : Memory := Memory.ofFn
+  let initMem : Memory := Mem.ofFn
     (fun a =>
       let au := a.toNat.toUInt64
       match lookupCodeByte codeBlocks au with
@@ -188,6 +188,7 @@ def decodeTestInput (ba : ByteArray) (off0 : Nat) : Option (ServedSession × Nat
     tpidrEl0 := BitVec.ofNat 64 tpidr.toNat
     mem := initMem
     status := .Running
+    os := {}
   }
   return some ({
     state := st

@@ -35,8 +35,8 @@ open Arm64
 def dumpFsDiffTrace : IO Unit := do
   let cstr (str : String) : List (BitVec 8) :=
     (str.toList.map fun c => BitVec.ofNat 8 c.toNat) ++ [0#8]
-  let s0 :=
-    let mem := (Memory.empty.mapZero 0x2000#64 0x1000)
+  let s0 : State :=
+    let mem := (Mem.empty.mapZero 0x2000#64 0x1000)
       |>.writeBytes 0x2000#64 (cstr "a")
       |>.writeBytes 0x2010#64 (cstr "b")
       |>.writeBytes 0x2020#64 (cstr "d")
@@ -52,7 +52,7 @@ def dumpFsDiffTrace : IO Unit := do
       { stdin := [0x41#8]
         dirs  := ["d"]
         files := [("a", [65#8, 66#8, 67#8, 68#8, 69#8, 70#8, 71#8])] }
-    { ({} : State) with mem, fs }
+    { mem, os := { fs } }
   let step (s : State) (nr x0 x1 x2 x3 : BitVec 64) : State :=
     execSyscall (((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64 .x3 x3)
   -- Directory lifecycle via `openat("d", O_RDONLY)` & `openat("d", O_RDONLY|O_CLOEXEC)` -> `fstat` -> `read` (-EISDIR, in-range unmapped -> -EISDIR, count=2^63 -> -EFAULT) -> `write` (-EBADF) -> `fcntl` (`F_GETFD`/`F_SETFD`) -> `close`
@@ -247,11 +247,11 @@ def dumpFsDiffTrace : IO Unit := do
     6. `mmap(..., len = 0, ..., MAP_FIXED, ...)` -> `-EINVAL` (`-22`), `munmap(B, 0x3000)` -> `0`. -/
 def dumpMmapDiffTrace : IO Unit := do
   let base : BitVec 64 := 0x50000#64
-  let mem := ((((Memory.empty.mapZero base 0x3000).write8 base 0x41#8).write8 (base + 0x1000#64) 0x42#8).write8
+  let mem := ((((Mem.empty.mapZero base 0x3000).write8 base 0x41#8).write8 (base + 0x1000#64) 0x42#8).write8
     (base + 0x2000#64) 0x43#8)
   let fs := (({} : FsState).setFile "/out" (some (.file [])))
     |>.setFd 3#64 (some { path := "/out", accMode := .wronly })
-  let s0 : State := { ({} : State) with mem, fs }
+  let s0 : State := { mem, os := { fs } }
   let step (s : State) (nr x0 x1 x2 x3 : BitVec 64) : State :=
     execSyscall ((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64
       .x3 x3).writeReg64 .x4 (-1#64) |>.writeReg64 .x5 0#64)
@@ -283,7 +283,7 @@ def dumpMmapDiffTrace : IO Unit := do
     `Arm64.execSyscall` and print comma-separated `Int` outcomes for differential comparison
     against the host Linux kernel (`fs_linux_diff_tests::sigaltstack_and_map_stack_trace_matches_linux_kernel`). -/
 def dumpSigaltstackDiffTrace : IO Unit := do
-  let sInit : State := { ({} : State) with sp := 0x7fff_0000#64, physMemAvail := 2 ^ 30 }
+  let sInit : State := { sp := 0x7fff_0000#64, os := { physMemAvail := 2 ^ 30 } }
   let call6 (s : State) (nr x0 x1 x2 x3 x4 x5 : BitVec 64) : State :=
     execSyscall (((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64
       .x3 x3).writeReg64 .x4 x4).writeReg64 .x5 x5)
@@ -373,6 +373,78 @@ def dumpSigaltstackDiffTrace : IO Unit := do
     u (sQAfterEf.mem.read32 (uoss + 8#64)).toNat,
     u (sQAfterEf.mem.read64 (uoss + 16#64)).toNat,
     (sUnmap.readReg64 .x0).toInt
+  ]
+  IO.println (String.intercalate "," (vals.map toString))
+
+/-- Execute `madvise` (`SYS_MADVISE = 233`) validation-order and fork-advice probes over both
+    anonymous (`MAP_PRIVATE | MAP_ANONYMOUS`) and file-backed (`Snapshot.Region` with
+    `nonAnonLen = 4096`) pages through `Arm64.execSyscall` and print comma-separated `Int`
+    outcomes for differential comparison against the live host Linux kernel
+    (`fs_linux_diff_tests::madvise_wipeonfork_and_einval_trace_matches_linux_kernel`). -/
+def dumpMadviseDiffTrace : IO Unit := do
+  let dataSeg : Snapshot.Region :=
+    { start := 0x20000#64
+      perm := Perm.rw
+      bytes := 0x42#8 :: List.replicate 4095 0#8 ++ (0x55#8 :: List.replicate 4095 0#8)
+      nonAnonLen := 4096 }
+  let textSeg : Snapshot.Region :=
+    { start := 0x10000#64, perm := Perm.rx, bytes := List.replicate 4096 0#8, nonAnonLen := 4096 }
+  let img : Process.ElfImage :=
+    { entry := 0x10000#64
+      phdrVaddr := 0x10040#64
+      phent := 56
+      phnum := 2
+      segments := [textSeg, dataSeg]
+      brkStart := 0x22000#64 }
+  let inputs : Process.ProcessInputs :=
+    { argv := [[0x74#8]]
+      init := { stackTop := 0x400000#64, stackSize := 4 * 4096, physMemAvail := 2 ^ 30 } }
+  let sInit ← match img.loadState inputs with
+    | .ok s => pure s
+    | .error e => throw (IO.userError s!"dumpMadviseDiffTrace: loadState failed: {e}")
+  let call3 (s : State) (nr x0 x1 x2 : BitVec 64) : State :=
+    execSyscall ((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2)
+  let fileVa : BitVec 64 := 0x20000#64
+  let anonVa : BitVec 64 := 0x21000#64
+  let unmapVa : BitVec 64 := 0x90000#64
+  -- 1. Upfront `!madvise_behavior_valid` (`-1`, `W2` 32-bit truncation, `5`, `99`, `104`) before range/VMA checks
+  let sNeg1        := call3 sInit SYS_MADVISE anonVa 4096#64 (-1#64)
+  let sNeg1Upper   := call3 sInit SYS_MADVISE anonVa 4096#64 0x1234_5678_ffff_ffff#64
+  let sNeg1Unalign := call3 sInit SYS_MADVISE (anonVa + 1#64) 4096#64 (-1#64)
+  let sNeg1Len0    := call3 sInit SYS_MADVISE anonVa 0#64 (-1#64)
+  let sNeg1Unmap   := call3 sInit SYS_MADVISE unmapVa 4096#64 (-1#64)
+  let sAdv5        := call3 sInit SYS_MADVISE anonVa 4096#64 5#64
+  let sAdv99       := call3 sInit SYS_MADVISE anonVa 4096#64 99#64
+  let sAdv104      := call3 sInit SYS_MADVISE anonVa 4096#64 104#64
+  -- 2. Contrast with valid `MADV_NORMAL` (`0`) on `len = 0` (`0`) and unmapped (`-ENOMEM` = `-12`)
+  let sNormLen0    := call3 sInit SYS_MADVISE anonVa 0#64 MADV_NORMAL
+  let sNormUnmap   := call3 sInit SYS_MADVISE unmapVa 4096#64 MADV_NORMAL
+  -- 3. `MADV_WIPEONFORK` (`18`) and `MADV_KEEPONFORK` (`19`) on anonymous vs file-backed pages
+  let sAnonWipe    := call3 sInit SYS_MADVISE anonVa 4096#64 MADV_WIPEONFORK
+  let sAnonWipeW2  := call3 sAnonWipe SYS_MADVISE anonVa 4096#64 0xdead_beef_0000_0012#64
+  let sAnonKeep    := call3 sAnonWipeW2 SYS_MADVISE anonVa 4096#64 MADV_KEEPONFORK
+  let sFileWipe    := call3 sAnonKeep SYS_MADVISE fileVa 4096#64 MADV_WIPEONFORK
+  let sMixedWipe   := call3 sFileWipe SYS_MADVISE fileVa 8192#64 MADV_WIPEONFORK
+  let sFileKeep    := call3 sMixedWipe SYS_MADVISE fileVa 4096#64 MADV_KEEPONFORK
+  let vals : List Int := [
+    (sNeg1.readReg64 .x0).toInt,
+    (sNeg1Upper.readReg64 .x0).toInt,
+    (sNeg1Unalign.readReg64 .x0).toInt,
+    (sNeg1Len0.readReg64 .x0).toInt,
+    (sNeg1Unmap.readReg64 .x0).toInt,
+    (sAdv5.readReg64 .x0).toInt,
+    (sAdv99.readReg64 .x0).toInt,
+    (sAdv104.readReg64 .x0).toInt,
+    (sNormLen0.readReg64 .x0).toInt,
+    (sNormUnmap.readReg64 .x0).toInt,
+    (sAnonWipe.readReg64 .x0).toInt,
+    (sAnonWipeW2.readReg64 .x0).toInt,
+    (sAnonKeep.readReg64 .x0).toInt,
+    Int.ofNat (sAnonKeep.mem.read8 anonVa).toNat,
+    (sFileWipe.readReg64 .x0).toInt,
+    (sMixedWipe.readReg64 .x0).toInt,
+    (sFileKeep.readReg64 .x0).toInt,
+    Int.ofNat (sFileKeep.mem.read8 fileVa).toNat
   ]
   IO.println (String.intercalate "," (vals.map toString))
 

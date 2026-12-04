@@ -28,8 +28,8 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: 
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatementDefs
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredTraceExplanation -- proof-setup: allow-public-import
 public import Symbolic.Specifications.Concrete.SessionRecord
-public import Symbolic.Specifications.Refinement.Statement
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.Statement
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 
 /-!
 # Promote Pre-Key Receive Accept Step Contract

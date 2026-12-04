@@ -197,7 +197,7 @@ variable {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     (dropB n e).costUB = n.costUB + e.costUB + 1 + (w.val + 1) := rfl
 
 @[simp] theorem lenB_costUB {w : ℕ+} (e : Expr pqxdhOps Γ (B w)) :
-    (lenB e).costUB = e.costUB + bits w.val := rfl
+    (lenB e).costUB = e.costUB + ((w.val + 31) / 32 + bits w.val + 1) := rfl
 
 @[simp] theorem eqB_costUB {m n : ℕ+} (a : Expr pqxdhOps Γ (B m)) (b : Expr pqxdhOps Γ (B n)) :
     (eqB a b).costUB = a.costUB + b.costUB + 1 + (m.val + n.val) := rfl
@@ -677,7 +677,7 @@ theorem fgKeyIndGapDhProg_init_primQueries (S : Setup) (K : Nat) :
 
 @[simp] theorem computePosC_costUB {Γ : List PT} (sk1 sk2 pk1 pk2 : Expr pqxdhOps Γ (B 32)) :
     (computePosC sk1 sk2 pk1 pk2).costUB =
-      2 * sk1.costUB + 2 * sk2.costUB + 2 * pk1.costUB + 2 * pk2.costUB + 454 := by
+      2 * sk1.costUB + 2 * sk2.costUB + 2 * pk1.costUB + 2 * pk2.costUB + 458 := by
   simp only [computePosC, natEq, lenB_costUB, PNat.val_ofNat, bits_32, bits_0,
     bindV_costUB, gPrim_costUB, qX25519_costUB, mkSecretPosC_costUB,
     mkPairPosC_costUB, v_costUB, Comp.costUB, Expr.costUB]
@@ -686,7 +686,7 @@ theorem fgKeyIndGapDhProg_init_primQueries (S : Setup) (K : Nat) :
 @[simp] theorem computeOptPosInitC_costUB {Γ : List PT} (sk1 pk1 : Expr pqxdhOps Γ (B 32))
     (opkB? : Expr pqxdhOps Γ (.opt (.prod U32 (B 32)))) :
     (computeOptPosInitC sk1 pk1 opkB?).costUB =
-      sk1.costUB + pk1.costUB + opkB?.costUB + 549 := by
+      sk1.costUB + pk1.costUB + opkB?.costUB + 553 := by
   simp only [computeOptPosInitC, letV_costUB, caseOptV_costUB, bindV_costUB,
     computePosC_costUB, litB_costUB, v_costUB, Comp.costUB, Expr.costUB,
     List.length_nil, PNat.val_ofNat]
@@ -958,7 +958,7 @@ theorem gdhHandle_costUB (S : Setup) (K : Nat) :
         2 * bits (S.N_recv.min S.N_spk_tot) + bits (S.N_opk.min S.N_opk_tot) +
         2 * bits (S.N_send_opk.min S.N_send_opk_tot) + 2 * bits S.N_send_opk_tot +
         2 * bits (S.N_send_no_opk.min S.N_send_no_opk_tot) + 2 * bits S.N_send_tot +
-        60850 := by
+        60946 := by
   simp only [gdhHandle, initPrinGdhB, corruptB, genSpkGdhB, genOpkGdhB,
     initiateGdhB, finishAcceptGdhC_costUB, acceptOpkGdhB, acceptNoOpkGdhB,
     testB, roParsedC, roRawFallbackC, revealB, registerGdhB, revealSpkB,
@@ -1029,7 +1029,7 @@ theorem initAdv4_costUB (S : Setup) {Γ : List PT} (U V : Expr pqxdhOps Γ (B 32
 theorem gdhHandle_cost_le_min (S : Setup) (K : Nat) :
     (gdhHandle S K).cost ≤
       28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot + 11 * bits S.N_dh +
-        60850 := by
+        60946 := by
   have h := (gdhHandle S K).cost_le_costUB
   rw [gdhHandle_costUB] at h
   have hd : S.N_dh = S.N_id + S.N_spk_tot + S.N_opk_tot + S.N_send_tot := rfl
@@ -1043,7 +1043,7 @@ theorem gdhHandle_cost_le_min (S : Setup) (K : Nat) :
   omega
 
 theorem gdhHandle_cost_le (S : Setup) (K : Nat) :
-    (gdhHandle S K).cost ≤ 28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60861 := by
+    (gdhHandle S K).cost ≤ 28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60957 := by
   have h := (gdhHandle S K).cost_le_costUB
   rw [gdhHandle_costUB] at h
   have md : min K S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
@@ -1140,7 +1140,7 @@ theorem fgKeyIndGapDhProg_init_cost_le_log (S : Setup) (K : Nat) :
 theorem fgKeyIndGapDhProg_totalCost_poly_le_min (S : Setup) (K q : Nat) :
     (fgKeyIndGapDhProg S K).totalCost q ≤
       q * (28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot +
-        11 * bits S.N_dh + 60882) +
+        11 * bits S.N_dh + 60978) +
         69 * (min K S.N_dh) ^ 2 + 69 * K * min K S.N_dh +
         66 * min K S.N_dh * min K S.N_sess_tot +
         423 * min K S.N_dh + 263 * min K S.N_sess_tot +
@@ -1150,7 +1150,7 @@ theorem fgKeyIndGapDhProg_totalCost_poly_le_min (S : Setup) (K q : Nat) :
   have hF := gdhFinish_cost_le_min S K
   have hmax : max 1 ((gdhHandle S K).cost + 32) ≤
       28015 * K + 27165 * min K S.N_dh + 14742 * min K S.N_sess_tot +
-        11 * bits S.N_dh + 60882 := by omega
+        11 * bits S.N_dh + 60978 := by omega
   have hq := Nat.mul_le_mul_left q hmax
   change (fgKeyIndGapDhProg S K).init.cost + q * max 1 ((gdhHandle S K).cost + 32) +
     (gdhFinish S K).cost ≤ _
@@ -1158,16 +1158,16 @@ theorem fgKeyIndGapDhProg_totalCost_poly_le_min (S : Setup) (K q : Nat) :
 
 theorem fgKeyIndGapDhProg_totalCost_poly_le (S : Setup) (K q : Nat) :
     (fgKeyIndGapDhProg S K).totalCost q ≤
-      q * (28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60893) +
+      q * (28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60989) +
         95 * S.N_dh ^ 2 + 69 * K * S.N_dh + 66 * S.N_dh * S.N_sess_tot +
         439 * S.N_dh + 263 * S.N_sess_tot + 2132 * K + 599 := by
   have hI := fgKeyIndGapDhProg_init_cost_le S K
   have hH := gdhHandle_cost_le S K
   have hF := gdhFinish_cost_le S K
   have hmax : max 1 ((gdhHandle S K).cost + 32) ≤
-      28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60893 := by omega
+      28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60989 := by omega
   have hq : q * max 1 ((gdhHandle S K).cost + 32) ≤
-      q * (28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60893) :=
+      q * (28015 * K + 27171 * S.N_dh + 14742 * S.N_sess_tot + 60989) :=
     Nat.mul_le_mul_left q hmax
   change (fgKeyIndGapDhProg S K).init.cost + q * max 1 ((gdhHandle S K).cost + 32) +
     (gdhFinish S K).cost ≤ _
@@ -1179,7 +1179,8 @@ theorem fgKeyIndGapDhProg_totalCost_le (S : Setup) (b : QueryBudget) :
   refine (fgKeyIndGapDhProg_totalCost_poly_le_min S b.q_total b.q_total).trans ?_
   have hbits : bits S.N_dh = Nat.log 2 S.N_dh + 1 := rfl
   rw [hbits]
-  dsimp only [stepCostBudget, _root_.SignalPqxdh.Security.stepCostBudget]
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   set q := b.q_total
   set md := min b.q_total S.N_dh
   set ms := min b.q_total S.N_sess_tot
@@ -1188,10 +1189,10 @@ theorem fgKeyIndGapDhProg_totalCost_le (S : Setup) (b : QueryBudget) :
   have hdiff :
       2 ^ 16 * (q + 1) * (q + 1) + 2 ^ 15 * (q + 1) * (md + ms) +
         2 ^ 10 * (q + 1) * (ld + ls) + 2 ^ 11 * md ^ 2 + 2 ^ 8 * md * ms =
-      (q * (28015 * q + 27165 * md + 14742 * ms + 11 * (ld + 1) + 60882) +
+      (q * (28015 * q + 27165 * md + 14742 * ms + 11 * (ld + 1) + 60978) +
         69 * md ^ 2 + 69 * q * md + 66 * md * ms + 423 * md + 263 * ms +
         38 * (ld + 1) + 2132 * q + 609) +
-      (37521 * q ^ 2 + 68047 * q + 64889 + 5534 * q * md + 32345 * md +
+      (37521 * q ^ 2 + 67951 * q + 64889 + 5534 * q * md + 32345 * md +
         18026 * q * ms + 32505 * ms + 1013 * q * ld + 986 * ld +
         1024 * q * ls + 1024 * ls + 1979 * md ^ 2 + 190 * md * ms) := by ring
   omega

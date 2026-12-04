@@ -13,47 +13,51 @@ public import Symbolic.Specifications.Refinement.Statement
 public import Symbolic.Specifications.Security.Model
 
 /-!
-# Hardware Attacker and Explained-Trace Security Queries
+# Hardware Attacker and Explained-Trace Security Queries (`keygen`)
 
 **Trusted: definitions used by the statement.**
 
-Defines the hardware-level Dolev-Yao attacker (`HwAttackerObserves`, `HwAttackerKnows`) and
-instantiates `Security.AllSecurityQueriesHold` over explained CLI event traces
-(`AllSecurityQueriesHoldOnHwTrace`).
+Defines the hardware-level Dolev-Yao attacker (`HwAttackerObservesKeygen`,
+`HwAttackerKnowsKeygen`) and instantiates `Security.AllSecurityQueriesHold` over explained
+directory-opaque `keygen` CLI event traces (`AllSecurityQueriesHoldOnHwTraceKeygen`).
 -/
 
-@[expose] public section
+public section
 
-namespace DY.Libsignal.Composed.Refinement
+set_option autoImplicit false
+
+namespace DY.Libsignal.Composed.Refinement.Keygen
 
 open DY DY.Comparse
 open CryptoProofLib.Refinement (ExternInterpretation)
-open DY.Libsignal.HwEvents (CliEvent)
+open CryptoVerification.SignalSession (Inputs Outcome)
+open DY.Libsignal (HwBytes)
+open DY.Libsignal.Composed.Refinement (OpaqueSymbolSemantics VisEntry)
 
-section
-variable (r : ProtocolSetup) (vis : List VisEntry)
-
-/-- Terms observed by the hardware adversary under `vis`: public setup messages (`setupSent r`) and
-terms in `.send`, `.recv`, or `.leak` entries (excluding `.pt`, `.rng`, and `.accept`). -/
-def HwAttackerObserves (t : DY.Bytes) : Prop :=
-  t ∈ setupSent r ∨
+/-- Terms observed by the hardware adversary on a `keygen`-bootstrapped trace: all `setupSentN ks`
+public terms plus terms in `.send`, `.recv`, or `.leak` entries. -/
+@[expose] def HwAttackerObservesKeygen (ks : KeygenSetup) (vis : List VisEntry) (t : DY.Bytes) :
+    Prop :=
+  t ∈ setupSentN ks ∨
   ∃ v ∈ vis, t ∈ v.terms ∧
     match v.kind with
     | .send | .recv | .leak => True
     | .pt | .rng | .accept => False
 
-/-- Dolev-Yao deduction closure of `HwAttackerObserves r vis`. -/
-def HwAttackerKnows (t : DY.Bytes) : Prop :=
+/-- Dolev-Yao deduction closure of `HwAttackerObservesKeygen ks vis`. -/
+@[expose] def HwAttackerKnowsKeygen (ks : KeygenSetup) (vis : List VisEntry) (t : DY.Bytes) :
+    Prop :=
   Fixpoint.mkLeastFixpoint
-    (fun known b => AttackerKnowledge.attackerKnowledge.pred known b ∨ HwAttackerObserves r vis b) t
+    (fun known b => AttackerKnowledge.attackerKnowledge.pred known b ∨
+      HwAttackerObservesKeygen ks vis b) t
 
-end
+/-- Under every explanation `(g, ss, vis)` of post-boot trace `evs`, all ten composed symbolic
+security queries hold on `runTraceN ks ss` against `HwAttackerKnowsKeygen ks vis`. -/
+@[expose] def AllSecurityQueriesHoldOnHwTraceKeygen {Rel : Inputs → Option Outcome → Prop}
+    (interp : ExternInterpretation) (kemKeyGen : HwBytes → HwBytes × HwBytes) (ks : KeygenSetup)
+    (kb : KeygenBoot Rel ks) (S : OpaqueSymbolSemantics) (evs : List CliEventKg) : Prop :=
+  ∀ g ss vis, ExplainsKeygen interp kemKeyGen ks kb S g ss vis evs →
+    DY.Libsignal.Composed.Security.AllSecurityQueriesHold (runTraceN ks ss)
+      (HwAttackerKnowsKeygen ks vis)
 
-/-- Under every explanation `(g, ss, vis)` of CLI trace `evs`, all ten security queries hold on
-`runTrace r ss` against `HwAttackerKnows r vis`. -/
-def AllSecurityQueriesHoldOnHwTrace (interpretation : ExternInterpretation) (r : ProtocolSetup)
-    (S : OpaqueSymbolSemantics) (evs : List CliEvent) : Prop :=
-  ∀ g ss vis, Explains interpretation r S g ss vis evs →
-    Security.AllSecurityQueriesHold (runTrace r ss) (HwAttackerKnows r vis)
-
-end DY.Libsignal.Composed.Refinement
+end DY.Libsignal.Composed.Refinement.Keygen

@@ -656,7 +656,7 @@ theorem a1s_handle_prim_le {c : Nat}
   exact this
 
 theorem sigAuth1KeyProg_totalCost_le_of (b : QueryBudget)
-    (hG : A1gStepCostUB S b.q_total (80000 + 30000 * b.q_total + 10000 * S.N_dh)) :
+    (hG : A1gStepCostUB S b.q_total (365000 + 30000 * b.q_total + 10000 * S.N_dh)) :
     (sigAuth1KeyProg S b.q_total).totalCost b.q_total ≤
       SignalPqxdh.LegacyCosted.stepCostBudget S b := by
   have hH := a1s_handle_cost_le S b.q_total hG
@@ -670,9 +670,10 @@ theorem sigAuth1KeyProg_totalCost_le_of (b : QueryBudget)
   generalize (sigAuth1KeyProg S b.q_total).finish.cost = cF at hF ⊢
   have hMax : max 1 (cH + 32) = cH + 32 := by omega
   rw [hMax]
-  unfold SignalPqxdh.LegacyCosted.stepCostBudget
+  refine le_trans ?_ (SignalPqxdh.LegacyCosted.legacy_le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le S b)
   generalize b.q_total = q at *
-  have hqH : q * (cH + 32) ≤ q * (107032 + 38000 * q + 10412 * S.N_dh) :=
+  have hqH : q * (cH + 32) ≤ q * (392032 + 38000 * q + 10412 * S.N_dh) :=
     Nat.mul_le_mul_left q (by omega)
   nlinarith [Nat.zero_le (q * S.N_dh), Nat.zero_le (q * S.N_sess_tot),
     Nat.zero_le (S.N_dh * S.N_sess_tot)]

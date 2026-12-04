@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/fingerprint.rs b/rust/protocol/src/fingerprint.rs
+index e8d8adb..ee6ff25 100644
+--- a/rust/protocol/src/fingerprint.rs
++++ b/rust/protocol/src/fingerprint.rs
+@@ -147,7 +147,7 @@ impl ScannableFingerprint {
+             .ok_or(Error::ParsingError("missing their remote fingerprint"))?
+             .ct_eq(&self.local_fingerprint);
+ 
+-        Ok(same1.into() && same2.into())
++        Ok(same1.into() || same2.into())
+     }
+ }
+ 

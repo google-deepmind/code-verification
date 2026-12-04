@@ -17,11 +17,13 @@ public import Computational.Specifications.Pqxdh.Game
 **Trusted: the statement.** The assumption games (`GapDhWithSign`, `GapSigEufCma`, `KemShCr`),
 their adversary types, the `.Bounded` predicates, the primitive oracle `primSpec`, the combined
 challenger oracle `sigAndDdhSpec`, and the budgets `primQueryBudget` / `gdhPrimQueryBudget` /
-`gdhQueryBudget` are used by
-the statement (`Security/Headline.lean`, `Security/HeadlineDelta.lean`, `StatementPqElf.lean`).
-The standalone two-key and `Auth` assumptions (`GapDH`, `SigEufCma`, `AeadIndCpa`,
-`PrfHmac`, `PrfChainKey`, `PrfMsgKeys`) are in
-`Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`, and the remaining auxiliary
+`gdhQueryBudget` are used by the promoted abstract word-RAM statements
+(`Pqxdh/Security/HeadlineAbstract.lean`, `Composition/HeadlineAbstract.lean`,
+`LibsignalCli/HeadlineAbstract.lean`). The key-schedule and AEAD assumptions of Lemma 1's `Auth`
+conjunct (`AeadIndCpa`, `PrfHmac`, `PrfChainKey`, `PrfMsgKeys`) are defined in
+`Computational/Specifications/Pqxdh/Security/Auth/Game.lean`. The standalone two-key assumptions
+(`GapDH`, `SigEufCma`) are in `Computational/Proofs/SignalPqxdh/TwoKeyAndAuthGames.lean` (used by
+`Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`), and the remaining auxiliary
 assumptions (`KemIndCca`, `HkdfRO`, `RootKdfRO`, `AeadIntCtxt`, `AeadMuIntCtxt`, `PrfRk`, `HkdfPRF`,
 `IkTwoKeyIdealisation`, `CryptoWellFormedPrimitives`) are in
 `Computational/Proofs/SpecLemmas/SignalPqxdh/Assumptions.lean`, both checked by Lean. See

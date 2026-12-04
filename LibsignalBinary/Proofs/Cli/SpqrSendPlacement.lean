@@ -1,0 +1,531 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib
+public import VerifiedLibraries.Mallocng
+public import VerifiedLibraries.MuslRust
+public import VerifiedLibraries.RustStd
+public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.Coins -- proof-setup: allow-public-import
+public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
+
+/-!
+# `libsignal_cli_ratchet` SPQR Send Symbols, Placement, & Loaded Context (`Cli.SpqrSendPlacement`)
+
+Defines canonical symbol constants, atom abbreviations for the 45 `CliAtoms` code atoms in the
+`spqr::send::<Coins>` and `<OutgoingTripleRatchet>::encrypt::<Coins>` closure, static placement
+(`CliSpqrSendPlacement`), persistent loaded-code/`.rodata` context (`CliSpqrSendLoadedCtx`), and
+core SPQR v1.6.0 memory ownership predicates (`rfl`-unified with `Protocol.DefsLayout.RustVecU8Own`
+and `Spqr.Defs.*`) for [LibsignalBinary](../../../README.md).
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LibsignalBinary.Proofs.Cli.SpqrSendPlacement
+
+open Arm64
+open Arm64.Process (ProcessOutcome)
+open Carbon (
+  SepProp SepPersistent Dfrac Entails MachineRegs
+  emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
+  sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro
+  pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
+  bupd_frame_l bupd_frame_r ptsTo_uninit_of_full
+)
+open Carbon.ObjLink (
+  LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+  dataAtomRealizesSlice_bounds roDataAtomLoaded_noRelocs
+)
+open VerifiedLibraries.MuslRust (memcpyAtom memsetAtom)
+open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement)
+open LibsignalBinary.Proofs.Protocol.Placement (roDataAtomLoaded_of_eq_addr)
+open LibsignalBinary.Proofs.Cli.Coins (
+  CoinsPlacement CoinsCodeCtx
+)
+open LibsignalBinary.Generated.Cli (
+  rNvXCsc0EQJte0mPO_21libsignal_cli_ratchetNtB2_5CoinsNtCsCC5MGTixzh_9rand_core7RngCore10fill_bytesAtom
+  rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueSNtNtCs9vWyNfiRYgx_4spqr5chain10ChainEpochECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ct7Ct1SentECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked7Ct1SentEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5ChainECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial11PolyDecoderECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial11PolyEncoderECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states6StatesECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rNvXs5_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_17PolynomialEncoderNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsd_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_17PolynomialDecoderNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXs3_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_13KeysUnsampledNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsb_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_10HeaderSentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsj_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_6EkSentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsr_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_17EkSentCt1ReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsz_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_16NoHeaderReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsH_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_14HeaderReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsX_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_7Ct1SentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXs15_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB6_17Ct1SentEkReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXs1d_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB6_7Ct2SentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsj_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunkedNtB5_10HeaderSentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsX_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunkedNtB5_10Ct1SampledNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXs3_NtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5chainNtB5_5EpochNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsV_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_5ChainNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsP_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_7V1StateNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes15encode_repeatedINtNtCshlmZ2E5RoO1_5alloc3vec3VechEBW_ECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet11ChainParamsINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet13AuthenticatorINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialDecoderINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5chain5epoch14EpochDirectionINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked17EkSentCt1ReceivedINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked7Ct1SentINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rNvXs_NtCs9vWyNfiRYgx_4spqr8encodingNtB4_13EncodingErrorNtNtCs2kXltWtc1W_4core3fmt5Debug3fmtAtom
+  rNvXs1g_NtCs2kXltWtc1W_4core3fmtRNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial15PolynomialErrorNtB6_5Debug3fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rNvXsd_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt5Debug3fmtAtom
+  libsignal_cli_ratchet_rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom
+  libsignal_cli_ratchet_rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write10write_charAtom
+  rNvYNtNtCshlmZ2E5RoO1_5alloc6string6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rNvXs1i_NtCs2kXltWtc1W_4core3fmtRNtNtCsam87zzszM7h_14libsignal_core7address15ProtocolAddressNtB6_7Display3fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  rINvCs9vWyNfiRYgx_4spqr4sendNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEBsAtom
+  rINvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB3_21OutgoingTripleRatchet7encryptNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEB1vAtom
+  libsignal_cli_ratchet_rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states6StatesECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  libsignal_cli_ratchet_rNvXsP_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_7V1StateNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  libsignal_cli_ratchet_rINvCs9vWyNfiRYgx_4spqr4sendNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEBsAtom
+  cst32_off0Atom
+  cst32_off20Atom
+  libsignal_cli_ratchet_cst16_off0Atom
+  libsignal_cli_ratchet_cst16_off10Atom
+  libsignal_cli_ratchet_cst16_off20Atom
+  libsignal_cli_ratchet_cst16_off30Atom
+  libsignal_cli_ratchet_cst16_off40Atom
+  libsignal_cli_ratchet_cst16_off50Atom
+  libsignal_cli_ratchet_cst16_off60Atom
+  libsignal_cli_ratchet_cst8_off0Atom
+  libsignal_cli_ratchet_cst8_off8Atom
+  libsignal_cli_ratchet_cst8_off10Atom
+  libsignal_cli_handshake_cst16_off20Atom
+  str1_1_off48Atom
+  str1_1_off85Atom
+  str1_1_offdbAtom
+  str1_1_off567Atom
+  str1_1_off58bAtom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_26Atom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_81Atom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_83Atom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_173Atom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_174Atom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_175Atom
+  lswitch_table_RNvXs1g_NtCs2kXltWtc1W_4core3fmtRNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial15PolynomialErrorNtB6_5Debug3fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+  lswitch_table_RNvXs1g_NtCs2kXltWtc1W_4core3fmtRNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial15PolynomialErrorNtB6_5Debug3fmtCsc0EQJte0mPO_21libsignal_cli_ratchet_226Atom
+  lswitch_table_RNvXsd_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt5Debug3fmt_227Atom
+)
+
+/-! ## 1. Entrypoint & External Callee Symbol Constants -/
+
+@[expose] def spqrSendCoinsSym : String :=
+  "_RINvCs9vWyNfiRYgx_4spqr4sendNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEBs_"
+
+@[expose] def otrEncryptCoinsSym : String :=
+  "_RINvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB3_21OutgoingTripleRatchet7encryptNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEB1v_"
+
+@[expose] def spqrDecodeStateSym : String :=
+  "_RNvCs9vWyNfiRYgx_4spqr12decode_state"
+
+@[expose] def spqrChainFromVnSym : String :=
+  "_RNvCs9vWyNfiRYgx_4spqr30chain_from_version_negotiation"
+
+@[expose] def spqrStatesFromPbSym : String :=
+  "_RNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7from_pb"
+
+@[expose] def spqrStatesIntoPbSym : String :=
+  "_RNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7into_pb"
+
+@[expose] def spqrCt1SampledSendCt1ChunkSym : String :=
+  "_RNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_10Ct1Sampled14send_ct1_chunk"
+
+@[expose] def spqrHeaderSentSendEkChunkSym : String :=
+  "_RNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_10HeaderSent13send_ek_chunk"
+
+@[expose] def spqrAuthUpdateSym : String :=
+  "_RNvMs1_NtCs9vWyNfiRYgx_4spqr13authenticatorNtB5_13Authenticator6update"
+
+@[expose] def spqrAuthMacHdrSym : String :=
+  "_RNvMs1_NtCs9vWyNfiRYgx_4spqr13authenticatorNtB5_13Authenticator7mac_hdr"
+
+@[expose] def spqrEkRecvCt1SampledSendCt1ChunkSym : String :=
+  "_RNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_20EkReceivedCt1Sampled14send_ct1_chunk"
+
+@[expose] def spqrCt1RecvSendEkChunkSym : String :=
+  "_RNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_11Ct1Received13send_ek_chunk"
+
+@[expose] def spqrMessageSerializeSym : String :=
+  "_RNvMs2_NtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB7_7Message9serialize"
+
+@[expose] def spqrCt2SampledSendCt2ChunkSym : String :=
+  "_RNvMs3_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_10Ct2Sampled14send_ct2_chunk"
+
+@[expose] def spqrChainFromPbSym : String :=
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7from_pb"
+
+@[expose] def spqrChainIntoPbSym : String :=
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7into_pb"
+
+@[expose] def spqrChainSendKeySym : String :=
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain8send_key"
+
+@[expose] def spqrChainAddEpochSym : String :=
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain9add_epoch"
+
+@[expose] def spqrKeysSampledSendHdrChunkSym : String :=
+  "_RNvMs_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB4_11KeysSampled14send_hdr_chunk"
+
+@[expose] def spqrHkdfToVecSym : String :=
+  "_RNvNtCs9vWyNfiRYgx_4spqr3kdf11hkdf_to_vec"
+
+@[expose] def spqrErrorFmtSym : String :=
+  "_RNvXsc_Cs9vWyNfiRYgx_4spqrNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt7Display3fmt"
+
+@[expose] def spqrPolyEncoderNextChunkSym : String :=
+  "_RNvXsl_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoderNtB7_7Encoder10next_chunk"
+
+@[expose] def spqrPolyEncoderEncodeBytesSym : String :=
+  "_RNvXsl_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoderNtB7_7Encoder12encode_bytes"
+
+@[expose] def mlkemFromSeedSym : String :=
+  "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed"
+
+@[expose] def mlkemPk1Sym : String :=
+  "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1"
+
+@[expose] def mlkemPk2Sym : String :=
+  "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2"
+
+@[expose] def mlkemEncaps1Sym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate1"
+
+@[expose] def mlkemEncaps2Sym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2"
+
+@[expose] def mlkemValidatePkSym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytes"
+
+@[expose] def mlkemDecapsSym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key"
+
+@[expose] def chainKeyMessageKeysSym : String :=
+  "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey12message_keys"
+
+@[expose] def chainKeyNextChainKeySym : String :=
+  "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey14next_chain_key"
+
+@[expose] def messageKeyGenGenerateKeysSym : String :=
+  "_RNvMs_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB4_19MessageKeyGenerator13generate_keys"
+
+@[expose] def signalMessageNewSym : String :=
+  "_RNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage3new"
+
+@[expose] def aes256CbcEncryptSym : String :=
+  "_RNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_encrypt"
+
+@[expose] def protocolAddressFmtSym : String :=
+  "_RNvXsm_NtCsam87zzszM7h_14libsignal_core7addressNtB5_15ProtocolAddressNtNtCs2kXltWtc1W_4core3fmt7Display3fmt"
+
+@[expose] def allocFormatInnerSym : String :=
+  "_RNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_inner"
+
+@[expose] def coreFmtWriteSym : String :=
+  "_RNvNtCs2kXltWtc1W_4core3fmt5write"
+
+@[expose] def formatterWriteStrSym : String :=
+  "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9write_str"
+
+/-! ## 2. `CliAtoms` Code & `.rodata` Atom Abbreviations -/
+
+abbrev ratchetCoinsFillBytesAtom :=
+  rNvXCsc0EQJte0mPO_21libsignal_cli_ratchetNtB2_5CoinsNtCsCC5MGTixzh_9rand_core7RngCore10fill_bytesAtom
+
+abbrev ratchetFinishGrowAtom :=
+  rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev ratchetDoReserveAtom :=
+  rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropSliceChainEpochAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueSNtNtCs9vWyNfiRYgx_4spqr5chain10ChainEpochECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropUnchunkedCt1SentAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ct7Ct1SentECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropOptPbCt1SentAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked7Ct1SentEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropPbChainAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5ChainECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropOptPbPolyEncoderAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropPolyDecoderAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial11PolyDecoderECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropPolyEncoderAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial11PolyEncoderECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev dropStatesAtom :=
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states6StatesECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev encLenPolyEncoderAtom :=
+  rNvXs5_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_17PolynomialEncoderNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenPolyDecoderAtom :=
+  rNvXsd_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_17PolynomialDecoderNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenKeysUnsampledAtom :=
+  rNvXs3_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_13KeysUnsampledNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenHeaderSentAtom :=
+  rNvXsb_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_10HeaderSentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenEkSentAtom :=
+  rNvXsj_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_6EkSentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenEkSentCt1ReceivedAtom :=
+  rNvXsr_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_17EkSentCt1ReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenNoHeaderReceivedAtom :=
+  rNvXsz_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_16NoHeaderReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenHeaderReceivedAtom :=
+  rNvXsH_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_14HeaderReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenCt1SentAtom :=
+  rNvXsX_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB5_7Ct1SentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenCt1SentEkReceivedAtom :=
+  rNvXs15_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB6_17Ct1SentEkReceivedNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenCt2SentAtom :=
+  rNvXs1d_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunkedNtB6_7Ct2SentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenChunkedHeaderSentAtom :=
+  rNvXsj_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunkedNtB5_10HeaderSentNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenChunkedCt1SampledAtom :=
+  rNvXsX_NtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunkedNtB5_10Ct1SampledNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenChainEpochAtom :=
+  rNvXs3_NtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5chainNtB5_5EpochNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenChainAtom :=
+  rNvXsV_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_5ChainNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev encLenV1StateAtom :=
+  rNvXsP_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_7V1StateNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev ratchetEncodeVarintAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev ratchetBytesEncodeRepeatedAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes15encode_repeatedINtNtCshlmZ2E5RoO1_5alloc3vec3VechEBW_ECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev msgEncChainParamsAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet11ChainParamsINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev msgEncAuthenticatorAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet13AuthenticatorINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev msgEncPolyDecoderAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialDecoderINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev msgEncPolyEncoderAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev msgEncEpochDirectionAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5chain5epoch14EpochDirectionINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev msgEncEkSentCt1ReceivedAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked17EkSentCt1ReceivedINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev msgEncCt1SentAtom :=
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked7Ct1SentINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev encodingErrorFmtAtom :=
+  rNvXs_NtCs9vWyNfiRYgx_4spqr8encodingNtB4_13EncodingErrorNtNtCs2kXltWtc1W_4core3fmt5Debug3fmtAtom
+
+abbrev polyErrorRefFmtAtom :=
+  rNvXs1g_NtCs2kXltWtc1W_4core3fmtRNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial15PolynomialErrorNtB6_5Debug3fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev mlkemIncErrorFmtAtom :=
+  rNvXsd_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt5Debug3fmtAtom
+
+abbrev ratchetStringWriteStrAtom :=
+  libsignal_cli_ratchet_rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom
+
+abbrev ratchetStringWriteCharAtom :=
+  libsignal_cli_ratchet_rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write10write_charAtom
+
+abbrev ratchetStringWriteFmtAtom :=
+  rNvYNtNtCshlmZ2E5RoO1_5alloc6string6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev ratchetProtoAddrRefFmtAtom :=
+  rNvXs1i_NtCs2kXltWtc1W_4core3fmtRNtNtCsam87zzszM7h_14libsignal_core7address15ProtocolAddressNtB6_7Display3fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev spqrSendCoinsAtom :=
+  rINvCs9vWyNfiRYgx_4spqr4sendNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEBsAtom
+
+abbrev otrEncryptCoinsAtom :=
+  rINvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB3_21OutgoingTripleRatchet7encryptNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEB1vAtom
+
+abbrev dropStatesJtAtom :=
+  libsignal_cli_ratchet_rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states6StatesECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
+
+abbrev encLenV1StateJtAtom :=
+  libsignal_cli_ratchet_rNvXsP_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_7V1StateNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+
+abbrev spqrSendCoinsJtAtom :=
+  libsignal_cli_ratchet_rINvCs9vWyNfiRYgx_4spqr4sendNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEBsAtom
+
+/-! ## 3. Static Placement (`CliSpqrSendPlacement`) & Loaded Context (`CliSpqrSendLoadedCtx`) -/
+
+/-- Static symbol-to-atom, veneer-absence, and `SHF_MERGE` `.rodata` alias invariants for
+`Cli/SpqrSend*.lean` (every field defaults to `:= by decide` / `:= by exact {}` /
+`:= by intro _ _; rfl`). -/
+structure CliSpqrSendPlacement (pl : LinkPlacement) : Prop where
+  runtime : RuntimePlacement pl := by exact {}
+  coins : CoinsPlacement pl := by exact {}
+  no_veneers : ∀ id off, pl.veneerAt id off = none := by intro _ _; rfl
+  sym_memcpy :
+    pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id := by decide
+  sym_memset :
+    pl.symAddr "memset" = pl.atomAddr memsetAtom.id := by decide
+  ro_ratchet_cst16_off30 :
+    pl.atomAddr libsignal_cli_ratchet_cst16_off30Atom.id =
+      pl.atomAddr libsignal_cli_handshake_cst16_off20Atom.id := by decide
+
+/-- Persistent code and `.rodata` context required by `Cli/SpqrSend*.lean` (every atom listed here
+is directly carved in `libsignalCliBinStaticConfig.entries`). -/
+@[expose] def CliSpqrSendLoadedCtx (pl : LinkPlacement) : SepProp :=
+  CoinsCodeCtx pl ∗
+  CodeAtomLoaded ratchetFinishGrowAtom pl ∗
+  CodeAtomLoaded ratchetDoReserveAtom pl ∗
+  CodeAtomLoaded dropSliceChainEpochAtom pl ∗
+  CodeAtomLoaded dropUnchunkedCt1SentAtom pl ∗
+  CodeAtomLoaded dropOptPbCt1SentAtom pl ∗
+  CodeAtomLoaded dropPbChainAtom pl ∗
+  CodeAtomLoaded dropOptPbPolyEncoderAtom pl ∗
+  CodeAtomLoaded dropPolyDecoderAtom pl ∗
+  CodeAtomLoaded dropPolyEncoderAtom pl ∗
+  CodeAtomLoaded dropStatesAtom pl ∗
+  CodeAtomLoaded encLenPolyEncoderAtom pl ∗
+  CodeAtomLoaded encLenPolyDecoderAtom pl ∗
+  CodeAtomLoaded encLenKeysUnsampledAtom pl ∗
+  CodeAtomLoaded encLenHeaderSentAtom pl ∗
+  CodeAtomLoaded encLenEkSentAtom pl ∗
+  CodeAtomLoaded encLenEkSentCt1ReceivedAtom pl ∗
+  CodeAtomLoaded encLenNoHeaderReceivedAtom pl ∗
+  CodeAtomLoaded encLenHeaderReceivedAtom pl ∗
+  CodeAtomLoaded encLenCt1SentAtom pl ∗
+  CodeAtomLoaded encLenCt1SentEkReceivedAtom pl ∗
+  CodeAtomLoaded encLenCt2SentAtom pl ∗
+  CodeAtomLoaded encLenChunkedHeaderSentAtom pl ∗
+  CodeAtomLoaded encLenChunkedCt1SampledAtom pl ∗
+  CodeAtomLoaded encLenChainEpochAtom pl ∗
+  CodeAtomLoaded encLenChainAtom pl ∗
+  CodeAtomLoaded encLenV1StateAtom pl ∗
+  CodeAtomLoaded ratchetEncodeVarintAtom pl ∗
+  CodeAtomLoaded ratchetBytesEncodeRepeatedAtom pl ∗
+  CodeAtomLoaded msgEncChainParamsAtom pl ∗
+  CodeAtomLoaded msgEncAuthenticatorAtom pl ∗
+  CodeAtomLoaded msgEncPolyDecoderAtom pl ∗
+  CodeAtomLoaded msgEncPolyEncoderAtom pl ∗
+  CodeAtomLoaded msgEncEpochDirectionAtom pl ∗
+  CodeAtomLoaded msgEncEkSentCt1ReceivedAtom pl ∗
+  CodeAtomLoaded msgEncCt1SentAtom pl ∗
+  CodeAtomLoaded encodingErrorFmtAtom pl ∗
+  CodeAtomLoaded polyErrorRefFmtAtom pl ∗
+  CodeAtomLoaded mlkemIncErrorFmtAtom pl ∗
+  CodeAtomLoaded ratchetStringWriteStrAtom pl ∗
+  CodeAtomLoaded ratchetStringWriteCharAtom pl ∗
+  CodeAtomLoaded ratchetStringWriteFmtAtom pl ∗
+  CodeAtomLoaded ratchetProtoAddrRefFmtAtom pl ∗
+  CodeAtomLoaded spqrSendCoinsAtom pl ∗
+  CodeAtomLoaded otrEncryptCoinsAtom pl ∗
+  RODataAtomLoaded dropStatesJtAtom pl ∗
+  RODataAtomLoaded encLenV1StateJtAtom pl ∗
+  RODataAtomLoaded spqrSendCoinsJtAtom pl ∗
+  RODataAtomLoaded cst32_off0Atom pl ∗
+  RODataAtomLoaded cst32_off20Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst16_off0Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst16_off10Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst16_off20Atom pl ∗
+  RODataAtomLoaded libsignal_cli_handshake_cst16_off20Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst16_off40Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst16_off50Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst16_off60Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst8_off0Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst8_off8Atom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_cst8_off10Atom pl ∗
+  RODataAtomLoaded str1_1_off48Atom pl ∗
+  RODataAtomLoaded str1_1_off85Atom pl ∗
+  RODataAtomLoaded str1_1_offdbAtom pl ∗
+  RODataAtomLoaded str1_1_off567Atom pl ∗
+  RODataAtomLoaded str1_1_off58bAtom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_26Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_81Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_83Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_173Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_174Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_175Atom pl ∗
+  RODataAtomLoaded lswitch_table_RNvXs1g_NtCs2kXltWtc1W_4core3fmtRNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial15PolynomialErrorNtB6_5Debug3fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
+  RODataAtomLoaded lswitch_table_RNvXs1g_NtCs2kXltWtc1W_4core3fmtRNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial15PolynomialErrorNtB6_5Debug3fmtCsc0EQJte0mPO_21libsignal_cli_ratchet_226Atom pl ∗
+  RODataAtomLoaded lswitch_table_RNvXsd_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt5Debug3fmt_227Atom pl
+
+set_option synthInstance.maxSize 1024 in
+instance instSepPersistentCliSpqrSendLoadedCtx (pl : LinkPlacement) :
+    SepPersistent (CliSpqrSendLoadedCtx pl) := by
+  unfold CliSpqrSendLoadedCtx
+  infer_instance
+
+/-- `SHF_MERGE` alias derivation for `libsignal_cli_ratchet_cst16_off30Atom` (`0x2002e0`). -/
+theorem ro_alias_ratchet_cst16_off30 {pl : LinkPlacement} (hpl : CliSpqrSendPlacement pl) :
+    RODataAtomLoaded libsignal_cli_handshake_cst16_off20Atom pl ⊢
+      RODataAtomLoaded libsignal_cli_ratchet_cst16_off30Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_ratchet_cst16_off30
+
+/-- Extract persistent `ptsTo` bytes and 48-bit address bounds from a relocation-free
+`RODataAtomLoaded`. -/
+theorem roDataAtomLoaded_ptsTo_bounds {atom : ObjDataAtom} {pl : LinkPlacement}
+    (hnorel : atom.relocs = [] := by rfl)
+    (hlen : atom.bytes.length = atom.size := by decide) :
+    RODataAtomLoaded atom pl ⊢
+      ⌜(pl.atomAddr atom.id).toNat % Nat.max atom.align 1 = 0 ∧
+        (pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ ∗
+      ptsTo (pl.atomAddr atom.id) .discarded atom.bytes := by
+  refine Entails.trans (Entails.of_eq (pers_dup (RODataAtomLoaded atom pl))) ?_
+  refine sepConj_mono ?_ (roDataAtomLoaded_noRelocs (hnorel := hnorel) (hlen := hlen))
+  unfold RODataAtomLoaded
+  apply sepExists_elim
+  intro slice
+  apply pure_sepConj_elim_left
+  intro hreal
+  have hb := dataAtomRealizesSlice_bounds hreal
+  exact Entails.trans (by sep_cancel : ptsTo (pl.atomAddr atom.id) .discarded slice ⊢ emp)
+    (by
+      have hp := pure_sepConj_intro_left hb.2 (Entails.rfl (P := emp))
+      simpa using hp)
+
+
+end LibsignalBinary.Proofs.Cli.SpqrSendPlacement

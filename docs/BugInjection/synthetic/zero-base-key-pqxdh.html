@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #09: Accepting Zero / Low-Order base_key in PQXDH Handshakes (zero-base-key-pqxdh) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How pre-MAC Curve25519 key validation guards in bobTrials catch synthetic-zero-base-key-pqxdh when pqxdh_accept skips canonical and low-order ephemeral key checks.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Zero / Low-Order PQXDH Base Key</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link active" href="zero-base-key-pqxdh.html" aria-current="page"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link active" href="zero-base-key-pqxdh.html" aria-current="page"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #09: zero-base-key-pqxdh</div>
+        <h1>Mutant #09: Accepting Zero / Low-Order <code>base_key</code> in PQXDH Handshakes (<code>zero-base-key-pqxdh</code>)</h1>
+        <p class="lead">
+          When Alice starts a PQXDH session with Bob, her opening <code>PreKeySignalMessage</code> carries an ephemeral Curve25519 public key (<code>base_key</code>) alongside her 1,568-byte ML-KEM-1024 ciphertext. On Curve25519, multiplying <em>any</em> private scalar by the all-zero (or order-8 torsion) point collapses the Diffie&ndash;Hellman shared secret to 32 predictable zero bytes—wiping out Bob&rsquo;s secret contribution to <code>DH2</code>, <code>DH3</code>, and <code>DH4</code>! This mutant uncovered a genuine loophole in Bob&rsquo;s initial-handshake collision checker (<code>bobTrials</code>), which was then tightened to match <code>libsignal</code>&rsquo;s pre-MAC checks.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-zero-base-key-pqxdh</code><br><span class="tag tag-universal">Spec Gap Closed</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/pqxdh.rs:324&ndash;368</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug09/witness.json</code><br>(3 CLI calls, <code>base_key = 0x05 &Vert; 0<sup>32</sup></code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Disproof Status</span>
+            <span class="meta-value"><span class="tag tag-verified">Refuted (0 sorry)</span><br>Specification &amp; Binary</span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          In clean <code>libsignal v0.105.4</code>, <code>pqxdh_accept</code> (<code>rust/protocol/src/pqxdh.rs</code>) rejects non-canonical <code>their_ephemeral_key</code> encodings (<code>u &ge; 2<sup>255</sup> &minus; 19</code>) up front and propagates <code>calculate_agreement(...)?</code> errors whenever an X25519 agreement evaluates to 32 zero bytes—strictly <em>before</em> deriving handshake keys or verifying the inner 8-byte HMAC.
+        </p>
+        <p>
+          The <code>synthetic-zero-base-key-pqxdh</code> patch deletes <code>is_canonical()</code> and substitutes <code>Box::new([0u8; 32])</code> whenever <code>calculate_agreement</code> rejects a low-order point (for <code>DH2</code>, <code>DH3</code>, and optional <code>DH4</code>):
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/pqxdh.rs (lines 324–368)</strong><span>synthetic-zero-base-key-pqxdh: drops is_canonical() and maps low-order X25519 failures to [0u8; 32]</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">pub(crate) fn pqxdh_accept(parameters: &amp;RecipientParameters) -&gt; Result&lt;HandshakeKeys&gt; {</span><span class="code-line diff-del">-    // Validate the initiator&#x27;s base key before doing any computation.</span><span class="code-line diff-del">-    if !parameters.their_ephemeral_key.is_canonical() {</span><span class="code-line diff-del">-        return Err(SignalProtocolError::InvalidMessage(</span><span class="code-line diff-del">-            CiphertextMessageType::PreKey,</span><span class="code-line diff-del">-            &quot;incoming base key is invalid&quot;.to_owned(),</span><span class="code-line diff-del">-        ));</span><span class="code-line diff-del">-    }</span><span class="code-line">    ...</span><span class="code-line">    secrets.extend_from_slice(</span><span class="code-line">        &amp;parameters.our_identity_key_pair.private_key()</span><span class="code-line diff-del">-            .calculate_agreement(&amp;parameters.their_ephemeral_key)?,</span><span class="code-line diff-add">+            .calculate_agreement(&amp;parameters.their_ephemeral_key)</span><span class="code-line diff-add">+            .unwrap_or_else(|_| Box::new([0u8; 32])),</span><span class="code-line">    );</span><span class="code-line">    secrets.extend_from_slice(</span><span class="code-line">        &amp;parameters.our_signed_pre_key_pair.private_key</span><span class="code-line diff-del">-            .calculate_agreement(&amp;parameters.their_ephemeral_key)?,</span><span class="code-line diff-add">+            .calculate_agreement(&amp;parameters.their_ephemeral_key)</span><span class="code-line diff-add">+            .unwrap_or_else(|_| Box::new([0u8; 32])),</span><span class="code-line">    );</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Probability-1 Key-Compromise Impersonation (KCI)</div>
+          <div class="callout-body">
+            <p>
+              Signal&rsquo;s PQXDH handshake is explicitly designed to resist <strong>Key-Compromise Impersonation</strong>: even if Alice&rsquo;s long-term identity private key <code>ik_A</code> leaks (giving an attacker <code>DH1 = DH(ik_A, spk_B)</code>), the attacker still should not be able to impersonate other peers or forge handshakes against uncompromised Bob because <code>DH2 = DH(ek_A, ik_B)</code> mixes in Bob&rsquo;s uncompromised identity key. Substituting <code>base_key = 0x05 &Vert; 0<sup>32</sup></code> collapses <code>DH2 = DH3 = 0<sup>32</sup></code> deterministically while replaying an intercepted Kyber encapsulation—allowing a probability-1 handshake forgery!
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          In 3 CLI calls, an active network participant intercepts Alice&rsquo;s opening <code>PreKeySignalMessage</code>, preserves her genuine 1,568-byte <code>kyber_ciphertext</code> and SPQR <code>pq_ratchet</code> header (so Kyber implicit rejection never fires!), replaces <code>base_key</code> with <code>0x05 &Vert; 0<sup>32</sup></code>, and re-encrypts <code>"forged!!!"</code> with an exact 8-byte MAC computed under <code>DH2 = DH3 = 0<sup>32</sup></code>:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>3-Call CLI Witness Trace (BugInjection/Mutants/Synthetic/Bug09/witness.json)</strong><span>Clean v0.105.4 rejects 0^32 base_key before KDF (exit 1) · Mutant accepts &amp; outputs &quot;forged!!!&quot; (exit 0)</span></div>
+          <pre><code><span class="code-line"># Call 0–1: Alice initializes from Bob&#x27;s honest bundle and encrypts &#x27;hello bob&#x27;</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello bob&quot; &gt; m0.bin  # exit 0</span>
+<span class="code-line"></span>
+<span class="code-line"># Active participant knowing DH(ik_A, spk_B) substitutes base_key = 0x05 || 0^32,</span>
+<span class="code-line"># keeps Alice&#x27;s honest 1,568B kyber_ciphertext &amp; SPQR pq_ratchet header intact,</span>
+<span class="code-line"># and re-encrypts/MACs &#x27;forged!!!&#x27; under collapsed DH2 = DH3 = 0^32:</span>
+<span class="code-line">$ libsignal-cli recv --party bob &lt; m0_zero_base_key_forged.bin</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (InvalidMessage — non-canonical / low-order base_key)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (outputs &quot;forged!!!&quot; and commits KCI-forged session!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>Packet Delivered to Bob</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev0..ev1</code></td>
+                <td>Honest <code>init</code> + <code>alice send "hello bob"</code></td>
+                <td><code>exit 0</code> (canonical random <code>ek_A</code>)</td>
+                <td><code>exit 0</code> (identical <code>m0.bin</code>)</td>
+              </tr>
+              <tr>
+                <td><strong><code>ev2</code></strong></td>
+                <td><strong><code>base_key = 0x05 &Vert; 0<sup>32</sup></code> + valid Kyber ct + exact MAC</strong></td>
+                <td><span class="tag tag-verified">exit 1</span> Rejects low-order <code>base_key</code></td>
+                <td><span class="tag tag-universal">exit 0</span> Outputs <code>"forged!!!"</code>!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Closing the Gap &amp; Rejecting the Mutant</h2>
+        <p>
+          Why did this mutant initially escape the specification even though <code>PQXDH.bobHandshake</code> already rejected low-order keys on the honest <code>Explains</code> branch? Because in symbolic Dolev&ndash;Yao algebra, <code>DH(0<sup>32</sup>, spk_B)</code> remains an unreduced symbolic term rather than collapsing to <code>0<sup>32</sup></code>! Previously, Bob&rsquo;s handshake collision helper <code>bobTrials</code> omitted <code>libsignal</code>&rsquo;s pre-MAC Curve25519 checks, causing <code>UnknownSeedMacGuess</code> to mistake a deterministic all-zero DH forgery (with a valid Kyber ciphertext) for a 2<sup>&minus;64</sup> &ldquo;lucky MAC guess&rdquo;!
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 245" role="img" aria-label="Diagram showing forged zero base_key packet rejected on Gate 1A by PQXDH.bobHandshake and rejected on Gate 1B after tightening bobTrials with canonical and non-low-order Curve25519 checks">
+            <title>How Pre-MAC Handshake Guards in bobTrials Catch zero-base-key-pqxdh</title>
+            <defs>
+              <marker id="zbk-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="225" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <rect x="22" y="38" width="246" height="168" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="145" y="60" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">Forged Handshake (ev2)</text>
+            <rect x="36" y="72" width="218" height="48" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="145" y="91" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#9f1239">base_key = 0x05 &Vert; 0^32</text>
+            <text x="145" y="108" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#be123c">X25519(priv, 0^32) = 0^32 (prob 1!)</text>
+            <text x="145" y="142" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#047857">+ Honest 1,568B kyber_ct (no rej)</text>
+            <text x="145" y="160" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#9f1239">+ Exact 8-byte MAC for &quot;forged!!!&quot;</text>
+            <text x="145" y="182" text-anchor="middle" font-family="sans-serif" font-size="9.2" font-weight="600" fill="#9f1239">Mutant accepts &rarr; exit 0</text>
+
+            <path d="M 268 92 L 322 66" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#zbk-red)"/>
+            <path d="M 268 154 L 322 172" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#zbk-red)"/>
+
+            <rect x="328" y="26" width="468" height="84" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="562" y="48" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Gate 1A: Honest Handshake (PQXDH.bobHandshake)</text>
+            <text x="562" y="67" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#065f46">Enforces leValue ekBytes &lt; p25519 &amp;&amp; !isLowOrderKey ekBytes</text>
+            <text x="562" y="84" text-anchor="middle" font-family="sans-serif" font-size="9.8" font-weight="700" fill="#047857">0^32 is low-order &rarr; bobStart impossible (Explains FAILS)</text>
+
+            <rect x="328" y="124" width="468" height="88" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="562" y="146" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Gate 1B: Guarded bobTrials (TraceExplanation.lean)</text>
+            <text x="562" y="165" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#1e3a8a">Checks canonical <tspan font-family="monospace">&lt; p25519</tspan>, <tspan font-family="monospace">!isLowOrderKey</tspan> on <tspan font-family="monospace">ek</tspan> &amp; <tspan font-family="monospace">rk</tspan>, inner v4, and unused OPK:</text>
+            <text x="562" y="184" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#1d4ed8">isLowOrderKey (0^32) = true &rArr; bobTrials = [] &rArr; NO collision excuse!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 9.1:</strong> Gating <code>bobTrials</code> on the exact four pre-MAC validation checks that clean <code>libsignal</code> runs before key derivation ensures <code>bobTrials = []</code> whenever <code>base_key</code> is non-canonical or low-order, blocking <code>UnknownSeedMacGuess</code>.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Honest Symbolic Handshake Rejects Low-Order Ephemeral Keys</span>
+              <span class="tag tag-verified">PQXDH.lean</span>
+            </div>
+            <p>
+              In <code>Symbolic/Specifications/Model/PQXDH.lean</code>, <code>bobHandshake</code> checks both canonical field encoding (<code>&lt; 2<sup>255</sup> &minus; 19</code>) and <code>!x25519LowOrder</code> on Alice&rsquo;s ephemeral key before constructing a session, ruling out <code>Explains</code> on Call 2.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Tightening <code>bobTrials</code> With Clean <code>libsignal</code>&rsquo;s Pre-MAC Guards</span>
+              <span class="tag tag-verified">Tightened in Spec</span>
+            </div>
+            <p>
+              The tightened specification (with zero edits needed in <code>LibsignalBinary</code> because the clean binary proof already established these checks) gates <code>bobTrials</code> on <code>ekBytes &lt; p25519</code>, <code>!isLowOrderKey ekBytes</code>, <code>!PQXDH.x25519LowOrder x.ek</code>, <code>msg.version = 4</code>, <code>!isLowOrderKey rkBytes</code>, and unconsumed <code>OPK</code>. On <code>base_key = 0x05 &Vert; 0<sup>32</sup></code>, <code>bobTrials</code> returns <code>[]</code>, refuting <code>BobSessionStartCollidesOrImplicitRejectsOn</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic Specification Refutation</span><span class="tag tag-verified">Proved (0 sorry)</span></div>
+            <p>Machine-checked in <code>BugInjection/Proofs/Spec/SyntheticZeroBaseKeyPqxdh/Top.lean</code>.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Binary &amp; Computational Status</span><span class="tag tag-verified">Proved (0 sorry)</span></div>
+            <p>Machine-checked direct-ELF disproof in <code>BugInjection/Mutants/Synthetic/Bug09/DisproofSymbolic.lean</code> (via <code>BugInjection/Proofs/Binary/ZeroBaseKeyPqxdhCli.lean</code>); also caught by <code>Computational</code> Lemma 4 (<code>isCanonicalRef</code> / <code>P.isCanonical</code> + non-zero DH in <code>LibsignalBinary/Specifications/SignalPqxdh/Model.lean</code>).</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification &amp; Disproof References (<code>zero-base-key-pqxdh</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Pre-MAC trial guard:</strong> <code>bobTrials</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>.</li>
+              <li><strong>Specification-level refutation &amp; artifacts:</strong> <code>BugInjection/Proofs/Spec/SyntheticZeroBaseKeyPqxdh/Top.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug09/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug09/NonVacuity.lean</code>, and <code>BugInjection/Mutants/Synthetic/Bug09/DisproofSymbolic.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="evicted-chain-skipped-key.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#08: Accepting Skipped Keys from Evicted Receiver Chains (evicted-chain-skipped-key)</span></a>
+          <a class="pager-link next" href="pqxdh-kem-ss-omitted.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#10: PQXDH ML-KEM-1024 Shared-Secret KDF Binding (pqxdh-kem-ss-omitted)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

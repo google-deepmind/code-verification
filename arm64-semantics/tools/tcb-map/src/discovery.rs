@@ -55,12 +55,13 @@ pub fn default_repo_root() -> PathBuf {
 // ---------------------------------------------------------------------------------------------
 
 /// Directories that never contain package modules (hidden directories are skipped too).
-/// `build` holds generated, never-committed build outputs.
+/// `build` holds generated, never-committed build outputs. Top-level `third_party/` is entered
+/// selectively so only [`VENDORED_LEAN_PROOF_LIB_PREFIXES`] directories are scanned for `.lean`
+/// modules while vendored C/Rust target sources are skipped.
 pub const SKIP_DIRS: &[&str] = &[
     "target",
     "tools",
     "Implementation",
-    "third_party",
     "docs",
     "scripts",
     "build",
@@ -68,6 +69,64 @@ pub const SKIP_DIRS: &[&str] = &[
 
 /// Files that are `.lean` but not modules of the package.
 pub const SKIP_FILES: &[&str] = &["lakefile.lean"];
+
+/// Explicit directory prefixes under `third_party/` holding vendored C/Rust target sources
+/// compiled into `CaseStudies/` or `VerifiedLibraries/` (`TrustCategory::CaseStudiesTcb`).
+pub const VENDORED_CASE_STUDY_DIR_PREFIXES: &[&str] = &[
+    "bitflags-",
+    "cjson-",
+    "equivalent-",
+    "ffmpeg-",
+    "hashbrown-",
+    "indexmap-",
+    "jemalloc-",
+    "libcurl-",
+    "libm-",
+    "libtiff-",
+    "mimalloc-",
+    "musl-",
+    "ryu-",
+    "spin-",
+    "wasmi-",
+    "wasmi_collections-",
+    "wasmi_core-",
+    "wasmi_ir-",
+    "wasmparser-",
+    "zlib-",
+];
+
+/// Explicit directory prefixes under `third_party/` holding vendored Lean proof libraries
+/// compiled as part of `ProofLib` (`ModuleClass { lib: Lib::ProofLib, role: Role::Proof }`).
+pub const VENDORED_LEAN_PROOF_LIB_PREFIXES: &[&str] = &[
+    "batteries-",
+    "iris-lean-",
+];
+
+/// Whether `dir_name` (`third_party/<dir_name>`) is an allowlisted vendored C/Rust target source.
+pub fn is_vendored_case_study_dir(dir_name: &str) -> bool {
+    VENDORED_CASE_STUDY_DIR_PREFIXES
+        .iter()
+        .any(|p| dir_name.starts_with(p) && dir_name.len() > p.len())
+}
+
+/// Whether `dir_name` (`third_party/<dir_name>`) is an allowlisted vendored Lean proof library.
+pub fn is_vendored_lean_proof_lib_dir(dir_name: &str) -> bool {
+    VENDORED_LEAN_PROOF_LIB_PREFIXES
+        .iter()
+        .any(|p| dir_name.starts_with(p) && dir_name.len() > p.len())
+}
+
+/// If `rel_path` lies inside a vendored Lean proof library (`third_party/<pkg>/<inner>`), returns
+/// `<inner>` (the path relative to that library's Lake `srcDir`).
+pub fn strip_vendored_lean_lib_src_dir(rel_path: &str) -> Option<&str> {
+    let rest = rel_path.trim_matches('/').strip_prefix("third_party/")?;
+    let (pkg, inner) = rest.split_once('/')?;
+    if is_vendored_lean_proof_lib_dir(pkg) && !inner.is_empty() {
+        Some(inner)
+    } else {
+        None
+    }
+}
 
 /// `path` relative to `root`, with `/` separators (`None` if `path` is not under `root`).
 pub fn rel_path(root: &Path, path: &Path) -> Option<String> {
@@ -80,24 +139,42 @@ pub fn rel_path(root: &Path, path: &Path) -> Option<String> {
     )
 }
 
-/// `CaseStudies/Alpha/Spec.lean` -> `CaseStudies.Alpha.Spec`.
+/// `CaseStudies/Alpha/Spec.lean` -> `CaseStudies.Alpha.Spec`;
+/// `third_party/iris-lean-<rev>/Iris/Algebra/Auth.lean` -> `Iris.Algebra.Auth`.
 pub fn module_name_of_path(rel_path: &str) -> String {
-    rel_path
+    let effective = strip_vendored_lean_lib_src_dir(rel_path).unwrap_or(rel_path);
+    effective
         .strip_suffix(".lean")
-        .unwrap_or(rel_path)
+        .unwrap_or(effective)
         .replace('/', ".")
 }
 
+fn should_skip_lean_dir(root: &Path, dir_path: &Path, name: &str) -> bool {
+    if name.starts_with('.') || name == "_template" || SKIP_DIRS.contains(&name) {
+        return true;
+    }
+    if let Some(rel) = rel_path(root, dir_path) {
+        if rel == "third_party" {
+            return false;
+        }
+        if let Some(rest) = rel.strip_prefix("third_party/") {
+            let pkg = rest.split('/').next().unwrap_or("");
+            return !is_vendored_lean_proof_lib_dir(pkg);
+        }
+    }
+    name == "third_party"
+}
+
 /// Repo-relative paths (sorted, `/`-separated) of every package `.lean` module under `root`,
-/// skipping hidden directories, `_template`, [`SKIP_DIRS`], and [`SKIP_FILES`].
+/// skipping hidden directories, `_template`, [`SKIP_DIRS`], non-Lean `third_party/` packages, and
+/// [`SKIP_FILES`].
 pub fn walk_lean_files(root: &Path) -> Result<Vec<String>> {
     let walker = WalkDir::new(root)
         .sort_by_file_name()
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
-            let skip = name.starts_with('.') || name == "_template" || SKIP_DIRS.contains(&&*name);
-            e.depth() == 0 || !(e.file_type().is_dir() && skip)
+            e.depth() == 0 || !(e.file_type().is_dir() && should_skip_lean_dir(root, e.path(), &name))
         });
     let mut out = Vec::new();
     for entry in walker {
@@ -121,9 +198,7 @@ pub fn list_lean_files_rec(root: &Path, rel_dir: &str) -> Vec<String> {
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
-            e.depth() == 0
-                || !(e.file_type().is_dir()
-                    && (name.starts_with('.') || SKIP_DIRS.contains(&&*name)))
+            e.depth() == 0 || !(e.file_type().is_dir() && should_skip_lean_dir(root, e.path(), &name))
         })
         .filter_map(|e| e.ok())
         .filter(|e| {
@@ -392,6 +467,9 @@ pub enum Lib {
     /// Trusted ISA semantics, program model, and specification vocabulary (`Arm64.Trusted.*`:
     /// `c_spec` / `rust_spec` / `c_type_spec` DSLs and hook definitions).
     Arm64,
+    /// Shared cross-campaign specification vocabulary (`Specs.Codec[.*]`, `Role::Spec`,
+    /// `TrustCategory::CaseStudiesTcb`), sitting above `Arm64` and below `ProofLib`.
+    Specs,
     /// Reusable proof infrastructure (entirely untrusted `Proof`).
     ProofLib,
     /// Program-equivalence package (`Equivalence.Spec.*`: `Spec`; `Equivalence.Proofs.*`:
@@ -419,12 +497,28 @@ pub enum Lib {
 }
 
 impl Lib {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Lib::Arm64 => "Arm64",
+            Lib::Specs => "Specs",
+            Lib::ProofLib => "ProofLib",
+            Lib::Equivalence => "Equivalence",
+            Lib::Arm64Testing => "Arm64Testing",
+            Lib::VerifiedLibraries => "VerifiedLibraries",
+            Lib::FormalRfcs => "FormalRfcs",
+            Lib::Examples => "Examples",
+            Lib::Testing => "Testing",
+            Lib::Theorems => "Theorems",
+        }
+    }
+
     pub fn may_import(self, target: Lib) -> bool {
         match (self, target) {
             (Lib::Theorems, _) => {
                 matches!(
                     target,
                     Lib::Arm64
+                        | Lib::Specs
                         | Lib::ProofLib
                         | Lib::Equivalence
                         | Lib::VerifiedLibraries
@@ -500,9 +594,11 @@ pub fn is_testing_module(module: &str) -> bool {
 ///   `Equivalence.Testing[.*]`, `VerifiedLibraries.Testing[.*]`, `VerifiedLibraries.<Pkg>.Testing[.*]`, and
 ///   `CaseStudies.<Pkg>.Testing[.*]` form the `Testing` library: `<Root>.Testing.*.Fixtures`
 ///   (last component `Fixtures`, at depth >= 4) is `Fixture`, the rest is `Test`.
-/// - All non-testing `Arm64` modules (`Arm64`, `Arm64.Trusted[.*]`, or any unclassified
-///   `Arm64.*` module caught downstream by `core-tcb-init-only`) are `Spec`; all non-testing
-///   `ProofLib` modules are `Proof` (so a trusted spec can never import `ProofLib`).
+/// - `Arm64.Legacy[.*]` is `Proof` (`[OUTSIDE TCB]` deprecated `LinkedImage` compatibility
+///   modules); all other non-testing `Arm64` modules (`Arm64`, `Arm64.Trusted[.*]`) are `Spec`;
+///   all non-testing `ProofLib` modules and vendored `Iris[.*]` / `Batteries[.*]` proof-library
+///   modules are `Proof` (so a trusted spec can never import `Arm64.Legacy`, `ProofLib`, `Iris`,
+///   or `Batteries`).
 /// - `Equivalence.Spec[.*]` is `Spec` and `Equivalence.Proofs[.*]` is `Proof`; any other
 ///   `Equivalence[.*]` module (including a repository-root `Equivalence` umbrella) returns `None`.
 /// - Outside per-implementation packages, `FormalRfcs.<Rfc>.Spec[.*]` (including
@@ -523,7 +619,8 @@ pub fn is_testing_module(module: &str) -> bool {
 ///     an opt-in build target compiles)
 ///   - `<Root>.<Pkg>.Generated` -> `Proof`; `<Root>.<Pkg>.Generated.{*PlacedObj,*ExtractedObj,*ElfObj}`
 ///     and placed code shards `<Root>.<Pkg>.Generated.*PlacedObjShard<k>` -> `Spec`; all other
-///     `<Root>.<Pkg>.Generated.*` -> `Proof`
+///     `<Root>.<Pkg>.Generated.*` (including legacy `<Name>Obj` `LinkedImage` proof-cache
+///     modules) -> `Proof`
 ///   - Any other `<Root>.<Pkg>.<Other>[.*]` returns `None`.
 pub fn classify(module: &str) -> Option<ModuleClass> {
     if module.is_empty() || module.split('.').any(str::is_empty) {
@@ -554,12 +651,26 @@ pub fn classify(module: &str) -> Option<ModuleClass> {
     }
     match parts[0] {
         "Arm64" => {
+            let role = if parts.get(1) == Some(&"Legacy") {
+                Role::Proof
+            } else {
+                Role::Spec
+            };
             return Some(ModuleClass {
                 lib: Lib::Arm64,
-                role: Role::Spec,
+                role,
             });
         }
-        "ProofLib" => {
+        "Specs" => {
+            return match parts.as_slice() {
+                ["Specs", "Codec" | "Dsl", ..] => Some(ModuleClass {
+                    lib: Lib::Specs,
+                    role: Role::Spec,
+                }),
+                _ => None,
+            };
+        }
+        "ProofLib" | "Iris" | "Batteries" => {
             return Some(ModuleClass {
                 lib: Lib::ProofLib,
                 role: Role::Proof,
@@ -628,8 +739,10 @@ pub fn classify(module: &str) -> Option<ModuleClass> {
 /// Is the last component of `module` a generated trusted object or ELF image name:
 /// `<Name>PlacedObj`, `<Name>ExtractedObj`, `<Name>ElfObj`, or a code shard
 /// `<Name>PlacedObjShard<k>` (decimal `k`) of a `rust-obj2lean` placed library split with
-/// `[placed] placed_shards`? Other `Generated.*` modules (decode/placement proof modules and
-/// parsed ELF facts) return `false` (`Role::Proof`).
+/// `[placed] placed_shards`?
+///
+/// Legacy `<Name>Obj` (`Arm64.Obj.LinkedImage`) exports are `[OUTSIDE TCB]` proof-cache modules
+/// (`Role::Proof`) and intentionally return `false`.
 pub fn is_generated_obj_name(module: &str) -> bool {
     let last = module.rsplit('.').next().unwrap_or(module);
     if (last.ends_with("PlacedObj") && last.len() > "PlacedObj".len())
@@ -668,7 +781,11 @@ pub fn is_spec_path(rel_path: &str) -> bool {
             c.role == Role::Spec
                 && matches!(
                     c.lib,
-                    Lib::Equivalence | Lib::VerifiedLibraries | Lib::FormalRfcs | Lib::Examples
+                    Lib::Specs
+                        | Lib::Equivalence
+                        | Lib::VerifiedLibraries
+                        | Lib::FormalRfcs
+                        | Lib::Examples
                 )
         })
 }

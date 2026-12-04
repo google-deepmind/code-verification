@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperTMinusSim -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SM.DeliverForgeShifted
-import ProofLib.BV.WidthNorm
 public import Computational.Proofs.CryptoGames.SM.Engine -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Reductions -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.ReductionsQueries -- proof-setup: allow-public-import

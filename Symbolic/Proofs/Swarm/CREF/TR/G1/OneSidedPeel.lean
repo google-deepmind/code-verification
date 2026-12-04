@@ -30,10 +30,10 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.OneSidedPeelDefs
 import Symbolic.Proofs.Swarm.CREF.TR.G1.OwnKeyBranch
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 import Batteries.Lean.Except
 import Batteries.Tactic.Init
@@ -120,7 +120,7 @@ theorem literal_ne_dhPack (b : ByteArray) (p s : DY.Bytes) :
   have h1 := DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) { pk := p, sk := s }
   change DY.Bytes.view? (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) _ = _ at h1
   have h2 : DY.Bytes.view? (Literal.literalToBytes b) DY.DiffieHellman.Dh.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   rw [← h, h2] at h1
   contradiction
 
@@ -131,7 +131,7 @@ theorem concat_ne_dhPack (l r p s : DY.Bytes) :
   have h1 := DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) { pk := p, sk := s }
   change DY.Bytes.view? (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) _ = _ at h1
   have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   rw [← h, h2] at h1
   contradiction
 
@@ -356,10 +356,10 @@ theorem kemSS_aliceDone_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T
         DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' := by
       have h0 : (T.at? (t + 5) : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) =
           some ⟨.AliceDone a b ikA ikB spk pqpk opk ek ct keys⟩ := by
-        rwa [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+        rwa [← DY.Trace.EventLoggedAt_eq_1]
       have h1 : (T.at? (t + 5) : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) =
           some ⟨.AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys'⟩ := by
-        rwa [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+        rwa [← DY.Trace.EventLoggedAt_eq_1]
       have h2 := h0.symm.trans h1
       injection h2 with h2
       injection h2
@@ -413,7 +413,7 @@ theorem kemKnownFromTwin_of_decap {T : ExecTrace} (hT : ReachableTrace T)
 unseal DY.Bytes in
 private instance subKemRejOSP : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private theorem shape_kemRejKey_osp (sk ct : DY.Bytes) :
@@ -426,15 +426,8 @@ private theorem shape_kemRejKey_osp (sk ct : DY.Bytes) :
 
 unseal DY.Bytes in
 private theorem kemRejKey_inj_osp {sk₁ ct₁ sk₂ ct₂ : DY.Bytes}
-    (h : DY.PQKem.kemRejKey sk₁ ct₁ = DY.PQKem.kemRejKey sk₂ ct₂) : sk₁ = sk₂ ∧ ct₁ = ct₂ := by
-  have h1 := DY.BytesView.view_pack (SubF := DY.PQKem.RejKey.SubF) { sk := sk₁, cipher := ct₁ }
-  have h2 := DY.BytesView.view_pack (SubF := DY.PQKem.RejKey.SubF) { sk := sk₂, cipher := ct₂ }
-  change DY.Bytes.view? (DY.PQKem.kemRejKey sk₁ ct₁) _ = _ at h1
-  change DY.Bytes.view? (DY.PQKem.kemRejKey sk₂ ct₂) _ = _ at h2
-  rw [h, h2] at h1
-  injection h1 with h1
-  injection h1 with hs hc
-  exact ⟨hs.symm, hc.symm⟩
+    (h : DY.PQKem.kemRejKey sk₁ ct₁ = DY.PQKem.kemRejKey sk₂ ct₂) : sk₁ = sk₂ ∧ ct₁ = ct₂ :=
+  _root_.Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber.kemRejKey_inj h
 
 unseal DY.Bytes in
 private theorem shape_eq_kemRejKey_inv_osp {u sh_s sh_c : DY.Bytes}
@@ -446,10 +439,10 @@ private theorem shape_eq_kemRejKey_inv_osp {u sh_s sh_c : DY.Bytes}
     ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ | ⟨⟨sk', ct'⟩, rfl, h⟩ | ⟨_, h⟩
   · rw [h] at hsh
     unfold DY.Libsignal.Composed.Refinement.litOf at hsh
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hsh)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hsh)
   all_goals try (
     rw [h] at hsh
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hsh))
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hsh))
   rw [h] at hsh
   obtain ⟨hs, hc⟩ := kemRejKey_inj_osp hsh
   exact ⟨sk', ct', rfl, hs, hc⟩

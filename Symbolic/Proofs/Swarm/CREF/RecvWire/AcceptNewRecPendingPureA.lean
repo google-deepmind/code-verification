@@ -23,8 +23,9 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Basic
 public import Symbolic.Proofs.Swarm.CREF.TR.SpqrSemDef -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecStepPure
 
 /-!
 # Whisper Receive Pending Pre-Key Branch Helpers
@@ -322,20 +323,8 @@ theorem a2b_pend_trRecordStateInv_decRatchet_single
   · simp only [hqp, ↓reduceIte] at hqb; cases hqb
 
 private theorem a2b_pend_findRecvChain_setRecvChain_isSome (recv : List RecvChain) (c : RecvChain) (pk : DY.Bytes) :
-    (findRecvChain (setRecvChain recv c) pk).isSome = (findRecvChain recv pk).isSome := by
-  unfold findRecvChain setRecvChain
-  induction recv with
-  | nil => rfl
-  | cons d tl ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons]
-    have hrk : (if (d.ratchetKey == c.ratchetKey) = true then c else d).ratchetKey = d.ratchetKey := by
-      cases h : d.ratchetKey == c.ratchetKey
-      · rfl
-      · exact (beq_iff_eq.mp h).symm
-    rw [hrk]
-    cases d.ratchetKey == pk
-    · exact ih
-    · rfl
+    (findRecvChain (setRecvChain recv c) pk).isSome = (findRecvChain recv pk).isSome :=
+  _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.findRecvChain_setRecvChain_isSome recv c pk
 
 private theorem a2b_pend_drop_append_of_le {α : Type} :
     ∀ (xs ys : List α) (d : Nat), d ≤ xs.length → (xs ++ ys).drop d = xs.drop d ++ ys
@@ -433,8 +422,8 @@ theorem a2b_pend_skippedOk_ratchet_decTail
       dsimp only [tr_pre]
       rw [a2b_pend_skippedKeyUsedB_decRatchetPreTr]
       have hge : tr.length ≤ tr_pre.length + j := by
-        simp only [tr_pre, decRatchetPreTr, Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [tr_pre, decRatchetPreTr, DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2]
         omega
       rw [Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.skippedKeyUsedB_of_ge_length_tr hreach hge]; rfl
     · rw [← hsinfo, receiverKeyUsedB_decTailTr, hsinfo]

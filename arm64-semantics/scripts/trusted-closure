@@ -71,10 +71,19 @@ done
 if [[ "$has_cs" -eq 1 ]]; then
   LEAN_PATH="$cs_path${LEAN_PATH:+:$LEAN_PATH}"
 fi
+if [[ -d "$PWD/VerifiedLibraries/.lake/build/lib/lean/VerifiedLibraries" ]]; then
+  LEAN_PATH="$PWD/VerifiedLibraries/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}"
+fi
+if [[ -d "$PWD/Equivalence/.lake/build/lib/lean/Equivalence" ]]; then
+  LEAN_PATH="$PWD/Equivalence/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}"
+fi
+if [[ -d "$PWD/FormalRfcs/.lake/build/lib/lean/FormalRfcs" ]]; then
+  LEAN_PATH="$PWD/FormalRfcs/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}"
+fi
 export LEAN_PATH="${LEAN_PATH:-}"
 printf 'import ProofLib.TrustedClosure\nimport %s\n#trusted_closure_modules%s %s\n' "$mod" "$bang" "$pfx" > "$tmp"
-if [[ -x ./tools/dev/lean-sig/lean-sig ]]; then
-  timeout --kill-after=5 "$closure_timeout" ./tools/dev/lean-sig/lean-sig run -- timeout "$closure_timeout" lake lean --no-ansi -q "$tmp" -- -M "$(scripts/lean-mem-policy)"
+if [[ -x ./tools/dev/target/release/lean-ide ]]; then
+  timeout --kill-after=5 "$closure_timeout" ./tools/dev/target/release/lean-ide run -- timeout "$closure_timeout" lake lean --no-ansi -q "$tmp" -- -M "$(scripts/lean-mem-policy)"
 else
   timeout --kill-after=5 "$closure_timeout" lake lean --no-ansi -q "$tmp" -- -M "$(scripts/lean-mem-policy)"
 fi

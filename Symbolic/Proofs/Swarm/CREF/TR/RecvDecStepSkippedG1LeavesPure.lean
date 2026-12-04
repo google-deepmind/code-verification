@@ -37,15 +37,15 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Refinement.RecordBytesBridge -- proof-setup: allow-public-import
 
 /-!
@@ -167,7 +167,7 @@ theorem extract_skippedKeyStored_of_takeSkippedKey_g1
   have hru : receiverKeyUsedB (runTraceMoves r₀ ms₁) (st.sessionInfo p) seed (UInt32.ofBitVec counter) rIdx = false := by simpa using hru_b
   have hlog_at : ((runTraceMoves r₀ ms₁).at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo p) pk (UInt32.ofBitVec counter) seed rIdx srcIdx⟩ := by
-    simpa only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] using hlog
+    simpa only [DY.Trace.EventLoggedAt_eq_1] using hlog
   exact ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, hlog_at, hunused, hru, hseed, hpk_ser.symm.trans hsrk_k, hfind_pk⟩
 
 theorem attackerKnows_append_g1 {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E} {t : DY.Bytes}
@@ -201,14 +201,14 @@ theorem matchedPrefix_decryptSkipped_two_attackerSend_g1
   let tr₀ := runTraceMoves r₀ ms₁; let ms_a1 := ms₁ ++ [Move.attackerSend pqSalt]; let ms_a2 := ms_a1 ++ [Move.attackerSend t]
   have htr_a1 : runTraceMoves r₀ ms_a1 = tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc]
-    simp only [Move.next, Move.act, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-      Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1]; rfl
+    simp only [Move.next, Move.act, DY.Traceful.run_eq_1,
+      DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1]; rfl
   have htr_a2 : runTraceMoves r₀ ms_a2 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc, htr_a1]
-    simp only [Move.next, Move.act, Symbolic.DYBridge.DY.Traceful.run_eq_1,
-      Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1]; rfl
+    simp only [Move.next, Move.act, DY.Traceful.run_eq_1,
+      DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1]; rfl
   have hmp1 := matchedPrefix_attackerSend hmp hpqSalt_kn
   have ht_kn1 : t.AttackerKnows (runTraceMoves r₀ ms_a1) := by rw [htr_a1]; exact attackerKnows_append_g1 ht_kn
   have hmp2 := matchedPrefix_attackerSend hmp1 ht_kn1
@@ -225,7 +225,7 @@ theorem matchedPrefix_decryptSkipped_two_attackerSend_g1
     rw [runTrace_snoc, getLocalState_attackerSend, runTrace_snoc, getLocalState_attackerSend]; exact hst
   have hmsg2 : (runTraceMoves r₀ ms_a2).getMessageSentAt (tr₀.length + 1) = some t := by
     have hlen1 : (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length = tr₀.length + 1 := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     rw [runTrace_snoc, htr_a1, ← hlen1]; exact getMessageSentAt_attackerSend (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)) t
   have hsk2 : ((runTraceMoves r₀ ms_a2).at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed rIdx srcIdx⟩ := by
@@ -235,8 +235,8 @@ theorem matchedPrefix_decryptSkipped_two_attackerSend_g1
   have hpqSalt2 : (((runTraceMoves r₀ ms_a2).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
       Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr_a2,
-        at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-        at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)]
+        at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+        at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hstep := matchedPrefix_step_decryptSkipped hmp2 hcur2 hst2 hmsg2 hparse hver hsk2
     hunused2 hspqr hpqSalt2 hmac_eq hdec ht_gam hpt_gam hwho2 ht_rep2 hfind
@@ -256,18 +256,18 @@ theorem getLocalState_decSkippedTr_last_g1 (tr : ExecTrace) (me : Participant)
       some { st with spqr := spqr' } := by
   unfold decSkippedTr; dsimp only
   convert getLocalState_append_stEntry_at_length _ me { st with spqr := spqr' } using 4
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 theorem isCurrentSnapshot_decSkippedTr_last_g1 (tr : ExecTrace) (me : Participant)
     (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState) (pk seed key pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     isCurrentSnapshot (decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n) (tr.length + 4) = true := by
   unfold decSkippedTr; dsimp only
   convert isCurrentSnapshot_append_stEntry_at_length _ me { st with spqr := spqr' } using 2
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 theorem eventLoggedAt_append_of_lt_g1 {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E) (ev : TREvent) {i : Nat} (hlog : tr.EventLoggedAt ev i) : (tr.append e).EventLoggedAt ev i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
   have hlt : i < tr.length := by have := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr i; rwa [hlog] at this
   rw [at?_append_of_lt tr e hlt]; exact hlog
 

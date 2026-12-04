@@ -14,7 +14,7 @@ public import Symbolic.Proofs.SpecLemmas.ByteSpecs
 public import Symbolic.Proofs.Tests.Refinement.Cli.RecvWhisperNonVacuityBase
 import DY.ALaCarte.Basic
 import DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 public import Symbolic.Proofs.Swarm.CREF.Cli.Slots.InitiateDefs
 import Symbolic.Proofs.Refinement.Composed.Cli.ParD7PureGates
 import Symbolic.Proofs.Refinement.Composed.Cli.SDet
@@ -472,19 +472,19 @@ unseal DY.Bytes in
 private instance : DY.Bytes.SubFunction (concretizeRandom hndlGhost) (concretizeAll hndlInterp hndlSem hndlGhost) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+      DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance : DY.Bytes.SubFunction (concretizeKemPk hndlSem) (concretizeAll hndlInterp hndlSem hndlGhost) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+      DY.Libsignal.Composed.Refinement.kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance : DY.Bytes.SubFunction (concretizeSign hndlSem) (concretizeAll hndlInterp hndlSem hndlGhost) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.sigFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+      DY.Libsignal.Composed.Refinement.sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem hndl_gamma_randTerm_pos (i n : Nat) (hn : n ≠ 0) :
     gamma hndlInterp hndlSem hndlGhost (randTerm i n) = hndlFresh i n := by

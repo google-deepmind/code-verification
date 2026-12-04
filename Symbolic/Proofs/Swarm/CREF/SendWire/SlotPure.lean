@@ -42,7 +42,7 @@ open DY.Libsignal.HwEvents (MachineEvent)
 open DY.Libsignal.Composed.Refinement.Cli (CoinSplit ExternContractsHoldCli)
 open Symbolic.Swarm.CREF.SendWire
 open CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.LibsignalSession CryptoVerification.LibsignalProtoCodec
+open CryptoVerification.LibsignalProtoCodec
 open Proofs.libsignal.SR
 open Symbolic.Swarm.COMPOSED
 

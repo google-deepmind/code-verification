@@ -14,8 +14,6 @@ public import Arm64.Testing.Harness.TestCase
 public import Arm64.Testing.Harness.FpEval
 public import Arm64.Testing.Harness.Compare
 public import Arm64.Testing.Harness.Serve
-public import Arm64.Testing.Harness.ElfLoaderDiff
-public import Arm64.Testing.Harness.FastSemantics
 public import Arm64.Testing.Generators.ExternalSuites
 public import Arm64.Testing.Generators.HandWrittenVectors
 public import Arm64.Testing.Generators.RandomFuzz
@@ -23,46 +21,19 @@ public import Arm64.Testing.Generators.CompiledBinary
 public import Arm64.Testing.Generators.SyscallTraces
 public import Arm64.Testing.Generators.TrustedSuite
 public import Arm64.Testing.Conformance.IsaConformance
-public import Arm64.Testing.Regression.UnitTests
-public import Arm64.Testing.Regression.Process
-public import Arm64.Testing.Regression.ProcessAssumptions
-public import Arm64.Testing.Regression.ProcessOverrides
-public import Arm64.Testing.Regression.ProcessOverrideWellBehaved
-public import Arm64.Testing.Regression.ProcessE2E
-public import Arm64.Testing.Regression.ElfLoaderDiff
-public import Arm64.Testing.Regression.SyscallDiff
-public import Arm64.Testing.SyscallDiff
 public import Arm64.Testing.Regression.SyscallFamilies
 public import Arm64.Testing.Regression.StdSyscalls
 public import Arm64.Testing.Regression.MadvFree
+public import Arm64.Testing.Regression.ReadWritev
 public import Arm64.Testing.Regression.IncludeBytes
-public import Arm64.Testing.Regression.DisproofTests
-public import Arm64.Testing.Regression.SimdScalarSteps
-public import Arm64.Testing.Regression.UnscaledLdurSteps
-public import Arm64.Testing.Regression.CondCompareSteps
-public import Arm64.Testing.Regression.LitWidthNorm
-public import Arm64.Testing.Regression.SymbolIndexEntry
-public import Arm64.Testing.Regression.CodeLookup
-public import Arm64.Testing.Regression.LoadAddrClause
-public import Arm64.Testing.Regression.FunctionalCorrectness
-public import Arm64.Testing.Regression.RustAbiOptionResult
+public import Arm64.Testing.Regression.IsaCoreDecoupling
 public import Arm64.Testing.AsciiTests
-public import Arm64.Testing.Tours.Demo
-public import Arm64.Testing.Tours.EchoStdinFixture
 public import Arm64.Testing.Tours.SpecAdequacyTour
-public import Arm64.Testing.Tours.SepLogicLawsTour
-public import Arm64.Testing.Tours.ProcessSemanticsTour
-public import Arm64.Testing.Proofs.EncoderDecoder
-public import Arm64.Testing.Proofs.SpecAdequacyKit
-public import Arm64.Testing.Proofs.SpecAdequacyRustExamples
 
 /-!
-# AArch64 ISA, Loader, and Step-Rule Test Suite
+# `Arm64.Testing`: Trusted-ISA Conformance & Differential Test Umbrella (`Role::Test`)
 
-Top-level umbrella module re-exporting test harnesses, differential and trace generators,
-kernel-checked ISA conformance theorems, evaluator and step-rule regressions, guided tours,
-and encoder-decoder round-trip proofs. Standalone CLI executables (`DifferentialEval`,
-`ElfEval`, `PlacedEval`) define `main` and are built separately.
+Untrusted ISA differential harness, generators, and conformance tests depending solely on `Arm64`.
 -/
 
 @[expose] public section

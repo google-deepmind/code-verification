@@ -24,16 +24,16 @@ import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Tests.Shared.Composed.PrunedSpecLemmas
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 public section
 
@@ -102,11 +102,11 @@ theorem ak_kdfCk_fst {tr : ExecTrace} {ck : Bytes} (hck : ck.AttackerKnows tr) :
 /-! ## Local trace, snapshot, and event-index helpers -/
 
 private theorem nil_len_loc : (Trace.nil : ExecTrace).length = 0 :=
-  Symbolic.DYBridge.DY.Trace.length_eq_1
+  DY.Trace.length_eq_1
 
 private theorem append_len_loc {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem le_append_loc {E : Type} [ExecTraceTypes.Has E] {ta tb : ExecTrace}
     (h : ta ≤ tb) (e : E) : ta ≤ tb.append e :=
@@ -140,14 +140,14 @@ private theorem hat_snoc_loc {E : Type} [ExecTraceTypes.Has E]
     ((tr.snoc e).at? i : Option E) =
       (if i = tr.length then TraceEntryHas.proj e
        else if i < tr.length then tr.at? i else none) := by
-  simp only [DY.Trace.at?, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.at?, DY.Trace.length_eq_2]
   by_cases h1 : i = tr.length
   · subst h1
     have hlt : tr.length < tr.length + 1 := Nat.lt_succ_self _
-    simp only [hlt, ↓reduceDIte, ↓reduceIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+    simp only [hlt, ↓reduceDIte, ↓reduceIte, DY.Trace.at_eq_2]
   · by_cases h2 : i < tr.length
     · have hlt : i < tr.length + 1 := by omega
-      simp only [h1, h2, hlt, ↓reduceDIte, ↓reduceIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+      simp only [h1, h2, hlt, ↓reduceDIte, ↓reduceIte, DY.Trace.at_eq_2]
     · have hlt : ¬ i < tr.length + 1 := by omega
       simp only [h1, h2, hlt, ↓reduceDIte, ↓reduceIte]
 
@@ -155,30 +155,30 @@ private theorem at?_append_self_proj_loc {E1 E2 : Type}
     [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1) :
     ((tr.append e).at? tr.length : Option E2) =
       TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, hat_snoc_loc, ↓reduceIte]
+  simp only [DY.Trace.append_eq_1, hat_snoc_loc, ↓reduceIte]
 
 private theorem at?_append_of_lt_loc {E1 E2 : Type}
     [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
     ((tr.append e).at? i : Option E2) = tr.at? i := by
   have hne : i ≠ tr.length := Nat.ne_of_lt hi
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, hat_snoc_loc, hne, hi, ↓reduceIte]
+  simp only [DY.Trace.append_eq_1, hat_snoc_loc, hne, hi, ↓reduceIte]
 
 private theorem eventLoggedAt_of_at?_loc {Ev : Type}
     [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] {tr : ExecTrace} {ev : Ev} {i : Nat}
     (h : tr.at? i = some ({ ev := ev } : ProtocolEvent.ExecEntryT Ev)) :
     tr.EventLoggedAt ev i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact h
+  rw [DY.Trace.EventLoggedAt_eq_1]; exact h
 
 private theorem eventLoggedAt_mono_loc {Ev : Type}
     [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] {ta tb : ExecTrace} {ev : Ev} {i : Nat}
     (hle : ta ≤ tb) (h : ta.EventLoggedAt ev i) : tb.EventLoggedAt ev i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono_loc hle h
 
 private theorem messageSentAt_of_at?_loc {tr : ExecTrace} {m : Bytes} {i : Nat}
     (h : tr.at? i = some (NetE m)) : tr.MessageSentAt m i := by
-  rw [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1]; exact h
+  rw [DY.Trace.MessageSentAt_eq_1]; exact h
 
 private theorem runs_cast_loc {α : Type} {x : Traceful α} {tr ta tb : ExecTrace} {a1 a2 : α}
     (h : Runs x tr a1 ta) (ha : a1 = a2) (ht : ta = tb) : Runs x tr a2 tb := by
@@ -187,7 +187,7 @@ private theorem runs_cast_loc {α : Type} {x : Traceful α} {tr ta tb : ExecTrac
 private theorem bytesToLiteral_spqrSendMsg_loc (st coins : Bytes) :
     Literal.bytesToLiteral (Spqr.spqrSend st coins).2.2 = none := by
   have hl0 : ((Spqr.spqrSend st coins).2.2).view? Literal.Literal.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Literal.Literal.SubF
+    DY.BytesView.view?_pack_eq_none Literal.Literal.SubF
       ({ st := st, coins := coins } : Spqr.SendMsg.SubF Bytes)
   dsimp only [Literal.bytesToLiteral, Literal.CanMkLiteral.bytesToLiteral]
   rw [hl0]
@@ -366,11 +366,11 @@ private theorem evIdx_append_non_loc {E : Type} [ExecTraceTypes.Has E] (tr : Exe
   unfold evIdx
   rw [append_len_loc, List.range_succ, List.filter_append,
     List.filter_cons_of_neg (by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_self_proj_loc, hnone]
+      simp only [DY.Trace.getEventAt_eq_1, at?_append_self_proj_loc, hnone]
       decide),
     List.filter_nil, List.append_nil]
   exact List.filter_congr fun i hi => by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+    simp only [DY.Trace.getEventAt_eq_1,
       at?_append_of_lt_loc tr x (List.mem_range.mp hi)]
 
 private theorem evIdx_append_ev_loc (tr : ExecTrace) (ev : PQXDHEvent) (p : PQXDHEvent → Bool) :
@@ -379,17 +379,17 @@ private theorem evIdx_append_ev_loc (tr : ExecTrace) (ev : PQXDHEvent) (p : PQXD
   rw [append_len_loc, List.range_succ, List.filter_append]
   cases hp : p ev
   · rw [List.filter_cons_of_neg (by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]
+        simp only [DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]
         decide),
       List.filter_nil, List.append_nil]
     exact List.filter_congr fun i hi => by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+      simp only [DY.Trace.getEventAt_eq_1,
         at?_append_of_lt_loc tr (EvP ev) (List.mem_range.mp hi)]
   · rw [List.filter_cons_of_pos (by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]),
+        simp only [DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]),
       List.filter_nil]
     exact congrArg (· ++ [tr.length]) (List.filter_congr fun i hi => by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+      simp only [DY.Trace.getEventAt_eq_1,
         at?_append_of_lt_loc tr (EvP ev) (List.mem_range.mp hi)])
 
 private theorem evIdx_encTr_loc (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState)
@@ -406,7 +406,7 @@ private theorem evIdx_eq_nil_of_le_loc {ta tb : ExecTrace} {p : PQXDHEvent → B
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro i hi
   simp only [evIdx, List.mem_filter, List.mem_range,
-    Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hi
+    DY.Trace.getEventAt_eq_1] at hi
   cases hat : (ta.at? i : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with
   | none => rw [hat] at hi; exact Bool.noConfusion hi.2
   | some ev =>
@@ -451,15 +451,15 @@ private theorem t2_eq_loc : t2 = registerIdentityTr t1 "bob" :=
 private theorem t3_eq_loc : t3 = genSignedPrekeyTr t2 "bob" ikB :=
   (Symbolic.Proofs.Tests.Shared.Composed.Runs.Runs.genSignedPrekey (by
     rw [t2_eq_loc]
-    simp only [registerIdentityTr, Symbolic.DYBridge.DY.Trace.append_eq_1, hat_snoc_loc,
-      Symbolic.DYBridge.DY.Trace.length_eq_2, t1_length, ↓reduceIte]
+    simp only [registerIdentityTr, DY.Trace.append_eq_1, hat_snoc_loc,
+      DY.Trace.length_eq_2, t1_length, ↓reduceIte]
     rfl)).2
 
 private theorem t4_eq_loc : t4 = genPQPrekeyTr t3 "bob" ikB :=
   (Symbolic.Proofs.Tests.Shared.Composed.Runs.Runs.genPQPrekey (by
     rw [t3_eq_loc, t2_eq_loc]
-    simp only [genSignedPrekeyTr, registerIdentityTr, Symbolic.DYBridge.DY.Trace.append_eq_1,
-      hat_snoc_loc, Symbolic.DYBridge.DY.Trace.length_eq_2, t1_length, ↓reduceIte]
+    simp only [genSignedPrekeyTr, registerIdentityTr, DY.Trace.append_eq_1,
+      hat_snoc_loc, DY.Trace.length_eq_2, t1_length, ↓reduceIte]
     rfl)).2
 
 private theorem trEvIdx_nil_loc (p : TREvent → Bool) : trEvIdx Trace.nil p = [] := by
@@ -473,11 +473,11 @@ private theorem trEvIdx_append_non_loc {E : Type} [ExecTraceTypes.Has E] (tr : E
   unfold trEvIdx
   rw [append_len_loc, List.range_succ, List.filter_append,
     List.filter_cons_of_neg (by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_self_proj_loc, hnone]
+      simp only [DY.Trace.getEventAt_eq_1, at?_append_self_proj_loc, hnone]
       decide),
     List.filter_nil, List.append_nil]
   exact List.filter_congr fun i hi => by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+    simp only [DY.Trace.getEventAt_eq_1,
       at?_append_of_lt_loc tr x (List.mem_range.mp hi)]
 
 private theorem trEvIdx_append_ev_false_loc (tr : ExecTrace) (ev : TREvent) (p : TREvent → Bool)
@@ -486,11 +486,11 @@ private theorem trEvIdx_append_ev_false_loc (tr : ExecTrace) (ev : TREvent) (p :
   unfold trEvIdx
   rw [append_len_loc, List.range_succ, List.filter_append,
     List.filter_cons_of_neg (by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]
+      simp only [DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]
       decide),
     List.filter_nil, List.append_nil]
   exact List.filter_congr fun i hi => by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+    simp only [DY.Trace.getEventAt_eq_1,
       at?_append_of_lt_loc tr (EvT ev) (List.mem_range.mp hi)]
 
 private theorem trEvIdx_encTr_false_loc (tr : ExecTrace) (me : Participant) (stH : Nat)
@@ -511,7 +511,7 @@ private theorem trEvIdx_eq_nil_of_le_loc {ta tb : ExecTrace} {p : TREvent → Bo
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro i hi
   simp only [trEvIdx, List.mem_filter, List.mem_range,
-    Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hi
+    DY.Trace.getEventAt_eq_1] at hi
   cases hat : (ta.at? i : Option (ProtocolEvent.ExecEntryT TREvent)) with
   | none => rw [hat] at hi; exact Bool.noConfusion hi.2
   | some ev =>

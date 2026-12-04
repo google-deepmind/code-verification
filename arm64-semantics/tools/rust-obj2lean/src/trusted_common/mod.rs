@@ -811,8 +811,8 @@ pub struct Extraction {
     pub provenance: Vec<(String, String)>,
 }
 
-/// Naming and path metadata for generated Lean object modules (`<ObjName>PlacedObj.lean` and
-/// `<ObjName>ExtractedObj.lean`).
+/// Naming and path metadata for generated Lean object modules (`<ObjName>ExtractedObj.lean`
+/// and `<ObjName>Atoms.lean` with optional `.bin` sidecars).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObjModuleMeta {
     pub obj_name: String,
@@ -832,7 +832,7 @@ impl ObjModuleMeta {
         }
     }
 
-    /// `<obj_name>Image` identifier derived from `obj_name`.
+    /// `<obj_name>Image : Obj.LinkedImage`, the linked image of all objects.
     pub fn image_def_name(&self) -> String {
         format!("{}Image", self.obj_name)
     }

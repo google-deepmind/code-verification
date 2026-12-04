@@ -22,9 +22,9 @@ import Symbolic.Specifications.Model.EquationalTheory.Kem
 import Symbolic.Proofs.Swarm.CREF.GammaBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeModKem -- proof-setup: allow-public-import
 
 /-!
@@ -135,7 +135,7 @@ unseal DY.Bytes in
 private instance subDhCL (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem dhPk_injective {sk₁ sk₂ : DY.Bytes} (h : dhPk sk₁ = dhPk sk₂) : sk₁ = sk₂ := by
   have h1 := congrArg (fun u : DY.Bytes => u.view? DY.DiffieHellman.DhPk.SubF) h
@@ -488,32 +488,32 @@ theorem spineRk_is_hmac {B : Bool → DY.Bytes → Prop} {b : Bool} {x : DY.Byte
   cases h <;> exact ⟨_, _, rfl⟩
 
 private theorem hmac_ne_concat_cl (k m l r : DY.Bytes) : hmac k m ≠ DY.Concat.concat l r :=
-  fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  fun h => DY.BytesView.pack_ne_pack_of_proj_none h
 
 private theorem hmac_ne_dh_cl (k m p s : DY.Bytes) : hmac k m ≠ dh p s := by
   intro h; obtain ⟨P, S_k, hd, _⟩ := dh_eq_pack_and_or p s; rw [hd] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 private theorem hmac_ne_kemLeaf_cl {k m x : DY.Bytes} (hk : ShapeModKem.KemLeaf x) : hmac k m ≠ x := by
   rcases hk with ⟨pk, e, rfl⟩ | ⟨sk, ct, rfl⟩ <;>
-    exact fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+    exact fun h => DY.BytesView.pack_ne_pack_of_proj_none h
 
 private theorem concat_ne_dh_cl (l r p s : DY.Bytes) : DY.Concat.concat l r ≠ dh p s := by
   intro h; obtain ⟨P, S_k, hd, _⟩ := dh_eq_pack_and_or p s; rw [hd] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 private theorem concat_ne_kemLeaf_cl {l r x : DY.Bytes} (hk : ShapeModKem.KemLeaf x) : DY.Concat.concat l r ≠ x := by
   rcases hk with ⟨pk, e, rfl⟩ | ⟨sk, ct, rfl⟩ <;>
-    exact fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+    exact fun h => DY.BytesView.pack_ne_pack_of_proj_none h
 
 private theorem dh_ne_kemLeaf_cl {p s x : DY.Bytes} (hk : ShapeModKem.KemLeaf x) : dh p s ≠ x := by
   rcases hk with ⟨pk, e, rfl⟩ | ⟨sk, ct, rfl⟩ <;>
     (intro h; obtain ⟨P, S_k, hd, _⟩ := dh_eq_pack_and_or p s; rw [hd] at h;
-     exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h)
+     exact DY.BytesView.pack_ne_pack_of_proj_none h)
 
 private theorem dh_ne_discontinuity_cl (p s : DY.Bytes) : dh p s ≠ DY.Libsignal.PQXDH.discontinuity := by
   intro h; obtain ⟨P, S_k, hd, _⟩ := dh_eq_pack_and_or p s; rw [hd] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 def DeadLeaf (x : DY.Bytes) : Prop :=
   (∀ k m, x ≠ hmac k m) ∧

@@ -95,7 +95,7 @@ private theorem or_shift8_extract8 (acc w : BitVec 32) (s i : Nat) (hi : i < 32)
     BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
   by_cases h8 : i < 8 <;> simp [h8]
 
-private theorem beWord32_toBEBytes4 (w : BitVec 32) :
+theorem beWord32_toBEBytes4 (w : BitVec 32) :
     beWord 32 (HMAC.toBEBytes 4 w) 0 = w := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi

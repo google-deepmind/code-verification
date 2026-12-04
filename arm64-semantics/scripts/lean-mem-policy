@@ -18,7 +18,7 @@
 # for this host.
 #
 # Default (no flag, or `--mem`):
-#   $LEAN_MAX_MEM_MB                     if set and positive (exported by `lean-sig run`);
+#   $LEAN_MAX_MEM_MB                     if set and positive (exported by `lean-ide run`);
 #   12288                                if $CI / $GITHUB_ACTIONS is set, or MemAvailable is unknown;
 #   clamp(0.4 * (MemAvailable - 8 GiB), 12 GiB, 32 GiB) otherwise.
 #

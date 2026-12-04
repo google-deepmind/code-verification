@@ -9,9 +9,10 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Specifications.LibsignalTripleRatchet
+public import LibsignalBinary.Proofs.TripleRatchet.Seeds.Model -- proof-setup: allow-public-import
 public import Symbolic.Proofs.SR.ModelW -- proof-setup: allow-public-import
 import Symbolic.Proofs.SpecLemmas.CliPureBytes
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 
 /-!
 # State invariants preserved by `SessionState.tryDecryptFromRecordW`

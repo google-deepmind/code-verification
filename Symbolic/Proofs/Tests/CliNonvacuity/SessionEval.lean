@@ -11,9 +11,8 @@ module
 
 import DY.ALaCarte.Basic
 import DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 public import Mathlib.Data.Subtype
-public import ProofLib.Lemmas
 public import Symbolic.Specifications.Refinement.Concretization
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import VCVio.Prelude.Core
@@ -90,9 +89,9 @@ local macro "sstep" : tactic =>
   `(tactic| (
     intro h
     dsimp only [children, concretizeAll] at h ⊢
-    simp only [Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+    simp only [DY.Bytes.PartialFunction.combine_eq]
     dsimp only [allFuns] at h ⊢
-    try simp only [Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+    try simp only [DY.Bytes.PartialFunction.combine_eq]
     dsimp only [litFuns, concatFuns, dhFuns, kdfFuns,
       symFuns, truncFuns, x25519Funs, kemFuns, sigFuns, spqrFuns, trWireFuns,
       concretizeRandom, concretizeLit, concretizeConcat, concretizeDhPk, concretizeDh,

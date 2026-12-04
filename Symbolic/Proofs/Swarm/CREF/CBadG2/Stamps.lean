@@ -27,14 +27,15 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaHead
 
 /-!
 # Stamp Premises from `MatchedPrefix`
@@ -65,226 +66,12 @@ open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt StateStampsLt VisStampsLt Trace
 
 /-! ## Visible-trace and setup stamp bounds -/
 
-private theorem cbadG2_stampsLt_of_mem_newRandoms {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ts : Nat} {tr tr' : ExecTrace} (hlen : tr'.length ≤ ts) {p : DY.Bytes × Nat}
-    (hp : p ∈ newRandoms tr tr') : StampsLt i S g ts p.1 := by
-  unfold newRandoms at hp
-  obtain ⟨idx, hidx, hmap⟩ := List.mem_filterMap.mp hp
-  simp only [newIndices, List.mem_range'_1] at hidx
-  obtain ⟨e, _, rfl⟩ := Option.map_eq_some_iff.mp hmap
-  exact stampsLt_rand_of_lt i S g e.length (by omega)
-
-private theorem cbadG2_visStampsLt_of_mem_kyberCoinEntries {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ts : Nat} {entropy : DY.Bytes} (he : StampsLt i S g ts entropy) {v : VisEntry}
-    (hv : v ∈ kyberCoinEntries entropy) : VisStampsLt i S g ts v := by
-  unfold kyberCoinEntries at hv
-  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hv
-  refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]; exact he
-
-private theorem cbadG2_visStampsLt_of_mem_aliceDraws {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ts : Nat} (done : Option Nat) :
-    ∀ (L : List DY.Bytes), (∀ t ∈ L, StampsLt i S g ts t) →
-      ∀ {v : VisEntry}, v ∈ aliceDraws done L → VisStampsLt i S g ts v
-  | [], _, _, hv => by simp [aliceDraws] at hv
-  | [ek], hL, v, hv => by
-    rcases List.mem_singleton.mp hv with rfl
-    refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-    exact hL ek (by simp)
-  | ek :: entropy :: rest, hL, v, hv => by
-    simp only [aliceDraws, List.cons_append, List.mem_cons, List.mem_append] at hv
-    rcases hv with rfl | hv | hv
-    · refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-      exact hL ek (by simp)
-    · exact cbadG2_visStampsLt_of_mem_kyberCoinEntries (hL entropy (by simp)) hv
-    · obtain ⟨dhsA, hdhsA, rfl⟩ := List.mem_map.mp hv
-      refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-      exact hL dhsA
-        (List.mem_cons_of_mem ek (List.mem_cons_of_mem entropy (List.mem_of_mem_take hdhsA)))
-
-private theorem cbadG2_visStampsLt_of_mem_encDraws {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ts : Nat} :
-    ∀ (L : List (DY.Bytes × Nat)), (∀ p ∈ L, StampsLt i S g ts p.1) →
-      ∀ {v : VisEntry}, v ∈ encDraws L → VisStampsLt i S g ts v
-  | [], _, _, hv => by simp [encDraws] at hv
-  | (m, sz) :: rest, hL, v, hv => by
-    simp only [encDraws, List.mem_cons] at hv
-    rcases hv with rfl | hv
-    · refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-      exact hL (m, sz) (by simp)
-    · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hv
-      refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-      exact hL r (List.mem_cons_of_mem _ (List.mem_of_mem_filter hr))
-
-private theorem cbadG2_stampsLt_of_receivedPlaintext {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ts : Nat} {tr tr' T : ExecTrace} (hle : tr' ≤ T)
-    (htr : TraceEntriesLt i S g ts T) {m : DY.Bytes}
-    (h : receivedPlaintext tr tr' = some m) : StampsLt i S g ts m := by
-  unfold receivedPlaintext at h
-  obtain ⟨idx, _, hfind⟩ := List.exists_of_findSome?_eq_some h
-  split at hfind
-  · next me peer rk n msg hev =>
-    cases hfind
-    have hat' : (tr'.at? idx : Option TREntry) = some ⟨.Received me peer rk n m⟩ := by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hev
-      rcases he : (tr'.at? idx : Option TREntry) with _ | e
-      · rw [he] at hev; cases hev
-      · rw [he] at hev; injection hev with hev; cases e; subst hev; rfl
-    have hatT := DY.Trace.at?_le (EntryT := TREntry) tr' T idx hle
-    rw [hat'] at hatT
-    exact traceEntriesLt_at?_tr htr hatT
-  · cases hfind
-
-private theorem cbadG2_pqEventStampsLt_of_at?_le {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ts : Nat} {tr T : ExecTrace} (hle : tr ≤ T) (htr : TraceEntriesLt i S g ts T)
-    {j : Nat} {e : PQEvEntry} (he : (tr.at? j : Option PQEvEntry) = some e) :
-    PQEventStampsLt i S g ts e.ev := by
-  have hatT := DY.Trace.at?_le (EntryT := PQEvEntry) tr T j hle
-  rw [he] at hatT
-  exact traceEntriesLt_at?_pqev htr hatT
-
-private theorem cbadG2_stampsLt_of_mem_sessionBaseKeys {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ts : Nat} {tr T : ExecTrace} (hle : tr ≤ T) (htr : TraceEntriesLt i S g ts T)
-    {stateIdx : Nat} {ek : DY.Bytes} (hek : ek ∈ sessionBaseKeys tr stateIdx) :
-    StampsLt i S g ts ek := by
-  unfold sessionBaseKeys DY.ExecTrace.getLocalStateAt
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents at hek
-  split at hek
-  · obtain ⟨ev, hev_mem, hfind⟩ := List.mem_filterMap.mp hek
-    obtain ⟨idx, _, hget⟩ := List.mem_filterMap.mp hev_mem
-    split at hfind
-    · cases hfind
-      split at hget
-      · split at hget
-        · simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hget
-          rcases he : (tr.at? _ : Option PQEvEntry) with _ | e
-          · rw [he] at hget; cases hget
-          · rw [he] at hget; injection hget with hget; cases e; subst hget
-            exact cbadG2_pqEventStampsLt_of_at?_le hle htr he
-        · cases hget
-      · cases hget
-    · cases hfind
-  · cases hek
-
 private theorem cbadG2_visOf_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ts : Nat} (m : Move) (tr : ExecTrace) (hs : OpkNetOK tr) {T : ExecTrace} (hle : m.next tr ≤ T)
     (hlen : T.length ≤ ts) (htr : TraceEntriesLt i S g ts T)
     {v : VisEntry} (hv : v ∈ m.vis tr) :
-    VisStampsLt i S g ts v := by
-  have hlen' : (m.next tr).length ≤ ts := Nat.le_trans (DY.Trace.length_le _ _ hle) hlen
-  have hvk : VisKnown T v := (move_known m hs hv).mono hle
-  have hobsT : (v.kind = .send ∨ v.kind = .recv ∨ v.kind = .leak) →
-      ∀ t ∈ v.terms, StampsLt i S g ts t :=
-    fun hk t ht => traceEntriesLt_knows htr (hvk hk t ht)
-  have hobs : (v.kind = .send ∨ v.kind = .recv ∨ v.kind = .leak) →
-      TR.FreshSigma.layoutKeys v.layout = [] → VisStampsLt i S g ts v :=
-    fun hk hl => visStampsLt_of_terms hl (hobsT hk)
-  unfold Move.vis at hv
-  rcases List.mem_append.mp hv with hv | hv
-  · cases m with
-    | aliceStart _ _ _ _ h _ =>
-      have hv' := List.mem_of_mem_take hv
-      unfold aliceVis at hv'
-      rcases List.mem_cons.mp hv' with rfl | hv'
-      · exact hobs (.inr (.inl rfl)) rfl
-      · refine cbadG2_visStampsLt_of_mem_aliceDraws _ _ (fun t ht => ?_) hv'
-        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ht
-        exact cbadG2_stampsLt_of_mem_newRandoms hlen' hp
-    | bobStart _ _ _ _ mh _ _ _ =>
-      have hv' := List.mem_of_mem_take hv
-      unfold bobVis at hv'
-      rcases List.mem_cons.mp hv' with rfl | hv'
-      · exact hobs (.inr (.inl rfl)) rfl
-      · rcases List.mem_append.mp hv' with hv' | hv'
-        · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hv'
-          refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-          exact cbadG2_stampsLt_of_mem_newRandoms hlen' hr
-        · rcases hp : receivedPlaintext tr _ with _ | pt
-          · rw [hp] at hv'; cases hv'
-          · rw [hp] at hv'
-            rcases List.mem_singleton.mp hv' with rfl
-            refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-            exact cbadG2_stampsLt_of_receivedPlaintext hle htr hp
-    | encrypt _ _ _ _ wrap =>
-      unfold encVis at hv
-      rcases List.mem_append.mp hv with hv | hv
-      · exact cbadG2_visStampsLt_of_mem_encDraws _
-          (fun _ hp => cbadG2_stampsLt_of_mem_newRandoms hlen' hp) hv
-      · simp only [↓reduceIte] at hv; unfold encSend at hv
-        split at hv
-        · split at hv <;> (rcases List.mem_singleton.mp hv with rfl; exact hobs (.inl rfl) rfl)
-        · cases hv
-    | encryptAbort _ _ =>
-      unfold encVis at hv
-      rcases List.mem_append.mp hv with hv | hv
-      · exact cbadG2_visStampsLt_of_mem_encDraws _
-          (fun _ hp => cbadG2_stampsLt_of_mem_newRandoms hlen' hp) hv
-      · simp at hv
-    | encryptFail _ _ _ =>
-      unfold encVis at hv
-      rcases List.mem_append.mp hv with hv | hv
-      · exact cbadG2_visStampsLt_of_mem_encDraws _
-          (fun _ hp => cbadG2_stampsLt_of_mem_newRandoms hlen' hp) hv
-      · simp at hv
-    | decrypt _ _ msgIdx _ _ wrapped =>
-      unfold decVis at hv
-      rcases List.mem_append.mp hv with hv | hv
-      · rcases List.mem_append.mp hv with hv | hv
-        · rcases hm : tr.getMessageSentAt msgIdx with _ | b
-          · rw [hm] at hv; cases hv
-          · rw [hm] at hv; rcases List.mem_singleton.mp hv with rfl
-            refine ⟨hobsT (.inr (.inl rfl)), ?_⟩
-            cases wrapped
-            · intro _ ht; cases ht
-            · exact fun ek hek => cbadG2_stampsLt_of_mem_sessionBaseKeys
-                (DY.Trace.le_trans _ _ _ (Move.le_next _ tr) hle) htr hek
-        · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hv
-          refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-          exact cbadG2_stampsLt_of_mem_newRandoms hlen' hr
-      · rcases hp : receivedPlaintext tr _ with _ | pt
-        · rw [hp] at hv; cases hv
-        · rw [hp] at hv; rcases List.mem_singleton.mp hv with rfl
-          refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-          exact cbadG2_stampsLt_of_receivedPlaintext hle htr hp
-    | decryptSkipped _ _ msgIdx _ _ _ wrapped =>
-      unfold decVis at hv
-      rcases List.mem_append.mp hv with hv | hv
-      · rcases List.mem_append.mp hv with hv | hv
-        · rcases hm : tr.getMessageSentAt msgIdx with _ | b
-          · rw [hm] at hv; cases hv
-          · rw [hm] at hv; rcases List.mem_singleton.mp hv with rfl
-            refine ⟨hobsT (.inr (.inl rfl)), ?_⟩
-            cases wrapped
-            · intro _ ht; cases ht
-            · exact fun ek hek => cbadG2_stampsLt_of_mem_sessionBaseKeys
-                (DY.Trace.le_trans _ _ _ (Move.le_next _ tr) hle) htr hek
-        · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hv
-          refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-          exact cbadG2_stampsLt_of_mem_newRandoms hlen' hr
-      · rcases hp : receivedPlaintext tr _ with _ | pt
-        · rw [hp] at hv; cases hv
-        · rw [hp] at hv; rcases List.mem_singleton.mp hv with rfl
-          refine visStampsLt_of_terms rfl fun x hx => ?_; rw [List.mem_singleton.mp hx]
-          exact cbadG2_stampsLt_of_receivedPlaintext hle htr hp
-    | reject draws =>
-      rcases List.mem_cons.mp hv with rfl | hv
-      · exact visStampsLt_of_terms rfl fun _ ht => by cases ht
-      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hv
-        exact visStampsLt_of_terms rfl fun _ ht => by cases ht
-    | setup _ _ _ | compromiseIK _ _ | compromiseSPK _ _ | compromisePQSPK _ _
-    | compromiseOPK _ _ | exposeKey _ _ _ | exposeSpqr _ _ | exposeSkipped _
-    | attackerSend _ => cases hv
-    | brkDH =>
-      cases hv
-    | brkKEM =>
-      cases hv
-  · unfold exposures at hv
-    rcases List.mem_append.mp hv with hv | hv
-    · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hv
-      unfold pqExposureAt at hj
-      split at hj <;> (try cases hj) <;> exact hobs (.inr (.inr rfl)) rfl
-    · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hv
-      unfold trExposureAt at hj
-      split at hj <;> (try cases hj) <;> exact hobs (.inr (.inr rfl)) rfl
+    VisStampsLt i S g ts v :=
+  _root_.Symbolic.Swarm.CREF.TR.FreshSigma.visOf_visStampsLt m tr hs hle hlen htr hv
 
 private theorem cbadG2_runMoves_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ts : Nat} :
@@ -313,31 +100,14 @@ theorem cbadG2_fst_lt_of_mem_setupRandomsAt {r : ProtocolSetup} (hNe : r.alice �
     rw [TR.setupTrace_eq r hNe]
     cases r.withOpk <;>
       simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2,
-        TR.setupTr1, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
-        Symbolic.DYBridge.DY.Trace.length_eq_1]
+        TR.setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_2,
+        DY.Trace.length_eq_1]
   rw [TR.setupRandomsAt_eq r hNe] at hp; rw [hlen]
   rcases p with ⟨p1, p2⟩
   cases hOpk : r.withOpk <;> simp_all <;> omega
 
-private theorem cbadG2_setupTrace_length_pos (r : ProtocolSetup) : 0 < (setupTrace r).length := by
-  change 0 < ((setupAct r.alice r.bob r.withOpk).run DY.Trace.nil).2.val.length
-  unfold setupAct; rw [Traceful.run_bind]
-  have ⟨ho1, htr1⟩ := TR.runs_registerIdentity_a r.alice
-  have h1 : ((DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil).1 = some 4 ∧
-      ((DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil).2.val.length = 5 := by
-    refine ⟨ho1, ?_⟩
-    rw [htr1]
-    simp only [TR.setupTr1, Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1]
-  rcases hrun1 : (DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil with ⟨o1, tr1, _⟩
-  rw [hrun1] at h1; dsimp only at h1; rcases h1 with ⟨rfl, hlen1⟩; dsimp only
-  have hle := DY.Trace.length_le _ _ ((do
-    let hB ← DY.Libsignal.PQXDH.registerIdentity r.bob
-    let _ ← DY.Libsignal.PQXDH.genSignedPrekey r.bob hB
-    let _ ← DY.Libsignal.PQXDH.genPQPrekey r.bob hB
-    if r.withOpk then do let _ ← DY.Libsignal.PQXDH.genOneTimePrekey r.bob; pure ()
-    else pure ()).run tr1).2.property
-  exact Nat.lt_of_lt_of_le (by omega) hle
+private theorem cbadG2_setupTrace_length_pos (r : ProtocolSetup) : 0 < (setupTrace r).length :=
+  _root_.Symbolic.Swarm.CREF.TR.FreshSigma.setupTrace_length_pos r
 
 theorem cbadG2_stampsLt_setupPublic {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {r₀ : ProtocolSetup} {ms : List Move} {ts : Nat}
@@ -396,7 +166,7 @@ theorem cbadG2_stampsLt_saltTerms {peerIk myIk : DY.Bytes} {msg : TRSignalMsg}
 theorem cbadG2_stampsLt_getMessageSentAt_of_entries {tr : ExecTrace}
     (htr : TraceEntriesLt interpretation S g n tr) {k : Nat} {u : DY.Bytes}
     (hu : tr.getMessageSentAt k = some u) : StampsLt interpretation S g n u := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hu
+  simp only [DY.Trace.getMessageSentAt_eq_1] at hu
   cases h' : (tr.at? k : Option Network.ExecEntryT) with
   | none => simp [h'] at hu
   | some e =>
@@ -410,7 +180,7 @@ theorem cbadG2_stampsLt_skippedLogged_of_entries {tr : ExecTrace}
       tr.getEventAt TREvent i = some (.SkippedKeyStored s pk ctr seed rIdx src) →
       StampsLt interpretation S g n seed ∧ StampsLt interpretation S g n pk := by
   intro i s pk ctr seed rIdx src _ hget
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hget
+  simp only [DY.Trace.getEventAt_eq_1] at hget
   rcases he : (tr.at? i : Option TREntry) with _ | ⟨⟨ev⟩⟩ <;> rw [he] at hget
   · cases hget
   · injection hget with hEq; subst hEq
@@ -418,7 +188,7 @@ theorem cbadG2_stampsLt_skippedLogged_of_entries {tr : ExecTrace}
 
 theorem cbadG2_getMessageSentAt_le {tr tr' : ExecTrace} (hle : tr ≤ tr') {k : Nat} {u : DY.Bytes}
     (hu : tr.getMessageSentAt k = some u) : tr'.getMessageSentAt k = some u := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hu ⊢
+  simp only [DY.Trace.getMessageSentAt_eq_1] at hu ⊢
   cases h' : (tr.at? k : Option Network.ExecEntryT) with
   | none => simp [h'] at hu
   | some e =>

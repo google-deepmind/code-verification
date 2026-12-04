@@ -41,7 +41,7 @@ abbrev sigReductionAuthDslProg2 (S : Setup) (b : QueryBudget) :=
   sigReductionAuthProg2 S b.q_total
 
 theorem sigHandleDsl_cost_le_tight (S : Setup) (K : Nat) :
-    (sigHandleDsl S K).cost ≤ 76355 + 16915 * K + 3296 * min K S.N_dh := by
+    (sigHandleDsl S K).cost ≤ 364485 + 16915 * K + 3296 * min K S.N_dh := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   simp only [
     sigHandleDsl, sigStepC,
@@ -98,14 +98,14 @@ theorem sigReductionAuthDslProg2_two_mul_totalCost_le_stepCostBudget (S : Setup)
   generalize (sigInit2Dsl S b.q_total).cost = cI at hI ⊢
   generalize (sigHandleDsl S b.q_total).cost = cH at hH ⊢
   generalize (sigFinish2Dsl S).cost = cF at hF ⊢
-  unfold _root_.SignalPqxdh.Security.stepCostBudget
-  dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le _ _)
   generalize min b.q_total S.N_dh = M_dh at hH ⊢
   generalize min b.q_total S.N_sess_tot = M_sess
   generalize Nat.log 2 S.N_dh = L_dh at hI ⊢
   generalize Nat.log 2 S.N_sess_tot = L_sess
   generalize b.q_total = q at hI hH ⊢
-  have hMax : max 1 (cH + 32) ≤ 76387 + 16915 * q + 3296 * M_dh := by omega
+  have hMax : max 1 (cH + 32) ≤ 364517 + 16915 * q + 3296 * M_dh := by omega
   have hMul := Nat.mul_le_mul_left q hMax
   cases q with
   | zero => omega
@@ -237,7 +237,7 @@ end Ah2AtomicSizeSimp
 
 set_option linter.unusedSimpArgs false in
 private theorem ah2_firstMsgADE_size {Γ : List (Ty pqSig)}
-    (ikA ikB eph pq : Expr pqxdhOps Γ (B 32)) :
+    (ikA ikB eph : Expr pqxdhOps Γ (B 32)) (pq : Expr pqxdhOps Γ (B authMaxWireLen)) :
     (firstMsgADE ikA ikB eph pq).size =
       ikA.size + ikB.size + eph.size + 3 * pq.size + 36 := by
   have hb0 : bits 0 = 1 := rfl
@@ -334,7 +334,8 @@ theorem sigReductionAuthDslProg2_size_le_stepCostBudget (S : Setup) (b : QueryBu
           Nat.le_mul_of_pos_left _ (by decide)
         _ = 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) := by rw [Nat.mul_assoc]
         _ ≤ _root_.SignalPqxdh.Security.stepCostBudget S b := by
-          unfold _root_.SignalPqxdh.Security.stepCostBudget; dsimp only; omega)
+          refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+            _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _); omega)
   dsimp only [sigReductionAuthDslProg2] at hP ⊢
   omega
 

@@ -9,13 +9,13 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import DY.Trace.Monad
 public import Mathlib.Tactic.Continuity
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Refinement.EncodeWithCovered
 import VCVio.EvalDist.ProbabilityNotation
-import Symbolic.DYBridge.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Monad
 public import Symbolic.Specifications.Refinement.Concretization
 
 /-!

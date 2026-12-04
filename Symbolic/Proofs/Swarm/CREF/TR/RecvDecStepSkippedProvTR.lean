@@ -27,15 +27,16 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk
 import Symbolic.Proofs.Swarm.CREF.TROpen
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Skipped-Key Provenance Invariant
@@ -79,41 +80,41 @@ open Symbolic.Swarm.COMPOSED.CompRatchet.TrDHS (InertOnNonTR)
 private theorem preserves_sendMessage {Inv : ExecTrace → Prop} (msg : DY.Bytes)
     (h : ∀ tr, Inv tr → Inv (tr.append (Network.ExecEntryT.mk msg))) :
     Preserves Inv (Network.sendMessage msg) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact h tr hInv
 
 private theorem preserves_genRand {Inv : ExecTrace → Prop} (len : Nat)
     (h : ∀ tr, Inv tr → Inv (tr.append (Random.ExecEntryT.mk len))) :
     Preserves Inv (Random.genRand len) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact h tr hInv
 
 private theorem preserves_logEvent {Inv : ExecTrace → Prop} {Ev : Type}
     [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] (ev : Ev)
     (h : ∀ tr, Inv tr → Inv (tr.append (ProtocolEvent.ExecEntryT.mk ev))) :
     Preserves Inv (ProtocolEvent.logEvent ev) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact h tr hInv
 
 private theorem preserves_storeLocalState_tr {Inv : ExecTrace → Prop}
     (p : Participant) (st : TRState)
     (h : ∀ tr, Inv tr → Inv (tr.append (TRStE p st))) :
     Preserves Inv (PersistentLocalState.storeLocalState p st) := fun tr hInv => by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact h tr hInv
 
 private theorem run_logEvent_bind_snd {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
     {α : Type} (ev : Ev) (f : Unit → Traceful α) (tr : ExecTrace) :
     ((ProtocolEvent.logEvent ev >>= f).run tr).2.val =
       ((f ()).run (tr.append (ProtocolEvent.ExecEntryT.mk ev))).2.val := by
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1]
   rw [run_bind_assoc_snd, run_bind_snd, Traceful.run_mk]
   dsimp only
   rw [run_pure_bind_snd]
@@ -199,20 +200,8 @@ private theorem logSkippedKeys_run_step (s : SessionInfo) (pk : DY.Bytes) (rIdx 
     (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) :
     ((logSkippedKeys s pk rIdx sourceStateIdx ck n k).run tr).1 = some () ∧
       ((logSkippedKeys s pk rIdx sourceStateIdx ck n k).run tr).2.val =
-        logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr := by
-  induction k generalizing ck n tr with
-  | zero =>
-    unfold logSkippedKeys logSkippedKeysTr
-    rw [Traceful.run_pure]
-    exact ⟨rfl, rfl⟩
-  | succ k ih =>
-    unfold logSkippedKeys logSkippedKeysTr
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1]
-    rw [Traceful.run_bind, Traceful.run_bind, Traceful.run_mk]
-    dsimp only
-    rw [Traceful.run_pure]
-    exact ih (kdfCk ck).1 (n + 1) _
+        logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr :=
+  _root_.Symbolic.Swarm.CREF.TR.RecvDec.logSkippedKeys_run s pk rIdx sourceStateIdx ck n k tr
 
 private theorem decTailTr_run (me : Participant) (stH : Nat) (st1 : TRState) (c c' : RecvChain)
     (pk seed pqSalt m spqr' : DY.Bytes) (n : UInt32) (tr : ExecTrace) :
@@ -227,9 +216,9 @@ private theorem decTailTr_run (me : Participant) (stH : Nat) (st1 : TRState) (c 
   dsimp only
   unfold logMessageKeyAndStore decTailTr
   rw [run_logEvent_bind_snd, run_logEvent_bind_snd]
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 private theorem decTailTr_le (tr : ExecTrace) (me : Participant) (stH : Nat) (st1 : TRState)
     (c c' : RecvChain) (pk seed pqSalt m spqr' : DY.Bytes) (n : UInt32) :
@@ -266,20 +255,20 @@ private theorem provEvTR_decTailTr {tr : ExecTrace} {me : Participant} {stH : Na
   · rcases eventLoggedAt_append_same hlog_rcv with ⟨_, hlog_sk⟩ | ⟨_, heq⟩
     · by_cases hi : i < tr.length
       · have hlog0 : tr.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' r' src') i := by
-          rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+          rw [DY.Trace.EventLoggedAt_eq_1]
           rw [← at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ hi]
-          rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog_sk
+          rw [DY.Trace.EventLoggedAt_eq_1] at hlog_sk
           exact hlog_sk
         exact provEvTR_at_mono hle hEv hlog0
       · have hi_lt : i < tr_sk.length := by
           by_contra hge
           have hnone : (tr_sk.at? i : Option (ProtocolEvent.ExecEntryT TREvent)) = none := at?_eq_none_of_le tr_sk (Nat.le_of_not_lt hge)
-          rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, hnone] at hlog_sk; cases hlog_sk
+          rw [DY.Trace.EventLoggedAt_eq_1, hnone] at hlog_sk; cases hlog_sk
         have hlen_sk : tr_sk.length = tr.length + (n.toNat - c.index.toNat) := logSkippedKeysTr_length _ _ _ _ _ _ _ _
         have hj : i - tr.length < n.toNat - c.index.toNat := by omega
         have hi_eq : i = tr.length + (i - tr.length) := by omega
         have hat := at?_trEntry_logSkippedKeysTr_add (st1.sessionInfo me) pk c.rIdx stH c.chainKey c.index (n.toNat - c.index.toNat) tr hj
-        rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, hi_eq, hat] at hlog_sk; cases hlog_sk
+        rw [DY.Trace.EventLoggedAt_eq_1, hi_eq, hat] at hlog_sk; cases hlog_sk
         obtain ⟨c₀', hc0⟩ := consumeMessageKey_skipped_tr hcons hj
         exact ⟨DY.Bytes.AttackerKnows_le _ _ _ hle hpkK,
           ⟨me, st₁_post, tr_mk.length, c', hst₁, hc'_mem, hrk', hrIdx', rfl⟩,
@@ -323,7 +312,7 @@ private theorem provEvTR_decTailTr_bob {tr : ExecTrace} {me : Participant} {stH 
   let tr_mk := tr_rcv.append (TREvE (TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stH))
   let st₁_post : TRState := { st1 with recv := setRecvChain st1.recv c', spqr := spqr' }
   have hlen_sk : tr_sk.length = tr.length + (n.toNat - c.index.toNat) := logSkippedKeysTr_length _ _ _ _ _ _ _ _
-  have hlen_mk : tr_mk.length = stH := by simp [tr_mk, tr_rcv, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, hlen_sk, hstH]
+  have hlen_mk : tr_mk.length = stH := by simp [tr_mk, tr_rcv, DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2, hlen_sk, hstH]
   have hst₁_mk : Symbolic.Swarm.CREF.TR.G1.TRStateStoredAt me st₁_post tr_mk.length
       (decTailTr tr me stH st1 c c' pk seed pqSalt m spqr' n) := by
     unfold decTailTr; exact trStateStoredAt_here _ _ _
@@ -337,19 +326,19 @@ private theorem provEvTR_decTailTr_bob {tr : ExecTrace} {me : Participant} {stH 
   · rcases eventLoggedAt_append_same hlog_rcv with ⟨_, hlog_sk⟩ | ⟨_, heq⟩
     · by_cases hi : i < tr.length
       · have hlog0 : tr.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' r' src') i := by
-          rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+          rw [DY.Trace.EventLoggedAt_eq_1]
           rw [← at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ hi]
-          rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog_sk
+          rw [DY.Trace.EventLoggedAt_eq_1] at hlog_sk
           exact hlog_sk
         exact provEvTR_at_mono hle hEv hlog0
       · have hi_lt : i < tr_sk.length := by
           by_contra hge
           have hnone : (tr_sk.at? i : Option (ProtocolEvent.ExecEntryT TREvent)) = none := at?_eq_none_of_le tr_sk (Nat.le_of_not_lt hge)
-          rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, hnone] at hlog_sk; cases hlog_sk
+          rw [DY.Trace.EventLoggedAt_eq_1, hnone] at hlog_sk; cases hlog_sk
         have hj : i - tr.length < n.toNat - c.index.toNat := by omega
         have hi_eq : i = tr.length + (i - tr.length) := by omega
         have hat := at?_trEntry_logSkippedKeysTr_add (st1.sessionInfo me) pk c.rIdx stH c.chainKey c.index (n.toNat - c.index.toNat) tr hj
-        rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, hi_eq, hat] at hlog_sk; cases hlog_sk
+        rw [DY.Trace.EventLoggedAt_eq_1, hi_eq, hat] at hlog_sk; cases hlog_sk
         exact ⟨DY.Bytes.AttackerKnows_le _ _ _ hle hpkK,
           ⟨me, st₁_post, stH, c', hst₁, hc'_mem, hrk', hrIdx', rfl⟩,
           .inr ⟨me, st₁_post, c', hst₁, rfl, hinit, hc'_mem, hrk', hrIdx', consumeMessageKey_index_gt hcons hj⟩⟩
@@ -366,7 +355,7 @@ private theorem provEvTR_logMessageKeyAndStore (me : Participant) (s : SessionIn
 private theorem provEvTR_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves ProvEvTR (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine provEvTR_inertOnNonTR.bind_aliceHandshake a b idStateIdx regIdxB bh tr₀ hInv₀ fun _ => ?_
   refine (?_ : Preserves ProvEvTR _) _ (provEvTR_append_other rfl (provEvTR_append_other rfl hInv₀))
   exact Preserves.bind (preserves_genRand _ fun _ h => provEvTR_append_other rfl h) fun _ =>
@@ -380,8 +369,8 @@ private theorem provEvTR_aliceStart (a b : Participant) (idStateIdx regIdxB : Na
 
 private theorem run_sendMessage_bind_snd {α : Type} (msg : DY.Bytes) (f : Nat → Traceful α) (tr : ExecTrace) :
     ((Network.sendMessage msg >>= f).run tr).2.val = ((f tr.length).run (tr.append (NetE msg))).2.val := by
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1]
   rw [run_bind_snd, Traceful.run_mk]
 
 private theorem receiveMessage_trace (idx : Nat) (tr : ExecTrace) :
@@ -420,7 +409,7 @@ private theorem attackerKnows_ratchetKey_of_receiveSignalMsg {tr₀ : ExecTrace}
 private theorem provEvTR_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
     (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves ProvEvTR (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  intro tr₀ hInv₀; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine InertOnNonTR.bind_bobHandshake b a kh regIdxA mh.ek mh.ct tr₀ hInv₀ fun o => ?_
   rw [run_bind_snd, receiveSignalMsg_trace]
   rcases hrcv : ((DY.Libsignal.TripleRatchet.receiveSignalMsg mh.msg).run tr₀).1 with _ | msg; · exact hInv₀
@@ -500,7 +489,7 @@ private theorem provEvTR_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.B
 
 private theorem provEvTR_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves ProvEvTR (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine prov_bind_getLocalState_tr me stH fun st₀ tr₀ hInv₀ hst₀ => ?_
   rw [run_bind_snd, receiveSignalMsg_trace]
   rcases hrcv : ((DY.Libsignal.TripleRatchet.receiveSignalMsg msgH).run tr₀).1 with _ | msg; · exact hInv₀
@@ -558,8 +547,8 @@ private theorem provEvTR_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat
 theorem provEvTR_reachable {tr : ExecTrace} (hreach : tr.Reachable reachability) : ProvEvTR tr :=
   provEvTR_inertOnNonTR.reachable_induction
     (fun _ _ _ _ _ _ _ h => by
-      simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-        Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h)
+      simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
+        DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h)
     provEvTR_aliceStart provEvTR_bobStart
     (fun me stH coinsLen pqIdx => by
       unfold DY.Libsignal.TripleRatchet.messageEncrypt

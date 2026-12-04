@@ -11,6 +11,7 @@ module
 
 public import Symbolic.Proofs.Hooks2.BridgeXPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.LemmasPure
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Byte-Encoding, HKDF, and Scalar-Clamping Lemmas for Session Decrypt
@@ -70,18 +71,8 @@ private theorem extractLsb'_zero_bytesToKey32_cons_dc (b : BitVec 8) (acc : BitV
 private theorem extractLsb'_succ_bytesToKey32_cons_dc (b : BitVec 8) (acc : BitVec 256) (j : Nat)
     (hj : j + 1 < 32) :
     ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
-  have h2 : 8 * (j + 1) + i < 256 := by omega
-  have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
-  have hb : b.getLsbD (8 * (j + 1) + i) = false := by
-    unfold BitVec.getLsbD
-    exact Nat.testBit_lt_two_pow
-      (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
-  simp [h1, h2, h3, hb]
+      acc.extractLsb' (8 * j) 8 :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.extractLsb'_succ_bytesToKey32_cons b acc j hj
 
 private theorem extractLsb'_bytesToKey32_dc (bs : List (BitVec 8)) (j : Nat)
     (hj : j < bs.length) (h32 : j < 32) :

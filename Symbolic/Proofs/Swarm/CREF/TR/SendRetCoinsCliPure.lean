@@ -48,7 +48,7 @@ open DY.Libsignal.PQXDH.Refinement (wirePrekeyTag)
 open CryptoVerification
 open CryptoGames CryptoGames.HMAC CryptoGames.HKDF
 open CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.LibsignalSession CryptoVerification.LibsignalProtoCodec
+open CryptoVerification.LibsignalProtoCodec
 open CryptoVerification.LibsignalTripleRatchet
 open CryptoVerification.E2E.Record (encSession)
 open CryptoProofLib.Refinement (ExternInterpretation)

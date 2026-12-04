@@ -55,7 +55,8 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
    eLet eLet2 eCaseOpt eCaseSum eFind eAny eMap
    litB catB bytesCons widenB takeKB bytesLen bytesBeq bytesVarint u32OfNat u32Beq
    samplePrim queryPrim encEC encKEM boolOr boolBeq
-   bits_0 bits_1 bits_32 bits_33 F_X25519_length
+   bits_0 bits_1 bits_32 bits_33 bits_4096 F_X25519_length
+   authMaxMsgLen_val authMaxWireLen_val bytesBeqWM
    cost_boolOr cost_boolBeq cost_litB cost_encEC cost_encKEM cost_bytesLen cost_bytesBeq
    cost_u32OfNat cost_u32Beq cost_samplePrim cost_queryPrim cost_letC
    firstMsgADE firstMsgADE_cost buildSecretsE buildSecretsE_cost sidEq sidEq_cost
@@ -108,7 +109,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
    aNone aInitPrin aPk aCorr aBundle aSendFresh aSendUnfresh aRecvHonest aRecvUnfresh
    aDrKey aRootKdf)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthAead
-  (cpaSendB finishCpaC finishCpaC_cost finishCpaC_queries
+  (cpaSendB widenMsgW cost_widenMsgW finishCpaC finishCpaC_cost finishCpaC_queries
    spkHonIdealFromPeerC spkHonIdealFromPeerC_cost spkHonIdealFromPeerC_queries
    getDBytes defaultMsgKeysE iasAdE iasAeadCtE iasMsgPlainE iasCk1_0E
    defaultMsgKeys_cipherKey_length defaultMsgKeys_macKey_length defaultMsgKeys_iv_length)
@@ -148,13 +149,13 @@ attribute [local simp] Expr.cost Comp.cost
     (p : Expr pqxdhOps Δ (.prod (B 32) (B 32))) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (finishAuthRecvCkC S K msg prep drKey rk1 spqrSalt? rc' p).cost =
       drKey.cost + rk1.cost + spqrSalt?.cost + rc'.cost + p.cost +
-      1827 + K * 39 + min K S.N_dh * 7786 := by
+      51320 + K * 39 + min K S.N_dh * 20010 := by
   simp only [finishAuthRecvCkC, bindV, letV, eCaseOpt, firstMsgADE_cost,
     recvFinishTagRunC_cost, ahsBase, parHstDec, parFinishTag, parKEntry,
     hdrIkAPk, pkmHdr, peIkAPk, pkmEphAPk, pkmPqRatchetMsg, pkmAeadCt,
     asRoCache, asRootRoCache, ahsfMk, ahsfMkSlots, emptyAuthSlotStE, assMk,
     cost_letC, cost_queryPrim, v, Comp.cost, Expr.cost,
-    _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, bits_0]
+    _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, bits_0, authMaxWireLen_val]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
   omega
 
@@ -162,19 +163,20 @@ attribute [local simp] Expr.cost Comp.cost
     (fhst : Var Γ₁ authHybridStateFixedTy)
     (sid : Expr pqxdhOps Δ sessionIdTy) (uE : Expr pqxdhOps Δ principalEntryTy)
     (pp : Expr pqxdhOps Δ (.opt (.prod .nat principalEntryTy))) (isFresh : Expr pqxdhOps Δ .bool)
-    (bu : Expr pqxdhOps Δ preKeyBundleTy) (m01 : Expr pqxdhOps Δ (.prod (B 32) (B 32)))
+    (bu : Expr pqxdhOps Δ preKeyBundleTy) (m01 : Expr pqxdhOps Δ (.prod (B _root_.SignalPqxdh.authMaxMsgLen) (B _root_.SignalPqxdh.authMaxMsgLen)))
     (keys6 : Expr pqxdhOps Δ keys6Ty) (drKey : Expr pqxdhOps Δ drKeyTy)
     (rk1 mkSeed ck1_1 : Expr pqxdhOps Δ (B 32)) (spqrSalt? : Expr pqxdhOps Δ (.opt (B 32)))
-    (pqMsg msgPlain : Expr pqxdhOps Δ (B 32)) (mks : Expr pqxdhOps Δ msgKeysTy) [Ext Γ₁ Δ] :
+    (pqMsg : Expr pqxdhOps Δ (B _root_.SignalPqxdh.authMaxWireLen))
+    (msgPlain : Expr pqxdhOps Δ (B _root_.SignalPqxdh.authMaxMsgLen)) (mks : Expr pqxdhOps Δ msgKeysTy) [Ext Γ₁ Δ] :
     (finishAuthSendMkC S K fhst sid uE pp isFresh bu m01 keys6 drKey rk1 mkSeed ck1_1
       spqrSalt? pqMsg msgPlain mks).cost =
       sid.cost + uE.cost + pp.cost + isFresh.cost + bu.cost + m01.cost + keys6.cost +
       drKey.cost + rk1.cost + mkSeed.cost + ck1_1.cost + spqrSalt?.cost + pqMsg.cost +
-      msgPlain.cost + mks.cost + 2354 + min K S.N_dh * 920 + K * 3239 := by
+      msgPlain.cost + mks.cost + 55879 + min K S.N_dh * 920 + K * 3239 := by
   simp only [finishAuthSendMkC, bindV, letV, firstMsgADE_cost, finishAuthHybridSendC_cost,
     ahsfHybrid, ahsBase, peIkAPk, pkbIkB, asRoCache, asRootRoCache, ahsfUpd, ahsfMkSlots,
     ahsfRecvCount, ahsfMkSaltCache, ahsfSlots,
-    cost_letC, cost_queryPrim, cost_litB, v, Comp.cost, Expr.cost,
+    cost_letC, cost_queryPrim, cost_litB, v, Comp.cost, Expr.cost, authMaxMsgLen_val, authMaxWireLen_val,
     _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, List.length_nil]
   omega
 
@@ -185,13 +187,13 @@ attribute [local simp] Expr.cost Comp.cost
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (finishAuthRecvMkC S K msg prep drKey rk1 ck1_1 rc' cache' mks).cost =
       drKey.cost + rk1.cost + ck1_1.cost + rc'.cost + cache'.cost + mks.cost +
-      1679 + K * 39 + min K S.N_dh * 7786 := by
+      51172 + K * 39 + min K S.N_dh * 20010 := by
   simp only [finishAuthRecvMkC, bindV, letV, eCaseOpt, firstMsgADE_cost,
     recvFinishTagRunC_cost, ahsBase, parHstDec, parFinishTag, parKEntry,
     hdrIkAPk, pkmHdr, peIkAPk, pkmEphAPk, pkmPqRatchetMsg, pkmAeadCt,
     asRoCache, asRootRoCache, ahsfMk, ahsfMkSlots, emptyAuthSlotStE, assMk,
     cost_letC, cost_queryPrim, v, Comp.cost, Expr.cost,
-    _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, bits_0]
+    _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, bits_0, authMaxWireLen_val]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
   omega
 
@@ -203,7 +205,7 @@ attribute [local simp] Expr.cost Comp.cost
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     (finishRecvUnmatchedMkPreC S K core msg prep drKey rk1 spqrSalt? rSlot rc').cost =
       drKey.cost + rk1.cost + spqrSalt?.cost + rSlot.cost + rc'.cost +
-      2008 + K * 39 + min K S.N_dh * 7786 := by
+      51501 + K * 39 + min K S.N_dh * 20010 := by
   simp only [finishRecvUnmatchedMkPreC, bindV, letV, natEq, natLt, finishAuthRecvMkC_cost_tight,
     mkcSecb, mkcIdx, mkcSentChal, mkcFhst, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, ahsfSlots,
     ahsfUpdSlots, ahsfMkSlots, mkcMk,
@@ -248,7 +250,7 @@ set_option synthInstance.maxHeartbeats 200000 in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
     bindV, letV, caseOptV, caseSumV, findMV, consumeFirstMV, eMap,
-    bytesBeq, queryPrim, Comp.size, Expr.size]
+    bytesBeq, bytesBeqWM, queryPrim, Comp.size, Expr.size]
   dsimp only [pqxdhOps, _root_.ReductionDsl.Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]
   omega
 
@@ -276,7 +278,7 @@ set_option synthInstance.maxHeartbeats 200000 in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
     bindV, letV, caseOptV, findMV, eLet, eFind, eAny, eCaseOpt,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, widenMsgW, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
     queryPrim, encEC, encKEM, Comp.size, Expr.size, ↓reduceIte]
   dsimp only [pqxdhOps, _root_.ReductionDsl.Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]
   have hb32 : bits 32 = 6 := by decide
@@ -305,7 +307,7 @@ set_option synthInstance.maxHeartbeats 200000 in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
     bindV, letV, caseOptV, findMV, eLet, eFind, eAny, eCaseOpt,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, widenMsgW, takeKB, bytesLen, bytesBeq, u32OfNat, u32Beq,
     queryPrim, encEC, encKEM, Comp.size, Expr.size, ↓reduceIte, Bool.false_eq_true]
   dsimp only [pqxdhOps, _root_.ReductionDsl.Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]
   have hb32 : bits 32 = 6 := by decide
@@ -414,7 +416,7 @@ set_option maxRecDepth 200000 in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v_litSize, v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, caseSumV, findMV, consumeFirstMV, eMap,
-    bytesBeq, Expr.bytesBeq, queryPrim, compLitSize, exprLitSize, pqOpLitSize,
+    bytesBeq, bytesBeqWM, Expr.bytesBeq, queryPrim, compLitSize, exprLitSize, pqOpLitSize,
     Nat.add_zero, Nat.zero_add]
 
 set_option linter.unusedSimpArgs false in
@@ -437,7 +439,7 @@ set_option maxRecDepth 200000 in
     Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
     v_litSize, v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     _root_.ReductionDsl.Comp.letC, bindV, letV, caseOptV, findMV, anyMV, eCaseOpt, eAny,
-    bytesBeq, Expr.bytesBeq, queryPrim, compLitSize, exprLitSize, pqOpLitSize,
+    bytesBeq, bytesBeqWM, Expr.bytesBeq, queryPrim, compLitSize, exprLitSize, pqOpLitSize,
     Nat.add_zero, Nat.zero_add]
 
 set_option maxRecDepth 200000 in
@@ -493,7 +495,7 @@ local macro "prove_size" s:ident k:ident : tactic => `(tactic| {
     _root_.ReductionDsl.Comp.letC, bindV, letV,
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, widenMsgW, takeKB, bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
     samplePrim, queryPrim, encEC, encKEM,
     Comp.size, Expr.size, ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false,
     Bool.not_true, Bool.not_false, id_eq]
@@ -563,7 +565,7 @@ local macro "prove_litSize" : tactic => `(tactic| {
     _root_.ReductionDsl.Comp.letC, bindV, letV,
     caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
     eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
-    litB, catB, bytesCons, widenB, takeKB, bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
+    litB, catB, bytesCons, widenB, widenMsgW, takeKB, bytesLen, bytesBeq, bytesVarint, u32OfNat, u32Beq,
     Expr.litBytes, Expr.bytesAppend, Expr.bytesCons, Expr.bytesWiden, Expr.bytesTakeK,
     Expr.bytesDrop, Expr.bytesLen, Expr.bytesBeq, Expr.bytesVarint, Expr.u32OfNat, Expr.u32Beq,
     samplePrim, queryPrim, encEC, encKEM,
@@ -580,7 +582,7 @@ theorem authCkSendKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x).cost ≤
-      19000 + 13469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by
+      81800 + 13469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by
   cases opk <;>
   · simp only [authCkSendKB, AuthCoreKArmsBase.authCkSendKB, sampAtCkC, sampCkPairC,
       koskBundleOkC_cost, finishAuthHybridSendC_cost, hkdfRoC_cost, rootRoC_cost,
@@ -593,7 +595,7 @@ theorem authCkSendKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
       sbSpkPk, sbPqspkPk, pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
       aNone, cost_letC, cost_samplePrim, cost_queryPrim, cost_bytesLen, cost_bytesBeq,
       cost_boolOr, cost_litB, PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v,
-      Comp.cost, Expr.cost, PNat.val_ofNat, List.length_nil, bits_32,
+      Comp.cost, Expr.cost, PNat.val_ofNat, List.length_nil, bits_4096, authMaxMsgLen_val, authMaxWireLen_val,
       ite_true, ite_false, Bool.false_eq_true]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
@@ -659,7 +661,7 @@ theorem authCkRecvKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ recvQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x).cost ≤
-      19000 + 13469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by
+      67200 + 13469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro := by
   cases opk <;>
   · simp only [authCkRecvKB, AuthCoreKArmsBase.authCkRecvKB, sampAtCkC, sampCkPairC,
       recvFinishTagRunC_cost, prepareAuthHybridRecvC_true_cost, prepareAuthHybridRecvC_false_cost,
@@ -673,7 +675,7 @@ theorem authCkRecvKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
       parHstDec, parFinishTag, aNone,
       cost_letC, cost_samplePrim, cost_queryPrim, cost_boolOr,
       PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, bits_1]
+      PNat.val_ofNat, bits_1, authMaxWireLen_val]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -736,7 +738,7 @@ theorem authMkSendPreKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)} (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x).cost ≤
-      15000 + 9469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by
+      81800 + 9469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by
   cases opk <;>
   · simp only [authMkSendPreKB, AuthCoreKArmsBase.authMkSendPreKB, koskBundleOkC_cost,
       finishAuthHybridSendC_cost, finishAuthSendMkC_cost_tight, hkdfRoC_cost, rootRoC_cost,
@@ -751,7 +753,7 @@ theorem authMkSendPreKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
       sbSpkPk, sbPqspkPk, pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
       aNone, cost_letC, cost_samplePrim, cost_queryPrim, cost_bytesLen, cost_bytesBeq,
       cost_boolOr, cost_litB, PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v,
-      Comp.cost, Expr.cost, PNat.val_ofNat, List.length_nil, bits_32,
+      Comp.cost, Expr.cost, PNat.val_ofNat, List.length_nil, bits_4096, authMaxMsgLen_val, authMaxWireLen_val,
       ite_true, ite_false, Bool.false_eq_true]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
@@ -807,7 +809,7 @@ theorem authMkRecvPreKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)} (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x).cost ≤
-      15000 + 9469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by
+      67400 + 9469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro := by
   cases opk <;>
   · simp only [authMkRecvPreKB, AuthCoreKArmsBase.authMkRecvPreKB, recvFinishTagRunC_cost,
       prepareAuthHybridRecvC_true_cost, prepareAuthHybridRecvC_false_cost,
@@ -824,7 +826,7 @@ theorem authMkRecvPreKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
       parHstDec, parFinishTag, aNone,
       cost_letC, cost_samplePrim, cost_queryPrim, cost_boolOr,
       PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, bits_0, bits_1]
+      PNat.val_ofNat, bits_0, bits_1, authMaxWireLen_val]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
@@ -881,7 +883,7 @@ theorem cpaSendSlotKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bo
     (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x).cost ≤
-      11700 + 3969 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro := by
+      85900 + 3969 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro := by
   cases opk <;> cases allowPause <;>
   · simp only [cpaSendSlotKB, AuthCoreKArmsBase.cpaSendSlotKB,
       koskBundleOkC_cost, finishCpaC_cost, spkHonIdealFromPeerC_cost,
@@ -896,7 +898,7 @@ theorem cpaSendSlotKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bo
       cost_encEC, cost_encKEM, cost_letC, cost_samplePrim, cost_queryPrim,
       cost_bytesLen, cost_bytesBeq, cost_boolOr, cost_litB,
       PSamp.cost, PSamp.ty, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, List.length_nil, bits_1, bits_32, ite_true, ite_false,
+      PNat.val_ofNat, List.length_nil, bits_1, bits_4096, authMaxMsgLen_val, authMaxWireLen_val, ite_true, ite_false,
       Bool.false_eq_true, id_eq]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
@@ -960,7 +962,7 @@ theorem cpaSendSlotKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause :
 theorem cpaRecvKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x).cost ≤
-      11600 + 3969 * K_on + 1540 * min K_on S.N_dh + 7450 * min K_on S.N_sess_tot + 531 * K_ro := by
+      83800 + 3969 * K_on + 1540 * min K_on S.N_dh + 7450 * min K_on S.N_sess_tot + 531 * K_ro := by
   cases opk <;>
   · simp only [cpaRecvKC, AuthCoreKArmsBase.cpaRecvKC,
       koskSenderOkC_cost, matchIdealAuthHandshakeC_cost,
@@ -986,7 +988,7 @@ theorem cpaRecvKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
       cost_u32OfNat, cost_u32Beq, cost_letC, cost_samplePrim,
       cost_queryPrim, cost_bytesLen, cost_bytesBeq, cost_boolOr,
       PSamp.cost, PSamp.ty, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost,
-      PNat.val_ofNat, bits_0, bits_1, bits_32, ite_true, ite_false, Bool.false_eq_true]
+      PNat.val_ofNat, bits_0, bits_1, bits_32, cost_widenMsgW, authMaxWireLen_val, ite_true, ite_false, Bool.false_eq_true]
     repeat' first
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
       | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]

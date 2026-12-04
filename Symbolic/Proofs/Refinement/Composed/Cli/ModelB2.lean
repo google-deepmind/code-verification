@@ -11,6 +11,8 @@ module
 
 import LibsignalBinary.Proofs.SpecLemmas.SignalSession.Run
 public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allow-public-import
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
+public import Symbolic.Proofs.SpecLemmas.ElfBindingProofDefs
 import Symbolic.Proofs.Refinement.Composed.Cli.ParD3ModelV2SlotsBase
 import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot
 import Symbolic.Proofs.Refinement.Composed.Cli.Transfer
@@ -223,6 +225,7 @@ structure PqModelPostB2 (_interp : ExternInterpretation) (P : PEParams) (i : Inp
 
 private def CallWithinCap (c : CliCall) : Prop :=
   match c.cmd with
+  | .keygen _ _ => False
   | .init _ _ => BundleReadWithinCapB2 (filesOf c.bundle) bundleDir
   | .send _ => c.stdin.length ≤ maxPlaintextBytes
   | .recv _ => c.stdin.length ≤ stdinCapBytes
@@ -424,10 +427,11 @@ private theorem caller_st_of_validCall {interp : ExternInterpretation} {P : PEPa
       PqxdhPartyInSpecDomain P st₀ := by
   obtain ⟨_, _, hfb, hbca, hguard⟩ := hnext
   have hp : c.party = r.alice ∨ c.party = r.bob := by
-    cases hm : c.cmd <;> rw [hm] at hguard
-    · exact Or.inl hguard.1
-    · exact hguard.1
-    · exact hguard.1
+    cases hm : c.cmd with
+    | keygen _ _ => rw [hm] at hguard; exact hguard.elim
+    | init _ _ => rw [hm] at hguard; exact Or.inl hguard.1
+    | send _ => rw [hm] at hguard; exact hguard.1
+    | recv _ => rw [hm] at hguard; exact hguard.1
   obtain ⟨hd_eq, _, _⟩ := clean_dirs_caller_eq hr hsim hbca hp
   have hbca_clean : BobCallAllowed r t_clean c := fun hbo =>
     absurd (hsim.clean_bobOff.symm.trans hbo) Bool.false_ne_true
@@ -454,6 +458,7 @@ private theorem aboveCap_exited_reject {interp : ExternInterpretation} {P : PEPa
   have hin_enc : InputsFor c (filesOf (encodeDir P st₀)) i := hst₀.dir_eq ▸ hin
   have hex_rej : (code = 1 ∨ code = 2) ∧ out = [] ∧ scrub files = t.dirs c.party := by
     cases hm : c.cmd with
+    | keygen _ _ => rw [hm] at hguard; exact hguard.elim
     | init peer dir =>
       rw [hm] at hcoins hguard
       obtain ⟨hal, rfl, rfl, hstdin, hrec_none, hflat, _⟩ := hguard
@@ -557,11 +562,15 @@ private theorem aboveCap_exited_reject {interp : ExternInterpretation} {P : PEPa
   simp only [runEventOf, Option.some.injEq, Prod.mk.injEq] at hex
   exact hne hex.1
 
-private theorem coins_le_maxLfs {c : CliCall} (h : c.coins.length = coinsLen c.cmd) :
+private theorem coins_le_maxLfs {interp : ExternInterpretation} {r : ProtocolSetup} {t : CliTurn}
+    {c : CliCall} (hval : ValidCall interp r t c) :
     c.coins.length ≤ Arm64.MAX_LFS_FILESIZE := by
+  obtain ⟨h, _, _, _, hguard⟩ := hval
   have hmax : 192 ≤ Arm64.MAX_LFS_FILESIZE := by decide
   rw [h]
-  cases c.cmd <;> simp only [coinsLen] <;> omega
+  cases hm : c.cmd with
+  | keygen _ _ => rw [hm] at hguard; exact hguard.elim
+  | init _ _ | send _ | recv _ => simp only [coinsLen]; omega
 
 private theorem inputsFor_pqInputs_nil {P : PEParams} {st : PqParty} {c₀ : CliCall}
     {d : DirectorySnapshot} (hdir : d = filesOf (encodeDir P st))
@@ -618,6 +627,7 @@ private theorem dummy_inCap_rejected_step {interp : ExternInterpretation} {P : P
   have hpeer : peerOf r c.party = partyAddress st₀.party.other := by
     rw [peerOf_eq_addrE_other, ← hst₀.party_eq]
   cases hm : c.cmd with
+  | keygen _ _ => rw [hm] at hguard; exact hguard.elim
   | init _ _ =>
     rw [hm] at hguard
     have hal : c.party = r.alice := hguard.1
@@ -639,7 +649,7 @@ private theorem dummy_inCap_rejected_step {interp : ExternInterpretation} {P : P
        rfl, rfl, rfl, rfl, hrec_none, (fun _ h => by cases h),
        (fun b hb => by rw [parseBundleFiles_empty] at hb; cases hb)⟩
     have hin₀ : InputsFor c₀ (t.dirs c₀.party) i₀ := by
-      rw [hi₀_eq]; exact inputsFor_pqInputs_nil hdir₀ rfl hwf₀ (coins_le_maxLfs hvalid₀.1)
+      rw [hi₀_eq]; exact inputsFor_pqInputs_nil hdir₀ rfl hwf₀ (coins_le_maxLfs hvalid₀)
     have hid_none : filesOf i₀.files (bundleDir ++ "/" ++ "identity-key") = none := by
       exact (filesOf_pqInitInputsF_bundle_eq P st₀ (fun _ h => by cases h) tVec₀ (by decide)).trans
         (filesOf_eq_none_of_forall_ne (fun _ h => by cases h) (fun _ h => by cases h))
@@ -705,10 +715,13 @@ private theorem dummy_inCap_rejected_step {interp : ExternInterpretation} {P : P
     rcases hp with hal | hbob
     ·
       have hrec_ne : t.records r r.alice ≠ none := by
-        cases hm' : c.cmd <;> rw [hm'] at hm hguard
-        · cases hm
-        · exact hal ▸ hguard.2.2.2.2
-        · rcases hguard.2.2.2 with ⟨hr_ne, _⟩ | ⟨hb, _⟩
+        cases hm' : c.cmd with
+        | keygen _ _ => rw [hm'] at hm; cases hm
+        | init _ _ => rw [hm'] at hm; cases hm
+        | send _ => rw [hm'] at hguard; exact hal ▸ hguard.2.2.2.2
+        | recv _ =>
+          rw [hm'] at hguard
+          rcases hguard.2.2.2 with ⟨hr_ne, _⟩ | ⟨hb, _⟩
           · exact hal ▸ hr_ne
           · exact absurd (hal.symm.trans hb) hr.1
       let c₀ : CliCall :=
@@ -734,7 +747,7 @@ private theorem dummy_inCap_rejected_step {interp : ExternInterpretation} {P : P
         ⟨by simp [c₀, CryptoGames.HMAC.keyToBytes32, coinsLen], hsb₀, hfb₀, fun _ => hr.1,
          Or.inl rfl, rfl, rfl, Or.inl ⟨hrec_ne, [], rfl, hpq_nil⟩⟩
       have hin₀ : InputsFor c₀ (t.dirs c₀.party) i₀ := by
-        rw [hi₀_eq]; exact inputsFor_pqInputs_nil hdir₀ rfl hwf₀ (coins_le_maxLfs hvalid₀.1)
+        rw [hi₀_eq]; exact inputsFor_pqInputs_nil hdir₀ rfl hwf₀ (coins_le_maxLfs hvalid₀)
       have hpost₀ : PqModelPost interp P i₀ (.exited 1 [] (filesOf i₀.files)) :=
         { init := fun _ _ _ _ _ _ heq => by simp [InputsEquiv, i₀, pqInitInputs, pqRecvInputs, pqInputs, CryptoVerification.SignalSession.Cmd.argv] at heq
           send := fun _ _ _ _ _ heq => by simp [InputsEquiv, i₀, pqSendInputs, pqRecvInputs, pqInputs, CryptoVerification.SignalSession.Cmd.argv] at heq
@@ -788,7 +801,7 @@ private theorem dummy_inCap_rejected_step {interp : ExternInterpretation} {P : P
          Or.inr rfl, rfl, rfl,
          Or.inr ⟨rfl, Or.inl (by dsimp only [c₀]; decide), fun _ hq => by simp [c₀, parsePreKeyWire] at hq⟩⟩
       have hin₀ : InputsFor c₀ (t.dirs c₀.party) i₀ := by
-        rw [hi₀_eq]; exact inputsFor_pqInputs_nil hdir₀ rfl hwf₀ (coins_le_maxLfs hvalid₀.1)
+        rw [hi₀_eq]; exact inputsFor_pqInputs_nil hdir₀ rfl hwf₀ (coins_le_maxLfs hvalid₀)
       have hpost₀ : PqModelPost interp P i₀ (.exited 1 [] (filesOf i₀.files)) :=
         { init := fun _ _ _ _ _ _ heq => by simp [InputsEquiv, i₀, pqInitInputs, pqRecvInputs, pqInputs, CryptoVerification.SignalSession.Cmd.argv] at heq
           send := fun _ _ _ _ _ heq => by simp [InputsEquiv, i₀, pqSendInputs, pqRecvInputs, pqInputs, CryptoVerification.SignalSession.Cmd.argv] at heq
@@ -1033,8 +1046,8 @@ private theorem readCollisionCli_iff_of_forall₂_relEv {interp : ExternInterpre
     {evs evs' : List CliEvent} (hrel : List.Forall₂ RelEv evs evs') :
     ReadCollisionCli interp r S g ss evs ↔ ReadCollisionCli interp r S g ss evs' := by
   constructor
-  · rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t,
-      rfl, hss, hcmd, hex, hrb, hm, hdec, hget, hcol⟩
+  · rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out,
+      rfl, hss, hcmd, hex, hm, hcol⟩
     obtain ⟨evs'₁, rest', rfl, hrel₁, hrest⟩ := forall₂_append_split_left hrel
     cases hrest with
     | @cons _ y _ evs'₂ hxy _ =>
@@ -1043,10 +1056,10 @@ private theorem readCollisionCli_iff_of_forall₂_relEv {interp : ExternInterpre
         · rfl
         · cases h1; exact absurd hex (hrej out)
       subst hy
-      exact ⟨evs'₁, ev, evs'₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t,
-        rfl, hss, hcmd, hex, hrb, matchesEvents_of_forall₂_relEv_left hrel₁ hm, hdec, hget, hcol⟩
-  · rintro ⟨evs'₁, ev, evs'₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t,
-      rfl, hss, hcmd, hex, hrb, hm, hdec, hget, hcol⟩
+      exact ⟨evs'₁, ev, evs'₂, ss₁, ss₂, m, vis₁, out,
+        rfl, hss, hcmd, hex, matchesEvents_of_forall₂_relEv_left hrel₁ hm, hcol⟩
+  · rintro ⟨evs'₁, ev, evs'₂, ss₁, ss₂, m, vis₁, out,
+      rfl, hss, hcmd, hex, hm, hcol⟩
     obtain ⟨evs₁, rest, rfl, hrel₁, hrest⟩ := forall₂_append_split_right hrel
     cases hrest with
     | @cons x _ evs₂ _ hxy _ =>
@@ -1055,8 +1068,8 @@ private theorem readCollisionCli_iff_of_forall₂_relEv {interp : ExternInterpre
         · rfl
         · cases h2; exact absurd hex (hrej' out)
       subst hx
-      exact ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t,
-        rfl, hss, hcmd, hex, hrb, matchesEvents_of_forall₂_relEv_right hrel₁ hm, hdec, hget, hcol⟩
+      exact ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out,
+        rfl, hss, hcmd, hex, matchesEvents_of_forall₂_relEv_right hrel₁ hm, hcol⟩
 
 private theorem modelAccepts_iff_of_forall₂_relEv {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step}
@@ -1093,13 +1106,10 @@ private theorem preKeyCollides_of_forall₂_relEv {interp : ExternInterpretation
     {evs₁ evs'₁ : List CliEvent} {b : HwBytes} {p : PreKeyFields}
     (hrel₁ : List.Forall₂ RelEv evs₁ evs'₁)
     (h : PreKeyStartCollidesOrRejects interp r S g ss evs'₁ b p) :
-    PreKeyStartCollidesOrRejects interp r S g ss evs₁ b p := by
-  refine ⟨h.1, ?_⟩
-  rcases h.2 with hkm | hall
-  · exact Or.inl hkm
-  · exact Or.inr fun g' ss' vis' hex hnrc =>
-      hall g' ss' vis' ((explains_iff_of_forall₂_relEv hrel₁).mp hex)
-        (fun hrc' => hnrc ((readCollisionCli_iff_of_forall₂_relEv hrel₁).mpr hrc'))
+    PreKeyStartCollidesOrRejects interp r S g ss evs₁ b p :=
+  ⟨h.1, fun g' ss' vis' hex hnrc =>
+    h.2 g' ss' vis' ((explains_iff_of_forall₂_relEv hrel₁).mp hex)
+      (fun hrc' => hnrc ((readCollisionCli_iff_of_forall₂_relEv hrel₁).mpr hrc'))⟩
 
 private theorem collision_of_forall₂_relEv {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {evs evs' : List CliEvent}
@@ -1117,6 +1127,7 @@ private theorem collision_of_forall₂_relEv {interp : ExternInterpretation}
         exfalso
         dsimp only [NextEventCollides] at hnext'
         cases hcmd : ev'.cmd with
+        | keygen _ _ => simp only [hcmd] at hnext'
         | init _ _ => simp only [hcmd] at hnext'
         | send _ => exact hnsend' _ hcmd
         | recv _ =>
@@ -1128,6 +1139,7 @@ private theorem collision_of_forall₂_relEv {interp : ExternInterpretation}
       (explains_iff_of_forall₂_relEv hrel₁).mpr hex', ?_⟩
     dsimp only [NextEventCollides] at hnext' ⊢
     cases hcmd : ev'.cmd with
+    | keygen _ _ => simp only [hcmd] at hnext'
     | init _ _ => simp only [hcmd] at hnext'
     | send _ =>
       simp only [hcmd] at hnext' ⊢
@@ -1153,6 +1165,28 @@ theorem comp_refines_cli_model_b2 : CompRefinesCliModelB2 := by
   intro interp hext P hagree r hr
   obtain ⟨S, hS⟩ := comp_refines_cli_model interp hext P hagree r hr
   refine ⟨S, fun evs htr hg => ?_⟩
+  have hsim₀ : PqTurnSim1A (interpOfParams interp P) P r
+      (CliTurn.init (initDirs interp r))
+      (CliTurn.init (initDirs (interpOfParams interp P) r)) [] := by
+    have hdirs_eq : initDirs interp r = initDirs (interpOfParams interp P) r :=
+      congrFun (initDirs_interpOfParams interp P).symm r
+    rw [hdirs_eq]
+    exact pqTurnSim1A_init hr hagree
+  obtain ⟨evs', htr', hrel⟩ := traces_b2_to_inCap hext hagree hr htr hsim₀
+  rcases hS evs' htr' (invertsGuarded_of_forall₂_relEv hrel hg) with ⟨g, ss, vis, hex'⟩ | hcol'
+  · exact Or.inl ⟨g, ss, vis, (explains_iff_of_forall₂_relEv hrel).mpr hex'⟩
+  · exact Or.inr (collision_of_forall₂_relEv hrel hcol')
+
+/-- Whole-protocol CLI refinement for the bounded-I/O model relation `PqModelRelB2` at
+`realCliHooks` with real SPQR V1 semantics (`RealSpqrMatch`). -/
+theorem comp_refines_cli_model_b2_real :
+    CompRefinesCliRealAt
+      (fun interp => PqModelRelB2 interp ⟨realCliHooks.C, realCliHooks.Q⟩) := by
+  intro interp hext hmatch r hr
+  let P : PEParams := ⟨realCliHooks.C, realCliHooks.Q⟩
+  have hagree : ModelAgree interp P := hmatch
+  obtain ⟨T, hS⟩ := comp_refines_cli_model_real interp hext hmatch r hr
+  refine ⟨T, fun evs htr hg => ?_⟩
   have hsim₀ : PqTurnSim1A (interpOfParams interp P) P r
       (CliTurn.init (initDirs interp r))
       (CliTurn.init (initDirs (interpOfParams interp P) r)) [] := by

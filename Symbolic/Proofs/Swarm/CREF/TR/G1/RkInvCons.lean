@@ -12,7 +12,7 @@ module
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj -- proof-setup: allow-public-import
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 
 /-!
@@ -43,7 +43,7 @@ unseal DY.Bytes in
 private instance subVariant0RkInv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem shape_x25519Variant_raw_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (k : DY.Bytes) (v : Fin 4) (t : Fin 8 := 0) :

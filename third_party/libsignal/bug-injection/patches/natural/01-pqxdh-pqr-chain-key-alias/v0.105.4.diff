@@ -1,0 +1,22 @@
+diff --git a/rust/protocol/src/pqxdh.rs b/rust/protocol/src/pqxdh.rs
+index 3d9b99d..0929043 100644
+--- a/rust/protocol/src/pqxdh.rs
++++ b/rust/protocol/src/pqxdh.rs
+@@ -77,7 +77,7 @@ impl HandshakeKeys {
+     }
+ 
+     fn derive_with_label(label: &[u8], secret_input: &[u8]) -> Self {
+-        let (root_key_bytes, chain_key_bytes, pqr_bytes) = derive_arrays(|bytes| {
++        let (root_key_bytes, chain_key_bytes, []) = derive_arrays(|bytes| {
+             hkdf::Hkdf::<sha2::Sha256>::new(None, secret_input)
+                 .expand(label, bytes)
+                 .expect("valid length")
+@@ -86,7 +86,7 @@ impl HandshakeKeys {
+         Self {
+             root_key: RootKey::new(root_key_bytes),
+             chain_key: ChainKey::new(chain_key_bytes, 0),
+-            pqr_key: pqr_bytes,
++            pqr_key: chain_key_bytes,
+         }
+     }
+ }

@@ -1,0 +1,66 @@
+# Translation configuration for `libsignal-cli` `spqr` subsystem (`rust-obj2lean`).
+
+obj_name = "libsignal_spqr"
+title = "`libsignal-cli` SPQR v1.6.0 wave"
+target = "aarch64-unknown-linux-musl"
+namespace_prefix = "LibsignalBinary.Generated.Spqr"
+hashed_inputs = [
+  "spqr.toml",
+  "build_atoms.sh",
+  "../../../scripts/cli-elf-stock",
+  "../../../third_party/libsignal/libsignal-session/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/Cargo.lock",
+  "../../../third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock",
+]
+build_script = "build_atoms.sh"
+c_archives = ["build/libwave_spqr.a"]
+license_header = [
+  "Machine code in this file is compiled from the Signal Messenger `libsignal` project",
+  "(https://github.com/signalapp/libsignal) at tag v0.105.4, via the wrapper workspace",
+  "`third_party/libsignal/libsignal-session`. It is therefore a derived work of libsignal:",
+  "",
+  "  Copyright 2020-2026 Signal Messenger, LLC.",
+  "  SPDX-License-Identifier: AGPL-3.0-only",
+  "",
+  "The wrapper crates copy no upstream source; see `third_party/libsignal/README.md`.",
+]
+
+[atoms]
+atoms_file = "GeneratedLean/SpqrAtoms.lean"
+prefix = "lsSpqr"
+exports = [
+  "_RINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr",
+  "_RNvCs9vWyNfiRYgx_4spqr12decode_state",
+  "_RNvCs9vWyNfiRYgx_4spqr13initial_state",
+  "_RNvCs9vWyNfiRYgx_4spqr30chain_from_version_negotiation",
+  "_RNvCs9vWyNfiRYgx_4spqr4recv",
+  "_RNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7from_pb",
+  "_RNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7into_pb",
+  "_RNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_10Ct1Sampled14send_ct1_chunk",
+  "_RNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_10HeaderSent13send_ek_chunk",
+  "_RNvMs1_NtCs9vWyNfiRYgx_4spqr13authenticatorNtB5_13Authenticator6update",
+  "_RNvMs1_NtCs9vWyNfiRYgx_4spqr13authenticatorNtB5_13Authenticator7mac_hdr",
+  "_RNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_20EkReceivedCt1Sampled14send_ct1_chunk",
+  "_RNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_11Ct1Received13send_ek_chunk",
+  "_RNvMs2_NtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB7_7Message9serialize",
+  "_RNvMs3_NtNtCshlmZ2E5RoO1_5alloc11collections9vec_dequeINtB5_8VecDequeNtNtCs9vWyNfiRYgx_4spqr5chain10ChainEpochE4growB19_",
+  "_RNvMs3_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_10Ct2Sampled14send_ct2_chunk",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtCs9vWyNfiRYgx_4spqr5chain10ChainEpochE8grow_oneBQ_",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial2PtE8grow_oneBS_",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial4PolyE8grow_oneBS_",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtCs9vWyNfiRYgx_4spqr8encoding2gf4GF16E8grow_oneBS_",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecRSNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial2PtE8grow_oneBU_",
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7from_pb",
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7into_pb",
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain8send_key",
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain9add_epoch",
+  "_RNvMs_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB4_11KeysSampled14send_hdr_chunk",
+  "_RNvNtCs9vWyNfiRYgx_4spqr3kdf11hkdf_to_vec",
+  "_RNvXsc_Cs9vWyNfiRYgx_4spqrNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt7Display3fmt",
+  "_RNvXsl_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoderNtB7_7Encoder10next_chunk",
+  "_RNvXsl_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoderNtB7_7Encoder12encode_bytes",
+  "_RNvXso_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoderNtB7_7Decoder15decoded_message",
+  "_RNvXso_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoderNtB7_7Decoder9add_chunk",
+]
+bind_strong_exports = false
+cone_only = true

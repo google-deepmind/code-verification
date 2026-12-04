@@ -15,9 +15,8 @@ public import VCVio.OracleComp.QueryTracking.QueryBound.Basic
 /-!
 # Forward-secure AEAD: syntax and security game (ACD19 Def. 14, Fig. 5, Def. 15)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use only `Adversary`,
-`AdversaryComp`, `FSAEADScheme`, `ReceiveResult`, `spec` from this file: read them. Everything else
-here is checked by Lean. See `Computational/docs/TRUSTED_BASE.md`.
+**Checked by Lean.** No promoted theorem of `Computational/Theorems/` or `Symbolic/Theorems/`
+unfolds definitions from this file. See `Computational/docs/TRUSTED_BASE.md`.
 
 Syntax (`FSAEADScheme`) and hidden-bit security game (`game`, `advantage`, `MakesAtMostQueries`) for
 forward-secure AEAD after ACD19 §4.2.1 (Defs. 14–15, Fig. 5). Pure state transitions `transmit`,

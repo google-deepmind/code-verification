@@ -16,7 +16,6 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Auth
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Kdf
-public import LibsignalBinary.Specifications.LibsignalSpqrV1.Statements
 public import LibsignalBinary.Proofs.SpqrV1.Vectors.Protocol -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 public meta import LibsignalBinary.Proofs.SpqrV1.Vectors.Protocol -- proof-setup: allow-public-import

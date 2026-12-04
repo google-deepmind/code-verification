@@ -102,8 +102,6 @@ theorem a1g_wsZero_eq : KeyIndGapDh.wsZero = gdhWS := rfl
 /-! ## Step cost -/
 
 section
-set_option maxHeartbeats 1600000
-set_option maxRecDepth 100000
 
 local macro "a1g_step_cost_simp" : tactic => `(tactic|
   simp only [a1gStepC, a1gPreC, a1gInitPrinC, a1gGenSpkC,
@@ -137,9 +135,10 @@ local macro "a1g_step_cost_simp" : tactic => `(tactic|
     bits_0, bits_1, bits_32, bits_64, bits_96, bits_128, bits_160, bits_192,
     ite_true, ite_false, Bool.false_eq_true])
 
+set_option maxRecDepth 1024 in
 theorem a1gStepC_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (st : Var Γ₁ a1gStTy) (q : Var Γ₂ authQueryTy) :
-    (a1gStepC S K (Δ := Δ) st q).costUB ≤ 80000 + 30000 * K + 10000 * S.N_dh := by
+    (a1gStepC S K (Δ := Δ) st q).costUB ≤ 365000 + 30000 * K + 10000 * S.N_dh := by
   have hb1 : bits (nRecvEff S) ≤ S.N_dh + 1 := by
     have := bits_le_succ (nRecvEff S); have := nRecvEff_le_N_dh S; omega
   have hb2 : bits (nSendOpkEff S) ≤ S.N_dh + 1 := by
@@ -152,20 +151,22 @@ theorem a1gStepC_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSi
   a1g_step_cost_simp
   omega
 
+set_option maxRecDepth 1024 in
 theorem a1gStep2C_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (st : Var Γ₁ a1g2StTy) (q : Var Γ₂ authQueryTy) :
-    (a1gStep2C S K (Δ := Δ) st q).costUB ≤ 80000 + 30000 * K + 10000 * min K S.N_dh := by
+    (a1gStep2C S K (Δ := Δ) st q).costUB ≤ 365000 + 30000 * K + 10000 * min K S.N_dh := by
   a1g_step_cost_simp
+  simp only [authMaxMsgLen_val, authMaxWireLen_val, bits_4096]
   generalize min K S.N_dh = md
   omega
 
 theorem a1g_handle_cost_le_v2 (S : Setup) (K : Nat) :
-    (fgAuth1KeyGapDhProg S K).handle.cost ≤ 80000 + 30000 * K + 10000 * min K S.N_dh := by
+    (fgAuth1KeyGapDhProg S K).handle.cost ≤ 365000 + 30000 * K + 10000 * min K S.N_dh := by
   dsimp only [fgAuth1KeyGapDhProg, a1g2HandleDsl, authCodec]
   exact Nat.le_trans (Comp.cost_le_costUB _) (a1gStep2C_costUB_le S K .vz (.vs .vz))
 
 theorem a1g_handle_cost_le (S : Setup) (K : Nat) :
-    (fgAuth1KeyGapDhProg S K).handle.cost ≤ 80000 + 30000 * K + 10000 * S.N_dh := by
+    (fgAuth1KeyGapDhProg S K).handle.cost ≤ 365000 + 30000 * K + 10000 * S.N_dh := by
   have h := a1g_handle_cost_le_v2 S K
   have hm : min K S.N_dh ≤ S.N_dh := Nat.min_le_right K S.N_dh
   omega
@@ -321,9 +322,10 @@ theorem fgAuth1KeyGapDhProg_totalCost_le (S : Setup) (b : QueryBudget) :
   generalize (fgAuth1KeyGapDhProg S b.q_total).finish.cost = cF at hF ⊢
   have hMax : max 1 (cH + 32) = cH + 32 := by omega
   rw [hMax]
-  unfold SignalPqxdh.LegacyCosted.stepCostBudget
+  refine le_trans ?_ (SignalPqxdh.LegacyCosted.legacy_le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le S b)
   generalize b.q_total = q at *
-  have hqH : q * (cH + 32) ≤ q * (80032 + 30000 * q + 10000 * S.N_dh) :=
+  have hqH : q * (cH + 32) ≤ q * (365032 + 30000 * q + 10000 * S.N_dh) :=
     Nat.mul_le_mul_left q (by omega)
   nlinarith [Nat.zero_le (q * S.N_dh), Nat.zero_le (q * S.N_sess_tot),
     Nat.zero_le (S.N_dh * S.N_sess_tot)]
@@ -343,14 +345,14 @@ theorem fgAuth1KeyGapDhProg_totalCost_le_security (S : Setup) (b : QueryBudget) 
   generalize (fgAuth1KeyGapDhProg S b.q_total).finish.cost = cF at hF ⊢
   have hMax : max 1 (cH + 32) = cH + 32 := by omega
   rw [hMax]
-  unfold _root_.SignalPqxdh.Security.stepCostBudget
-  dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le S b)
   generalize min b.q_total S.N_dh = md at hH hF ⊢
   generalize min b.q_total S.N_sess_tot = ms at hF ⊢
   generalize Nat.log 2 S.N_dh = ld at hI ⊢
   generalize Nat.log 2 S.N_sess_tot = ls at ⊢
   generalize b.q_total = q at *
-  have hqH : q * (cH + 32) ≤ q * (80032 + 30000 * q + 10000 * md) :=
+  have hqH : q * (cH + 32) ≤ q * (365032 + 30000 * q + 10000 * md) :=
     Nat.mul_le_mul_left q (by omega)
   nlinarith [Nat.zero_le (q * md), Nat.zero_le (q * ms), Nat.zero_le (md * ms),
     Nat.zero_le (q * ld), Nat.zero_le (q * ls)]
@@ -358,8 +360,6 @@ theorem fgAuth1KeyGapDhProg_totalCost_le_security (S : Setup) (b : QueryBudget) 
 /-! ## Query counts -/
 
 section
-set_option maxHeartbeats 16000000
-set_option maxRecDepth 100000
 
 theorem a1gStepC_queries_sig_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (st : Var Γ₁ a1gStTy) (q : Var Γ₂ authQueryTy) :
@@ -969,7 +969,8 @@ private theorem fgFinish2Dsl_size_le (S : Setup) (K : Nat) :
   a1g_fin_size_simp; omega
 
 set_option linter.unusedSimpArgs false in
-private theorem a1g_firstMsgADE_size {Γ : List (Ty pqSig)} (ikA ikB eph pq : Expr pqxdhOps Γ (B 32)) :
+private theorem a1g_firstMsgADE_size {Γ : List (Ty pqSig)}
+    (ikA ikB eph : Expr pqxdhOps Γ (B 32)) (pq : Expr pqxdhOps Γ (B authMaxWireLen)) :
     (firstMsgADE ikA ikB eph pq).size = ikA.size + ikB.size + eph.size + 3 * pq.size + 36 := by
   have hb0 : bits 0 = 1 := rfl
   simp only [firstMsgADE, pbBytesField, encEC, Expr.bytesAppend, Expr.bytesCons, Expr.litBytes,
@@ -988,7 +989,7 @@ private theorem a1g_hb_consts :
     bits 32 = 6 ∧ bits 64 = 7 ∧ bits 96 = 7 ∧ bits 128 = 8 ∧ bits 160 = 8 ∧ bits 192 = 8 :=
   ⟨hb_32, hb_64, hb_96, hb_128, hb_160, hb_192⟩
 
-set_option maxRecDepth 100000 in
+set_option maxRecDepth 1024 in
 local macro "a1g_fgstep_leaf_size_simp" : tactic => `(tactic|
   simp (config := { maxSteps := 1000000 }) only [
     onBaseF, sendGuardE, isAdvPowsC, koskSenderOkPowsC, lookupSpkSkC,
@@ -1370,7 +1371,8 @@ theorem fgAuth1KeyGapDhProg_size_le (S : Setup) (K : Nat) :
 private theorem bits_q_total_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     bits b.q_total ≤ bits (_root_.SignalPqxdh.Security.stepCostBudget S b) := by
   apply bits_mono
-  unfold _root_.SignalPqxdh.Security.stepCostBudget; dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have hmul : 2 ^ 16 * (b.q_total + 1) ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
     Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
   omega

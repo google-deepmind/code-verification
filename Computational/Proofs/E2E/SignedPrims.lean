@@ -14,7 +14,6 @@ public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Defs
 public import LibsignalBinary.Specifications.CryptoGames.PRNG.Defs
 public import Computational.Proofs.CryptoGames.CKA.CKAProofDefs
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRNG.PRNGProofDefs
-import ProofLib.Lemmas
 import VCVio.OracleComp.EvalDist.Measure
 
 /-!

@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.KindedDispatch -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.KindedQueries
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK -- proof-setup: allow-public-import

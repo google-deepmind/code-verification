@@ -35,18 +35,19 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineLink
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkK
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 import Symbolic.Proofs.Swarm.CREF.Stage1Kyber
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `DoneOpkEkAk`, `IkmHolesKemK`, and `G1cAttackerBuiltSeedExcl'` for `RecvWire`
@@ -141,9 +142,9 @@ theorem preservesBobEk_logBobDone (b a : Participant)
       (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys)).run tr).2.val =
       tr.append ({ ev := PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys } :
         DY.ProtocolEvent.ExecEntryT PQXDHEvent) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1,
+      DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
     rfl
   refine ⟨fun a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev o ho => ?_,
           fun b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev => ?_⟩
@@ -163,7 +164,7 @@ theorem preservesBobEk_logBobDone (b a : Participant)
 theorem doneOpkEkAk_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : BundleHandles) (tr : ExecTrace) (hd : DoneOpkEkAk tr) :
     DoneOpkEkAk ((DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hd
     (hd.append_other (CompTrace.RndE 32) rfl)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ _ _ hopk _ _ => ?_
@@ -183,14 +184,14 @@ theorem doneOpkEkAk_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB
   let evA := PQXDHEvent.AliceDone a b hs.ikA hs.ikB hs.spk hs.pqpk hs.opk hs.ek hs.ct hs.keys
   let tr6 := tr5.append (CompTrace.PQEvE evA)
   let tr7 := tr6.append (CompTrace.TREvE (TREvent.InitSession a b (DiffieHellman.dhPk dhsA) hs.spk))
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
+  simp only [DY.Random.genRand_eq_1,
+    DY.Network.sendMessage_eq_1,
     DY.Libsignal.TripleRatchet.traceLength,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
-    Symbolic.DYBridge.DY.Traceful.run_eq_1, Symbolic.DYBridge.DY.Traceful.mk_eq_1]
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1,
+    DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
   change DoneOpkEkAk ((tr7.append (CompTrace.CEvE
     (DY.Libsignal.Composed.ComposedEvent.HandshakeSession (stA.sessionInfo a) tr5.length))).append
     (CompTrace.TRStE a stA))
@@ -226,7 +227,7 @@ theorem doneOpkEkAk_preserves_bobStart (b a : Participant)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32)
     (tr : ExecTrace) (hd : DoneOpkEkAk tr) :
     DoneOpkEkAk ((DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hd
     fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ hekNet _ _ _ => ?_
   have hekAk : ek.AttackerKnows tr :=
@@ -310,13 +311,13 @@ theorem pqxdhKdf_inj_ikm {x y : DY.Bytes} (h : pqxdhKdf x = pqxdhKdf y) : x = y 
 unseal DY.Bytes in
 theorem kemEncap_snd_ne_concat (pk e l r : DY.Bytes) :
     (DY.PQKem.kemEncap pk e).2 ≠ Concat.concat l r :=
-  fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  fun h => DY.BytesView.pack_ne_pack_of_proj_none h
 
 unseal DY.Bytes in
 private theorem kemLeaf_ne_concat_rw {ss l r : DY.Bytes}
     (hk : TR.G1.ShapeModKem.KemLeaf ss) : ss ≠ Concat.concat l r := by
   rcases hk with ⟨pk, e, rfl⟩ | ⟨sk, ct, rfl⟩ <;>
-    exact fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+    exact fun h => DY.BytesView.pack_ne_pack_of_proj_none h
 
 theorem pqxdhIkm_opt_eq_of_kemEncap
     {a₁ b₁ e₁ a₂ b₂ e₂ pk₁ ent₁ pk₂ ent₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes}

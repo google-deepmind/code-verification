@@ -12,24 +12,17 @@ module
 public import Arm64.Trusted
 
 /-!
-# Arm64
+# `Arm64`: Top-Level Trusted Computing Base Umbrella Module
 
-Top-level umbrella module for the trusted specification vocabulary, re-exporting four layers
-via `Arm64.Trusted`:
-
-1. `Arm64/Trusted/ISA/` and `Arm64/Trusted/Syscalls/`: AArch64 instruction syntax (`Syntax`),
-   binary decoder (`Decode`), byte-addressable virtual memory (`Memory`), machine state (`State`),
-   IEEE-754 floats (`Float`), instruction evaluator (`Eval`), Linux AArch64 syscalls (`Syscalls`),
-   and small-step operational semantics (`Semantics`: `Step` and `Steps`).
-2. `Arm64/Trusted/Object/`: relocations (`Reloc`) and layout-generic placement (`Placed`).
-3. `Arm64/Trusted/Spec/`: ASCII decimal integer formatting and parsing (`AsciiNum`), Rust ABI and
-   panic runtime (`RustAbi`, `RustRuntime`), separation logic (`SepLogic`), framed Hoare triples
-   and subroutine-to-hook primitives (`Hoare`), and placed contracts (`Placed`).
-4. `Arm64/Trusted/Surface/`: surface specification DSLs and literal macros (`c_spec` and
-   `rust_spec` in `Surface/Abi.lean`, `c_type_spec` in `Surface/CType.lean`, `hex_words%` and
-   `Program.ofHex` in `Surface/HexCode.lean`, and `ascii!` / `asciic!` / `asciiCode!` in
-   `Surface/Ascii.lean`). `Arm64.Trusted.Surface.IncludeBytes` and `Arm64.Trusted.Process` are
-   imported separately by object and whole-binary specifications.
+- **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
+- **Purpose & Key Exports**: Re-exports `Arm64.Trusted`:
+  1. `Arm64/Trusted/ISA/` & `Arm64/Trusted/Syscalls/` — AArch64 ISA and Linux syscall semantics.
+  2. `Arm64/Trusted/Object/` — relocatable ELF relocations (`Reloc`).
+  3. `Arm64/Trusted/Pure/`, `Arm64/Trusted/Spec/AsciiNum` & `Arm64/Trusted/Surface/Ascii` — byte,
+     alignment, and ASCII helpers and string byte literals (`ascii!`, `asciic!`, `asciiCode!`).
+  The ELF loader and whole-process semantics (`Arm64.Trusted.Process`) are imported only by
+  binary specifications. The untrusted separation-logic program logic lives in `ProofLib/Logic/`,
+  and the opt-in library specification DSL lives in `Specs/Dsl/`.
 -/
 
-@[expose] public section
+public section

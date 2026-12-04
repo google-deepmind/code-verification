@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 public import Symbolic.Proofs.SpecLemmas.ElfBindingProofDefs
 public import Symbolic.Proofs.Swarm.WIT.Pure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.SpecLemmas.ByteSpecs
@@ -47,19 +47,19 @@ import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import Symbolic.Proofs.Refinement.Composed.Cli.ParD7PureGates
 import Symbolic.Proofs.Swarm.CREF.Cli.DirCodecBridge
 import Symbolic.Proofs.Tests.Refinement.Cli.FilesVisibleTest -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 import Symbolic.Proofs.Swarm.CREF.Cli.RetiredAsmLevelSecurity
 
 /-!
@@ -1227,7 +1227,7 @@ private local instance :
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
       DY.Libsignal.Composed.Refinement.kemFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
@@ -1236,7 +1236,7 @@ private local instance :
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
       DY.Libsignal.Composed.Refinement.sigFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 private theorem test_gamma_kemPk (sk : DY.Bytes) :
@@ -1473,8 +1473,8 @@ theorem cliTraces_mono
 #print axioms DY.Libsignal.Composed.Refinement.Cli.CompAsmSecurityCliMoves
 #print axioms DY.Libsignal.Composed.Refinement.Cli.HooksMatchInterpretation
 #print axioms DY.Libsignal.Composed.Refinement.Cli.elfRel
-#print axioms DY.Libsignal.Composed.Refinement.Cli.CliElfProgress
-#print axioms DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinary
+#print axioms DY.Libsignal.Composed.Refinement.Cli.CliElfProgressLegacy
+#print axioms DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinaryLegacy
 #print axioms DY.Libsignal.Composed.Refinement.Cli.CompExternsSatisfiableCli
 #print axioms comp_externsSatisfiable_cli_test
 #print axioms cliNextCall_alice_init_satisfiable

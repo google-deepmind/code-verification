@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple2 -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECoupleT -- proof-setup: allow-public-import
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEInTransTransfer
-import ProofLib.BV.WidthNorm
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.StateInv -- shake: keep
 public import Computational.Proofs.HeadlineV1.HiddenSaltV1Defs -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort

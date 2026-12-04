@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Loop -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbLeaf
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import ProofLib.BV.WidthNorm
 import VCVio.Prelude.Core
 public meta import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto -- shake: keep
 import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire -- shake: keep

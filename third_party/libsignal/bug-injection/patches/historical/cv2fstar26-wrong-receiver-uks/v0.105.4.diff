@@ -1,0 +1,204 @@
+Bug patch cv2fstar26-wrong-receiver-uks, ported to libsignal v0.105.4 (b2a5c30f3245c1bcad04b27b1e752a38321c793d).
+
+Derived from Signal Messenger's libsignal (https://github.com/signalapp/libsignal):
+Copyright 2020-2026 Signal Messenger, LLC. SPDX-License-Identifier: AGPL-3.0-only
+(full text: ../../../LICENSE). See ../../README.md.
+
+Reverses upstream commit 98794de745091d678d2d1e72988eda3903e73e90 ("1:1 decryption takes local
+address"; https://github.com/signalapp/libsignal/commit/98794de745091d678d2d1e72988eda3903e73e90) on
+the v0.105.4 tree. The upstream diff does not reverse-apply there because subsequent
+commits extended and moved the address-binding code: 81afdfe2fa ("MAC sender ID") renamed wire
+field 6 from `recipient_address` to `addresses` and serialized both sender and recipient;
+5cf8b0d717 ("Refactor 1:1 messaging code") moved encryption and decryption from session_cipher.rs
+into session_management.rs and triple_ratchet.rs; 202df549ef threaded `local_address` through
+`message_decrypt_signal`, `process_prekey`, and `process_prekey_bundle`; and 6e5a0466b3 restricted
+`SignalMessage::verify_mac` to `pub(crate)`.
+
+To preserve the v0.105.4 public Rust signatures expected by `libsignal-session` and the harness
+while faithfully restoring pre-98794de7 (v0.90.0) wire and verification behavior, this port patches
+rust/protocol/src/protocol.rs so that:
+  * `SignalMessage::new` ignores `addresses` and emits `proto::wire::SignalMessage.addresses = None`
+    (omitting protobuf field 6 on PreKeySignalMessage sends);
+  * `SignalMessage::verify_mac_with_addresses` delegates directly to `SignalMessage::verify_mac`
+    without checking endpoint addresses;
+  * the now-unused `SignalMessage::serialize_addresses` helper, `ServiceId` import, and
+    `test_signal_message_verify_mac_rejects_wrong_address` unit test are removed.
+git apply ignores this preamble.
+
+diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs
+index 28c7ac0..644bbf3 100644
+--- a/rust/protocol/src/protocol.rs
++++ b/rust/protocol/src/protocol.rs
+@@ -12,8 +12,8 @@ use uuid::Uuid;
+ 
+ use crate::state::{KyberPreKeyId, PreKeyId, SignedPreKeyId};
+ use crate::{
+-    IdentityKey, PrivateKey, ProtocolAddress, PublicKey, Result, ServiceId, SignalProtocolError,
+-    Timestamp, kem, proto,
++    IdentityKey, PrivateKey, ProtocolAddress, PublicKey, Result, SignalProtocolError, Timestamp,
++    kem, proto,
+ };
+ 
+ pub(crate) const CIPHERTEXT_MESSAGE_CURRENT_VERSION: u8 = 4;
+@@ -68,6 +68,7 @@ pub struct SignalMessage {
+     previous_counter: u32,
+     ciphertext: Box<[u8]>,
+     pq_ratchet: spqr::SerializedState,
++    #[cfg_attr(not(test), expect(dead_code))]
+     addresses: Option<Box<[u8]>>,
+     serialized: Box<[u8]>,
+ }
+@@ -88,8 +89,8 @@ impl SignalMessage {
+         receiver_identity_key: &IdentityKey,
+         pq_ratchet: &[u8],
+     ) -> Result<Self> {
+-        let addresses =
+-            addresses.and_then(|(sender, recipient)| Self::serialize_addresses(sender, recipient));
++        let _ = addresses;
++        let addresses = None;
+         let message = proto::wire::SignalMessage {
+             ratchet_key: Some(sender_ratchet_key.serialize().into_vec()),
+             counter: Some(counter),
+@@ -174,41 +175,13 @@ impl SignalMessage {
+ 
+     pub fn verify_mac_with_addresses(
+         &self,
+-        sender_address: &ProtocolAddress,
+-        recipient_address: &ProtocolAddress,
++        _sender_address: &ProtocolAddress,
++        _recipient_address: &ProtocolAddress,
+         sender_identity_key: &IdentityKey,
+         receiver_identity_key: &IdentityKey,
+         mac_key: &[u8],
+     ) -> Result<bool> {
+-        if !self.verify_mac(sender_identity_key, receiver_identity_key, mac_key)? {
+-            return Ok(false);
+-        }
+-
+-        // If the sender didn't include addresses, accept the message for
+-        // backward compatibility with older clients.
+-        let Some(encoded_addresses) = &self.addresses else {
+-            return Ok(true);
+-        };
+-
+-        let Some(expected) = Self::serialize_addresses(sender_address, recipient_address) else {
+-            log::warn!(
+-                "Locally supplied addresses not valid Service IDs: sender={}, recipient={}",
+-                sender_address,
+-                recipient_address,
+-            );
+-            return Ok(false);
+-        };
+-
+-        if bool::from(expected.ct_eq(encoded_addresses.as_ref())) {
+-            Ok(true)
+-        } else {
+-            log::warn!(
+-                "Address mismatch: sender={}, recipient={}",
+-                sender_address,
+-                recipient_address,
+-            );
+-            Ok(false)
+-        }
++        self.verify_mac(sender_identity_key, receiver_identity_key, mac_key)
+     }
+ 
+     fn compute_mac(
+@@ -234,22 +207,6 @@ impl SignalMessage {
+         Ok(result)
+     }
+ 
+-    /// Serializes sender and recipient addresses into a single byte vector.
+-    /// Returns `None` if either address name is not a valid ServiceId.
+-    fn serialize_addresses(
+-        sender: &ProtocolAddress,
+-        recipient: &ProtocolAddress,
+-    ) -> Option<Vec<u8>> {
+-        let sender_service_id = ServiceId::parse_from_service_id_string(sender.name())?;
+-        let recipient_service_id = ServiceId::parse_from_service_id_string(recipient.name())?;
+-
+-        let mut bytes = Vec::with_capacity(36);
+-        bytes.extend_from_slice(&sender_service_id.service_id_fixed_width_binary());
+-        bytes.push(sender.device_id().into());
+-        bytes.extend_from_slice(&recipient_service_id.service_id_fixed_width_binary());
+-        bytes.push(recipient.device_id().into());
+-        Some(bytes)
+-    }
+ }
+ 
+ impl AsRef<[u8]> for SignalMessage {
+@@ -1154,74 +1111,6 @@ mod tests {
+         Ok(())
+     }
+ 
+-    #[test]
+-    fn test_signal_message_verify_mac_rejects_wrong_address() -> Result<()> {
+-        let mut csprng = OsRng.unwrap_err();
+-        let mut mac_key = [0u8; 32];
+-        csprng.fill_bytes(&mut mac_key);
+-
+-        let mut ciphertext = [0u8; 20];
+-        csprng.fill_bytes(&mut ciphertext);
+-
+-        let sender_ratchet_key_pair = KeyPair::generate(&mut csprng);
+-        let sender_identity_key_pair = KeyPair::generate(&mut csprng);
+-        let receiver_identity_key_pair = KeyPair::generate(&mut csprng);
+-        let sender_address = ProtocolAddress::new(
+-            "deadbeef-cafe-babe-feed-faceb00c0ffe".to_owned(),
+-            DeviceId::new(1).unwrap(),
+-        );
+-        let recipient_address = ProtocolAddress::new(
+-            "01120358-1321-3455-0891-44233377610a".to_owned(),
+-            DeviceId::new(1).unwrap(),
+-        );
+-        let wrong_address = ProtocolAddress::new(
+-            "02030507-1113-1719-2329-313741434753".to_owned(),
+-            DeviceId::new(1).unwrap(),
+-        );
+-
+-        let message = SignalMessage::new(
+-            4,
+-            &mac_key,
+-            Some((&sender_address, &recipient_address)),
+-            sender_ratchet_key_pair.public_key,
+-            42,
+-            41,
+-            &ciphertext,
+-            &sender_identity_key_pair.public_key.into(),
+-            &receiver_identity_key_pair.public_key.into(),
+-            b"",
+-        )?;
+-
+-        // Wrong sender address should be rejected.
+-        assert!(!message.verify_mac_with_addresses(
+-            &wrong_address,
+-            &recipient_address,
+-            &sender_identity_key_pair.public_key.into(),
+-            &receiver_identity_key_pair.public_key.into(),
+-            &mac_key,
+-        )?);
+-
+-        // Wrong recipient address should be rejected.
+-        assert!(!message.verify_mac_with_addresses(
+-            &sender_address,
+-            &wrong_address,
+-            &sender_identity_key_pair.public_key.into(),
+-            &receiver_identity_key_pair.public_key.into(),
+-            &mac_key,
+-        )?);
+-
+-        // Correct addresses should be accepted.
+-        assert!(message.verify_mac_with_addresses(
+-            &sender_address,
+-            &recipient_address,
+-            &sender_identity_key_pair.public_key.into(),
+-            &receiver_identity_key_pair.public_key.into(),
+-            &mac_key,
+-        )?);
+-
+-        Ok(())
+-    }
+-
+     #[test]
+     fn test_sender_key_message_serialize_deserialize() -> Result<()> {
+         let mut csprng = OsRng.unwrap_err();

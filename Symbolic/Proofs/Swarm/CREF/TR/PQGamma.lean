@@ -34,26 +34,25 @@ import Symbolic.Specifications.Model.EquationalTheory.X25519
 import Symbolic.Specifications.Model.EquationalTheory.Kem
 import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
-public import ProofLib.Lemmas
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Spqr
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Sem
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 /-!
 # PQXDH and Triple Ratchet Concretization Lemmas
@@ -179,67 +178,67 @@ unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDh interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSym interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, symFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemEncap interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemSS interpretation S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_rand (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (t n : Nat) :
@@ -345,7 +344,7 @@ theorem gamma_kemEncap_snd (interpretation : ExternInterpretation) (S : OpaqueSy
       if (gamma interpretation S g e).length = 32 then
         ((interpretation kyberEncapsSymbol
           [gamma interpretation S g pk, gamma interpretation S g e]).getD []).drop 1568
-      else S.kemDecap (gamma interpretation S g pk) (gamma interpretation S g e) := by
+      else [] := by
   unfold gamma gamma'
   show ((({pk, entropy := e} : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).rec
     (concretizeAll interpretation S g)).bytes = _
@@ -419,14 +418,14 @@ theorem setupPublic_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   rw [hs0, hs1, hs4]
   have hlen4 : (setupTr4 r.alice r.bob).length = 22 := by
     simp only [setupTr4, setupTr3, setupTr2, setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+      DY.Trace.append_eq_1,
+      DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2]
   have hlen5 : (setupTr5 r.alice r.bob).length = 26 := by
     simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+      DY.Trace.append_eq_1,
+      DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2]
   have hr22 : List.range' 0 (22 - 0) =
       [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
   have hr26 : List.range' 0 (26 - 0) =
@@ -435,24 +434,24 @@ theorem setupPublic_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   · rw [setupPublic, setupSent, setupTrace_eq r hNe]
     cases r.withOpk
     · simp only [Bool.false_eq_true, ↓reduceIte, newIndices,
-        Symbolic.DYBridge.DY.Trace.length_eq_1, hlen4, hr22,
+        DY.Trace.length_eq_1, hlen4, hr22,
         List.filterMap_cons, List.filterMap_nil]
-      simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+      simp [DY.Trace.getMessageSentAt_eq_1,
         setupTr4, setupTr3, setupTr2, setupTr1,
-        Symbolic.DYBridge.DY.Trace.append_eq_1,
-        DY.Trace.at?, Symbolic.DYBridge.DY.Trace.at_eq_2,
-        Symbolic.DYBridge.DY.Trace.length_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2]
+        DY.Trace.append_eq_1,
+        DY.Trace.at?, DY.Trace.at_eq_2,
+        DY.Trace.length_eq_1,
+        DY.Trace.length_eq_2]
       rfl
     · simp only [↓reduceIte, newIndices,
-        Symbolic.DYBridge.DY.Trace.length_eq_1, hlen5, hr26,
+        DY.Trace.length_eq_1, hlen5, hr26,
         List.filterMap_cons, List.filterMap_nil]
-      simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+      simp [DY.Trace.getMessageSentAt_eq_1,
         setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-        Symbolic.DYBridge.DY.Trace.append_eq_1,
-        DY.Trace.at?, Symbolic.DYBridge.DY.Trace.at_eq_2,
-        Symbolic.DYBridge.DY.Trace.length_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2]
+        DY.Trace.append_eq_1,
+        DY.Trace.at?, DY.Trace.at_eq_2,
+        DY.Trace.length_eq_1,
+        DY.Trace.length_eq_2]
       rfl
 
 theorem gamma_setupSecret (interpretation : ExternInterpretation) (r : ProtocolSetup)
@@ -844,7 +843,7 @@ theorem gamma_bobKemShare_of_preKey
     (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (p : PreKeyFields) (x : PreKeyRep) (ct_wire : HwBytes)
     (hCompat : GhostAndSemMatchSetup interpretation r S g) (hNe : r.alice ≠ r.bob)
-    (hnk : ¬ KyberMismatch interpretation r p)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
     (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
     (hct_len : ct_wire.length = 1568)
     (hct_x : gamma interpretation S g x.ct = ct_wire) :
@@ -853,14 +852,14 @@ theorem gamma_bobKemShare_of_preKey
         (DY.PQKem.kemRejKey (setupSecret r 4) x.ct)) =
       (kyberDecapsBytes interpretation r ct_wire).getD [] := by
   have h := Symbolic.Swarm.CREF.Stage1Kyber.gamma_bobKemShare
-    (ct := x.ct) hNe hCompat hnk (hct_x.symm ▸ hct_p) (hct_x.symm ▸ hct_len)
+    hNe hCompat hnk (hct_x.symm ▸ hct_p) (hct_x.symm ▸ hct_len)
   rwa [hct_x] at h
 
 theorem gamma_kemSS_of_not_implicitReject
     (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (p : PreKeyFields) (x : PreKeyRep) (ct_wire : HwBytes)
     (hCompat : GhostAndSemMatchSetup interpretation r S g) (hNe : r.alice ≠ r.bob)
-    (hnk : ¬ KyberMismatch interpretation r p)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
     (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
     (hct_len : ct_wire.length = 1568)
     (hct_x : gamma interpretation S g x.ct = ct_wire) :
@@ -964,12 +963,13 @@ theorem bobSaltSeed_gamma (interpretation : ExternInterpretation)
     (hEq : ExternCryptoLawsHold interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
     (S : OpaqueSymbolSemantics) (g : Ghost)
     (hCompat : GhostAndSemMatchSetup interpretation r S g) (used : Bool) (b : HwBytes) (p : PreKeyFields)
-    (hp : parsePreKeyWire b = some p) (hnk : ¬ KyberMismatch interpretation r p)
+    (hp : parsePreKeyWire b = some p)
     (ct_wire : HwBytes) (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
     (hct_len : ct_wire.length = 1568)
     (hopk : p.preKeyId = none ∨ (r.withOpk = true ∧ used = false ∧ p.preKeyId = some r.opkId))
     (hctr : p.inner.counter.toNat ≤ maxForwardJumps) (hpqne : p.inner.pqRatchet ≠ [])
     (ms' : List Move) (x : PreKeyRep)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
     (hx : x ∈ preKeyRepresentations interpretation r S g ms' b)
     (msg : TRSignalMsg) (salt seed : DY.Bytes)
     (hparse0 : parseTrSignalMsg x.msg = some msg)

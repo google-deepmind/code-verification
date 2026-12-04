@@ -31,8 +31,6 @@ along with static cost, query-count, and `.Bounded` bounds.
 public section
 
 set_option autoImplicit false
-set_option maxHeartbeats 16000000
-set_option maxRecDepth 100000
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthAead
 
@@ -103,7 +101,7 @@ variable (S : Setup) (K : Nat)
 /-- `ReductionDsl` program for `aeadCpaReductionAuthFixed1Key S b` at list bound `K`. -/
 @[expose] def aeadCpaRedProg1Key :
     TwoStageCostedReduction pqxdhOps pqPrimIface (authSpec S) (authCodec S)
-      .unit .unit .bool cpaChOutTy (.opt (B 32)) .bool where
+      .unit .unit .bool cpaChOutTy (.opt (B authMaxWireLen)) .bool where
   σ          := cpaStTy
   π          := cpaPayloadTy
   init       := cpaInitC S K

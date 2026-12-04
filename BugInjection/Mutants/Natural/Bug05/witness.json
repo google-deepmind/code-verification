@@ -1,0 +1,22 @@
+{
+  "comment": "Natural mutant nsb-syn-05 (kem::Ciphertext::deserialize checks value.len() < ct_len + 1 and slices &value[1..=ct_len]): Alice initiates and sends a PreKeySignalMessage; an active attacker appends trailing byte 0x42 to outer protobuf field 8 (kyber_ciphertext, length 1569 -> 1570) while leaving inner SignalMessage untouched. Clean v0.105.4 rejects (exit 1); the mutant accepts (exit 0).",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "calls": [
+    {"entry": "init", "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "hello bob"}},
+    {
+      "entry": "recv",
+      "who": 1,
+      "b": {
+        "replace": {
+          "replace": {"message_of": 1},
+          "find": {"hex": "3001380142a10c08"},
+          "with": {"hex": "3001380142a20c08"}
+        },
+        "find": {"hex": "d2a6a8c7df962ab4"},
+        "with": {"hex": "d2a6a8c7df962ab442"}
+      }
+    }
+  ]
+}

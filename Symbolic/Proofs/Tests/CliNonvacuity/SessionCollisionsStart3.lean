@@ -228,10 +228,10 @@ theorem not_bobStartCollides_call3 {p : PreKeyFields}
     have h : (parsePreKeyWire (wirePrekeyTag :: pkMsg0.bytes)).map preKeySpqrIndex = some 1 := by
       decide +kernel
     rw [hp] at h; exact Option.some.inj h
-  refine not_bobSessionStartCollidesOrImplicitRejectsOn_check ?_
+  refine not_bobSessionStartCollidesOrImplicitRejectsOn_check (withOpk := false) ?_
   have htr : runTrace r0 msPre3 = trAt 3 := runTrace_take_eq 3
   have hs : honestSaltsOf r0 msPre3 = saltsAt 3 := honestSalts_take_eq 3
-  rw [htr, hs, r0_eq_comp, S0_eq_comp, myGhost_eq_comp]
+  rw [htr, hs, S0_eq_comp, myGhost_eq_comp]
   exact noBobStartCollisionBool_of_table cliTable_sound gamma_comp_eq_cliGamma
     rfl rfl rfl parse_msg0Term (noBobStartMemo_call3 hp_id hp_idx) (noBobStartMac_call3 hp_id hp_idx)
 

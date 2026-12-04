@@ -152,18 +152,18 @@ theorem explainsClassical_of {interp : ExternInterpretation} {r : ProtocolSetup}
 theorem readCollisionCli_of_classical {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss : List Step} {evs : List CliEvent}
     (h : ReadCollisionCliClassical interp r S g ss evs) : ReadCollisionCli interp r S g ss evs := by
-  obtain ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t, h1, h2, h3, h4, h5, hme, h7⟩ := h
-  exact ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t, h1, h2, h3, h4, h5,
-    matchesEvents_of_classical hme, h7⟩
+  obtain ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out, h1, h2, h3, h4, hme, h6⟩ := h
+  exact ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out, h1, h2, h3, h4,
+    matchesEvents_of_classical hme, h6⟩
 
 theorem readCollisionCliClassical_of {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss : List Step} {evs : List CliEvent}
     (h : ReadCollisionCli interp r S g ss evs) (hbf : BreakFree evs) :
     ReadCollisionCliClassical interp r S g ss evs := by
-  obtain ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t, h1, h2, h3, h4, h5, hme, h7⟩ := h
+  obtain ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out, h1, h2, h3, h4, hme, h6⟩ := h
   subst h1
-  exact ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t, rfl, h2, h3, h4, h5,
-    matchesEventsClassical_of hme (breakFree_append.mp hbf).1, h7⟩
+  exact ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out, rfl, h2, h3, h4,
+    matchesEventsClassical_of hme (breakFree_append.mp hbf).1, h6⟩
 
 theorem acceptsViaCli_iff {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ss : List Step} {evs₁ : List CliEvent} {ev : RunEvent} (hbf : BreakFree evs₁) (t : DY.Bytes) :
@@ -198,10 +198,9 @@ theorem preKeyExcusedCli_of_classical {interp : ExternInterpretation} {r : Proto
     {g : Ghost} {ss : List Step} {evs₁ : List CliEvent} {b : HwBytes} {p : PreKeyFields}
     (hbf : BreakFree evs₁) (h : PreKeyStartCollidesOrRejectsClassical interp r S g ss evs₁ b p) :
     PreKeyStartCollidesOrRejects interp r S g ss evs₁ b p := by
-  obtain ⟨hrep, hk | hall⟩ := h
-  · exact ⟨hrep, Or.inl hk⟩
-  · exact ⟨hrep, Or.inr fun g' ss' vis' hex hnrc => hall g' ss' vis' (explainsClassical_of hex hbf)
-      (fun hrc => hnrc (readCollisionCli_of_classical hrc))⟩
+  obtain ⟨hrep, hall⟩ := h
+  exact ⟨hrep, fun g' ss' vis' hex hnrc => hall g' ss' vis' (explainsClassical_of hex hbf)
+    (fun hrc => hnrc (readCollisionCli_of_classical hrc))⟩
 
 theorem prefixGhostsCli_sub {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ss : List Step} {evs₁ : List CliEvent} (hbf : BreakFree evs₁) {g' : Ghost}
@@ -223,7 +222,7 @@ theorem collisionAtCli_of_classical {interp : ExternInterpretation} {r : Protoco
   dsimp only [NextEventCollides, NextEventCollidesClassical]
   generalize ev.cmd = cmd
   cases cmd with
-  | init _ _ => exact id
+  | init _ _ | keygen _ _ => exact id
   | send _ =>
     rintro ⟨hpt, hall⟩
     exact ⟨hpt, fun g' hg' => hall g' (prefixGhostsCli_sub hbf₁ hg')⟩

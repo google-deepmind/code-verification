@@ -29,10 +29,11 @@ public import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTR -- proof-setup: allo
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Attacker-Known HMAC Branch (`g1c_own_key_branch'`)
@@ -71,17 +72,6 @@ def KdfViewMotive (interpretation : ExternInterpretation) (S : OpaqueSymbolSeman
       (gamma' interpretation S g s).shape = sh_s ∧
       (gamma' interpretation S g i).shape = sh_i
 
-private theorem container_pack_inj_sub
-    (f g : Type → Type)
-    [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
-    [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g]
-    (x : f (DY.ALaCarte.ContainerFor g)) :
-    DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x) =
-      DY.ALaCarte.Container.pack f x := by
-  have hv := DY.ALaCarte.Container.pack_view g (DY.ALaCarte.Container.pack f x)
-  rw [Symbolic.DYBridge.DY.ALaCarte.Container.view_pack_cross f g x] at hv
-  exact hv
-
 private theorem lift_partialFunDep
     {f g : Type → Type} [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
     [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g]
@@ -90,9 +80,8 @@ private theorem lift_partialFunDep
     (x : f (DY.ALaCarte.ContainerFor g))
     (rec : ∀ y : DY.ALaCarte.ContainerFor g,
       sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf (DY.ALaCarte.SubFunctorTC.inj (g := g) x) → motive y) :
-    motive (DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x)) := by
-  rw [container_pack_inj_sub f g x]
-  exact h x fun y hy => rec y (DY.ALaCarte.SubFunctorTC.sizeOf_inj (g := g) x ▸ hy)
+    motive (DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x)) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.lift_partialFunDep h x rec
 
 unseal DY.Bytes in
 theorem partialFunDep_not_kdf
@@ -104,7 +93,7 @@ theorem partialFunDep_not_kdf
     DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
       (KdfViewMotive interpretation S g sh_s sh_i) := by
   intro x _ hview
-  rw [← Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x] at hview
+  rw [← DY.BytesView.pack_eq_container_pack x] at hview
   change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll interpretation S g)).shape
     DY.KdfExtract.KdfExtract.SubF = _ at hview
   rw [DY.Bytes.rec_eq gF (concretizeAll interpretation S g) x, hg x _] at hview
@@ -116,7 +105,7 @@ theorem partialFunDep_kdf
     DY.ALaCarte.Container.PartialFunDep DY.KdfExtract.KdfExtract.SubF (g := DY.BytesF)
       (KdfViewMotive interpretation S g sh_s sh_i) := by
   intro x _ hview
-  rw [← Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x] at hview
+  rw [← DY.BytesView.pack_eq_container_pack x] at hview
   change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll interpretation S g)).shape
     DY.KdfExtract.KdfExtract.SubF = _ at hview
   rw [DY.Bytes.rec_eq (concretizeKdf interpretation) (concretizeAll interpretation S g) x] at hview
@@ -124,17 +113,17 @@ theorem partialFunDep_kdf
   rw [DY.BytesView.view_pack (SubF := DY.KdfExtract.KdfExtract.SubF)] at hview
   injection hview with h1
   cases h1
-  exact ⟨x.salt, x.ikm, (Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x).symm, rfl, rfl⟩
+  exact ⟨x.salt, x.ikm, (DY.BytesView.pack_eq_container_pack x).symm, rfl, rfl⟩
 
 private theorem litOf_view?_kdf_none (bs : HwBytes) :
     DY.Bytes.view? (litOf bs) DY.KdfExtract.KdfExtract.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _
+  DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _
 
 unseal DY.Bytes in
 private instance subKemRejOKB (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 theorem view?_kdfExtract_shape_eq_some
@@ -147,22 +136,22 @@ theorem view?_kdfExtract_shape_eq_some
     match id with
     | 0 =>
       exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeRandom g)
-        (fun _ _ => by dsimp only [concretizeRandom]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) val rec
+        (fun _ _ => by dsimp only [concretizeRandom]; split <;> exact DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) val rec
     | 1 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
-      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i concretizeLit (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i concretizeLit (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 1 => omega
     | 2 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
-      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i concretizeConcat (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i concretizeConcat (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 1 => omega
     | 3 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
-      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeDhPk interpretation) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
-      | 1 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeDh interpretation) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeDhPk interpretation) (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 1 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeDh interpretation) (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 2 => omega
     | 4 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
@@ -172,25 +161,25 @@ theorem view?_kdfExtract_shape_eq_some
     | 5 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
-      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeSym interpretation) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeSym interpretation) (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 1 => omega
     | 6 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
-      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i concretizeTrunc (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i concretizeTrunc (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 1 => omega
     | 7 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
-      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeVariant interpretation) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeVariant interpretation) (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 1 => omega
     | 8 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
       | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeKemPk S) (fun _ _ => litOf_view?_kdf_none _)) v rec
-      | 1 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeKemEncap interpretation) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
-      | 2 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeKemSS interpretation S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
-      | 3 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeKemRej S) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 1 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeKemEncap interpretation) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 2 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeKemSS interpretation S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 3 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeKemRej S) (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 4 => omega
     | 9 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
@@ -212,7 +201,7 @@ theorem view?_kdfExtract_shape_eq_some
     | 11 =>
       rcases val with ⟨⟨sid, hsid⟩, v⟩
       match sid with
-      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeTrWire g) (fun _ _ => Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
+      | 0 => exact lift_partialFunDep (partialFunDep_not_kdf interpretation S g sh_s sh_i (concretizeTrWire g) (fun _ _ => DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _)) v rec
       | n + 1 => omega
 
 /-- If `(gamma' u).shape` equals `(gamma' (kdfExtract s₁ i₁)).shape`, then `u = kdfExtract s₀ i₀`
@@ -264,26 +253,26 @@ unseal DY.Bytes in
 theorem literal_ne_concat (b : ByteArray) (l r : DY.Bytes) :
     Literal.literalToBytes b ≠ Concat.concat l r := by
   intro h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 unseal DY.Bytes in
 theorem literal_ne_trWireMsg (b : ByteArray) (v : UInt8) (rk : DY.Bytes) (c pc : UInt32)
     (ct pq : DY.Bytes) (ev : DY.TrWire.EncodingVariation) :
     Literal.literalToBytes b ≠ DY.TrWire.trWireMsg v rk c pc ct pq ev := by
   intro h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 unseal DY.Bytes in
 theorem literal_ne_kdfExtract (b : ByteArray) (s i : DY.Bytes) :
     Literal.literalToBytes b ≠ KdfExtract.kdfExtract s i := by
   intro h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 unseal DY.Bytes in
 theorem concat_ne_kdfExtract (l r s i : DY.Bytes) :
     Concat.concat l r ≠ KdfExtract.kdfExtract s i := by
   intro h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 theorem lit_whisperRatchet_ne_whisperMessageKeys :
     lit "WhisperRatchet" ≠ lit "WhisperMessageKeys" := by

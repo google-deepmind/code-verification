@@ -180,7 +180,8 @@ private theorem ar1_cutoff_latched_recvOPK_roCacheOrWon1Key {S : Setup} (P : Pri
           List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
       exact ⟨AuthAdvLatchedAgreeOffRo.of_withAuthAdvLatchedRoCache _ _,
         Or.inl (authRoCacheCoupled_of_traceSub_eq_roCache P hRc hSub rfl rfl
-          (fun _ hx => hx) (fun _ hx => hx) (fun _ hx => List.mem_cons_of_mem _ hx))⟩
+          (fun _ hx => hx) (fun _ hx => hx)
+          (fun _ hx => by dsimp only [wrapAuthAdvLatchedRecv]; split_ifs <;> simp [hx]))⟩
     · exact ⟨AuthAdvLatchedAgreeOffRo.of_withAuthAdvLatchedRoCache _ _, Or.inr ⟨hWon3, hWon3⟩⟩
   · intro kEntry bEntry oEntry usedTriples' ss hPre rRec hstDec _
     have hRc := ar1_authRoCacheCoupled_of_or_won_false P hRcOrWon
@@ -202,7 +203,10 @@ private theorem ar1_cutoff_latched_recvOPK_roCacheOrWon1Key {S : Setup} (P : Pri
         List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩
     exact ⟨AuthAdvLatchedAgreeOffRo.of_withAuthAdvLatchedRoCache _ _,
       Or.inl (authRoCacheCoupled_of_traceSub_eq_roCache P hRc hSub rfl rfl
-        (fun _ hx => hx) (fun _ hx => hx) (fun _ hx => List.mem_cons_of_mem _ hx))⟩
+        (fun _ hx => hx) (fun _ hx => hx)
+        (fun _ hx => by
+          dsimp only [finishLatchedRecvOPK, wrapAuthAdvLatchedRecv]
+          split_ifs <;> simp [hx]))⟩
   · intro kEntry bEntry oEntry usedTriples' ss s hPre rRec hstDec dh4 secrets _ hMatch
     have hRc := ar1_authRoCacheCoupled_of_or_won_false P hRcOrWon
       (ar1_hasWonAuth_false_of_parseAuthRecvOPKPre_some P hPre)

@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import Batteries.Data.UInt
 import DY.Trace.Basic
@@ -25,6 +26,8 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyOverModel
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.ModelMono
 import Symbolic.Proofs.Swarm.CREF.Prelude
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.CBadG2Pure
+import Symbolic.Proofs.Swarm.CREF.Stage1Kyber
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptExplainPureA
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.ExplainOKPure
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaHead
@@ -37,18 +40,21 @@ import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
 import Symbolic.Proofs.Swarm.UA.SlotRpkNOHelpers
 import Symbolic.Proofs.Swarm.UA.XlateExcP
 import Symbolic.Proofs.Swarm.UA.XlateInv
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
 import Symbolic.Proofs.Swarm.CREF.RoleSnapshots
+import Symbolic.Proofs.Swarm.CREF.Cli.World.CallCountPure
+import Symbolic.Proofs.Swarm.CREF.Initiate.ModelPure
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptRelPureB
 
 /-!
-# Bob Non-Promote Pre-Key `recv` Slot
+# Bob Non-Promote Pre-Key Receive Slot
 
-Proves `slot_rpk_no_ua_of_xlate` and `slot_rpk_no_ua`, advancing `PqTurnSim1A` and `UAInv`
-across Bob's fresh-start or session-overwrite pre-key `recv` call via `Step.bobStart` extension
-on exit `0` and rejection transfer on exit `1`.
+Proves `slot_rpk_no_ua_of_xlateM` (parameterized by `UAMode`) and its classical instantiations
+`slot_rpk_no_ua_of_xlate` and `slot_rpk_no_ua`, showing that Bob's non-promote pre-key `recv` slot
+preserves the turn simulation `PqTurnSim1A` and the trace invariant `UAInvM`/`UAInv`.
 -/
 
 public section
@@ -119,16 +125,21 @@ open Symbolic.Swarm.Coinsplit.Lift.L04 (bridgeB_quiet_fail)
 open Symbolic.Swarm.Coinsplit.Lift.L10 (RpkNewOverNC slot_rpk_new_over_cli_gen)
 open Symbolic.Proofs.Swarm.UA.Defs (UAInv UASlotPost UASlotRpkNOSpec XlateInvSpec XlateExcPSpec
   SchedFits callsOf flatEvents)
-open Symbolic.Proofs.Swarm.UA.Base (collisionAtCli_append explains_snoc_rejected
-  runSteps_append runTrace_append)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs (UAMode MatchesEventsM ExplainsM ReadCollisionCliM
+  PreKeyStartCollidesOrRejectsM CollisionAfterExplainedPrefixM NextEventCollidesM
+  UAInvM UASlotPostM UASlotRpkNOSpecM XlateInvSpecM XlateExcPSpecM
+  explainsM_iff preKeyExcM_iff collisionAfterM_iff nextEventCollidesM_iff uaInvM_iff
+  uaSlotPostM_iff uaSlotRpkNOSpecM_iff xlateInvSpecM_iff xlateExcPSpecM_iff
+  collisionAtCliM_append explainsM_snoc_rejected)
+open Symbolic.Proofs.Swarm.UA.Base (runSteps_append runTrace_append)
 open Symbolic.Proofs.Swarm.UA.SlotInitTransfer (step_le_next runSteps_le runSteps_reachable
-  stepsWF_append_iff stepsStateFaithful_append_noLoad matchesEvents_snoc_run1
-  matchesEvents_visStampsLt ghostWF_transfer matchesEvents_transfer gamma_randTerm_eq)
-open Symbolic.Proofs.Swarm.UA.SlotRpkNOHelpers (schedFits_recv_call preKeyRepresentations_iff_on
-  knownBaseKey_iff_on bobStartCollision_iff_on not_readCollisionCli_snoc_noDecrypt_any
-  aliceRecordPendingInSession_bob_recv)
+  stepsWF_append_iff stepsStateFaithful_append_noLoad matchesEventsM_snoc_run1
+  matchesEventsM_visStampsLt ghostWF_transfer matchesEventsM_transfer gamma_randTerm_eq)
+open Symbolic.Proofs.Swarm.UA.SlotRpkNOHelpers (schedFits_recv_call
+  preKeyRepresentations_iff_on knownBaseKey_iff_on bobStartCollision_iff_on
+  not_readCollisionCliM_snoc_noDecrypt_any aliceRecordPendingInSession_bob_recvM)
 
-/-! ## `Step.network` and `Step.bobStart` Execution and `stepView` Bridges -/
+/-! ## Step Execution and View Bridges -/
 
 section StepInstances
 open scoped _root_.DY.Libsignal.Composed
@@ -140,8 +151,8 @@ private theorem step_network_next (msg : _root_.DY.Bytes) (tr : ExecTrace) :
       _root_.DY.Network.reachability.step msg := inst.pf_step msg
   unfold Step.next
   rw [hstep]
-  simp only [_root_.DY.Network.reachability, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
+  simp only [_root_.DY.Network.reachability, DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
 
 private theorem step_network_preCond {msg : _root_.DY.Bytes} {tr : ExecTrace}
     (h : msg.AttackerKnows tr) : (Step.network msg).PreCond tr := by
@@ -203,7 +214,7 @@ private theorem stepView_bobStart_eq_move_vis {b a : Participant} {kh : BobKeyHa
     rfl
   rw [List.take_of_length_le (Nat.le_of_eq hlen)]
 
-/-! ## Binary Exit-0 Pure Contract Extraction -/
+/-! ## Pure Accept Contract Extraction -/
 
 private theorem rpk_no_accept_contract (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
     (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P) (hr : ProtocolSetupWF r)
@@ -369,7 +380,7 @@ private theorem rpk_no_accept_contract (interp : ExternInterpretation) (P : PEPa
       have hobs := hp.recvOther stB c.stdin rc hwfB hlen_lt hnw hnp heq_recv
       cases hobs
 
-/-! ## `Step.bobStart` Explanation Lift -/
+/-! ## Constructive `Step.bobStart` Explanation Lift -/
 
 private theorem bobSaltSeed_unpack_local (r : ProtocolSetup) (p : PreKeyFields) (x : PreKeyRep)
     (msg : TRSignalMsg) (salt seed : _root_.DY.Bytes)
@@ -411,8 +422,8 @@ private theorem rpk_runTrace_at?_19_local (r : ProtocolSetup) (hne : r.alice ≠
     simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5,
       TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1] <;>
     repeat (first
-      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-      | (refine TR.at?_append_eq _ _ ?_; simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]))
+      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+      | (refine TR.at?_append_eq _ _ ?_; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]))
 
 private theorem rpk_runTrace_at?_1_local (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) :
     (runTraceMoves r ms).at? 1 =
@@ -427,8 +438,8 @@ private theorem rpk_runTrace_at?_1_local (r : ProtocolSetup) (hne : r.alice ≠ 
     simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5,
       TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1] <;>
     repeat (first
-      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-      | (refine TR.at?_append_eq _ _ ?_; simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]))
+      | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+      | (refine TR.at?_append_eq _ _ ?_; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]))
 
 private theorem bobDoneBaseKeys_stampsLt {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ts : Nat} {tr : ExecTrace} (hReach : tr.Reachable reachability) (hlen : tr.length ≤ ts)
@@ -443,29 +454,9 @@ private theorem bobDoneBaseKeys_stampsLt {interp : ExternInterpretation} {S : Op
       ek ct keys hget
   · cases hi
 
-private theorem callStarts_cons_length (e : MachineEvent) (τ : List MachineEvent) :
-    (callStarts (e :: τ)).length = (callStarts [e]).length + (callStarts τ).length := by
-  simpa only [List.singleton_append] using
-    _root_.DY.Libsignal.Composed.Refinement.callStarts_length_append [e] τ
-
-private theorem callStarts_length_rng_prefix (ds : List HwBytes) (τ : List MachineEvent) :
-    (callStarts ((ds.map .rng) ++ τ)).length = (callStarts τ).length := by
-  induction ds with
-  | nil => rfl
-  | cons d ds ih =>
-    have h0 : (callStarts [MachineEvent.rng d]).length = 0 := rfl
-    rw [List.map_cons, List.cons_append, callStarts_cons_length, h0, Nat.zero_add, ih]
-
 private theorem callStarts_length_of_coinSplit_local {σ τ : List MachineEvent}
-    (h : CoinSplit σ τ) : (callStarts τ).length = (callStarts σ).length := by
-  induction h with
-  | nil => rfl
-  | @keep x σ' τ' _ _ ih =>
-    rw [callStarts_cons_length x τ', callStarts_cons_length x σ', ih]
-  | @split b ds σ' τ' _ _ _ ih =>
-    have h0 : (callStarts [MachineEvent.rng b]).length = 0 := rfl
-    rw [callStarts_length_rng_prefix, callStarts_cons_length (MachineEvent.rng b) σ',
-      h0, Nat.zero_add, ih]
+    (h : CoinSplit σ τ) : (callStarts τ).length = (callStarts σ).length :=
+  _root_.Symbolic.Swarm.CREF.CliPure.coinSplit_callStarts_length_eq h
 
 private theorem eventMatchesEntry_to_bytesMatchEntry {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {e : MachineEvent} {v : VisEntry}
@@ -498,7 +489,7 @@ private theorem randTerm_inj {i₁ n₁ i₂ n₂ : Nat} (hn₁ : n₁ ≠ 0) (h
   · next h₂ => exact ⟨h₂.1.symm, h₂.2.symm⟩
   · cases heq
 
-private theorem rpk_bobStart_step_explains {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+private theorem rpk_bobStart_step_explains {mode : UAMode} {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {evs_pre : List CliEvent} {c : CliCall} {out : HwBytes}
     {pf : PreKeyFields}
@@ -509,8 +500,10 @@ private theorem rpk_bobStart_step_explains {interp' : ExternInterpretation} {r :
     (hbob : c.party = r.bob)
     (hcmd : c.cmd = .recv (peerOf r r.bob))
     (hcoins : c.coins.length = 32)
-    (hex' : ExplainsClassical interp' r S g' ss' vis' evs_pre)
-    (hnrc' : ¬ ReadCollisionCliClassical interp' r S g' ss' evs_pre)
+    (hp : parsePreKeyWire c.stdin = some pf)
+    (hnkm_x : ¬ KyberMismatchOn interp' r S g' pf x)
+    (hex' : ExplainsM mode interp' r S g' ss' vis' evs_pre)
+    (hnrc' : ¬ ReadCollisionCliM mode interp' r S g' ss' evs_pre)
     (htr_ms_s : runTraceMoves r ms_s = runTrace r ss')
     (hms₁ : ms₁ = ms_s ++ [Move.attackerSend x.ek])
     (hms₂ : ms₂ = ms₁ ++ [Move.attackerSend x.ct])
@@ -552,8 +545,9 @@ private theorem rpk_bobStart_step_explains {interp' : ExternInterpretation} {r :
       (τ' ++ [.recv c.stdin, .rng c.coins, .accept out])) :
     let ev := runEventOf c (some (0, out))
     ∃ g ss vis,
-      ExplainsClassical interp' r S g ss vis (evs_pre ++ [.run ev]) ∧
-        ¬ ReadCollisionCliClassical interp' r S g ss (evs_pre ++ [.run ev]) := by
+      ExplainsM mode interp' r S g ss vis (evs_pre ++ [.run ev]) ∧
+        ¬ ReadCollisionCliM mode interp' r S g ss (evs_pre ++ [.run ev]) := by
+  have hex' := (explainsM_iff (m := mode)).mp hex'
   intro ev
   let kh := bobKeyHandlesOf opk
   let mh : PreKeyMsgHandles :=
@@ -615,7 +609,7 @@ private theorem rpk_bobStart_step_explains {interp' : ExternInterpretation} {r :
           runSteps_reachable ss' hReach_setup hex'.2.2.1.2.2.1
         have htr_entries_ss' :=
           TR.FreshSigma.traceEntriesLt_of_reachable interp' S g' tr₄.length hReach_ss' hlen_ss'_le
-        have hvis'_lt := matchesEvents_visStampsLt hex'.2.2.2 hReach_setup hex'.2.2.1.2.2.1
+        have hvis'_lt := matchesEventsM_visStampsLt hex'.2.2.2 hReach_setup hex'.2.2.1.2.2.1
           hlen_ss'_le htr_entries_ss'
         have hghost_vis' : GhostWF g_out vis' := ghostWF_transfer hfr hvis'_lt hex'.2.1
         have hghost_out : GhostWF g_out (vis' ++ vBob) := by
@@ -665,8 +659,8 @@ private theorem rpk_bobStart_step_explains {interp' : ExternInterpretation} {r :
           rcases hu with rfl | rfl | rfl | rfl | rfl <;> rfl
         have hmwf_out : ModelRunWF r (ss' ++ pre ++ [sBob]) :=
           ⟨hex'.2.2.1.1, hex'.2.2.1.2.1, hwf_steps, hsf_steps⟩
-        have hme_pre_out : MatchesEventsClassical interp' r S g_out (setupTrace r) ss' evs_pre vis' :=
-          matchesEvents_transfer hfr hex'.2.2.2 hReach_setup hex'.2.2.1.2.2.1 hlen_ss'_le
+        have hme_pre_out : MatchesEventsM mode interp' r S g_out (setupTrace r) ss' evs_pre vis' :=
+          matchesEventsM_transfer hfr hex'.2.2.2 hReach_setup hex'.2.2.1.2.2.1 hlen_ss'_le
         have hev_party : ev.party = r.bob := hbob
         have hev_cmd : ev.cmd = .recv (peerOf r r.bob) := hcmd
         have hev_input : ev.input = c.stdin := by simp [ev, runEventOf, runInput, hcmd]
@@ -724,53 +718,45 @@ private theorem rpk_bobStart_step_explains {interp' : ExternInterpretation} {r :
           intro u hu
           simp only [pre, List.mem_cons, List.not_mem_nil, or_false] at hu
           rcases hu with rfl | rfl | rfl | rfl <;> rfl
-        have hme_out : MatchesEventsClassical interp' r S g_out (setupTrace r)
+        have hme_out : MatchesEventsM mode interp' r S g_out (setupTrace r)
             (ss' ++ pre ++ [sBob]) (evs_pre ++ [.run ev]) (vis' ++ vBob) :=
-          matchesEvents_snoc_run1 hme_pre_out hpre_inv hrm_out
-        have hex_out : ExplainsClassical interp' r S g_out (ss' ++ pre ++ [sBob]) (vis' ++ vBob)
+          matchesEventsM_snoc_run1 hme_pre_out hpre_inv hrm_out
+        have hex_out : ExplainsM mode interp' r S g_out (ss' ++ pre ++ [sBob]) (vis' ++ vBob)
             (evs_pre ++ [.run ev]) :=
-          ⟨hmp_out.1, hghost_out, hmwf_out, hme_out⟩
-        have hnrc_out : ¬ ReadCollisionCliClassical interp' r S g_out (ss' ++ pre ++ [sBob])
+          (explainsM_iff (m := mode)).mpr ⟨hmp_out.1, hghost_out, hmwf_out, hme_out⟩
+        have hnrc_out : ¬ ReadCollisionCliM mode interp' r S g_out (ss' ++ pre ++ [sBob])
             (evs_pre ++ [.run ev]) := by
           rw [List.append_assoc]
-          refine not_readCollisionCli_snoc_noDecrypt_any hfr hex'.2.2.1 hex'.2.2.2 hlen_ss'_le ?_ hnrc'
-          intro u hu
-          simp only [pre, sBob, List.cons_append, List.nil_append, List.mem_cons,
-            List.not_mem_nil, or_false] at hu
-          rcases hu with rfl | rfl | rfl | rfl | rfl <;> rfl
+          have hnkm_out : ¬ KyberMismatchOn interp' r S g_out pf x :=
+            Symbolic.Swarm.CREF.CliPure.cbadG2_not_kyberMismatchOn_transfer hfr hc₄.matched hx₄.2.1 hnkm_x
+          refine not_readCollisionCliM_snoc_noDecrypt_any hfr hex'.2.2.1 hex'.2.2.2 hlen_ss'_le ?_ hnrc'
+          intro pre₁ m₀ post₁ vis₁ hδ_eq hcol
+          dsimp only [pre] at hδ_eq
+          rcases pre₁ with _ | ⟨u₁, _ | ⟨u₂, _ | ⟨u₃, _ | ⟨u₄, _ | _⟩⟩⟩⟩
+          · injection hδ_eq with hm _; subst hm; exact hcol
+          · injection hδ_eq with _ h1; injection h1 with hm _; subst hm; exact hcol
+          · injection hδ_eq with _ h1; injection h1 with _ h2; injection h2 with hm _; subst hm; exact hcol
+          · injection hδ_eq with _ h1; injection h1 with _ h2; injection h2 with _ h3
+            injection h3 with hm _; subst hm; exact hcol
+          · injection hδ_eq with hu₁ h1; injection h1 with hu₂ h2; injection h2 with hu₃ h3
+            injection h3 with hu₄ h4; injection h4 with hm _
+            subst hu₁ hu₂ hu₃ hu₄ hm
+            change _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp' r S g_out
+              (runTrace r (ss' ++ pre)) vis₁ (honestSaltsOf r (ss' ++ pre)) ev.input sBob at hcol
+            rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append, ← htr₄_eq, hev_input] at hcol
+            obtain ⟨p₀, ek₀, ct₀, msg₀, hp₀, _, hct₀, _, hkm₀⟩ := hcol
+            cases hp.symm.trans hp₀
+            cases (rpk_getMessageSentAt_of_at? hct₄).symm.trans hct₀
+            exact ((Symbolic.Swarm.CREF.Stage1Kyber.kyberMismatchOn_congr_ct
+              (x := ⟨ek₀, x.ct, msg₀⟩) rfl).not.mpr hnkm_out) hkm₀
+          · simp at hδ_eq
         exact ⟨g_out, ss' ++ pre ++ [sBob], vis' ++ vBob, hex_out, hnrc_out⟩
-
-private theorem rpk_clearStuckWrap_prekeyPath?_imp_local {tr : ExecTrace} {m : Move} {promote : Bool}
-    (hp : (Sanitize.clearStuckWrap tr m).prekeyPath? = some promote) :
-    m.prekeyPath? = some promote := by
-  cases m <;> simp only [Sanitize.clearStuckWrap, Move.prekeyPath?] at hp ⊢
-  case bobStart => exact hp
-  case decrypt me si mi pq sp w => revert hp; cases (tr.getMessageSentAt mi).isSome <;> simp
-  case decryptSkipped me si mi k pq sp w => revert hp; cases (tr.getMessageSentAt mi).isSome <;> simp
-  all_goals cases hp
 
 private theorem rpk_sanitize_clean_local {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
     {acc : List MachineEvent} (hc : Clean interpretation r S who ok g ms acc) :
-    Clean interpretation r S who ok g (Sanitize.sanitizeMoves (setupTrace r) ms) acc := by
-  let ms_s := Sanitize.sanitizeMoves (setupTrace r) ms
-  have hpath_s : PathFaithful interpretation r S g ms_s acc := by
-    intro i m' promote b' p hi hpath hcall hparse
-    rw [Sanitize.getElem?_sanitizeMoves] at hi
-    rcases hmi : ms[i]? with _ | m
-    · simp [hmi] at hi
-    · simp only [hmi, Option.map_some, Option.some.injEq] at hi
-      subst hi
-      simp only [ms_s, Sanitize.sanitizeMoves_take, Sanitize.runVis_sanitizeMoves,
-        Sanitize.runTrace_sanitizeMoves] at hcall ⊢
-      exact hc.matched.2.2.2.1 i m promote b' p hmi
-        (rpk_clearStuckWrap_prekeyPath?_imp_local hpath) hcall hparse
-  exact ⟨⟨⟨hc.matched.1, Sanitize.modelRun_sanitizeMoves hc.matched.2.1,
-    Sanitize.roleFaithful_sanitizeMoves hc.matched.2.2.1, hpath_s,
-    Sanitize.readFaithful_sanitizeMoves hc.matched.2.2.2.2.1,
-    by simpa [ms_s] using hc.matched.2.2.2.2.2⟩,
-    Sanitize.outcomeFaithful_sanitizeMoves hc.1.2⟩,
-    mt Sanitize.readCollision_sanitizeMoves_iff.mp hc.2⟩
+    Clean interpretation r S who ok g (Sanitize.sanitizeMoves (setupTrace r) ms) acc :=
+  _root_.Symbolic.Swarm.CREF.CliPure.rpkRel_sanitize_clean hc
 
 private theorem rpk_clean_snoc_attackerSend_local {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
@@ -799,7 +785,7 @@ private theorem rpk_callCount_lt_snoc_attackerSend_local {r : ProtocolSetup} {ms
       subst hi; cases hpath
     · rw [List.getElem?_eq_none (by simp; omega)] at hi; cases hi
 
-private theorem rpk_no_live_accept {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+private theorem rpk_no_live_accept {mode : UAMode} {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {t_clean : CliTurn} {accepted : List HwBytes}
     {evs_pre : List CliEvent} {c : CliCall} {out : HwBytes}
     {body : HwBytes} {pf : PreKeyFields} {sm : StateAndMessage} {ct_wire : HwBytes}
@@ -808,7 +794,7 @@ private theorem rpk_no_live_accept {interp' : ExternInterpretation} {r : Protoco
     (hr : ProtocolSetupWF r)
     (hSem : SemReady interp' r S)
     (hSeq : S = compSemOf interp' r)
-    (hXlate : XlateInvSpec)
+    (hXlate : XlateInvSpecM mode)
     (hsched_pre : SchedFits (callsOf evs_pre) who ok)
     (hwho_k : who[(callStarts (flatEvents evs_pre)).length]? = some r.bob)
     (hlive_pre : CliLiveAtCli interp' r S who ok t_clean accepted (flatEvents evs_pre))
@@ -819,17 +805,16 @@ private theorem rpk_no_live_accept {interp' : ExternInterpretation} {r : Protoco
     (hp : parsePreKeyWire c.stdin = some pf)
     (hfresh : ∀ q, parsePreKeyWire c.stdin = some q → q.baseKey.take 33 ∉ accepted)
     (hC : RecvAcceptContractPure interp' r (t_clean.opkUsed r) c.stdin sm pf c.coins ct_wire out)
-    (hnkm : ¬ KyberMismatch interp' r pf)
-    (hex' : ExplainsClassical interp' r S g' ss' vis' evs_pre)
-    (hnrc' : ¬ ReadCollisionCliClassical interp' r S g' ss' evs_pre)
+    (hex' : ExplainsM mode interp' r S g' ss' vis' evs_pre)
+    (hnrc' : ¬ ReadCollisionCliM mode interp' r S g' ss' evs_pre)
     (hx'_on : x' ∈ preKeyRepresentationsOn interp' r S g' (runTrace r ss') c.stdin)
     (hnbsc_on : ¬ BobSessionStartCollidesOrImplicitRejectsOn interp' r S g' (runTrace r ss') vis' (honestSaltsOf r ss') pf x') :
     let ev := runEventOf c (some (0, out))
     ∃ g ss vis,
-      ExplainsClassical interp' r S g ss vis (evs_pre ++ [.run ev]) ∧
-        ¬ ReadCollisionCliClassical interp' r S g ss (evs_pre ++ [.run ev]) := by
+      ExplainsM mode interp' r S g ss vis (evs_pre ++ [.run ev]) ∧
+        ¬ ReadCollisionCliM mode interp' r S g ss (evs_pre ++ [.run ev]) := by
   obtain ⟨τ', ms', hex'_cli, hnrc'_cli, htr', hsalts', hpref', hpt'⟩ :=
-    hXlate hr hSem hsched_pre hex' hnrc'
+    (xlateInvSpecM_iff (m := mode)).mp hXlate hr hSem hsched_pre hex' hnrc'
   have hc' : Clean interp' r S who ok g' ms' τ' := explainsCli_toClean hex'_cli hnrc'_cli
   have hlive_τ' := hlive_pre.cliLiveAt_of_cut ⟨g', ms', hex'_cli, hnrc'_cli⟩
   have hx'_ms : x' ∈ preKeyRepresentations interp' r S g' ms' c.stdin :=
@@ -857,10 +842,11 @@ private theorem rpk_no_live_accept {interp' : ExternInterpretation} {r : Protoco
   have hpq'_ne : gamma interp' S g' msg'.pqRatchet ≠ [] := hpq'_gamma ▸ hC.pqRatchet_ne_nil
   obtain ⟨_, _, _, salt', seed', hbk', hcmk', hspqr', hbss', _⟩ :=
     bobSaltSeed_some_of_not_implicitReject hC.opk_ok hparse' hctr'_le hpq'_ne
+  have hnk_s := Symbolic.Swarm.CREF.MacInv.not_kyberMismatchOn_of_noBobStartCollision hnbsc_s
   obtain ⟨hsalt'_gamma, hseed'_gamma, _⟩ :=
     TR.bobSaltSeed_gamma interp' hext'.1 r hr S g' hc_s.matched.1 (t_clean.opkUsed r) c.stdin pf
-      hp hnkm ct_wire hC.kyber_ct hC.ct_len hC.opk_ok hC.counter_le hC.pqRatchet_ne_nil
-      ms_s x' hx_s msg' salt' seed' hparse' hbss'
+      hp ct_wire hC.kyber_ct hC.ct_len hC.opk_ok hC.counter_le hC.pqRatchet_ne_nil
+      ms_s x' hnk_s hx_s msg' salt' seed' hparse' hbss'
   have hlow' := x25519LowOrder_false_of_gamma_notLow interp' hext'.1 S g'
     (hrk'_gamma ▸ hC.ratchetKey_ok)
   have hek_eq : TR.ekBytes pf = (pf.baseKey.take 33).drop 1 := by simp [TR.ekBytes, List.drop_take]
@@ -892,12 +878,14 @@ private theorem rpk_no_live_accept {interp' : ExternInterpretation} {r : Protoco
     rw [List.length_take, TR.length_hmacWith]; decide
   have hpt_mac : msg'.mac ∉ plaintextTerms (runVis r ms_s) := by
     simpa using TR.G1.g1_rep_ptAtoms_tr r ms_s [] (fun _ h => nomatch h) hparse'
-  obtain ⟨x, msg, salt, seed, pqSalt, m, hx, hcan, hparse, hlow, hbss, hpq_ak, hmac, hdec, hpt⟩ :=
+  obtain ⟨x, msg, salt, seed, pqSalt, m, hct_eq, hx, hcan, hparse, hlow, hbss, hpq_ak, hmac, hdec, hpt⟩ :=
     rpk_exactRep_of_not_bobStartCollision hr hext'.1 hext'.2 hNotSpqrMac hSeedAk
-      hc_s.matched hp hnkm hC.kyber_ct hC.ct_len
+      hc_s.matched hp hC.kyber_ct hC.ct_len
       (hC.opk_ok.imp id fun ⟨h1, _, h2⟩ => ⟨h1, h2⟩) hx_s hnbsc_s hbk' hguard hparse' hcmk' hspqr'
       hbss' (hek'_rw ▸ hC.baseKey_ok.1) (hek'_rw ▸ hC.baseKey_ok.2.1) (hek'_rw ▸ hC.baseKey_ok.2.2)
       hlow' hctr'_le hcmac_len hmac_T_gamma hdec_salt'_seed' hpq'_ne hpt_mac
+  have hnkm_x : ¬ KyberMismatchOn interp' r S g' pf x :=
+    (Symbolic.Swarm.CREF.Stage1Kyber.kyberMismatchOn_congr_ct hct_eq).not.mpr hnk_s
   let ms₁ := ms_s ++ [Move.attackerSend x.ek]
   let ms₂ := ms₁ ++ [Move.attackerSend x.ct]
   let ms₃ := ms₂ ++ [Move.attackerSend x.msg]
@@ -1006,17 +994,21 @@ private theorem rpk_no_live_accept {interp' : ExternInterpretation} {r : Protoco
     (b5_bobStart_next _ _ _ _ _ _ _ _ tr₄).trans hruns.2
   have htr_ms_s : runTraceMoves r ms_s = runTrace r ss' := by
     rw [Sanitize.runTrace_sanitizeMoves, htr']
-  exact rpk_bobStart_step_explains hbob hcmd hcoins hex' hnrc' htr_ms_s rfl rfl rfl rfl rfl
+  exact rpk_bobStart_step_explains hbob hcmd hcoins hp hnkm_x hex' hnrc' htr_ms_s rfl rfl rfl rfl rfl
     hx hx₁ hx₂ hx₄ hpq₃ hc₄ hno_done hopk_st hek₄ hct₄ hmsg₄ hok_s hnext_s hnext_m hmp_out
 
-/-! ## Main Theorems -/
+/-! ## Non-Promote Pre-Key Receive Slot Theorem -/
 
-/-- Bob's non-promote `recv` slot preserves `PqTurnSim1A` and `UAInv`, parameterized over
-`XlateInvSpec` and `XlateExcPSpec`. -/
-theorem slot_rpk_no_ua_of_xlate (hXlate : XlateInvSpec) (hExcP : XlateExcPSpec) :
-    UASlotRpkNOSpec := by
+/-- Bob's non-promote pre-key `recv` slot preserves `PqTurnSim1A` and `UAInvM`, parameterized over
+`XlateInvSpecM` and `XlateExcPSpecM`. -/
+theorem slot_rpk_no_ua_of_xlateM {mode : UAMode} (hXI : XlateInvSpecM mode) (hXP : XlateExcPSpecM mode) :
+    UASlotRpkNOSpecM mode := by
+  rw [uaSlotRpkNOSpecM_iff]
+  have hXI' := hXI; rw [xlateInvSpecM_iff] at hXI'
+  have hXP' := hXP; rw [xlateExcPSpecM_iff] at hXP'
   intro interp P r hext hagree hr t t_clean c i code out files accepted evs_pre
     hsim hbob hcmd hbun hcoins hsb hfb hbca hkind hpqh hno_prom hin hRel
+  rw [uaSlotPostM_iff]
   let interp' := interpOfParams interp P
   let S := compSemOf interp' r
   have hext' : ExternContractsHoldCli interp' := externContractsHoldCli_interpOfParams P hext
@@ -1028,19 +1020,20 @@ theorem slot_rpk_no_ua_of_xlate (hXlate : XlateInvSpec) (hExcP : XlateExcPSpec) 
   refine ⟨t_clean', accepted', hsim', fun who ok hsched hua => ?_⟩
   let ev := runEventOf c (some (code, out))
   obtain ⟨hsched_pre, hwho_k, hok_k, hflat_eq⟩ := schedFits_recv_call hcmd hsched
+  rw [uaInvM_iff] at hua ⊢
   rcases hua with hcol_pre | ⟨hlive_pre, hpend_pre, ⟨g₀, ss₀, vis₀, hex₀, hnrc₀⟩⟩
-  · exact Or.inl (collisionAtCli_append [.run ev] hcol_pre)
-  · by_cases hcol : CollisionAfterExplainedPrefixClassical interp' r S (evs_pre ++ [.run ev])
+  · exact Or.inl (collisionAtCliM_append [.run ev] hcol_pre)
+  · by_cases hcol : CollisionAfterExplainedPrefixM mode interp' r S (evs_pre ++ [.run ev])
     · exact Or.inl hcol
     · refine Or.inr ⟨?_,
-        aliceRecordPendingInSession_bob_recv hr hbob hcmd hsim hsim' hpend_pre, ?_⟩
+        aliceRecordPendingInSession_bob_recvM hr hbob hcmd hsim hsim' hpend_pre, ?_⟩
       ·
         rw [hflat_eq]
         refine hstep_cli who ok hwho_k hlive_pre ?_ hok_k
         intro hcode0 pf₁ hp₁ hfresh₁ hrep_all τ₁ g ms hex₁ hnrc₁ _
         subst hcode0
         obtain ⟨τ₀, ms₀, hex₀_cli, hnrc₀_cli, htr₀, _, _, _⟩ :=
-          hXlate hr hSem hsched_pre hex₀ hnrc₀
+          hXI' hr hSem hsched_pre hex₀ hnrc₀
         have hc₀ : Clean interp' r S who ok g₀ ms₀ τ₀ := explainsCli_toClean hex₀_cli hnrc₀_cli
         have hlive_τ₀ := hlive_pre.cliLiveAt_of_cut ⟨g₀, ms₀, hex₀_cli, hnrc₀_cli⟩
         have hnk₀_ms : ¬ KnownBaseKey interp' r S g₀ ms₀ pf₁ := by
@@ -1054,7 +1047,7 @@ theorem slot_rpk_no_ua_of_xlate (hXlate : XlateInvSpec) (hExcP : XlateExcPSpec) 
           obtain ⟨x, hx⟩ := hrep_all g₀ ms₀
           exact ⟨x, (preKeyRepresentations_iff_on htr₀).mp hx⟩
         have hp₁_ev : parsePreKeyWire ev.input = some pf₁ := hev_input.symm ▸ hp₁
-        have hexcp := hExcP hr hSem hsched hlive_pre hex₀ hnrc₀ hcmd rfl hp₁_ev hnk₀_on hrep₀_on
+        have hexcp := hXP' hr hSem hsched hlive_pre hex₀ hnrc₀ hcmd rfl hp₁_ev hnk₀_on hrep₀_on
           hcol τ₁ g ms hex₁ hnrc₁
         dsimp only [ev] at hev_input
         rwa [hev_input] at hexcp
@@ -1065,7 +1058,7 @@ theorem slot_rpk_no_ua_of_xlate (hXlate : XlateInvSpec) (hExcP : XlateExcPSpec) 
             rpk_no_accept_contract interp P r hext hagree hr hsim hbob hcmd hbun hcoins
               hsb hfb hbca hkind hno_prom hin hRel
           obtain ⟨τ₀, ms₀, hex₀_cli, hnrc₀_cli, htr₀, _, _, _⟩ :=
-            hXlate hr hSem hsched_pre hex₀ hnrc₀
+            hXI' hr hSem hsched_pre hex₀ hnrc₀
           have hc₀ : Clean interp' r S who ok g₀ ms₀ τ₀ := explainsCli_toClean hex₀_cli hnrc₀_cli
           have hlive_τ₀ := hlive_pre.cliLiveAt_of_cut ⟨g₀, ms₀, hex₀_cli, hnrc₀_cli⟩
           have hnk₀_on : ¬ KnownBaseKeyOn interp' S g₀ (runTrace r ss₀) pf := by
@@ -1078,31 +1071,23 @@ theorem slot_rpk_no_ua_of_xlate (hXlate : XlateInvSpec) (hExcP : XlateExcPSpec) 
           have hrep₀_on : ∃ x, x ∈ preKeyRepresentationsOn interp' r S g₀ (runTrace r ss₀) c.stdin := by
             obtain ⟨x, hx⟩ := hrep₀_ms
             exact ⟨x, (preKeyRepresentations_iff_on htr₀).mp hx⟩
-          have hnexc : ¬ PreKeyStartCollidesOrRejectsClassical interp' r S g₀ ss₀ evs_pre c.stdin pf := by
+          have hnexc : ¬ PreKeyStartCollidesOrRejectsM mode interp' r S g₀ ss₀ evs_pre c.stdin pf := by
             intro hexc
             apply hcol
-            refine ⟨evs_pre, ev, [], g₀, ss₀, vis₀, rfl, hex₀, ?_⟩
+            refine (collisionAfterM_iff (m := mode)).mpr ⟨evs_pre, ev, [], g₀, ss₀, vis₀, rfl, hex₀, ?_⟩
             have hev_cmd : ev.cmd = .recv (peerOf r r.bob) := hcmd
             have hev_input : ev.input = wirePrekey :: body := by
               simp [ev, runEventOf, runInput, hcmd, hstdin]
-            dsimp only [NextEventCollidesClassical]
-            rw [hev_cmd, hev_input]
+            rw [nextEventCollidesM_iff, hev_cmd, hev_input]
             exact ⟨⟨out, rfl⟩, Or.inr ⟨pf, hstdin ▸ hp, Or.inr ⟨hnk₀_on, hstdin ▸ hexc⟩⟩⟩
-          have hnot_or : ¬ (KyberMismatch interp' r pf ∨
-              ∀ g' ss' vis', ExplainsClassical interp' r S g' ss' vis' evs_pre →
-                ¬ ReadCollisionCliClassical interp' r S g' ss' evs_pre →
-                ∀ x ∈ preKeyRepresentationsOn interp' r S g' (runTrace r ss') c.stdin,
-                  BobSessionStartCollidesOrImplicitRejectsOn interp' r S g' (runTrace r ss') vis' (honestSaltsOf r ss') pf x) :=
-            fun hor => hnexc ⟨hrep₀_on, hor⟩
-          have hnkm : ¬ KyberMismatch interp' r pf := fun hkm => hnot_or (Or.inl hkm)
-          have hnot_all : ¬ (∀ g' ss' vis', ExplainsClassical interp' r S g' ss' vis' evs_pre →
-              ¬ ReadCollisionCliClassical interp' r S g' ss' evs_pre →
+          have hnot_all : ¬ (∀ g' ss' vis', ExplainsM mode interp' r S g' ss' vis' evs_pre →
+              ¬ ReadCollisionCliM mode interp' r S g' ss' evs_pre →
               ∀ x ∈ preKeyRepresentationsOn interp' r S g' (runTrace r ss') c.stdin,
                 BobSessionStartCollidesOrImplicitRejectsOn interp' r S g' (runTrace r ss') vis' (honestSaltsOf r ss') pf x) :=
-            fun hall => hnot_or (Or.inr hall)
+            fun hall => hnexc ((preKeyExcM_iff (m := mode)).mpr ⟨hrep₀_on, hall⟩)
           obtain ⟨g', ss', vis', hex', hnrc', x', hx'_on, hnbsc_on⟩ :
-              ∃ g' ss' vis', ExplainsClassical interp' r S g' ss' vis' evs_pre ∧
-                ¬ ReadCollisionCliClassical interp' r S g' ss' evs_pre ∧
+              ∃ g' ss' vis', ExplainsM mode interp' r S g' ss' vis' evs_pre ∧
+                ¬ ReadCollisionCliM mode interp' r S g' ss' evs_pre ∧
                 ∃ x' ∈ preKeyRepresentationsOn interp' r S g' (runTrace r ss') c.stdin,
                   ¬ BobSessionStartCollidesOrImplicitRejectsOn interp' r S g' (runTrace r ss') vis'
                       (honestSaltsOf r ss') pf x' := by
@@ -1111,22 +1096,29 @@ theorem slot_rpk_no_ua_of_xlate (hXlate : XlateInvSpec) (hExcP : XlateExcPSpec) 
             intro g' ss' vis' hex' hnrc' x' hx'
             by_contra hnbsc
             exact hnone ⟨g', ss', vis', hex', hnrc', x', hx', hnbsc⟩
-          exact rpk_no_live_accept hext' hr hSem rfl hXlate hsched_pre (hbob ▸ hwho_k) hlive_pre
-            hbob hcmd hcoins hstdin hp hfresh hC hnkm hex' hnrc' hx'_on hnbsc_on
+          exact rpk_no_live_accept hext' hr hSem rfl hXI hsched_pre (hbob ▸ hwho_k) hlive_pre
+            hbob hcmd hcoins hstdin hp hfresh hC hex' hnrc' hx'_on hnbsc_on
         · have hrej : RunRejected ev := by
             intro out' hexit
             change some (code, out) = some (0, out') at hexit
             injection hexit with h1
             injection h1 with hc0 _
             exact hcode0 hc0
-          have hex_rej : ExplainsClassical interp' r S g₀ ss₀ vis₀ (evs_pre ++ [.run ev]) :=
-            explains_snoc_rejected hrej hex₀
-          have hnrc_rej : ¬ ReadCollisionCliClassical interp' r S g₀ ss₀ (evs_pre ++ [.run ev]) := by
+          have hex_rej : ExplainsM mode interp' r S g₀ ss₀ vis₀ (evs_pre ++ [.run ev]) :=
+            explainsM_snoc_rejected hrej hex₀
+          have hex₀' := (explainsM_iff (m := mode)).mp hex₀
+          have hnrc_rej : ¬ ReadCollisionCliM mode interp' r S g₀ ss₀ (evs_pre ++ [.run ev]) := by
             simpa only [List.append_nil] using
-              not_readCollisionCli_snoc_noDecrypt_any (δ := [])
+              not_readCollisionCliM_snoc_noDecrypt_any (δ := [])
                 (cBadSigmaFrame_refl g₀ (runTrace r ss₀).length)
-                hex₀.2.2.1 hex₀.2.2.2 (Nat.le_refl _) (by simp) hnrc₀
+                hex₀'.2.2.1 hex₀'.2.2.2 (Nat.le_refl _) (by rintro (_ | _) _ _ _ h <;> cases h) hnrc₀
           exact ⟨g₀, ss₀, vis₀, hex_rej, hnrc_rej⟩
+
+/-- Bob's non-promote `recv` slot preserves `PqTurnSim1A` and `UAInv`, parameterized over
+`XlateInvSpec` and `XlateExcPSpec`. -/
+theorem slot_rpk_no_ua_of_xlate (hXlate : XlateInvSpec) (hExcP : XlateExcPSpec) :
+    UASlotRpkNOSpec :=
+  slot_rpk_no_ua_of_xlateM (mode := .classical) hXlate hExcP
 
 /-- Bob's non-promote `recv` slot preserves `PqTurnSim1A` and `UAInv`. -/
 theorem slot_rpk_no_ua : UASlotRpkNOSpec :=

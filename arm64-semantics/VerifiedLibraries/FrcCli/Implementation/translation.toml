@@ -1,0 +1,49 @@
+# Translation configuration for `VerifiedLibraries/FrcCli/Implementation` (`rust-obj2lean`).
+
+obj_name = "frc_cli"
+title = "`VerifiedLibraries/FrcCli/Implementation`"
+target = "aarch64-unknown-linux-musl"
+namespace_prefix = "VerifiedLibraries.FrcCli"
+hashed_inputs = ["build.sh", "frc_cli.c", "frc_cli.h"]
+build_script = "build.sh"
+c_archives = ["build/libfrc_cli_runtime.a"]
+
+[native_compiler]
+zig_version = "0.16.0"
+
+[atoms]
+atoms_file = "Generated/FrcCliAtoms.lean"
+prefix = "frcCli"
+exports = [
+  "main",
+  "_start",
+  "_start_c",
+  "__libc_start_main",
+  "__init_libc",
+  "_init",
+  "__init_ssp",
+  "__init_tp",
+  "__copy_tls",
+  "__set_thread_area",
+  "exit",
+  "_fini",
+  "__stdio_exit",
+  "__funcs_on_exit",
+  "_Exit",
+  "read",
+  "write",
+  "__syscall_cp",
+  "__syscall_ret",
+  "__errno_location",
+  "__lock",
+  "__unlock",
+  "memcpy",
+  "memset",
+  "mmap",
+  "mprotect",
+  "mremap",
+  "munmap",
+  "__vm_wait",
+]
+bind_strong_exports = false
+cone_only = false

@@ -45,20 +45,22 @@ import Symbolic.Proofs.Swarm.CREF.TR.Leaks
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepSkippedProvTR
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.By2Pure -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.OpkRelC
 import Symbolic.Proofs.SpecLemmas.Model.PQXDH.StateMachine
 import Symbolic.Proofs.Swarm.CREF.TR.RecvCol
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
+import Symbolic.Proofs.Swarm.SharedHelpers
+import Symbolic.Proofs.Swarm.CREF.RecvWire.SlotG2Pure
 
 /-!
 # Context Supply and Skipped-Key Raw Explanation Branch on Session Promotion
@@ -163,17 +165,8 @@ private theorem promSk_tag_ne_wireWhisperTag_of_parsePreKeyWire
   simp at hpf
 
 private theorem promSk_tryFrom_serialized_eq {body : HwBytes} {m : SignalMessage}
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body := by
-  simp only [SignalMessage.tryFrom, bind, Except.bind, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  rfl
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.tryFrom_serialized_eq htry
 
 private theorem promSk_visOf_decryptSkipped_true {me : Participant}
     {stateIdx msgIdx skIdx pqIdx rIdx srcIdx : Nat}
@@ -291,7 +284,7 @@ private theorem promSk_rawDecryptMatched_decryptSkipped_two_attackerSend_true
     rw [runTrace_snoc, getLocalState_attackerSend, runTrace_snoc, getLocalState_attackerSend]
     exact hst
   have hlen_a1 : (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length = tr₀.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hmsg2 : (runTraceMoves r₀ ms_a2).getMessageSentAt (tr₀.length + 1) = some t := by
     rw [runTrace_snoc, htr_a1, ← hlen_a1]; exact getMessageSentAt_attackerSend _ t
   have hsk2 : ((runTraceMoves r₀ ms_a2).at? skIdx : Option RecvDec.TREntry) =
@@ -304,8 +297,8 @@ private theorem promSk_rawDecryptMatched_decryptSkipped_two_attackerSend_true
   have hpqSalt2 : (((runTraceMoves r₀ ms_a2).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
       Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr_a2,
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)]
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hms_a2 : ms_a2 = ms₁ ++ [Move.attackerSend pqSalt, Move.attackerSend t] := by
     simp [ms_a2, ms_a1, List.append_assoc]
@@ -353,23 +346,8 @@ private theorem skipped_trace_sidecars_and_st_prov_or_bobStart_at
        (∃ (p_src : Participant) (c₀ : RecvChain),
          TR.G1.TRStateStoredAt p_src st_prov srcIdx (runTraceMoves r₀ ms₁) ∧
          st_prov.sessionInfo p_src = st₀.sessionInfo p ∧ st_prov.initiator = false ∧
-         c₀ ∈ st_prov.recv ∧ c₀.ratchetKey = pk ∧ c₀.rIdx = rIdx ∧ msg₀.counter < c₀.index)) := by
-  have hRun : ModelRun r₀ ms₁ := hmp.2.1
-  have hreach : (runTraceMoves r₀ ms₁).Reachable Composed.reachability := hRun.2.2.1.1
-  have hRIdxFun : ∀ pk_k n_k seed_k srcIdx_k skIdx_k,
-      (runTraceMoves r₀ ms₁).EventLoggedAt (TREvent.SkippedKeyStored (st₀.sessionInfo p) pk_k n_k seed_k rIdx srcIdx_k) skIdx_k → pk_k = pk :=
-    fun pk_k n_k seed_k srcIdx_k skIdx_k hlog_k =>
-      (hat.fresh p stateIdx₀ st₀ hp_mem hst₀ hcur₀).2.1
-        pk_k n_k seed_k srcIdx_k skIdx_k pk (UInt32.ofBitVec m.counter) seed srcIdx skIdx rIdx hlog_k hlog
-  have hSeedK_var : TR.G1.JunkTR pk → ∀ x, pk.view? DY.X25519.Variant.SubF = some x → seed.AttackerKnows (runTraceMoves r₀ ms₁) :=
-    fun hJunk _ _ => (TR.G1.skippedSeedKnownTR_of_litJunk hreach hlog hJunk).2
-  have hIW : TR.G1.InstallWitnessTR r₀ (runTraceMoves r₀ ms₁) := installWitnessTR_of_reachable r₀ ms₁ hreach
-  refine ⟨hRIdxFun, hsk_pre₀, hat.hist, hIW, hSeedK_var, ?_⟩
-  rcases provEvTR_st_prov_or_bobStart r₀ hwf ms₁ p st₀ stateIdx₀ m msg₀ pk seed rIdx srcIdx skIdx hRun hst₀ hlog hctr₀ with
-    ⟨st_prov, k_own, hst_prov, hIkEq, hseed_pk, hk_own_eq, hk_own, hPeerK, hMyK⟩ |
-    ⟨p_src, st_src, c₀, k_own, hst_at, hst_avail, hIkEq, hsinfo_eq, hinit_f, hc₀, hc₀_rk, hc₀_rIdx, hlt, hk_own_eq, hk_own, hPeerK, hMyK⟩
-  · exact ⟨st_prov, k_own, hst_prov, hIkEq, hk_own_eq, hk_own, hPeerK, hMyK, Or.inl hseed_pk⟩
-  · exact ⟨st_src, k_own, hst_avail, hIkEq, hk_own_eq, hk_own, hPeerK, hMyK, Or.inr ⟨p_src, c₀, hst_at, hsinfo_eq, hinit_f, hc₀, hc₀_rk, hc₀_rIdx, hlt⟩⟩
+         c₀ ∈ st_prov.recv ∧ c₀.ratchetKey = pk ∧ c₀.rIdx = rIdx ∧ msg₀.counter < c₀.index)) :=
+  _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.slotG2_skipped_trace_sidecars_and_st_prov_or_bobStart_at interpretation r₀ hwf S p evs acc g ms₁ st₀ stateIdx₀ g_rw m msg₀ pk seed rIdx srcIdx skIdx hmp hat hp_mem hst₀ hcur₀ hsk_pre₀ hlog hctr₀
 
 set_option maxHeartbeats 800000 in
 /-- Raw explanation step and `pqSalt.AttackerKnows` for the skipped-key (`PromDecSelSkipped`) branch

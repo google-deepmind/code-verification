@@ -13,7 +13,6 @@ public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple6 -- pr
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNESplit -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple5 -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit3 -- proof-setup: allow-public-import
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # Simulator Synchronization Invariant and `deliver` Lockstep

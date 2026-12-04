@@ -24,14 +24,14 @@ import Symbolic.Proofs.Swarm.CREF.Cli.World.RelCliPure
 import Symbolic.Proofs.Swarm.CREF.ModelSplit
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Xpl.PrefixReach
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Network
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.GhostsPure -- proof-setup: allow-public-import
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
@@ -41,6 +41,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 import Symbolic.Proofs.Swarm.CREF.TR.SlotsZ6Pure
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Quiet Trace Transfer for `PureCRel` and `CoinSplit` Combinators
@@ -153,7 +154,7 @@ theorem q_getGlobalState_fst (stateIdx : Nat) (tr : ExecTrace) :
     ((PersistentGlobalState.getGlobalState stateIdx :
       Traceful (PersistentLocalState.LocalState TRState)).run tr).1 =
       (tr.at? stateIdx : Option QStE).map (·.st) := by
-  simp only [Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.PersistentGlobalState.getGlobalState_eq_1, DY.getEntry_eq_1]
   rw [q_run_bind_fst]; simp only [Traceful.run_mk, Traceful.run_pure]
   rcases (tr.at? stateIdx : Option QStE) with _ | e <;> rfl
 
@@ -161,12 +162,12 @@ theorem quiet_getLocalState {tr tr' : ExecTrace} (h : QuietExt tr tr') (p : Part
     (stateIdx : Nat) :
     ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr').1 =
       ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1]
   rw [q_run_bind_fst, q_run_bind_fst, q_getGlobalState_fst, q_getGlobalState_fst, quietExt_st h]
   rcases (tr.at? stateIdx : Option QStE) with _ | ⟨⟨q, st⟩⟩
   · rfl
   · simp only [Option.map, q_run_bind_fst]
-    unfold _root_.guard; split_ifs <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+    unfold _root_.guard; split_ifs <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 theorem q_all_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f j = g j) :
     l.all f = l.all g := by
@@ -186,7 +187,7 @@ theorem q_any_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f 
 
 theorem quiet_isCurrentSnapshot {tr tr' : ExecTrace} (h : QuietExt tr tr') (stateIdx : Nat) :
     TripleRatchet.isCurrentSnapshot tr' stateIdx = TripleRatchet.isCurrentSnapshot tr stateIdx := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
   simp only [quietExt_st h]
   rcases hs : (tr.at? stateIdx : Option QStE) with _ | e
   · rfl
@@ -221,12 +222,12 @@ theorem quiet_someEventOnTraceB {tr tr' : ExecTrace} (h : QuietExt tr tr') (P : 
 
 theorem quiet_eventLoggedAt {tr tr' : ExecTrace} (h : QuietExt tr tr') (ev : TREvent) (i : Nat) :
     tr'.EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [quietExt_tr h]
 
 theorem quiet_getMessageSentAt {tr tr' : ExecTrace} (h : QuietExt tr tr') {i : Nat} {x : DY.Bytes}
     (hi : tr.getMessageSentAt i = some x) : tr'.getMessageSentAt i = some x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hi ⊢
+  simp only [DY.Trace.getMessageSentAt_eq_1] at hi ⊢
   have hlt : i < tr.length := by
     by_contra hge
     rw [at?_none_of_ge (EntryT := DY.Network.ExecEntryT) (by omega : tr.length ≤ i)] at hi

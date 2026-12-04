@@ -64,11 +64,11 @@ open OracleSpec OracleComp
 
 @[expose] def encPreToVal : (Option Bytes × PrfHmacMuState) ⊕ HmEncCont → encPreTy.denote
   | .inl (ct?, st) => .inl (ct?, muStToVal st)
-  | .inr c => .inr (encContToVal c)
+  | .inr c => .inr (encContToVal c, c.tag)
 
 @[expose] def encPreToValS (S : Setup) : (Option Bytes × PrfHmacMuState) ⊕ HmEncCont → encPreTy.denote
   | .inl (ct?, st) => .inl (ct?, muStToValS S st)
-  | .inr c => .inr (encContToValS S c)
+  | .inr c => .inr (encContToValS S c, c.tag)
 
 @[expose] def intPrepToVal {S : Setup} (p : AuthIntSendPrep S) : intPrepTy.denote :=
   (principalEntryToVal p.uEntry, (p.peerPrincipal?.map (Prod.map id principalEntryToVal),
@@ -87,7 +87,7 @@ open OracleSpec OracleComp
 
 @[expose] def hmPreToVal {S : Setup} : HmRes S ⊕ HmSendCont S → hmPreTy.denote
   | .inl r => .inl (hmResToVal r)
-  | .inr c => .inr (hmSendContToVal c)
+  | .inr c => .inr (hmSendContToVal c, c.enc.tag)
 
 @[expose] def hmRecvDataToVal {S : Setup} (d : HmRecvData S) : hmRecvDataTy.denote :=
   (principalEntryToVal d.kEntry, (spkBundleEntryToVal d.bEntry, (d.opkPk?, (d.secrets,

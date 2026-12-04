@@ -17,21 +17,22 @@ import DY.Trace.Monad
 import DY.Trace.Manipulation
 import DY.Actions.Network
 import DY.Actions.ProtocolEvent
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.Steps
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RatchetDHRkSwapStepTRPureA
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import Symbolic.Proofs.Swarm.UA.PendingPreKey
 import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
+import Symbolic.Proofs.Swarm.UA.BI.Step
 
 /-!
 # Diffie-Hellman Inversion Step
@@ -82,20 +83,15 @@ private theorem stepIn_ok_eq (c : _root_.DY.ReachabilityConfig)
 private theorem next_breakDH (tr : ExecTrace) :
     Step.breakDH.next tr =
       tr.append (⟨_root_.DY.Libsignal.PQXDH.PQXDHEvent.BrokenDH⟩ :
-        _root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsignal.PQXDH.PQXDHEvent) := by
-  refine (stepIn_next_eq _root_.DY.Libsignal.PQXDH.breakDH.reachability () tr).trans ?_
-  dsimp only [_root_.DY.Libsignal.PQXDH.breakDH.reachability, _root_.DY.Libsignal.PQXDH.breakDH]
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
-  dsimp only
-  rw [Traceful.run_pure]
+        _root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsignal.PQXDH.PQXDHEvent) :=
+  _root_.Symbolic.Proofs.Swarm.UA.BI.Step.next_breakDH tr
 
 private theorem next_network (msg : _root_.DY.Bytes) (tr : ExecTrace) :
     (Step.network msg).next tr = tr.append (⟨msg⟩ : _root_.DY.Network.ExecEntryT) := by
   refine (stepIn_next_eq _root_.DY.Network.reachability msg tr).trans ?_
   dsimp only [_root_.DY.Network.reachability]
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 private theorem ok_invertDH_eq (pkIdx : Nat) (tr : ExecTrace) :
     (Step.invertDH pkIdx).ok tr =
@@ -143,7 +139,7 @@ private theorem someEventB_append_self (tr : ExecTrace)
   rw [List.any_eq_true]
   refine ⟨tr.length, ?_, ?_⟩
   · rw [List.mem_range]
-    simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   · rw [Trace.at?_append]
     exact hp
 
@@ -182,7 +178,7 @@ private theorem invertDH_run_at_dhPk {tr : ExecTrace} {pkIdx : Nat} {skTerm : _r
   have h1 : _root_.DY.X25519.normalizeX25519Key (dhPk skTerm) = dhPk skTerm := by
     unfold _root_.DY.X25519.normalizeX25519Key
     dsimp only [dhPk, _root_.DY.DiffieHellman.CanDH.dhPk]
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _root_.DY.X25519.Variant.SubF]
+    rw [DY.BytesView.view?_pack_eq_none _root_.DY.X25519.Variant.SubF]
   have hsk : _root_.DY.Libsignal.PQXDH.extractDhSecretKey
       (_root_.DY.X25519.normalizeX25519Key (dhPk skTerm)) = some skTerm := by
     rw [h1]
@@ -196,8 +192,8 @@ private theorem invertDH_run_at_dhPk {tr : ExecTrace} {pkIdx : Nat} {skTerm : _r
   have hrcv_run :
       ((_root_.DY.Network.receiveMessage pkIdx).run tr).1 = some (dhPk skTerm) ∧
       ((_root_.DY.Network.receiveMessage pkIdx).run tr).2.val = tr := by
-    rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Traceful.run_bind,
-      Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+    rw [DY.Network.receiveMessage_eq_1, Traceful.run_bind,
+      DY.getEntry_eq_1, Traceful.run_mk]
     dsimp only
     rw [hat]
     dsimp only
@@ -222,8 +218,8 @@ private theorem invertDH_run_at_dhPk {tr : ExecTrace} {pkIdx : Nat} {skTerm : _r
   dsimp only
   rw [hsk]
   dsimp only
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact ⟨rfl, rfl⟩
 
 private theorem ghostWF_snoc_leak {g : Ghost} {vis : List VisEntry} {ve : VisEntry}
@@ -245,37 +241,8 @@ private theorem matchesEvents_snoc_env_pre {interp : ExternInterpretation} {r : 
     (hme : MatchesEventsAt interp r S g initIds tr ss evs vis)
     (hpre : ∀ x ∈ pre, x.cls = .invisible)
     (hem : EnvMatches interp r S g (runSteps pre (runSteps ss tr)) s ev v) :
-    MatchesEventsAt interp r S g initIds tr (ss ++ (pre ++ [s])) (evs ++ [.env ev]) (vis ++ v) := by
-  induction hme with
-  | @nil initIds tr ss₀ hinv =>
-    have hpre' : ∀ x ∈ ss₀ ++ pre, x.cls = .invisible := by
-      intro x hx
-      rcases List.mem_append.mp hx with h₀ | hp
-      · exact hinv x h₀
-      · exact hpre x hp
-    have hem' : EnvMatches interp r S g (runSteps (ss₀ ++ pre) tr) s ev v := by
-      rwa [runSteps_append]
-    have h0 : MatchesEventsAt interp r S g initIds tr ((ss₀ ++ pre) ++ s :: []) [.env ev] (v ++ []) :=
-      .env hpre' hem' (.nil (by simp))
-    simpa [List.append_assoc] using h0
-  | @run1 _ tr pre₀ s₀ ss' ev₀ evs' v₀ vs' hpre₀ hrm₀ _ ih =>
-    have hem' : EnvMatches interp r S g
-        (runSteps pre (runSteps ss' (s₀.next (runSteps pre₀ tr)))) s ev v := by
-      simpa only [runSteps_append, runSteps] using hem
-    have ih' := ih hem'
-    simpa only [List.append_assoc, List.cons_append] using MatchesEventsAt.run1 hpre₀ hrm₀ ih'
-  | @run0 _ tr pre₀ ss' ev₀ evs' vs' hpre₀ hrej₀ _ ih =>
-    have hem' : EnvMatches interp r S g
-        (runSteps pre (runSteps ss' (runSteps pre₀ tr))) s ev v := by
-      simpa only [runSteps_append] using hem
-    have ih' := ih hem'
-    simpa only [List.append_assoc, List.cons_append] using MatchesEventsAt.run0 hpre₀ hrej₀ ih'
-  | @env _ tr pre₀ s₀ ss' ev₀ evs' v₀ vs' hpre₀ hem₀ _ ih =>
-    have hem' : EnvMatches interp r S g
-        (runSteps pre (runSteps ss' (s₀.next (runSteps pre₀ tr)))) s ev v := by
-      simpa only [runSteps_append, runSteps] using hem
-    have ih' := ih hem'
-    simpa only [List.append_assoc, List.cons_append] using MatchesEventsAt.env hpre₀ hem₀ ih'
+    MatchesEventsAt interp r S g initIds tr (ss ++ (pre ++ [s])) (evs ++ [.env ev]) (vis ++ v) :=
+  _root_.Symbolic.Proofs.Swarm.UA.BI.Step.matchesEventsAt_snoc_env hme hpre hem
 
 /-- Explicit-extension form of `explains_snoc_invertDH` preserving the ghost `g` and appending
 decrypt-free steps `ext`. -/
@@ -321,7 +288,7 @@ theorem explains_snoc_invertDH_step {interp : ExternInterpretation} {r : Protoco
     rw [next_invertDH_eq, hrun_snd]
   have hmsg_pk : (tr₁.getMessageSentAt tr.length).map (gamma interp S g) = some pk := by
     have hget : tr₁.getMessageSentAt tr.length = some pkTerm := by
-      simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, hat_pk]
+      simp [DY.Trace.getMessageSentAt_eq_1, hat_pk]
     rw [hget, Option.map_some]
     apply congrArg some
     dsimp only [pkTerm]
@@ -331,13 +298,13 @@ theorem explains_snoc_invertDH_step {interp : ExternInterpretation} {r : Protoco
     rw [hnext_inv]
     unfold lastSent
     have hlen : (tr₁.append (⟨litOf sk⟩ : _root_.DY.Network.ExecEntryT)).length = tr₁.length + 1 := by
-      simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     have hlt : tr₁.length < (tr₁.append (⟨litOf sk⟩ : _root_.DY.Network.ExecEntryT)).length := by
       omega
     rw [ite_eq_left_of_eq_true _ _ (eq_true hlt), hlen, Nat.add_sub_cancel]
     have hat_sk : ((tr₁.append (⟨litOf sk⟩ : _root_.DY.Network.ExecEntryT)).at? tr₁.length :
         Option _root_.DY.Network.ExecEntryT) = some ⟨litOf sk⟩ := Trace.at?_append ..
-    simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, hat_sk]
+    simp [DY.Trace.getMessageSentAt_eq_1, hat_sk]
   have hinv_entry : [v_inv] = invertEntry s_inv tr₁ .leakRecord := by
     unfold invertEntry
     rw [hlast]

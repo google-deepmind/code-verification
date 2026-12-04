@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 public import Symbolic.Proofs.SpecLemmas.ExternInterpretationProofDefs
 
 /-!

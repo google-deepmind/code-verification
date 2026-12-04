@@ -1,0 +1,19 @@
+{
+  "comment": "Natural mutant nsb-syn-39 (SignalMessage::try_from extracts message_version via value[0] & 0x0F instead of value[0] >> 4): Alice initiates and sends 'hello bob', which Bob receives to establish his session; after leaking Alice's sender_chain_key and spqr state via KeyInRecord, the adversary delivers a 0x02 Whisper SignalMessage with leading version byte 0x04 (high nibble 0, low nibble 4) authenticated under the leaked counter-1 MAC key. Clean v0.105.4 rejects 0x04 >> 4 = 0 < 3 (exit 1); the mutant accepts 0x04 & 0x0F = 4 and outputs 'low-nibble-v4' (exit 0).",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "calls": [
+    {"entry": "init", "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "hello bob"}},
+    {"entry": "recv", "who": 1, "b": {"message_of": 1}},
+    {"entry": "leak", "who": 0, "secret": "sender_chain_key"},
+    {"entry": "leak", "who": 0, "secret": "spqr"},
+    {
+      "entry": "recv",
+      "who": 1,
+      "b": {
+        "hex": "02040a21055bfc85a3b08f59137240d42fa1308096a37310c86b3ae2bc820d6f0a37bfd33f100118002210355a9936fcffb59d6e1d1205c70fa81c2a25010102010100c6ba080bbb7c7ddcbd6f1ebda308d7dfd35fc17cd9232bc2715b6dcef4c25ac42524bf6417f94a"
+      }
+    }
+  ]
+}

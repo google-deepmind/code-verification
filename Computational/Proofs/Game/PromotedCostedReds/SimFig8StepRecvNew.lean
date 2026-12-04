@@ -413,7 +413,7 @@ structure SimFig8RecvNewSpec (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableT
         (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000)
         sC Q w isDel pq' i pk T? lct honestC
 
-def simFig8RecvNewSpec_of_fwd
+@[expose] def simFig8RecvNewSpec_of_fwd
     (idA idB : IdentityKey) (qep q : ℕ)
     (fwdHookC : Comp AOps (fig8SmIface ℓ Pt) [fwdHookInpT ℓ Pt] (recvOutT ℓ Pt))
     (hfwd_q : fwdHookC.queries (fun _ => 1) (fun _ => 0) ≤ 1)

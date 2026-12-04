@@ -13,7 +13,7 @@ public import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR -- proof-setup: allow
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj -- proof-setup: allow-public-import
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import Symbolic.Specifications.Model.EquationalTheory.Trunc
 import Symbolic.Proofs.Refinement.TripleRatchet.WireCovered
@@ -57,22 +57,20 @@ unseal DY.Bytes in
 private instance bcrWireRebuild_subKdf0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance bcrWireRebuild_subTrunc0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem bcrWireRebuild_gamma_kdfExtract (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (s ikm : DY.Bytes) :
     gamma i S g (KdfExtract.kdfExtract s ikm) =
       CryptoGames.HMAC.hmacWith (DY.Libsignal.Refinement.sha256CompressFunction i)
-        (gamma i S g s) (gamma i S g ikm) := by
-  unfold gamma gamma'
-  show ((({ salt := s, ikm := ikm } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack).rec (concretizeAll i S g)).bytes = _
-  rw [DY.Bytes.rec_eq (concretizeKdf i) (concretizeAll i S g)]; rfl
+        (gamma i S g s) (gamma i S g ikm) :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.gamma_kdfExtract_tr i S g s ikm
 
 private theorem bcrWireRebuild_gamma_trunc8 (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (x : DY.Bytes) :

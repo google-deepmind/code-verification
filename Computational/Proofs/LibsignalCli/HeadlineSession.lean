@@ -9,25 +9,25 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 import Computational.Proofs.SpecLemmas.Session.GameRCoinLogged
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Session.KemFailTrackEpochClamp
 public import Computational.Proofs.E2E.SignedSession -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedDF -- proof-setup: allow-public-import
-import Computational.Proofs.SessionCostedHalt
+public import Computational.Proofs.SessionCostedHalt -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.HeadlineComposed -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.HeadlineSpkSession
-import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProg
-import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg
-import Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Prog
-import Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Prog
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted
-import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEReds
+public import Computational.Proofs.E2E.HeadlineSpkSession -- proof-setup: allow-public-import
+public import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProg -- proof-setup: allow-public-import
+public import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg -- proof-setup: allow-public-import
+public import Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Prog -- proof-setup: allow-public-import
+public import Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Prog -- proof-setup: allow-public-import
+public import Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted -- proof-setup: allow-public-import
+public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted -- proof-setup: allow-public-import
+public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEReds -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.RefuseCorrB0Core
-import Computational.Proofs.E2E.HaltedSpkSession
-import Computational.Proofs.E2E.HaltedSessionChain
+public import Computational.Proofs.E2E.HaltedSpkSession -- proof-setup: allow-public-import
+public import Computational.Proofs.E2E.HaltedSessionChain -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8HaltedEval
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeProg
 import Computational.Proofs.Game.PromotedCostedReds.SanOracleCore
@@ -39,7 +39,7 @@ import Computational.Proofs.HeadlineV1.SendShortC
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEHeadline
 import Computational.Proofs.SignalWireRoundTrip
 import Computational.Proofs.SpqrV1Sync.SendTotal
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.TrackHaltedRefinesC
+public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.TrackHaltedRefinesC -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedCoupling
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedSanGame
 
@@ -357,6 +357,77 @@ theorem boolBias_mixSpkGen_le_sessionAdvantageBound
   Computational.Proofs.SessionCostedHalt.clampSessionCostedReductionFamily ℓ
     (v1SessionRedsHaltedRaw ℓ)
 
+theorem v1SessionRedsHaltedRaw_eq
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) (qep q : ℕ) :
+    v1SessionRedsHaltedRaw ℓ C K idA idB Dh encPt encT decT lam qep q =
+      { v1SessionRedsPaper ℓ C K idA idB Dh encPt encT decT lam qep q with
+        spk := Computational.Proofs.SessionCostedHalt.mkSpkCostedRedsHalted
+          (Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProg.spkLeakRedRInProgHalted
+            (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep)
+          (CryptoVerification.E2E.HeadlineSpk.spkLeakRedUAtomicProg (Pt := Pt) ℓ)
+          (fun k =>
+            Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg.spkHop2PrgProgHalted
+              (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
+          (fun k =>
+            Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg.spkHop2PrfProgHalted
+              (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
+        simFig8 :=
+          Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.simFig8RedProgHalted
+            (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
+        simDeliverForge :=
+          Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted.simDeliverForgeRedProgHalted
+            (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
+        epoch0Red :=
+          Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Prog.epoch0DistinguisherProgHalted
+            C K Dh encPt encT decT idA idB lam ℓ q qep
+        uniformStartRed :=
+          Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Prog.uniformStartRedHalted
+            C K Dh encPt encT decT idA idB lam ℓ q qep } := by rfl
+
+theorem v1SessionRedsHaltedClamped_eq
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (ℓ : ℕ) :
+    v1SessionRedsHaltedClamped (Pt := Pt) ℓ =
+      Computational.Proofs.SessionCostedHalt.clampSessionCostedReductionFamily ℓ
+        (v1SessionRedsHaltedRaw ℓ) := by rfl
+
+theorem v1SessionRedsHaltedRaw_fs
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) (qep q : ℕ) :
+    (v1SessionRedsHaltedRaw ℓ C K idA idB Dh encPt encT decT lam qep q).fs =
+      fsCostedRedsInst C protoSignalCodec ℓ encT (idsOf idA idB) (min (2 * q) (q + 2)) := by rfl
+
+theorem v1SessionRedsHaltedClamped_fs
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) (qep q : ℕ) :
+    (v1SessionRedsHaltedClamped ℓ C K idA idB Dh encPt encT decT lam qep q).fs =
+      fsCostedRedsInst C protoSignalCodec ℓ encT (idsOf idA idB) (min (2 * q) (q + 2)) := by
+  rw [v1SessionRedsHaltedClamped_eq]
+  by_cases hqep : qep ≤ q + 4
+  · simp [Computational.Proofs.SessionCostedHalt.clampSessionCostedReductionFamily_of_le ℓ _
+      C K idA idB Dh encPt encT decT lam hqep, v1SessionRedsHaltedRaw_fs]
+  · simp [Computational.Proofs.SessionCostedHalt.clampSessionCostedReductionFamily_of_gt ℓ _
+      C K idA idB Dh encPt encT decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_fs]
+
+theorem v1SessionRedsHaltedRaw_fig8
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) (qep q : ℕ) :
+    (v1SessionRedsHaltedRaw ℓ C K idA idB Dh encPt encT decT lam qep q).fig8 =
+      fig8RedsInst Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam (qep + 1) q := by rfl
+
 private theorem v1SessionRedsHaltedRaw_bounded_of_le
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
@@ -395,7 +466,7 @@ theorem v1SessionRedsHaltedClamped_bounded
   Computational.Proofs.SessionCostedHalt.clampSessionCostedReductionFamily_bounded ℓ
     (v1SessionRedsHaltedRaw ℓ) (v1SessionRedsHaltedRaw_bounded_of_le ℓ)
 
-private theorem spkCostedEvalAgreesGen_v1SessionRedsHaltedRaw
+theorem spkCostedEvalAgreesGen_v1SessionRedsHaltedRaw
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
@@ -454,7 +525,7 @@ private theorem spkCostedEvalAgreesGen_v1SessionRedsHaltedRaw
       Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg.spkHop2PrfProgHalted_eval
         (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep j s' A hdec hj hq hℓ
 
-private theorem uniformEpoch0CostedEvalAgreesGen_v1SessionRedsHaltedRaw
+theorem uniformEpoch0CostedEvalAgreesGen_v1SessionRedsHaltedRaw
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
@@ -478,7 +549,7 @@ private theorem uniformEpoch0CostedEvalAgreesGen_v1SessionRedsHaltedRaw
     Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Prog.epoch0DistinguisherProgHalted_eval_bridge
       C K Dh encPt encT decT idA idB lam ℓ q qep B rc hq hℓ⟩
 
-private theorem simFig8CostedEvalAgreesGen_v1SessionRedsHaltedRaw
+theorem simFig8CostedEvalAgreesGen_v1SessionRedsHaltedRaw
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
@@ -975,7 +1046,7 @@ open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanCoupling
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase (simDeliverForgeClampSanQTrackHalted) in
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedCoupling (simDeliverForgeClampTrackHalted) in
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted (simDeliverForgeRedProgHalted simDeliverForgeRedProgHalted_eval_sanQ) in
-private theorem forgeBucketAdvantagePaper_challSimDF'Paper_simDeliverForgeRedProgHalted_eq
+theorem forgeBucketAdvantagePaper_challSimDF'Paper_simDeliverForgeRedProgHalted_eq
     {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (idA idB : IdentityKey)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
@@ -1069,7 +1140,7 @@ private theorem hiddenSalt_v1SessionRedsHaltedRaw_le
     (fun _ _ _ _ => rfl)
     (fun _ _ _ _ _ _ _ _ => rfl)
 
-private theorem boolBias_mixRTrackHalted_le_v1
+theorem boolBias_mixRTrackHalted_le_v1
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {α : Type}
     (Z : Crypto) (K : LibsignalSpqrV1.MlKem)
     (hK_tot : Encaps1Total K)

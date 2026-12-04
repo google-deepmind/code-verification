@@ -10,10 +10,10 @@ limitations under the License.
 module
 
 meta import Lean
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.Composition.StatementModel
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 
 /-!
@@ -212,9 +212,10 @@ def auth1KeyCostedCpa {S : SignalPqxdh.Setup}
     TwoStageCostedReduction pqAtomicOps SignalPqxdh.Costed.pqAuthPrimIface
       (SignalPqxdh.authSpec S) (SignalPqxdh.Costed.authCodec S)
       .unit .unit .bool
-      (.prod (SignalPqxdh.Costed.PB 158)
-        (.prod (SignalPqxdh.Costed.PB 32) (SignalPqxdh.Costed.PB 32)))
-      (.opt (SignalPqxdh.Costed.PB 32)) .bool :=
+      (.prod (SignalPqxdh.Costed.PB SignalPqxdh.authMaxAdLen)
+        (.prod (SignalPqxdh.Costed.PB SignalPqxdh.authMaxMsgLen)
+          (SignalPqxdh.Costed.PB SignalPqxdh.authMaxMsgLen)))
+      (.opt (SignalPqxdh.Costed.PB SignalPqxdh.authMaxWireLen)) .bool :=
   R.cpa b
 
 def auth1KeyCostedInt {S : SignalPqxdh.Setup}
@@ -403,10 +404,10 @@ meta section
 open Lean
 
 def auditedSpecModuleRoots : Array Name := #[
-  `Computational.Specifications.Pqxdh.Security.HeadlineDelta,
-  `Computational.Specifications.Session.StatementSession,
-  `Computational.Specifications.Composition.StatementModel,
-  `Computational.Specifications.LibsignalCli.StatementPqElf
+  `Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta,
+  `Computational.Proofs.LegacySpec.Session.StatementSession,
+  `Computational.Proofs.LegacySpec.Composition.StatementModel,
+  `Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 ]
 
 def auditedHeadlineRoots : Array Name := #[
@@ -599,7 +600,8 @@ def auditSpecModuleImports (env : Environment) (roots : Array Name)
     for sub in forbiddenSubstrings do
       if (mStr.splitOn sub).length > 1 then
         violations := violations.push s!"FORBIDDEN-SPEC-IMPORT({sub}): {m}"
-    if (`Computational.Proofs).isPrefixOf m || (`Computational.Tests).isPrefixOf m then
+    if ((`Computational.Proofs).isPrefixOf m && !(`Computational.Proofs.LegacySpec).isPrefixOf m && !(`Computational.Proofs.IntermediateSpecs).isPrefixOf m) ||
+        (`Computational.Tests).isPrefixOf m then
       violations := violations.push s!"NON-SPEC-IMPORT: {m}"
     if m.getRoot != `Computational then continue
     let some mIdx := env.getModuleIdx? m | continue
@@ -737,10 +739,10 @@ def runHeadlineAtomicOpsAudit : CoreM Unit := do
   -- Specification module import-graph audit
   let (visitedSpecMods, specImportViolations) ← auditSpecModuleImports env auditedSpecModuleRoots
   let mut allViolations : Array String := specImportViolations
-  unless visitedSpecMods.contains `Computational.Specifications.Reductions.ReductionDsl.AtomicOps do
+  unless visitedSpecMods.contains `Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps do
     allViolations := allViolations.push
       "MISSING-SPEC-IMPORT: AtomicOps was not reached in specification import graph"
-  unless visitedSpecMods.contains `Computational.Specifications.Reductions.ReductionDsl.TargetCodecs do
+  unless visitedSpecMods.contains `Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs do
     allViolations := allViolations.push
       "MISSING-SPEC-IMPORT: TargetCodecs was not reached in specification import graph"
 

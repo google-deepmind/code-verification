@@ -1,0 +1,22 @@
+{
+  "slice_id": "s1_sym_model",
+  "challenge_module": "ComparatorChallenge.Symbolic.ModelSecurity",
+  "solution_module": "Symbolic.Theorems.ModelSecurity",
+  "theorem_names": [
+    "Proven.ForwardSecrecy.forward_secrecy",
+    "Proven.PostCompromiseSecurity.post_compromise_security",
+    "Proven.Handshake.alice_initiator_secrecy",
+    "Proven.Handshake.bob_responder_secrecy",
+    "Proven.Handshake.authentication",
+    "Proven.Handshake.peer_authentication",
+    "Proven.Handshake.handshake_forward_secrecy",
+    "Proven.Handshake.kci_resistance",
+    "Proven.Handshake.session_independence",
+    "Proven.Handshake.hndl_resistance"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

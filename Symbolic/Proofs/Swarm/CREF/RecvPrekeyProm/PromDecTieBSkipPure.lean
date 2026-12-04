@@ -40,18 +40,19 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.Xpl.SkippedHit
 import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.CBad -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Promote Record-State Tie for the Skipped-Key Branch
@@ -93,49 +94,21 @@ open Symbolic.Swarm.CREF.TR.Pure
 open Symbolic.Swarm.CREF.TR Symbolic.Swarm.CREF.CliPure.TR
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 
-private theorem promSkip_flatten_lenField_ge {α : Type} (tag : Nat) (f : α → HwBytes)
-    (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length := by
-  induction l with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.map_cons, List.flatten_cons, List.length_append]
-    rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
-    · have := ih hmem; omega
-
 private theorem promSkip_encSession_length_le (s : Session HwBytes) :
     (CryptoVerification.E2E.Record.encSession s).length ≤
-      (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
-  unfold CryptoVerification.E2E.Record.encodeRecord
-    CryptoVerification.E2E.Record.msgField
-    CryptoVerification.E2E.Record.lenField
-  simp only [Option.map_some, List.length_append]
-  omega
+      (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.encSession_le_encodeRecord s
 
 private theorem promSkip_encReceiverChain_length_le (s : Session HwBytes)
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
     (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
-  have h1 := promSkip_flatten_lenField_ge 7 CryptoVerification.E2E.Record.encReceiverChain
-    s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession
-  simp only [List.length_append]
-  omega
+      (CryptoVerification.E2E.Record.encSession s).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.encReceiverChain_le_encSession s rc hrc
 
 private theorem promSkip_seed_length_le_encReceiverChain (rc : ReceiverChain)
     (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
-    mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length := by
-  have h1 := promSkip_flatten_lenField_ge 4 CryptoVerification.E2E.Record.encMessageKey
-    rc.messageKeys mk hmk
-  have h2 : mk.seed.length ≤ (CryptoVerification.E2E.Record.encMessageKey mk).length := by
-    unfold CryptoVerification.E2E.Record.encMessageKey
-      CryptoVerification.E2E.Record.bytesField
-      CryptoVerification.E2E.Record.lenField
-    split <;> simp_all only [List.length_nil, List.length_append] <;> omega
-  unfold CryptoVerification.E2E.Record.encReceiverChain
-  simp only [List.length_append]
-  omega
+    mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.seed_le_encReceiverChain rc mk hmk
 
 theorem recordBytes_of_promAcceptOut'
     {interpretation : ExternInterpretation} {r : ProtocolSetup}
@@ -334,7 +307,7 @@ theorem prom_tieB_skip_leaf
       rcases hNeOrSrk with hCntNe | hSrkNe
       · exact hCntNe (hctr_k.symm.trans hctr_eq.symm)
       · have hpk_eq : msg.ratchetKey = pk_k :=
-          hRIdxFun _ _ _ _ _ _ _ _ _ _ _ (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]) hlog_k
+          hRIdxFun _ _ _ _ _ _ _ _ _ _ _ (by rwa [DY.Trace.EventLoggedAt_eq_1]) hlog_k
         apply hSrkNe
         rw [hpk_k, ← hpk_eq, hrk_m]; rfl
     rw [htr]

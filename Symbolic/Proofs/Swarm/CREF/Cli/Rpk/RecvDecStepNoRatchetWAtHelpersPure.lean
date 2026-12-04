@@ -35,13 +35,14 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvCol -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep -- shake: keep
 import Symbolic.Proofs.Swarm.TRREF.B3DefsPure -- shake: keep
 import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.Network
 import Mathlib.Tactic.Continuity
 import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepNoRatchetWAtHelpersPure
 
 /-!
 # Existing-Chain Decrypt Helpers and Ratchet-Key Dispatch Definitions
@@ -69,60 +70,8 @@ open DY.Libsignal.TripleRatchet (SessionInfo RecvChain findRecvChain setRecvChai
   consumeMessageKey computeMac messageVersion)
 
 theorem knows_setupPublic (r₀ : ProtocolSetup) (hNe : r₀.alice ≠ r₀.bob) (ms : List Move) (i : Nat) (hi : i = 0 ∨ i = 2) :
-    (setupPublic r₀ i).AttackerKnows (runTraceMoves r₀ ms) := by
-  apply setupSent_known
-  let f (T : ExecTrace) : List DY.Bytes :=
-    (newIndices Trace.nil T).filterMap fun k => T.getMessageSentAt k
-  have hnil : f Trace.nil = [] := by
-    simp [f, newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1]
-  have happ : ∀ {E : Type} [ExecTraceTypes.Has E] (T : ExecTrace) (e : E),
-      f (T.append e) = f T ++
-        (match ((T.append e).at? T.length : Option Network.ExecEntryT) with
-         | none => []
-         | some entry => [entry.msg]) := by
-    intro E _ T e
-    have hidx : newIndices Trace.nil (T.append e) = newIndices Trace.nil T ++ [T.length] := by
-      simp [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1,
-        Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
-        List.range'_concat]
-    have hpre : List.filterMap (fun k => (T.append e).getMessageSentAt k) (newIndices Trace.nil T) =
-        f T := by
-      apply List.filterMap_congr
-      intro k hk
-      have hlt : k < T.length := by
-        simp [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1, List.mem_range'] at hk
-        omega
-      simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
-        Symbolic.Swarm.CREF.TR.at?_append_of_lt T e hlt]
-    have hlast := Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1 T.length (T.append e)
-    dsimp only [f]
-    rw [hidx, List.filterMap_append, hpre]
-    cases hproj : ((T.append e).at? T.length : Option Network.ExecEntryT) <;>
-      simp [List.filterMap_cons, List.filterMap_nil, hlast, hproj, f]
-  have hnet : ∀ (T : ExecTrace) (b : DY.Bytes), f (T.append (b1_NetE b)) = f T ++ [b] := by
-    intro T b; rw [happ, Symbolic.Swarm.CREF.TR.at?_append_eq T (b1_NetE b) rfl]
-  have hrnd : ∀ (T : ExecTrace) (n : Nat), f (T.append (b1_RndE n)) = f T := by
-    intro T n; rw [happ, Symbolic.Swarm.CREF.TR.at?_append_eq_of_proj T (b1_RndE n) rfl none rfl, List.append_nil]
-  have hev : ∀ (T : ExecTrace) (ev), f (T.append (b1_EvE ev)) = f T := by
-    intro T ev; rw [happ, Symbolic.Swarm.CREF.TR.at?_append_eq_of_proj T (b1_EvE ev) rfl none rfl, List.append_nil]
-  have hst : ∀ (T : ExecTrace) (p : DY.Participant) (s), f (T.append (b1_StE p s)) = f T := by
-    intro T p s; rw [happ, Symbolic.Swarm.CREF.TR.at?_append_eq_of_proj T (b1_StE p s) rfl none rfl, List.append_nil]
-  have hsent : setupSent r₀ = f (if r₀.withOpk then b1_setupTr5 r₀.alice r₀.bob else b1_setupTr4 r₀.alice r₀.bob) := by
-    rw [setupSent, b1_setupTrace_eq r₀ hNe]
-  rw [setupPublic, hsent]
-  rcases hi with rfl | rfl <;> cases r₀.withOpk
-  · simp only [↓reduceIte, Bool.false_eq_true, b1_setupTr4, b1_setupTr3, b1_setupTr2, b1_setupTr1,
-      hnet, hrnd, hev, hst, hnil, List.nil_append, List.cons_append]
-    exact List.mem_cons_self
-  · simp only [↓reduceIte, b1_setupTr5, b1_setupTr4, b1_setupTr3, b1_setupTr2, b1_setupTr1,
-      hnet, hrnd, hev, hst, hnil, List.nil_append, List.cons_append]
-    exact List.mem_cons_self
-  · simp only [↓reduceIte, Bool.false_eq_true, b1_setupTr4, b1_setupTr3, b1_setupTr2, b1_setupTr1,
-      hnet, hrnd, hev, hst, hnil, List.nil_append, List.cons_append]
-    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  · simp only [↓reduceIte, b1_setupTr5, b1_setupTr4, b1_setupTr3, b1_setupTr2, b1_setupTr1,
-      hnet, hrnd, hev, hst, hnil, List.nil_append, List.cons_append]
-    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
+    (setupPublic r₀ i).AttackerKnows (runTraceMoves r₀ ms) :=
+  Symbolic.Swarm.CREF.CliPureRcv.TRPure.knows_setupPublic r₀ hNe ms i hi
 
 end Symbolic.Swarm.CREF.CliPure.TR
 
@@ -169,13 +118,8 @@ open Symbolic.Swarm.CREF.TR.RecvRep (decrypt_recvRepresentations_nonempty_of_try
 theorem getElem?_receiverChains_inj_of_nodup
     {rcs : List ReceiverChain} (hnodup : (rcs.map ReceiverChain.senderRatchetKey).Nodup)
     {i j : Nat} {rc₁ rc₂ : ReceiverChain} {pk : PublicKey}
-    (h1 : rcs[i]? = some rc₁) (h2 : rcs[j]? = some rc₂) (hk1 : rc₁.senderRatchetKey = pk) (hk2 : rc₂.senderRatchetKey = pk) : i = j := by
-  have hi : i < (rcs.map ReceiverChain.senderRatchetKey).length := by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp h1).1
-  have hj : j < (rcs.map ReceiverChain.senderRatchetKey).length := by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp h2).1
-  have hm1 : (rcs.map ReceiverChain.senderRatchetKey)[i]? = some pk := by rw [List.getElem?_map, h1]; exact congrArg some hk1
-  have hm2 : (rcs.map ReceiverChain.senderRatchetKey)[j]? = some pk := by rw [List.getElem?_map, h2]; exact congrArg some hk2
-  rw [List.getElem?_eq_getElem hi] at hm1; rw [List.getElem?_eq_getElem hj] at hm2
-  exact (List.Nodup.getElem_inj_iff hnodup).mp (Option.some.inj (hm1.trans hm2.symm))
+    (h1 : rcs[i]? = some rc₁) (h2 : rcs[j]? = some rc₂) (hk1 : rc₁.senderRatchetKey = pk) (hk2 : rc₂.senderRatchetKey = pk) : i = j :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.getElem?_receiverChains_inj_of_nodup hnodup h1 h2 hk1 hk2
 
 theorem nodup_and_lt_of_existing_tr
     {F : ShaCompress} {their : PublicKey} {counter : BitVec 32} {ck ck_adv ck_next : ChainKey} {r_adv r2 : RatchetState}
@@ -184,9 +128,8 @@ theorem nodup_and_lt_of_existing_tr
     (hAdv : Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) (ratchetStateOf s.state) = (.ok ck_adv, r_adv))
     (hNext : ck_adv.nextChainKey F = .ok ck_next) (hSet : Mut.exec (RatchetState.setReceiverChainKey their ck_next) r_adv = (.ok (), r2))
     (hs' : s'.state.receiverChains = r2.receiverChains) (hwf : RecordChainsWF3 (sessionToRecordRec s)) :
-    RecordChainsWF3 (sessionToRecordRec s') := by
-  apply recordChainsWF3_of_chainsWFm; rw [hs']
-  exact chainsWFm_existing hFind hNotLt hAdv hNext hSet (chainsWFm_of_recordChainsWF3 hwf)
+    RecordChainsWF3 (sessionToRecordRec s') :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.nodup_and_lt_of_existing_tr hFind hNotLt hAdv hNext hSet hs' hwf
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 

@@ -22,17 +22,18 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Symbolic Execution of `Composed.bobStart`
@@ -93,7 +94,7 @@ private theorem bsr_runs_getEntry {E : Type} [ExecTraceTypes.Has E]
     (h : (tr.at? idx : Option E) = some e) :
     BobRuns (DY.getEntry idx : Traceful E) tr e tr := by
   unfold BobRuns
-  rw [Symbolic.DYBridge.DY.getEntry_eq_1]
+  rw [DY.getEntry_eq_1]
   erw [DY.Traceful.run_mk]
   exact ⟨h, rfl⟩
 
@@ -101,7 +102,7 @@ private theorem bsr_runs_getKey {tr : ExecTrace} {me : Participant} {idx : Nat}
     {kind : PQXDH.KeyKind} {sk : DY.Bytes}
     (h : tr.at? idx = some (PQStE me { kind := kind, sk := sk })) :
     BobRuns (PQXDH.getKey me idx kind) tr sk tr := by
-  (unfold PQXDH.getKey; simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1])
+  (unfold PQXDH.getKey; simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1])
   refine bsr_runs_bind (bsr_runs_bind (bsr_runs_bind (bsr_runs_getEntry h) (bsr_runs_pure _ _))
     (bsr_runs_bind (bsr_runs_guard _ rfl) (bsr_runs_pure _ _))) ?_
   exact bsr_runs_bind (bsr_runs_guard _ rfl) (bsr_runs_pure _ _)
@@ -110,23 +111,23 @@ private theorem bsr_runs_appendEntry {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E) :
     BobRuns (DY.appendEntry e) tr tr.length (tr.append e) := by
   unfold BobRuns
-  rw [Symbolic.DYBridge.DY.appendEntry_eq_1]
+  rw [DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   exact ⟨rfl, rfl⟩
 
 private theorem bsr_runs_sendMessage (tr : ExecTrace) (msg : DY.Bytes) :
     BobRuns (DY.Network.sendMessage msg) tr tr.length (tr.append (NetE msg)) := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1]
+  rw [DY.Network.sendMessage_eq_1]
   exact bsr_runs_appendEntry tr (NetE msg)
 
 private theorem bsr_runs_logEvent_pq (tr : ExecTrace) (ev : PQXDH.PQXDHEvent) :
     BobRuns (DY.ProtocolEvent.logEvent ev) tr () (tr.append (PQEvE ev)) := by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1]
+  rw [DY.ProtocolEvent.logEvent_eq_1]
   exact bsr_runs_bind (bsr_runs_appendEntry tr (PQEvE ev)) (bsr_runs_pure _ ())
 
 private theorem bsr_runs_genRand (tr : ExecTrace) (size : Nat) :
     BobRuns (DY.Random.genRand size) tr (randTerm tr.length size) (tr.append (RndE size)) := by
-  rw [Symbolic.DYBridge.DY.Random.genRand_eq_1]
+  rw [DY.Random.genRand_eq_1]
   exact bsr_runs_bind (bsr_runs_appendEntry tr (RndE size)) (bsr_runs_pure _ _)
 
 /-! ## `bobKeys` and `OpkSel` unpackers -/
@@ -198,7 +199,7 @@ theorem Runs.lookupIdentity {tr : ExecTrace} {p : Participant} {regIdx : Nat}
 theorem Runs.receiveMessage {tr : ExecTrace} {idx : Nat} {b : DY.Bytes}
     (hnet : tr.at? idx = some (NetE b)) :
     BobRuns (DY.Network.receiveMessage idx) tr b tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact bsr_runs_bind (bsr_runs_getEntry hnet) (bsr_runs_pure tr _)
 
 theorem Runs.bobHandshake {tr : ExecTrace} {b a : Participant} {h : PQXDH.BobKeyHandles}
@@ -310,11 +311,11 @@ theorem Runs.ensureReceiverChain_bobInitSt {tr : ExecTrace}
       (bobRatchetedSt a ikB ikA keys sS rt (randTerm tr.length 32),
        bobRatchetedChain keys rt sS, true)
       (tr.append (RndE 32)) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   unfold DY.Libsignal.TripleRatchet.recvChainFor DY.Libsignal.TripleRatchet.findRecvChain
   dsimp only [bobInitSt, List.find?_nil]
   simp only [hlo, Bool.false_eq_true, ↓reduceIte]
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   have hlo' : (!DY.Libsignal.TripleRatchet.x25519LowOrder rt) = true := by simp [hlo]
   exact bsr_runs_bind
     (bsr_runs_bind (bsr_runs_guard tr hlo')
@@ -324,21 +325,21 @@ theorem Runs.ensureReceiverChain_bobInitSt {tr : ExecTrace}
 theorem Runs.logEvent_tr (tr : ExecTrace) (ev : DY.Libsignal.TripleRatchet.TREvent) :
     BobRuns (DY.ProtocolEvent.logEvent ev) tr ()
       (tr.append (TREvE ev)) := by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1]
+  rw [DY.ProtocolEvent.logEvent_eq_1]
   exact bsr_runs_bind (bsr_runs_appendEntry tr _) (bsr_runs_pure _ _)
 
 theorem Runs.logEvent_c (tr : ExecTrace) (ev : ComposedEvent) :
     BobRuns (DY.ProtocolEvent.logEvent ev) tr ()
       (tr.append (CEvE ev)) := by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1]
+  rw [DY.ProtocolEvent.logEvent_eq_1]
   exact bsr_runs_bind (bsr_runs_appendEntry tr _) (bsr_runs_pure _ _)
 
 theorem Runs.storeLocalState_tr (tr : ExecTrace) (me : Participant)
     (st : DY.Libsignal.TripleRatchet.TRState) :
     BobRuns (DY.PersistentLocalState.storeLocalState me st) tr tr.length
       (tr.append (TRStE me st)) := by
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact bsr_runs_appendEntry _ _
 
 theorem Runs.logSkippedKeys (s : DY.Libsignal.TripleRatchet.SessionInfo) (pk : DY.Bytes)
@@ -347,7 +348,7 @@ theorem Runs.logSkippedKeys (s : DY.Libsignal.TripleRatchet.SessionInfo) (pk : D
       ((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx srcIdx ck idx k).run tr).2.val := by
   refine ⟨?_, rfl⟩
   induction k generalizing ck idx tr with
-  | zero => (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  | zero => (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
   | succ k ih =>
     unfold DY.Libsignal.TripleRatchet.logSkippedKeys
     rw [CompTrace.run_bind_fst, (Runs.logEvent_tr tr _).1]
@@ -365,7 +366,7 @@ theorem Runs.logMessageKeyAndStore (b : Participant) (s : DY.Libsignal.TripleRat
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   let tr₁ := tr.append (TREvE (.MessageKey s dir seed pqSalt idx rIdx parentIdx))
   have hlen : tr₁.length = tr.length + 1 := by
-    simp only [tr₁, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [tr₁, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hst : BobRuns (DY.PersistentLocalState.storeLocalState b st) tr₁ (tr.length + 1)
       (tr₁.append (TRStE b st)) := by
     rw [← hlen]; exact Runs.storeLocalState_tr tr₁ b st
@@ -458,7 +459,7 @@ theorem Runs.bobStart {tr : ExecTrace} {b a : Participant} {kh : PQXDH.BobKeyHan
       (tr_recv.length + 1)
       (bobStartTr tr b a o msg c' spqr' key seed pqSalt m) := by
   intro o st c tr_hs skipped childIdx tr_skip tr_recv
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bsr_runs_bind (Runs.bobHandshake hik hspk hpq hopk hreg hek hct hcan hagree)
     (bsr_runs_bind (Runs.receiveSignalMsg hmsg hparse hver)
     (bsr_runs_bind (Runs.ensureReceiverChain_bobInitSt hlow) ?_))
@@ -493,12 +494,12 @@ theorem bsr_opkUsedB_append_nonEvent {E : Type} [ExecTraceTypes.Has E]
   unfold PQXDH.opkUsedB
   rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
       DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
-  have hlen : (tr.append e).length = tr.length + 1 := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  have hlen : (tr.append e).length = tr.length + 1 := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rw [hlen, List.range_succ, List.any_append]
   have hn : ((tr.append e).at? tr.length :
       Option (DY.ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) = none := by
-    have hlt : tr.length < (tr.snoc (TraceEntryHas.inj e)).length := by simp [Symbolic.DYBridge.DY.Trace.length_eq_2]
-    simp only [Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, hlt, ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2, hnone]
+    have hlt : tr.length < (tr.snoc (TraceEntryHas.inj e)).length := by simp [DY.Trace.length_eq_2]
+    simp only [Trace.at?, DY.Trace.append_eq_1, hlt, ↓reduceDIte, DY.Trace.at_eq_2, hnone]
   simp only [List.any_cons, List.any_nil, Bool.or_false]
   rw [hn]
   simp only [Bool.or_false]

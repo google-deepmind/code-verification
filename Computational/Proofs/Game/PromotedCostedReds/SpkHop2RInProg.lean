@@ -14,7 +14,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.SessionCostExactDefs 
 public import Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs
 import Computational.Proofs.E2E.Dsl.DrSessionSim
 public import Computational.Proofs.E2E.SpkHop2Red -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel  -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedPrefixHelpers
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.Game.PromotedCostedReds.DrSessionSimSize

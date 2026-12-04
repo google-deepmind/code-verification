@@ -13,6 +13,7 @@ public import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTRStrong -- proof-setup
 public import Symbolic.Proofs.Swarm.CREF.TR.SkippedVarFresh -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TROpen
+import Symbolic.Proofs.Swarm.CREF.RecvWire.SkippedNotJunkFixPure
 
 /-!
 # Fresh-Alias Exclusion Predicate for Skipped Keys
@@ -46,32 +47,16 @@ theorem snjf_recvChainFor_of_recvSeed {st : TRState} {msg : TRSignalMsg} {seed :
     (h : recvSeed st msg = some seed) :
     ∃ (c₀ : RecvChain) (b : Bool) (c₀' : RecvChain),
       recvChainFor st.toDRState msg.ratchetKey = some (c₀, b) ∧
-      consumeMessageKey c₀ msg.counter = some (seed, c₀') := by
-  unfold recvSeed at h
-  split at h
-  · split at h
-    · cases h
-    · next c₀ b hrcf =>
-      rcases hcons : consumeMessageKey c₀ msg.counter with _ | ⟨s, c₀'⟩
-      · rw [hcons] at h; cases h
-      · rw [hcons] at h
-        simp only [Option.map_some, Option.some.injEq] at h
-        exact ⟨c₀, b, c₀', hrcf, h ▸ hcons⟩
-  · cases h
+      consumeMessageKey c₀ msg.counter = some (seed, c₀') :=
+  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.snjf_recvChainFor_of_recvSeed h
 
 theorem snjf_skippedVarConcl_congr_ik
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move}
     {body ptBytes : HwBytes} {m : SignalMessage} {st st' : TRState} {pk seed k_own : DY.Bytes}
     (hpeer : st.peerIk = st'.peerIk) (hmy : st.myIk = st'.myIk)
     (h : SkippedVarConcl interpretation r S g ms body ptBytes m st pk seed k_own) :
-    SkippedVarConcl interpretation r S g ms body ptBytes m st' pk seed k_own := by
-  obtain ⟨t₁, msg₁, ht₁, hparse₁, hver₁, hrk₁, hctr₁, hMac₁, hDisj⟩ := h
-  refine ⟨t₁, msg₁, ht₁, hparse₁, hver₁, hrk₁, hctr₁, hpeer ▸ hmy ▸ hMac₁, ?_⟩
-  rcases hDisj with hK | ⟨salt₁, hsalt, hkeys, t', msg', ptTerm, pqSalt, h₁, h₂, h₃, h₄, h₅, h₆, h₇,
-    h₈, h₉, h₁₀, h₁₁, h₁₂, h₁₃⟩
-  · exact Or.inl hK
-  · exact Or.inr ⟨salt₁, hsalt, hkeys, t', msg', ptTerm, pqSalt, h₁, h₂, h₃, h₄, h₅, h₆, h₇,
-      h₈, h₉, h₁₀, hpeer ▸ hmy ▸ h₁₁, h₁₂, h₁₃⟩
+    SkippedVarConcl interpretation r S g ms body ptBytes m st' pk seed k_own :=
+  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.snjf_skippedVarConcl_congr_ik hpeer hmy h
 
 /-- Excludes a fresh DH-ratchet alias `pk` whose skipped message key comes from a responder's
 initial receive chain with `msg₀.counter < c_src.index`. -/

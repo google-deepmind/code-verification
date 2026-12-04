@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Pqxdh.Bound
-public import Computational.Specifications.Pqxdh.Security.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.StepSim
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import

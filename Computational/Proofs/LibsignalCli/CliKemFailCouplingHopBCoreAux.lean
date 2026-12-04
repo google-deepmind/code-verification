@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Game.StatementPqOomGame
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Composition.StatementModel
 import Computational.Proofs.LibsignalCli.StatementPqSecure
 public import Computational.Proofs.LibsignalCli.CliKemFailCouplingDefs
 import Computational.Proofs.LibsignalCli.CliPqAdapterDefs
@@ -586,7 +586,7 @@ private theorem cliE2EDrvImplWithCoinLogged_nonSend_eq_liftStateT
       WriterT.run (liftM ((cliE2EDrvImplWith P ki C K qep decT encT (.inr (.inl (.inl kq)))).run σ) : CoinLogM _)
     unfold cliE2EDrvImplWithCoinLogged cliE2EDrvImplWith
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases kq <;> dsimp only <;> split_ifs <;>
+    split_ifs <;>
       simp only [StateT.run_pure, StateT.run_bind, StateT.run_lift, StateT.run_monadLift,
         monadLift_self, StateT.run_set, bind_assoc, pure_bind, liftM_prob_bind, liftM_prob_pure]
   · cases ctlq with

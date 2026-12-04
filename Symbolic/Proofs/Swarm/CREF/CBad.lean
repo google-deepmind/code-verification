@@ -88,13 +88,31 @@ other moves. -/
     rcvMoveTerm tr (.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped) =
       tr.getMessageSentAt msgIdx := rfl
 
-theorem MoveReadsCollidingMsg.iff_rcvMoveTerm {interpretation : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move} {e : MachineEvent} {m : Move} :
-    MoveReadsCollidingMsg interpretation r S g pre e m ↔
-      ∃ (b : HwBytes) (t : DY.Bytes),
-        RecvMsgBody e b ∧ rcvMoveTerm (runTraceMoves r pre) m = some t ∧
-        RecvCollision interpretation r S g pre t := by
-  cases m <;> simp [MoveReadsCollidingMsg, rcvMoveTerm, Move.decryptMsgIdx?]
+theorem rcvMoveTerm_imp_moveReadsCollidingMsg {interpretation : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move} {e : MachineEvent} {m : Move}
+    {b : HwBytes} {t : DY.Bytes}
+    (hrb : RecvMsgBody e b) (ht : rcvMoveTerm (runTraceMoves r pre) m = some t)
+    (hcol : RecvCollision interpretation r S g pre t) :
+    MoveReadsCollidingMsg interpretation r S g pre e m := by
+  cases m <;> simp [rcvMoveTerm, Move.decryptMsgIdx?] at ht
+  all_goals exact ⟨b, t, hrb, ht, hcol⟩
+
+theorem moveReadsCollidingMsg_of_rcvMoveTerm_some {interpretation : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move}
+    {e : MachineEvent} {m : Move} {t : DY.Bytes}
+    (ht : rcvMoveTerm (runTraceMoves r pre) m = some t)
+    (hRd : MoveReadsCollidingMsg interpretation r S g pre e m) :
+    ∃ b, RecvMsgBody e b ∧ RecvCollision interpretation r S g pre t := by
+  cases m <;> simp only [rcvMoveTerm, Move.decryptMsgIdx?, MoveReadsCollidingMsg] at ht hRd
+  case decrypt =>
+    obtain ⟨b, t', hrb, ht', hc⟩ := hRd
+    cases ht.symm.trans ht'
+    exact ⟨b, hrb, hc⟩
+  case decryptSkipped =>
+    obtain ⟨b, t', hrb, ht', hc⟩ := hRd
+    cases ht.symm.trans ht'
+    exact ⟨b, hrb, hc⟩
+  all_goals nomatch ht
 
 /-- Second disjunct of `WhisperExcused`: some representation of `b` is accepted via
 `ModelAcceptsTermAfterCoinSplit`, and every accepted representation suffers `RecvCollision`. -/
@@ -117,15 +135,27 @@ abbrev RecvExcuseFree (interpretation : ExternInterpretation) (r : ProtocolSetup
 
 /-! ## Preservation of `¬ ReadCollision` -/
 
-theorem vis_length_pos_of_rcvMoveTerm_some {tr : ExecTrace} {m : Move} {t : DY.Bytes}
-    (ht : rcvMoveTerm tr m = some t) : 1 ≤ (m.vis tr).length := by
-  cases m <;> simp [rcvMoveTerm, Move.decryptMsgIdx?] at ht
-  all_goals
+theorem vis_length_pos_of_moveReadsCollidingMsg {interpretation : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move}
+    {e : MachineEvent} {m : Move}
+    (hRd : MoveReadsCollidingMsg interpretation r S g pre e m) :
+    1 ≤ (m.vis (runTraceMoves r pre)).length := by
+  cases m <;> simp only [MoveReadsCollidingMsg] at hRd
+  case decrypt =>
+    obtain ⟨_, t, _, ht, _⟩ := hRd
     simp [Move.vis, decVis, ht]
+  case decryptSkipped =>
+    obtain ⟨_, t, _, ht, _⟩ := hRd
+    simp [Move.vis, decVis, ht]
+  case bobStart shown =>
+    obtain ⟨hsh, _⟩ := hRd
+    obtain ⟨k, rfl⟩ : ∃ k, shown = k + 1 := ⟨shown - 1, by omega⟩
+    simp [Move.vis, bobVis]
 
-theorem runVis_take_length_lt_of_rcvMoveTerm_some {r : ProtocolSetup} {ms : List Move} {i : Nat}
-    {m : Move} {t : DY.Bytes} (hm : ms[i]? = some m)
-    (ht : rcvMoveTerm (runTraceMoves r (ms.take i)) m = some t) :
+theorem runVis_take_length_lt_of_moveReadsCollidingMsg {interpretation : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {i : Nat}
+    {m : Move} {e : MachineEvent} (hm : ms[i]? = some m)
+    (hRd : MoveReadsCollidingMsg interpretation r S g (ms.take i) e m) :
     (runVis r (ms.take i)).length < (runVis r ms).length := by
   have hi : i < ms.length := (List.getElem?_eq_some_iff.mp hm).1
   have hm_eq : ms[i] = m := by
@@ -133,7 +163,7 @@ theorem runVis_take_length_lt_of_rcvMoveTerm_some {r : ProtocolSetup} {ms : List
     exact Option.some.inj hm
   have hsplit : ms = ms.take i ++ m :: ms.drop (i + 1) := by
     conv_lhs => rw [← List.take_append_drop i ms, List.drop_eq_getElem_cons hi, hm_eq]
-  have hpos := vis_length_pos_of_rcvMoveTerm_some ht
+  have hpos := vis_length_pos_of_moveReadsCollidingMsg hRd
   conv_rhs => rw [hsplit, runVis_append]
   simp only [runMoves, List.length_append]
   omega
@@ -163,64 +193,99 @@ private theorem split_append_of_length_lt {α : Type} {acc blk τ₁ : List α} 
     rw [List.drop_append_of_le_length (Nat.le_of_lt hlt), h2, List.drop_left] at hdrop
     simpa using hdrop.symm
 
-/-- Lifts `¬ ReadCollision` across `(ms₀ ++ δ, acc ++ blk)` when `δ` has no decrypt moves and the
-first non-`rng` event of `blk` is not `.accept`. -/
-theorem not_readCollision_append_of_no_decrypt {interpretation : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ δ : List Move} {acc blk : List MachineEvent}
+/-- Moves that read a received network or prekey message (`decrypt`, `decryptSkipped`, `bobStart`). -/
+@[expose] def isReadMove : Move → Bool
+  | .decrypt .. => true
+  | .decryptSkipped .. => true
+  | .bobStart .. => true
+  | _ => false
+
+theorem not_moveReadsCollidingMsg_of_isReadMove_false {interpretation : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move}
+    {e : MachineEvent} {m : Move} (h : isReadMove m = false) :
+    ¬ MoveReadsCollidingMsg interpretation r S g pre e m := by
+  cases m <;> simp [isReadMove, MoveReadsCollidingMsg] at h ⊢
+
+/-- Preserves `¬ ReadCollision` across an accepting `bobStart` move when the read `(ek, ct, msg)`
+triple avoids `KyberMismatchOn`. -/
+theorem not_readCollision_snoc_bobStart {interpretation : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ : List Move}
+    {bP a : Participant} {kh : DY.Libsignal.PQXDH.BobKeyHandles} {regA : Nat}
+    {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
+    {acc : List MachineEvent} {b d pt : HwBytes}
     (hnd : ¬ ReadCollision interpretation r S g ms₀ acc)
     (hlen : acc.length = (runVis r ms₀).length)
-    (hno_dec : ∀ m ∈ δ, ∀ tr, rcvMoveTerm tr m = none)
-    (hblk : ∀ pt, (blk.filter fun e => eventKind e != .rng).head? ≠ some (.accept pt)) :
-    ¬ ReadCollision interpretation r S g (ms₀ ++ δ) (acc ++ blk) := by
-  rintro ⟨i, τ₁, e, τ₂, m, heq, hm, hF, ⟨pt, hpt⟩, hRd⟩
-  obtain ⟨b, t, _, ht, _⟩ := MoveReadsCollidingMsg.iff_rcvMoveTerm.mp hRd
+    (hnkm : ∀ p ek ct msg, parsePreKeyWire b = some p →
+      (runTraceMoves r ms₀).getMessageSentAt mh.ek = some ek →
+      (runTraceMoves r ms₀).getMessageSentAt mh.ct = some ct →
+      (runTraceMoves r ms₀).getMessageSentAt mh.msg = some msg →
+      ¬ KyberMismatchOn interpretation r S g p ⟨ek, ct, msg⟩) :
+    ¬ ReadCollision interpretation r S g
+      (ms₀ ++ [Move.bobStart bP a kh regA mh pqIdx spqrMsgIdx shown])
+      (acc ++ [.recv b, .rng d, .accept pt]) := by
+  let mBob := Move.bobStart bP a kh regA mh pqIdx spqrMsgIdx shown
+  rintro ⟨i, τ₁, e, τ₂, m, heq, hm, hF, ⟨pt', hpt⟩, hRd⟩
   by_cases hi : i < ms₀.length
-  · have htk : (ms₀ ++ δ).take i = ms₀.take i := List.take_append_of_le_length (Nat.le_of_lt hi)
+  · have htk : (ms₀ ++ [mBob]).take i = ms₀.take i := List.take_append_of_le_length (Nat.le_of_lt hi)
     have hm₀ : ms₀[i]? = some m := by rwa [List.getElem?_append_left hi] at hm
-    rw [htk] at hF ht hRd
+    rw [htk] at hF hRd
     have hlt : τ₁.length < acc.length := by
       rw [hF.length_eq, hlen]
-      exact runVis_take_length_lt_of_rcvMoveTerm_some hm₀ ht
+      exact runVis_take_length_lt_of_moveReadsCollidingMsg hm₀ hRd
     obtain ⟨τ₂_acc, hacc, rfl⟩ := split_append_of_length_lt heq hlt
     rw [List.filter_append] at hpt
     cases hf : τ₂_acc.filter (fun e => eventKind e != .rng) with
     | nil =>
       rw [hf, List.nil_append] at hpt
-      exact hblk pt hpt
-    | cons a tl =>
+      have hhd : (([MachineEvent.recv b, .rng d, .accept pt]).filter fun e => eventKind e != .rng).head? =
+          some (.recv b) := rfl
+      rw [hhd] at hpt
+      cases hpt
+    | cons a₀ tl =>
       rw [hf, List.cons_append, List.head?_cons] at hpt
-      exact hnd ⟨i, τ₁, e, τ₂_acc, m, hacc, hm₀, hF, ⟨pt, by simp [hf, hpt]⟩, hRd⟩
-  · have hle : ms₀.length ≤ i := Nat.le_of_not_lt hi
-    rw [List.getElem?_append_right hle] at hm
-    have hm_mem : m ∈ δ := List.mem_of_getElem? hm
-    have hnone := hno_dec m hm_mem (runTraceMoves r ((ms₀ ++ δ).take i))
-    rw [hnone] at ht
-    cases ht
+      exact hnd ⟨i, τ₁, e, τ₂_acc, m, hacc, hm₀, hF, ⟨pt', by simp [hf, hpt]⟩, hRd⟩
+  · have hi_lt : i < (ms₀ ++ [mBob]).length := (List.getElem?_eq_some_iff.mp hm).1
+    simp only [List.length_append, List.length_singleton] at hi_lt
+    have hi_eq : i = ms₀.length := by omega
+    subst hi_eq
+    simp only [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
+      List.getElem?_cons_zero, Option.some.injEq] at hm
+    subst hm
+    have htk : (ms₀ ++ [mBob]).take ms₀.length = ms₀ := by simp
+    rw [htk] at hF hRd
+    have hτ₁_len : τ₁.length = acc.length := hF.length_eq.trans hlen.symm
+    have hdrop := congrArg (List.drop acc.length) heq
+    rw [List.drop_left, ← hτ₁_len, List.drop_left] at hdrop
+    injection hdrop with he_eq _
+    subst he_eq
+    obtain ⟨_, b', p, ek, ct, msg, hb', hp, hek, hct, hmsg, hkm⟩ := hRd
+    injection hb' with hb_eq
+    subst hb_eq
+    exact hnkm p ek ct msg hp hek hct hmsg hkm
 
 /-- Preserves `¬ ReadCollision` across an accepting decrypt block `pre ++ m_dec :: post` when `pre`
-and `post` contain no decrypt moves and the term read by `m_dec` avoids `RecvCollision`. -/
+and `post` contain no read moves and the term read by `m_dec` avoids `RecvCollision`. -/
 theorem not_readCollision_snoc_decrypt {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre post : List Move} {m_dec : Move}
-    {acc τ₂_dec : List MachineEvent} {wire : HwBytes}
+    {acc τ₂_dec : List MachineEvent} {wire : HwBytes} {t₀ : DY.Bytes}
     (hnd : ¬ ReadCollision interpretation r S g ms₀ acc)
     (hlen : acc.length = (runVis r ms₀).length)
     (_hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = [])
-    (hpre_no_dec : ∀ m ∈ pre, ∀ tr, rcvMoveTerm tr m = none)
-    (hpost_no_dec : ∀ m ∈ post, ∀ tr, rcvMoveTerm tr m = none)
-    (hnc : ∀ t, rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m_dec = some t →
-      ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t) :
+    (hpre_no_read : ∀ m ∈ pre, isReadMove m = false)
+    (hpost_no_read : ∀ m ∈ post, isReadMove m = false)
+    (hm_dec : rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m_dec = some t₀)
+    (hnc : ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t₀) :
     ¬ ReadCollision interpretation r S g
       (ms₀ ++ (pre ++ m_dec :: post)) (acc ++ (.recv wire :: τ₂_dec)) := by
   rintro ⟨i, τ₁, e, τ₂, m, heq, hm, hF, ⟨pt, hpt⟩, hRd⟩
-  obtain ⟨b, t, _, ht, hC⟩ := MoveReadsCollidingMsg.iff_rcvMoveTerm.mp hRd
   by_cases hi₀ : i < ms₀.length
   · have htk : (ms₀ ++ (pre ++ m_dec :: post)).take i = ms₀.take i :=
       List.take_append_of_le_length (Nat.le_of_lt hi₀)
     have hm₀ : ms₀[i]? = some m := by rwa [List.getElem?_append_left hi₀] at hm
-    rw [htk] at hF ht hRd
+    rw [htk] at hF hRd
     have hlt : τ₁.length < acc.length := by
       rw [hF.length_eq, hlen]
-      exact runVis_take_length_lt_of_rcvMoveTerm_some hm₀ ht
+      exact runVis_take_length_lt_of_moveReadsCollidingMsg hm₀ hRd
     obtain ⟨τ₂_acc, hacc, rfl⟩ := split_append_of_length_lt heq hlt
     rw [List.filter_append] at hpt
     cases hf : τ₂_acc.filter (fun e => eventKind e != .rng) with
@@ -238,30 +303,25 @@ theorem not_readCollision_snoc_decrypt {interpretation : ExternInterpretation}
         simp [List.append_assoc]
       have hge₀ : ms₀.length ≤ i := Nat.le_of_not_lt hi₀
       rw [hassoc, List.getElem?_append_left (by simp; omega), List.getElem?_append_right hge₀] at hm
-      have hnone := hpre_no_dec m (List.mem_of_getElem? hm)
-        (runTraceMoves r ((ms₀ ++ (pre ++ m_dec :: post)).take i))
-      rw [hnone] at ht
-      cases ht
+      exact not_moveReadsCollidingMsg_of_isReadMove_false (hpre_no_read m (List.mem_of_getElem? hm)) hRd
     · by_cases hi_eq : i = ms₀.length + pre.length
       · subst hi_eq
         have hassoc : ms₀ ++ (pre ++ m_dec :: post) = (ms₀ ++ pre) ++ (m_dec :: post) := by
           simp [List.append_assoc]
-        have hm_dec : m = m_dec := by
+        have hm_eq : m = m_dec := by
           rw [hassoc, List.getElem?_append_right (by simp)] at hm
           simpa using hm.symm
-        subst hm_dec
+        subst hm_eq
         have htk : (ms₀ ++ (pre ++ m :: post)).take (ms₀.length + pre.length) = ms₀ ++ pre := by
           rw [hassoc]
           exact List.take_left' (by simp)
-        rw [htk] at ht hC
-        exact hnc t ht hC
+        rw [htk] at hRd
+        obtain ⟨_, _, hC⟩ := moveReadsCollidingMsg_of_rcvMoveTerm_some hm_dec hRd
+        exact hnc hC
       · have hassoc : ms₀ ++ (pre ++ m_dec :: post) = (ms₀ ++ pre ++ [m_dec]) ++ post := by
           simp [List.append_assoc]
         rw [hassoc, List.getElem?_append_right (by simp; omega)] at hm
-        have hnone := hpost_no_dec m (List.mem_of_getElem? hm)
-          (runTraceMoves r ((ms₀ ++ (pre ++ m_dec :: post)).take i))
-        rw [hnone] at ht
-        cases ht
+        exact not_moveReadsCollidingMsg_of_isReadMove_false (hpost_no_read m (List.mem_of_getElem? hm)) hRd
 
 /-- Extracts `¬ RecvCollision` on the term `t` read by `m` at `ms₀ ++ pre` from `¬ ReadCollision`
 on `(ms₀ ++ (pre ++ m :: post), acc ++ .recv wire :: τ₂_dec)`. -/
@@ -289,8 +349,8 @@ theorem not_recvCollision_of_not_readCollision {interpretation : ExternInterpret
   refine ⟨ms₀.length + pre.length, acc, .recv wire, τ₂_dec, m, rfl, hm, ?_, ⟨pt, hpt⟩, ?_⟩
   · rw [htk, hvis_pre]
     exact hF₀
-  · rw [htk, MoveReadsCollidingMsg.iff_rcvMoveTerm]
-    exact ⟨b, t, hrb, ht, hcol⟩
+  · rw [htk]
+    exact rcvMoveTerm_imp_moveReadsCollidingMsg hrb ht hcol
 
 /-! ## Clean Reselection and Step Assembly -/
 
@@ -331,17 +391,6 @@ theorem cBad_whisper_reselect_ef {interpretation : ExternInterpretation} {r : Pr
     exact hno ⟨g', ms', t', hex', hnrc, hclean, ht',
       fun hc => hnc (Or.inl hc), ⟨fun hrs => hnc (Or.inr hrs), hac⟩⟩
 
-/-- Moves that read a received network or prekey message (`decrypt`, `decryptSkipped`, `bobStart`). -/
-@[expose] def isReadMove : Move → Bool
-  | .decrypt .. => true
-  | .decryptSkipped .. => true
-  | .bobStart .. => true
-  | _ => false
-
-theorem rcvMoveTerm_eq_none_of_isReadMove_false {m : Move} (h : isReadMove m = false)
-    (tr : ExecTrace) : rcvMoveTerm tr m = none := by
-  cases m <;> simp [isReadMove, rcvMoveTerm, Move.decryptMsgIdx?] at h ⊢
-
 theorem cleanBy_snoc_decrypt {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms₀ pre post : List Move} {m_dec : Move}
@@ -357,14 +406,9 @@ theorem cleanBy_snoc_decrypt {interpretation : ExternInterpretation} {r : Protoc
     (_hrep : t ∈ recvRepresentations interpretation r S g (ms₀ ++ pre) b)
     (hncol : ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t) :
     CleanBy interpretation r S who ok g (ms₀ ++ (pre ++ m_dec :: post))
-      (acc ++ .recv wire :: τ₂_dec) := by
-  refine ⟨hex, not_readCollision_snoc_decrypt hc₀.not_readCollision
-    (matchedPrefix_length_eq hc₀.matched) hpre_vis
-    (fun m hm => rcvMoveTerm_eq_none_of_isReadMove_false (hpre_no_read m hm))
-    (fun m hm => rcvMoveTerm_eq_none_of_isReadMove_false (hpost_no_read m hm)) ?_⟩
-  intro t' ht'
-  cases hm_dec.symm.trans ht'
-  exact hncol
+      (acc ++ .recv wire :: τ₂_dec) :=
+  ⟨hex, not_readCollision_snoc_decrypt hc₀.not_readCollision
+    (matchedPrefix_length_eq hc₀.matched) hpre_vis hpre_no_read hpost_no_read hm_dec hncol⟩
 
 /-- Existence of an accepting block `pre ++ m :: post` extending `(g₀, ms₀)` to explain
 `acc ++ .recv wire :: τ₂` where `m` is the unique read move and its read term avoids `RecvCollision`. -/

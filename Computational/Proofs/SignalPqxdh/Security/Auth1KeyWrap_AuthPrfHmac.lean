@@ -58,10 +58,33 @@ theorem aeadMuIntCtxt_le_prfHmac_of_pow8BaseLen1Key (S : Setup) (P : Primitives)
     (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
     AeadMuIntCtxt P (aeadMuIntReductionAuth1Key S b A) ≤
       (S.N_sess_tot : ℝ) * PrfHmacReal P (prfHmacReductionAuth1Key S b A) +
-        (S.N_recv_tot : ℝ) / (2 : ℝ) ^ 64 :=
-  aeadMuIntCtxt_le_prfHmacOfMu_of_disciplined' P hP _ (aeadMuIntReductionAuth_bounded1Key S b A)
+        (S.N_recv_tot : ℝ) / (2 : ℝ) ^ 64 := by
+  -- The hybrid index of `prfHmacReductionAuth1Key` ranges over the clamped budgets of
+  -- `aeadMuIntReductionAuth1KeyC`, which shares `run` with `aeadMuIntReductionAuth1Key`.
+  have h := aeadMuIntCtxt_le_prfHmacOfMu_of_disciplined' P hP (aeadMuIntReductionAuth1KeyC S b A)
+    (aeadMuIntReductionAuth_bounded1KeyC S b A)
     goodFirstMsgAD macAdGood_goodFirstMsgAD (fun _ h => h)
     (aeadMuIntReductionAuth_disciplined1Key S P hP hLaw b A)
+  have hEq : AeadMuIntCtxt P (aeadMuIntReductionAuth1Key S b A) =
+      AeadMuIntCtxt P (aeadMuIntReductionAuth1KeyC S b A) := rfl
+  have hPrf : PrfHmacReal P (prfHmacOfMu (aeadMuIntReductionAuth1KeyC S b A)) =
+      PrfHmacReal P (prfHmacReductionAuth1Key S b A) := rfl
+  rw [hEq]
+  rw [hPrf] at h
+  refine h.trans ?_
+  have h0 : 0 ≤ PrfHmacReal P (prfHmacReductionAuth1Key S b A) := ENNReal.toReal_nonneg
+  have hs : ((aeadMuIntReductionAuth1KeyC S b A).q_enc + (aeadMuIntReductionAuth1KeyC S b A).q_dec
+      : ℕ) ≤ S.N_sess_tot := by
+    simp only [aeadMuIntReductionAuth1KeyC, Setup.N_sess_tot]
+    have := min_le_right b.q_total S.N_send_tot
+    have := min_le_right b.q_total S.N_recv_tot
+    omega
+  have hr : (aeadMuIntReductionAuth1KeyC S b A).q_dec ≤ S.N_recv_tot :=
+    min_le_right b.q_total S.N_recv_tot
+  have hs' : (((aeadMuIntReductionAuth1KeyC S b A).q_enc +
+      (aeadMuIntReductionAuth1KeyC S b A).q_dec : ℕ) : ℝ) ≤ S.N_sess_tot := by exact_mod_cast hs
+  have hr' : ((aeadMuIntReductionAuth1KeyC S b A).q_dec : ℝ) ≤ S.N_recv_tot := by exact_mod_cast hr
+  gcongr
 
 /-- Multi-key AEAD INT-CTXT advantage bound via `PrfHmacReal` for the one-key `Auth` reduction. -/
 theorem aeadMuIntCtxt_le_prfHmac1Key (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)

@@ -1,0 +1,15 @@
+{
+  "comment": "Natural mutant nsb-syn-20 (RatchetState::take_skipped_key clones matching message_keys entry without removing it): Alice initiates and sends counter 0 ('first') and counter 1 ('second'); Bob receives counter 1 (caching skipped key 0) and then receives counter 0 out of order. Clean v0.105.4 deletes skipped key 0 from receiver_chains[0].message_keys; the mutant retains it on disk, exposed via KeyInRecord alongside spqr before a rejected empty-stdin recv.",
+  "setup_seed": 23209,
+  "rng_seed": 43,
+  "calls": [
+    {"entry": "init", "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "first"}},
+    {"entry": "send", "who": 0, "b": {"utf8": "second"}},
+    {"entry": "recv", "who": 1, "b": {"message_of": 2}},
+    {"entry": "recv", "who": 1, "b": {"message_of": 1}},
+    {"entry": "leak", "who": 1, "secret": {"message_keys": {"chain": 0, "counter": 0}}},
+    {"entry": "leak", "who": 1, "secret": "spqr"},
+    {"entry": "recv", "who": 1, "b": {"hex": ""}}
+  ]
+}

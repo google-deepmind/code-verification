@@ -30,6 +30,7 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
 import Symbolic.Proofs.Swarm.CREF.Xpl.Steps
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Accepted `recv` Coin-Cut Dichotomy
@@ -207,11 +208,11 @@ private theorem at?_append_rnd_length (tr : ExecTrace) (n : Nat) :
 private theorem atMost1Rand32_ensureReceiverChain (st : TRState) (pk : _root_.DY.Bytes)
     (tr : ExecTrace) :
     AtMost1Rand32 tr ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact atMost1Rand32_refl tr
   · refine atMost1Rand32_bind_noRandOp ?_ (fun _ => NoRandOp.of_id fun _ => rfl)
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+    sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
     refine XplSteps.xbind_fix (AtMost1Rand32 tr) (XplSteps.xfix_guard _ tr) (atMost1Rand32_refl tr)
       fun _ => ?_
     refine atMost1Rand32_bind_noRandOp ?_ (fun _ => NoRandOp.of_id fun _ => rfl)
@@ -280,7 +281,7 @@ private theorem atMost1Rand32_decrypt (me : Participant) (sIdx mIdx pqIdx : Nat)
     AtMost1Rand32 tr ((Move.decrypt me sIdx mIdx pqIdx spIdx w).next tr) := by
   unfold Move.next Move.act
   refine atMost1Rand32_bind_noRandOp ?_ (fun _ => NoRandOp.of_id fun _ => rfl)
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine XplSteps.xbind_fix (AtMost1Rand32 tr) (XplSteps.xfix_getLocalState me sIdx tr)
     (atMost1Rand32_refl tr) fun st => ?_
   refine XplSteps.xbind_fix (AtMost1Rand32 tr) (xfix_receiveSignalMsg mIdx tr)
@@ -336,12 +337,12 @@ private theorem ensureReceiverChain_empty_bind_lowOrder {α : Type} {st : TRStat
     (hlow : _root_.DY.X25519.x25519LowOrder pk = true) (tr : ExecTrace) :
     ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk >>= f).run tr).2.val = tr := by
   have h1 : ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk).run tr).1 = none := by
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold _root_.DY.Libsignal.TripleRatchet.recvChainFor
+    sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold _root_.DY.Libsignal.TripleRatchet.recvChainFor
       _root_.DY.Libsignal.TripleRatchet.findRecvChain
     simp only [hrecv, List.find?_nil, hlow, ↓reduceIte]
     rfl
   have h2 : ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk).run tr).2.val = tr := by
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold _root_.DY.Libsignal.TripleRatchet.recvChainFor
+    sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold _root_.DY.Libsignal.TripleRatchet.recvChainFor
       _root_.DY.Libsignal.TripleRatchet.findRecvChain
     simp only [hrecv, List.find?_nil, hlow, ↓reduceIte]
     rfl
@@ -351,11 +352,11 @@ private theorem ensureReceiverChain_empty_exact1Rand32 {st : TRState} {pk : _roo
     (hrecv : st.recv = [])
     (hlow : _root_.DY.X25519.x25519LowOrder pk = false) (tr : ExecTrace) :
     Exact1Rand32 tr ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold _root_.DY.Libsignal.TripleRatchet.recvChainFor
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold _root_.DY.Libsignal.TripleRatchet.recvChainFor
     _root_.DY.Libsignal.TripleRatchet.findRecvChain
   simp only [hrecv, List.find?_nil, hlow, Bool.false_eq_true, ↓reduceIte]
   refine exact1Rand32_bind_noRandOp ?_ (fun _ => NoRandOp.of_id fun _ => rfl)
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   simp only [hlow, Bool.not_false, _root_.guard, ↓reduceIte]
   rw [run_bind_snd]
   refine exact1Rand32_bind_noRandOp ?_ (fun _ => NoRandOp.of_id fun _ => rfl)
@@ -371,7 +372,7 @@ private theorem bobStart_next_eq_or_exact1Rand32 (b a : Participant)
   unfold Move.next Move.act
   dsimp only
   rw [Symbolic.Swarm.CREF.TR.RecvDec.run_bind_pure_val]
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [_root_.DY.Libsignal.Composed.bobStart_eq_inline]
   refine XplSteps.xbind_fix (fun t => t = tr ∨ Exact1Rand32 tr t)
     (xfix_bobHandshake b a kh regA mh.ek mh.ct tr) (Or.inl rfl) fun o => ?_
   refine XplSteps.xbind_fix (fun t => t = tr ∨ Exact1Rand32 tr t)

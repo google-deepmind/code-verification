@@ -471,7 +471,7 @@ theorem cpaRecvC_slot_eval_opk (fhst : Var Γ₁ authHybridStateFixedTy) (x : Va
           eMap, asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
           asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asSentOPKEvents, asSentNoOPKEvents,
           asRecvdOPKEvents, asRecvdNoOPKEvents, asRoCache, asAdvKeys, oeOpkSk, oeOpkPk,
-          iasDrKey, iasMsgPlainE] <;>
+          iasDrKey, iasMsgPlainE, widenMsgW_eval] <;>
         exact cpR_opkMap _ _
     · rw [cpR_iteC, PeelSim.ite_bind, cpR_iteMapBind]
       refine cpR_iteEq (by rcases sP with _ | ⟨_, e⟩ <;> simp) (fun _ => ?_) (fun _ => ?_)
@@ -799,7 +799,7 @@ theorem cpaRecvC_slot_eval_noopk (fhst : Var Γ₁ authHybridStateFixedTy) (x : 
           aRecvUnfresh, aRecvHonest, asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries,
           asSessions, asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asSentOPKEvents,
           asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asRoCache, asAdvKeys, iasDrKey,
-          iasMsgPlainE]
+          iasMsgPlainE, widenMsgW_eval]
     · rw [cpR_iteC, PeelSim.ite_bind, cpR_iteMapBind]
       refine cpR_iteEq (by rcases sP with _ | ⟨_, e⟩ <;> simp) (fun _ => ?_) (fun _ => ?_)
       · simp only [cpR_ret, pure_bind, Expr.eval]

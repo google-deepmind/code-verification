@@ -16,6 +16,7 @@ import DY.Actions.Network
 import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.Steps
 import Symbolic.Proofs.Swarm.CREF.Cli.World.RelCliPure
@@ -27,16 +28,17 @@ import Symbolic.Proofs.Swarm.Coinsplit.Lift.L02GoodExit0Cut
 import Symbolic.Proofs.Swarm.UA.Base
 import Symbolic.Proofs.Swarm.UA.PendingPreKey
 import Symbolic.Proofs.Swarm.UA.XlateInv
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Invariant Preservation across Environment Leak Events
@@ -95,7 +97,12 @@ open Symbolic.Proofs.Swarm.UA.Defs
 open Symbolic.Proofs.Swarm.UA.Base
   (callsOf_append flatEvents_append collisionAtCli_append runSteps_append runTrace_append
    ghostWF_of_append modelRunWF_of_append readCollisionCli_append)
-open Symbolic.Proofs.Swarm.UA.PendingPreKey (aliceRecordPendingInSession_of_explains_append)
+open Symbolic.Proofs.Swarm.UA.PendingPreKey
+  (aliceRecordPendingInSession_of_explains_append aliceRecordPendingInSession_of_explainsM_append)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs
+  (UAMode EnvMatchesM MatchesEventsAtM ExplainsM ReadCollisionCliM UALeakSpecM XlateInvSpecM
+   envMatchesM_leak_iff explainsM_iff readCollisionCliM_iff uaInvM_iff uaLeakSpecM_iff
+   xlateInvSpecM_iff collisionAtCliM_append matchesEventsAtM_snoc_env)
 
 /-! ## `CliLiveAtCli` and `AliceRecordPendingInSession` across `LeaksFrom` -/
 
@@ -128,7 +135,7 @@ theorem leak_old {interp' : ExternInterpretation} {P : PEParams} {r : ProtocolSe
 private theorem run_discard_snd {α : Type} (x : Traceful α) (tr : ExecTrace) :
     ((do let _ ← x; pure ()).run tr).2.val = (x.run tr).2.val := by
   rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases x.run tr with ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem stepIn_next (c : _root_.DY.ReachabilityConfig)
     [inst : _root_.DY.ReachabilityConfig.HasStep c reachability]
@@ -136,16 +143,16 @@ private theorem stepIn_next (c : _root_.DY.ReachabilityConfig)
     ((reachability.step (stepIn c x)).2.run tr).2.val = ((c.step x).2.run tr).2.val :=
   congrArg (fun s => (s.2.run tr).2.val) (inst.pf_step x).symm
 
-private theorem aliceRecordPendingInSession_leaks {interp' : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {t t_clean : CliTurn} {evs leaks : List CliEvent}
+private theorem aliceRecordPendingInSession_leaks {m : UAMode} {interp' : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {t t_clean : CliTurn} {evs leaks : List CliEvent}
     (hr : ProtocolSetupWF r) (hleaks : LeaksFrom r t leaks)
-    (hap : ∀ g ss vis, ExplainsClassical interp' r S g ss vis evs → ¬ ReadCollisionCliClassical interp' r S g ss evs →
+    (hap : ∀ g ss vis, ExplainsM m interp' r S g ss vis evs → ¬ ReadCollisionCliM m interp' r S g ss evs →
       AliceRecordPendingInSession interp' r S g (runTrace r ss) (t_clean.leakRecords r) (activeBundleIds evs)) :
-    ∀ g ss vis, ExplainsClassical interp' r S g ss vis (evs ++ leaks) →
-      ¬ ReadCollisionCliClassical interp' r S g ss (evs ++ leaks) →
+    ∀ g ss vis, ExplainsM m interp' r S g ss vis (evs ++ leaks) →
+      ¬ ReadCollisionCliM m interp' r S g ss (evs ++ leaks) →
       AliceRecordPendingInSession interp' r S g (runTrace r ss) (t_clean.leakRecords r) (activeBundleIds (evs ++ leaks)) := by
   intro g ss vis hex hnrc
-  refine aliceRecordPendingInSession_of_explains_append hr hex hnrc (fun ev hev => ?_) rfl
+  refine aliceRecordPendingInSession_of_explainsM_append hr hex hnrc (fun ev hev => ?_) rfl
     (fun ss₁ vis₁ => hap g ss₁ vis₁)
   obtain ⟨_, _, _, h⟩ := hleaks _ hev; cases h
 
@@ -278,24 +285,6 @@ private theorem ghostWF_snoc_leak {g : Ghost} {vis : List VisEntry} {v : VisEntr
     · exact hg.2.2 w hw_vis hwk
     · rw [List.mem_singleton.mp hw_v, hv] at hwk; cases hwk
 
-private theorem matchesEvents_snoc_env {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {s : Step} {ev : EnvEvent} {v : VisEntry} :
-    ∀ {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry},
-      MatchesEventsClassicalAt interp r S g initIds tr ss evs vis →
-      EnvMatchesClassical interp r S g (runSteps ss tr) s ev [v] →
-      MatchesEventsClassicalAt interp r S g initIds tr (ss ++ [s]) (evs ++ [.env ev]) (vis ++ [v])
-  | _, _, _, _, _, .nil hinv, hem =>
-    MatchesEventsClassicalAt.env (v := [v]) (vs := []) hinv hem (.nil fun _ hx => nomatch hx)
-  | _, _, _, _, _, .run1 hpre hrm hrest, hem => by
-    have ih := matchesEvents_snoc_env hrest (by simpa only [runSteps_append, runSteps] using hem)
-    simpa only [List.append_assoc, List.cons_append] using MatchesEventsClassicalAt.run1 hpre hrm ih
-  | _, _, _, _, _, .run0 hpre hrej hrest, hem => by
-    have ih := matchesEvents_snoc_env hrest (by simpa only [runSteps_append] using hem)
-    simpa only [List.append_assoc, List.cons_append] using MatchesEventsClassicalAt.run0 hpre hrej ih
-  | _, _, _, _, _, .env hpre hem₀ hrest, hem => by
-    have ih := matchesEvents_snoc_env hrest (by simpa only [runSteps_append, runSteps] using hem)
-    simpa only [List.append_assoc, List.cons_append] using MatchesEventsClassicalAt.env hpre hem₀ ih
-
 private theorem append_singleton_eq_append_cons {α : Type} {xs ys zs : List α} {a b : α}
     (heq : xs ++ [a] = ys ++ b :: zs) (hne : a ≠ b) :
     ∃ zs', zs = zs' ++ [a] ∧ xs = ys ++ b :: zs' := by
@@ -311,39 +300,45 @@ private theorem append_singleton_eq_append_cons {α : Type} {xs ys zs : List α}
     subst hza
     exact ⟨zs', rfl, List.append_inj_left' heq' rfl⟩
 
-private theorem not_readCollisionCli_snoc_leak {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {s : Step} {evs : List CliEvent}
-    {p : Participant} {k : HwBytes}
-    (hnrc : ¬ ReadCollisionCliClassical interp r S g ss evs) (hdec : s.decryptMsgIdx? = none) :
-    ¬ ReadCollisionCliClassical interp r S g (ss ++ [s]) (evs ++ [.env (.leak p k)]) := by
-  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, msgIdx, out, b, t_msg,
-    hevs, hss, hcmd, hexit, hbody, hm₁, hm_dec, hmsg, hcol⟩
+private theorem not_readCollisionCli_snoc_leak {m : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {s : Step}
+    {evs : List CliEvent} {p : Participant} {k : HwBytes}
+    (hnrc : ¬ ReadCollisionCliM m interp r S g ss evs) (hcls : s.cls = .env) :
+    ¬ ReadCollisionCliM m interp r S g (ss ++ [s]) (evs ++ [.env (.leak p k)]) := by
+  intro hrc
+  obtain ⟨evs₁, ev, evs₂, ss₁, ss₂, ms, vis₁, out,
+    hevs, hss, hcmd, hexit, hm₁, hcol⟩ := readCollisionCliM_iff.mp hrc
   obtain ⟨evs₂', _, rfl⟩ := append_singleton_eq_append_cons hevs nofun
-  have hsm : s ≠ m := by
-    intro h; subst h; rw [hdec] at hm_dec; cases hm_dec
+  have hsm : s ≠ ms := by
+    intro h; subst h
+    have hp := Symbolic.Proofs.Swarm.UA.Base.stepReadsCollisionOn_cls_party hcol
+    rw [hcls] at hp; cases hp
   obtain ⟨ss₂', _, rfl⟩ := append_singleton_eq_append_cons hss hsm
-  exact hnrc ⟨evs₁, ev, evs₂', ss₁, ss₂', m, vis₁, msgIdx, out, b, t_msg,
-    rfl, rfl, hcmd, hexit, hbody, hm₁, hm_dec, hmsg, hcol⟩
+  exact hnrc (readCollisionCliM_iff.mpr ⟨evs₁, ev, evs₂', ss₁, ss₂', ms, vis₁, out,
+    rfl, rfl, hcmd, hexit, hm₁, hcol⟩)
 
-private theorem finish_leak_step {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g₀ : Ghost} {ss₀ : List Step} {vis₀ : List VisEntry} {evs : List CliEvent}
-    {p : Participant} {k : HwBytes} (s : Step) (v : VisEntry)
-    (hex₀ : ExplainsClassical interp' r S g₀ ss₀ vis₀ evs)
-    (hnrc₀ : ¬ ReadCollisionCliClassical interp' r S g₀ ss₀ evs)
+private theorem finish_leak_step {m : UAMode} {interp' : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g₀ : Ghost} {ss₀ : List Step} {vis₀ : List VisEntry}
+    {evs : List CliEvent} {p : Participant} {k : HwBytes} (s : Step) (v : VisEntry)
+    (hex₀ : ExplainsM m interp' r S g₀ ss₀ vis₀ evs)
+    (hnrc₀ : ¬ ReadCollisionCliM m interp' r S g₀ ss₀ evs)
     (hcls : s.cls = .env) (hleak : s.IsLeak) (hparty : ∀ q, s.party? = some q → q = p)
     (hpre : s.PreCond (runTrace r ss₀)) (hlok : s.LocalOk (runTrace r ss₀))
-    (hnload : s.stateLoad? = none) (hndec : s.decryptMsgIdx? = none)
+    (hnload : s.stateLoad? = none) (_hndec : s.decryptMsgIdx? = none)
     (hview : stepView s (runTrace r ss₀) false = [v]) (hvk : v.kind = .leak)
     (hbme : BytesMatchEntry interp' r S g₀ .leak k v) :
-    ExplainsClassical interp' r S g₀ (ss₀ ++ [s]) (vis₀ ++ [v]) (evs ++ [.env (.leak p k)]) ∧
-      ¬ ReadCollisionCliClassical interp' r S g₀ (ss₀ ++ [s]) (evs ++ [.env (.leak p k)]) := by
-  have hem : EnvMatchesClassical interp' r S g₀ (runTrace r ss₀) s (.leak p k) [v] :=
-    ⟨hcls, hleak, hparty, hview.symm, v, rfl, hbme⟩
-  refine ⟨⟨hex₀.1, ghostWF_snoc_leak hex₀.2.1 hvk,
-    ⟨hex₀.2.2.1.1, hex₀.2.2.1.2.1, stepsWF_snoc hex₀.2.2.1.2.2.1 hpre hlok,
-      stepsStateFaithful_snoc_nonLoad hex₀.2.2.1.2.2.2 hnload⟩,
-    matchesEvents_snoc_env hex₀.2.2.2 hem⟩,
-    not_readCollisionCli_snoc_leak hnrc₀ hndec⟩
+    ExplainsM m interp' r S g₀ (ss₀ ++ [s]) (vis₀ ++ [v]) (evs ++ [.env (.leak p k)]) ∧
+      ¬ ReadCollisionCliM m interp' r S g₀ (ss₀ ++ [s]) (evs ++ [.env (.leak p k)]) := by
+  have hex₀' := explainsM_iff.mp hex₀
+  have hem : EnvMatchesM m interp' r S g₀ (runTrace r ss₀) s (.leak p k) [v] :=
+    envMatchesM_leak_iff.mpr ⟨hcls, hleak, hparty, hview.symm, v, rfl, hbme⟩
+  have hme' := matchesEventsAtM_snoc_env (pre := []) hex₀'.2.2.2 (fun _ hx => nomatch hx) hem
+  simp only [List.append_nil] at hme'
+  refine ⟨explainsM_iff.mpr ⟨hex₀'.1, ghostWF_snoc_leak hex₀'.2.1 hvk,
+    ⟨hex₀'.2.2.1.1, hex₀'.2.2.1.2.1, stepsWF_snoc hex₀'.2.2.1.2.2.1 hpre hlok,
+      stepsStateFaithful_snoc_nonLoad hex₀'.2.2.1.2.2.2 hnload⟩,
+    hme'⟩,
+    not_readCollisionCli_snoc_leak hnrc₀ hcls⟩
 
 private def zAnyPure : PureTRSlots :=
   { canon := fun _ _ => True, recvSim := fun _ _ => True, tok := fun _ => True }
@@ -351,20 +346,10 @@ private def zAnyPure : PureTRSlots :=
 private theorem find?_eq_some_of_mem_nodup {α β : Type} (f : α → β) {l : List α}
     (hnd : (l.map f).Nodup) {x : α} (hx : x ∈ l) (p : α → Bool)
     (hpx : p x = true) (hpf : ∀ y, p y = true → f y = f x) :
-    l.find? p = some x := by
-  induction l with
-  | nil => cases hx
-  | cons a xs ih =>
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    rcases List.mem_cons.mp hx with rfl | hx'
-    · simp [List.find?, hpx]
-    · have hpa : p a = false := by
-        cases hp : p a
-        · rfl
-        · exact False.elim (hnd.1 ⟨x, hx', (hpf a hp).symm⟩)
-      simp [List.find?, hpa, ih hnd.2 hx']
+    l.find? p = some x :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.find?_eq_some_of_mem_nodup f hnd hx p hpx hpf
 
-private theorem single_leak_explains_snoc {interp' : ExternInterpretation} {P : PEParams}
+private theorem single_leak_explains_snoc {m : UAMode} {interp' : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {t t_clean : CliTurn} {accepted : List HwBytes} {evs : List CliEvent}
     {g₀ : Ghost} {ss₀ : List Step} {vis₀ : List VisEntry} {p : Participant} {k : HwBytes}
@@ -372,15 +357,15 @@ private theorem single_leak_explains_snoc {interp' : ExternInterpretation} {P : 
     (hsim : PqTurnSim1A interp' P r t t_clean accepted)
     (hfit : SchedFits (callsOf evs) who ok)
     (hlive : CliLiveAtCli interp' r S who ok t_clean accepted (flatEvents evs))
-    (hXlate : XlateInvSpec)
+    (hXlate : XlateInvSpecM m)
     (hk : KeyInDir r t p k)
-    (hex₀ : ExplainsClassical interp' r S g₀ ss₀ vis₀ evs)
-    (hnrc₀ : ¬ ReadCollisionCliClassical interp' r S g₀ ss₀ evs) :
-    ∃ s v, ExplainsClassical interp' r S g₀ (ss₀ ++ [s]) (vis₀ ++ [v]) (evs ++ [.env (.leak p k)]) ∧
-      ¬ ReadCollisionCliClassical interp' r S g₀ (ss₀ ++ [s]) (evs ++ [.env (.leak p k)]) := by
+    (hex₀ : ExplainsM m interp' r S g₀ ss₀ vis₀ evs)
+    (hnrc₀ : ¬ ReadCollisionCliM m interp' r S g₀ ss₀ evs) :
+    ∃ s v, ExplainsM m interp' r S g₀ (ss₀ ++ [s]) (vis₀ ++ [v]) (evs ++ [.env (.leak p k)]) ∧
+      ¬ ReadCollisionCliM m interp' r S g₀ (ss₀ ++ [s]) (evs ++ [.env (.leak p k)]) := by
   have hle : setupTrace r ≤ runTrace r ss₀ := runSteps_le ss₀ (setupTrace r)
   obtain ⟨h4, h9, h13, h19, h24⟩ := setupTrace_state_entries r hr.1
-  obtain ⟨hg0, hg1, hg2, _, hg6⟩ := gamma_setupSecret interp' r S g₀ hex₀.1 hr.1
+  obtain ⟨hg0, hg1, hg2, _, hg6⟩ := gamma_setupSecret interp' r S g₀ (explainsM_iff.mp hex₀).1 hr.1
   rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl | rfl | rfl | ⟨hopk, hused, rfl⟩⟩ | ⟨rec_env, hp, hk_rec⟩
   · refine ⟨.compromiseIK r.alice 4,
       ⟨.leak, [setupSecret r 0], .leakPq false, some (runTrace r ss₀).length⟩, ?_⟩
@@ -418,7 +403,8 @@ private theorem single_leak_explains_snoc {interp' : ExternInterpretation} {P : 
       ((stepView_compromiseSPK r.bob 13 _).trans
         (compromise_vis (m := .compromiseSPK r.bob 13) rfl (at?_some_of_le hle h13) rfl))
       rfl ⟨rfl, congrArg (· :: []) hg2⟩
-  · obtain ⟨τ₀, ms₀, hex_cli, hnrc_cli, htr_eq, _, _, _⟩ := hXlate hr hS hfit hex₀ hnrc₀
+  · obtain ⟨τ₀, ms₀, hex_cli, hnrc_cli, htr_eq, _, _, _⟩ :=
+      (xlateInvSpecM_iff.mp hXlate) hr hS hfit hex₀ hnrc₀
     obtain ⟨_, _, hopk₀⟩ := hlive.cliLiveAt_of_cut ⟨g₀, ms₀, hex_cli, hnrc_cli⟩
     have hc₀ := explainsCli_toClean hex_cli hnrc_cli
     have hopk_guard : _root_.DY.Libsignal.PQXDH.opkUsedB (runTrace r ss₀) r.bob
@@ -435,7 +421,8 @@ private theorem single_leak_explains_snoc {interp' : ExternInterpretation} {P : 
         (compromise_vis (m := .compromiseOPK r.bob 24) rfl (at?_some_of_le hle (h24 hopk)) rfl
           (fun _ => hopk_guard)))
       rfl ⟨rfl, congrArg (· :: []) (hg6 hopk)⟩
-  · obtain ⟨τ₀, ms₀, hex_cli, hnrc_cli, htr_eq, _, _, _⟩ := hXlate hr hS hfit hex₀ hnrc₀
+  · obtain ⟨τ₀, ms₀, hex_cli, hnrc_cli, htr_eq, _, _, _⟩ :=
+      (xlateInvSpecM_iff.mp hXlate) hr hS hfit hex₀ hnrc₀
     obtain ⟨_, hrel₀, _⟩ := hlive.cliLiveAt_of_cut ⟨g₀, ms₀, hex_cli, hnrc_cli⟩
     have hc₀ := explainsCli_toClean hex_cli hnrc_cli
     have hrecInv := trRecordStateInv_pureStripPrev (Z := zAnyPure) (fun _ _ => trivial) (hrel₀.recs hc₀)
@@ -530,7 +517,7 @@ private theorem single_leak_explains_snoc {interp' : ExternInterpretation} {P : 
         ((stepView_exposeKey p stateIdx (.ckr c₀.ratchetKey) _).trans (visOf_exposeKey_ckr hget hfind))
         rfl ⟨rfl, c₀.chainKey, rfl, .inl rfl⟩
     · obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, _, hru, hgam, _, hfind_pk⟩ := hkeys rc hrc mk hmk
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog
       have hat_st : ((runTrace r ss₀).at? stateIdx :
           Option (_root_.DY.PersistentGlobalState.State.ExecEntryT
             (_root_.DY.PersistentLocalState.LocalState TRState))) = some ⟨⟨p, st⟩⟩ := by
@@ -552,7 +539,7 @@ private theorem single_leak_explains_snoc {interp' : ExternInterpretation} {P : 
       have hlok_sk : (Step.exposeSkipped skIdx).LocalOk (runTrace r ss₀) := by
         show _root_.DY.Libsignal.TripleRatchet.isSkippedChainCurrent (runTrace r ss₀) skIdx = true
         unfold _root_.DY.Libsignal.TripleRatchet.isSkippedChainCurrent
-        rw [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hlog]
+        rw [DY.Trace.getEventAt_eq_1, hlog]
         dsimp only
         refine List.any_eq_true.mpr ⟨stateIdx, List.mem_range.mpr hlt_st, ?_⟩
         rw [hcurr, hat_st]
@@ -576,20 +563,20 @@ private theorem single_leak_explains_snoc {interp' : ExternInterpretation} {P : 
         ((stepView_exposeSpqr p stateIdx _).trans (visOf_exposeSpqr hget))
         rfl ⟨rfl, st.spqr, rfl, .inl hpq_eq⟩
 
-private theorem leaks_explains {interp' : ExternInterpretation} {P : PEParams}
+private theorem leaks_explains {m : UAMode} {interp' : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {t t_clean : CliTurn} {accepted : List HwBytes} {g₀ : Ghost}
     (hr : ProtocolSetupWF r) (hS : SemReady interp' r S)
     (hsim : PqTurnSim1A interp' P r t t_clean accepted)
-    (hXlate : XlateInvSpec) :
+    (hXlate : XlateInvSpecM m) :
     ∀ {leaks evs : List CliEvent} {ss₀ : List Step} {vis₀ : List VisEntry},
       LeaksFrom r t leaks →
       SchedFits (callsOf evs) who ok →
       CliLiveAtCli interp' r S who ok t_clean accepted (flatEvents evs) →
-      ExplainsClassical interp' r S g₀ ss₀ vis₀ evs →
-      ¬ ReadCollisionCliClassical interp' r S g₀ ss₀ evs →
-      ∃ ss vis, ExplainsClassical interp' r S g₀ ss vis (evs ++ leaks) ∧
-        ¬ ReadCollisionCliClassical interp' r S g₀ ss (evs ++ leaks)
+      ExplainsM m interp' r S g₀ ss₀ vis₀ evs →
+      ¬ ReadCollisionCliM m interp' r S g₀ ss₀ evs →
+      ∃ ss vis, ExplainsM m interp' r S g₀ ss vis (evs ++ leaks) ∧
+        ¬ ReadCollisionCliM m interp' r S g₀ ss (evs ++ leaks)
   | [], evs, ss₀, vis₀, _, _, _, hex₀, hnrc₀ => by
     rw [List.append_nil]; exact ⟨ss₀, vis₀, hex₀, hnrc₀⟩
   | e :: ls, evs, ss₀, vis₀, hleaks, hfit, hlive, hex₀, hnrc₀ => by
@@ -608,15 +595,21 @@ private theorem leaks_explains {interp' : ExternInterpretation} {P : PEParams}
     · simpa only [List.append_assoc, List.singleton_append] using hex₂
     · simpa only [List.append_assoc, List.singleton_append] using hnrc₂
 
-/-- Environment leak events (`LeaksFrom`) preserve `UAInv`, parameterized by `XlateInvSpec`. -/
-theorem leak_ua_of_xlate (hXlate : XlateInvSpec) : UALeakSpec := by
+/-- Parametric environment leak preservation over `UAMode`. -/
+theorem leak_ua_of_xlateM {m : UAMode} (hXlate : XlateInvSpecM m) : UALeakSpecM m := by
+  rw [uaLeakSpecM_iff]
   intro interp P r _ _ hr t t_clean accepted evs leaks who ok hsim hleaks hfit hinv
+  rw [uaInvM_iff] at hinv ⊢
   rcases hinv with hcol | ⟨hlive, hap, ⟨g₀, ss₀, vis₀, hex₀, hnrc₀⟩⟩
-  · exact Or.inl (collisionAtCli_append leaks hcol)
+  · exact Or.inl (collisionAtCliM_append leaks hcol)
   · refine Or.inr ⟨leak_old hr hsim hleaks hlive, aliceRecordPendingInSession_leaks hr hleaks hap, ?_⟩
     obtain ⟨ss, vis, hex, hnrc⟩ :=
       leaks_explains hr (compSemOf_ready _ r hr) hsim hXlate hleaks hfit hlive hex₀ hnrc₀
     exact ⟨g₀, ss, vis, hex, hnrc⟩
+
+/-- Environment leak events (`LeaksFrom`) preserve `UAInv`, parameterized by `XlateInvSpec`. -/
+theorem leak_ua_of_xlate (hXlate : XlateInvSpec) : UALeakSpec :=
+  leak_ua_of_xlateM (m := .classical) hXlate
 
 /-- Environment leak events (`LeaksFrom`) preserve `UAInv`. -/
 theorem leak_ua : UALeakSpec :=

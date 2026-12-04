@@ -19,21 +19,21 @@ import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
-public import Symbolic.Specifications.Security.AsmSecure
+public import Symbolic.Proofs.LegacyFromInit.AsmSecure
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.Swarm.COMPOSED.CompInv
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Misc.Fixpoint
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Misc.Fixpoint
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Attacker-Knowledge Transfer across CLI Event Explanations
@@ -130,8 +130,8 @@ private theorem opkNetOK_of_reachable {tr : ExecTrace} (hReach : tr.Reachable re
 
 private theorem eventLoggedAt_of_getEventAt_pq {tr : ExecTrace} {d : Nat} {ev : PQXDHEvent}
     (h : tr.getEventAt PQXDHEvent d = some ev) : tr.EventLoggedAt ev d := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.getEventAt_eq_1] at h
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   rcases hat : (tr.at? d : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with _ | ⟨ev'⟩
   · simp [hat] at h
   · simp [hat] at h
@@ -148,7 +148,7 @@ private theorem aliceDone_ek_ct_known {tr : ExecTrace} (hReach : tr.Reachable re
     (spqrInv_of_reachable tr hReach).aliceDone a b ikA ikB spk pqpk opk ek ct keys d hLog
   obtain ⟨_, _, _, a', b', ikA', ikB', spk', pqpk', opk', ek', ct', keys', hNetEk, hNetCt, hLog'⟩ :=
     hSlot
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hLog hLog'
+  rw [DY.Trace.EventLoggedAt_eq_1] at hLog hLog'
   have hEq : (some ⟨.AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys'⟩ :
       Option (ProtocolEvent.ExecEntryT PQXDHEvent)) =
       some ⟨.AliceDone a b ikA ikB spk pqpk opk ek ct keys⟩ :=
@@ -345,7 +345,7 @@ theorem hwAttackerKnows_implies_attackerKnows_of_explains' {interp : ExternInter
     (ht : HwAttackerKnows r vis t) : t.AttackerKnows (runTrace r ss) := by
   obtain ⟨_, _, ⟨_, hSetupReach, hStepsWF, _⟩, hMe⟩ := h
   unfold HwAttackerKnows at ht
-  rw [Symbolic.DYBridge.DY.Fixpoint.mkLeastFixpoint_eq_1] at ht
+  rw [DY.Fixpoint.mkLeastFixpoint_eq_1] at ht
   refine ht (fun b => b.AttackerKnows (runTrace r ss)) fun b hb =>
     hb.elim (Bytes.AttackerKnows.prove AttackerKnowledge.attackerKnowledge b (runTrace r ss)) ?_
   rintro (hs | ⟨v, hv, htMem, ho⟩)

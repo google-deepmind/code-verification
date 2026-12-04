@@ -15,7 +15,7 @@ public import Computational.Proofs.ReductionDsl.Bridge -- proof-setup: allow-pub
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 public import Computational.Proofs.E2E.UniformStartHop -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.StartAndExtSmAux -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed  -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 
 /-!

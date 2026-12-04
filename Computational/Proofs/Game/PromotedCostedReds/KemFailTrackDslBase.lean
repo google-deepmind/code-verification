@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.CostedTables -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 public import LibsignalBinary.Specifications.LibsignalE2E.State
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
@@ -720,7 +720,7 @@ private theorem hb2048 : bits 2048 = 12 := by decide
     (stepKemFailDeliverC emb L (I := I) trE qBE jE).nq = 0 := rfl
 
 private theorem issue1275ScanStepE_cost (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ : List (Ty ASig)} :
-    (issue1275ScanStepE emb (Γ := Γ)).cost = 1080 := by
+    (issue1275ScanStepE emb (Γ := Γ)).cost = 1096 := by
   have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
   have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   simp only [issue1275ScanStepE, bytes2EqLitE, boolOrE, emb.cost_pureE, AtomicPureOp.cost,
@@ -728,7 +728,7 @@ private theorem issue1275ScanStepE_cost (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ
   decide
 
 private theorem swapPairsStep64E_cost (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ : List (Ty ASig)} :
-    (swapPairsStep64E emb (Γ := Γ)).cost = 487 := by
+    (swapPairsStep64E emb (Γ := Γ)).cost = 489 := by
   have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
   have hp2 : (((1 : ℕ+) + 1 : ℕ+) : ℕ) = 2 := rfl
   have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
@@ -739,7 +739,7 @@ private theorem swapPairsStep64E_cost (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ :
 
 private theorem swapChunk64StepC_cost (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)} :
-    (swapChunk64StepC emb (I := I) (Γ := Γ)).cost ≤ 26200 := by
+    (swapChunk64StepC emb (I := I) (Γ := Γ)).cost ≤ 26320 := by
   have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
   have hp2112 : (((2048 : ℕ+) + 64 : ℕ+) : ℕ) = 2112 := rfl
@@ -753,7 +753,7 @@ private theorem swapChunk64StepC_cost (emb : KemTrackOpEmbed ℓ Pt C K O)
 theorem issue1275FixEsC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr O Γ (B 2080)) :
-    (issue1275FixEsC emb (I := I) esE).cost ≤ esE.cost + 1140000 := by
+    (issue1275FixEsC emb (I := I) esE).cost ≤ esE.cost + 1148000 := by
   have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
   have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
@@ -772,7 +772,7 @@ theorem issue1275FixEsC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
 theorem honestExchangeFailsC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (seedE : Expr O Γ BV512) (randE : Expr O Γ BV256) :
-    (honestExchangeFailsC emb (I := I) seedE randE).cost ≤ seedE.cost + randE.cost + 1141000 := by
+    (honestExchangeFailsC emb (I := I) seedE randE).cost ≤ seedE.cost + randE.cost + 1149000 := by
   let Γ1 := Ty.prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
   let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
   have hfix := issue1275FixEsC_cost_le emb (I := I) (Γ := Γ2) (.fst (.snd .v0))
@@ -807,7 +807,7 @@ theorem nextKemCandC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)}
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (rqE : Expr O Γ BV512) :
     (nextKemCandC emb (I := I) trE qBE rqE).cost ≤
-      trE.cost + qBE.cost + rqE.cost + 1142000 := by
+      trE.cost + qBE.cost + rqE.cost + 1150000 := by
   have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
   have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
   let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ

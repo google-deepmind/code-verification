@@ -24,9 +24,9 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.SpqrRkForgedMac
 import Symbolic.Proofs.Swarm.CREF.TR.HonestPqNoTrWire
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Ratchet-Key Dispatch Helpers at a Provenance State
@@ -90,7 +90,7 @@ unseal DY.Bytes in
 private instance subKdf0PKD (i : ExternInterpretation) (S : SpqrSem_pdapd27) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem gamma_kdfExtract_pkd (i : ExternInterpretation) (S : SpqrSem_pdapd27) (g : Ghost)
     (s ikm : DY.Bytes) :
@@ -326,7 +326,7 @@ theorem rk_attackerKnows_of_rkKnownOrInit_variant {tr : ExecTrace} {pk : DY.Byte
   rcases hrk_oi with hak | heq; · exact hak
   rw [heq] at hVar
   rw [show (DY.DiffieHellman.dhPk (randTerm 2 32)).view? DY.X25519.Variant.SubF = none from
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _] at hVar
+    DY.BytesView.view?_pack_eq_none _ _] at hVar
   cases hVar
 
 theorem rk_attackerKnows_of_rkKnownOrInit_litJunk {tr : ExecTrace} {pk : DY.Bytes}
@@ -337,18 +337,18 @@ theorem rk_attackerKnows_of_rkKnownOrInit_litJunk {tr : ExecTrace} {pk : DY.Byte
   rw [heq]
   unfold DY.X25519.normalizeX25519Key
   dsimp only [DY.DiffieHellman.dhPk, DY.DiffieHellman.CanDH.dhPk]
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF]
+  rw [DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF]
 
 unseal DY.Bytes in
 private instance subDhPkPKD (i : ExternInterpretation) (S : SpqrSem_pdapd27) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0PKD (i : ExternInterpretation) (S : SpqrSem_pdapd27) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem not_mem_ptAtoms_of_view_random_none_pkd
     (r₀ : ProtocolSetup) (ms : List Move) (u : DY.Bytes) (h : u.view? DY.Random.Random = none) :
@@ -360,24 +360,24 @@ private theorem not_mem_ptAtoms_of_view_random_none_pkd
 unseal DY.Bytes in
 private theorem notSpqrHeaded_dhPk_pkd (a : DY.Bytes) : G1.notSpqrHeaded (DY.DiffieHellman.dhPk a) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    exact Option.isNone_iff_eq_none.mpr (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)
+    exact Option.isNone_iff_eq_none.mpr (DY.BytesView.view?_pack_eq_none _ _)
 
 unseal DY.Bytes in
 private theorem notOpaqueHeaded_dhPk_pkd (a : DY.Bytes) : G1.notOpaqueHeaded (DY.DiffieHellman.dhPk a) := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;>
-    exact Option.isNone_iff_eq_none.mpr (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)
+    exact Option.isNone_iff_eq_none.mpr (DY.BytesView.view?_pack_eq_none _ _)
 
 unseal DY.Bytes in
 private theorem dhPk_not_mem_ptAtoms_pkd (r₀ : ProtocolSetup) (ms : List Move) (a : DY.Bytes) :
     DY.DiffieHellman.dhPk a ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
   not_mem_ptAtoms_of_view_random_none_pkd r₀ ms _
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)
+    (DY.BytesView.view?_pack_eq_none _ _)
 
 unseal DY.Bytes in
 private theorem variant_pack_not_mem_ptAtoms_pkd (r₀ : ProtocolSetup) (ms : List Move)
     (x : DY.X25519.Variant.SubF DY.Bytes) : x.pack ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
   not_mem_ptAtoms_of_view_random_none_pkd r₀ ms _
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _)
+    (DY.BytesView.view?_pack_eq_none _ _)
 
 /-- No-ratchet ratchet-key dispatch hypothesis formulated with `AuthenticDecryptRepB3AtSt`. -/
 @[expose] def NoRatchetPkDispatchAtSt (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : SpqrSem_pdapd27)

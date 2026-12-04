@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.Dsl.E2EStateRepr -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers
 import Computational.Proofs.E2E.Dsl.ClampsLossless
 

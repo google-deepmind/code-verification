@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.Composition.StatementModel  -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.AtomicLiftDefs
 public import Computational.Proofs.E2E.Dsl.M4ConcreteWitness -- proof-setup: allow-public-import
 
@@ -29,6 +29,7 @@ public import Computational.Proofs.E2E.Dsl.M4ReductionsIface -- proof-setup: all
 import Computational.Proofs.LibsignalCli.GenericGameModel
 import Computational.Proofs.LibsignalCli.KeyInd1RealRedsCosted
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.E2E.Dsl.E2ETablesIoHonest
 import Computational.Proofs.E2E.Dsl.HaltedStartSessionSim
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
@@ -337,12 +338,16 @@ theorem liftCompositionReds_bounded {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : �
   refine ⟨⟨?_, fun k hlt => ?_⟩, ⟨?_, fun k hlt => ?_⟩⟩
   · refine gRedBounded_of_bounds (liftCompositionReds R).kindRed (fun _ => 1) (fun _ => 0) _ _ _
       ?_ ?_ ?_ (atomicE2EOps_sizeHonest ℓ P C K decT encT) (atomicBaseSamplers_sizeHonest ℓ Pt)
+      (_root_.ReductionDsl.atomicSig_ioCapSound ℓ Pt) (_root_.ReductionDsl.atomicE2EOps_noTbl ℓ P C K decT encT)
+      (Computational.Proofs.E2E.Dsl.E2ETablesIoHonest.e2eKeyIndAtomic_ioHonest S ℓ P C K decT encT _)
     · rw [liftCompositionReds_kindRed_totalCost]; exact h.1.1
     · rw [liftCompositionReds_kindRed_size]; exact h.1.2.1
     · rw [liftCompositionReds_kindRed_totalQueries]; exact h.1.2.2.1
   · refine gRed2Bounded_of_bounds ((liftCompositionReds R).prefixRed k)
       (fun _ => 1) (fun _ => 0) _ _ _ false ?_ ?_ ?_ ?_
       (atomicE2EOps_sizeHonest ℓ P C K decT encT) (atomicBaseSamplers_sizeHonest ℓ Pt)
+      (_root_.ReductionDsl.atomicSig_ioCapSound ℓ Pt) (_root_.ReductionDsl.atomicE2EOps_noTbl ℓ P C K decT encT)
+      (Computational.Proofs.E2E.Dsl.E2ETablesIoHonest.e2eSessionAtomic_ioHonest S ℓ P C K decT encT _)
     · rw [liftCompositionReds_prefixRed_totalCost]; exact (h.2 k hlt).1
     · rw [liftCompositionReds_prefixRed_size]; exact (h.2 k hlt).2.1
     · rw [liftCompositionReds_prefixRed_stage1Queries]; exact (h.2 k hlt).2.2.1
@@ -393,7 +398,7 @@ open CryptoGames.SM (MakesAtMostQueries gameR)
 open CryptoGames.LibsignalSession (Crypto PublicKey GhostState)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (Bytes BHModelInst BHE2EDrvState BHE2ESmResp BHTargetResp
-  bhTargetQenc bhTargetRdec BhShallowRed bhDrvKiQueryOk bhNoOpkRespPromoted bhE2EMirror
+  bhTargetQenc bhTargetRdec BhShallowRed bhDrvKiQueryOk bhNoOpkRespPromoted bhKiRefusedByInstMeta bhE2EMirror
   bhE2EGuard bhE2EDrvInstClean bhE2EDrvWon bhE2EInstIkACorr bhIsBobRecvSMQuery
   bhIsBobAcceptSMResp bhDecodePreKeyMsgE bhPackSmResp bhE2EStepLocalSm bhE2EFinishStartSpk
   bhTargetGameSpec bhClassifyTarget bhClassifyTargetOnly keyIndReductionBudget
@@ -406,11 +411,11 @@ open CryptoVerification.E2E.KeyInd1RealRedsAux (isQueryBoundP_congr_pred_with
 open CryptoVerification.E2E.Costed (E2EUnifBase E2EKeyIndTag e2eSig BV256 FinT sidT sidV
   prefixCtxT keyIndQT keyIndQenc keyIndQdec keyIndRT keyIndRenc smQT smQenc
   e2eOps e2eKeyIndTargetIface e2eSessionTargetIface)
-open Computational.Proofs.E2E.Dsl.TablesHonest (keyIndQdec_keyIndQenc sidOfV_sidV)
+open Computational.Proofs.E2E.Dsl.TablesHonest (keyIndQdec_keyIndQenc keyIndRdec_keyIndRenc sidOfV_sidV)
 open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (stepAIface e2eKeyIndStateTy stListBounded)
 open Computational.Proofs.E2E.Dsl.M3Interfaces (M3SubprogramsIface e2eDrvStateTy e2eDrvStateEnc
   drvStE drvBitE drvSetStE drvSetBitE eval_drvBitE e2eGameQT e2eGameRT mkTestSessionE
-  mkRevealSpkSkE defaultPrefixCtxE eval_mkTestSessionE eval_mkRevealSpkSkE
+  mkRevealSpkSkE krIsDrKeyRespE eval_krIsDrKeyRespE defaultPrefixCtxE eval_mkTestSessionE eval_mkRevealSpkSkE
   DrvMirrorBounded DrvQueryBounded DrvMetaAligned DrvSessionsBounded
   drvMetaAligned_empty drvMetaAligned_mirror drvMetaAligned_finishStartSpk
   bhE2EStepLocalSm_preserves)
@@ -522,7 +527,8 @@ private theorem isQueryBoundP_kindHandleClamped_gen {ℓ : ℕ} {S : SignalPqxdh
     · unfold kindHandleClamped kindStartStepClampedC
       refine wqb0_caseSum_inl P_ki rfl (wqb0_caseSum_inr P_ki rfl (wqb0_bind P_ki ?_ (fun _ => wqb0_ret P_ki)))
       refine wqb0_let P_ki (wqb0_caseOpt P_ki (wqb0_ret P_ki) (fun uj => ?_))
-      refine wqb0_bind P_ki (wqb0_query P_ki ?_) (fun _ => wqb0_bind P_ki (wqb0_query P_ki ?_) (fun _ => ?_))
+      refine wqb0_bind P_ki (wqb0_query P_ki ?_) (fun _ =>
+        wqb0_ite P_ki (wqb0_bind P_ki (wqb0_query P_ki ?_) (fun _ => ?_)) (wqb0_ret P_ki))
       · simpa [e2eKeyIndTargetIface, eval_mkTestSessionE, bhCtlUnStart,
           Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, sidOfV_sidV, keyIndQdec_keyIndQenc] using hTest sid
       · simpa [e2eKeyIndTargetIface, eval_mkRevealSpkSkE, Expr.eval, Expr.v1, Env.get, keyIndQdec_keyIndQenc]
@@ -1042,10 +1048,13 @@ private theorem kindStartStepClampedC_eval_eq {ℓ : ℕ} {S : SignalPqxdh.Setup
       | none => pure (none, e2eDrvStateEnc σ)
       | some (u, j) =>
         query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.testSession sid)) >>= fun kr1 =>
-        query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.revealSpkSk u j)) >>= fun kr2 =>
-        (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
-          let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid kr1 kr2 ac
-          pure (fin.1, e2eDrvStateEnc fin.2) := by
+        match kr1 with
+        | .drKeyResp dk =>
+          query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.revealSpkSk u j)) >>= fun kr2 =>
+          (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
+            let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid (.drKeyResp dk) kr2 ac
+            pure (fin.1, e2eDrvStateEnc fin.2)
+        | _ => pure (none, e2eDrvStateEnc σ) := by
   let nI := min qStart (min b.q_total S.N_send_tot); let nS := min b.q_total S.N_spk_tot
   let Γ1 := Ty.prod (e2eDrvStateTy S ℓ) (sidT S) :: Γ
   let ρ1 : Env Γ1 := Env.cons (t := Ty.prod (e2eDrvStateTy S ℓ) (sidT S)) ((σE.pair sidE).eval ρ) ρ
@@ -1066,33 +1075,46 @@ private theorem kindStartStepClampedC_eval_eq {ℓ : ℕ} {S : SignalPqxdh.Setup
     refine bind_congr fun kr1 => ?_
     let Γ3 := keyIndRT :: Γ2
     let ρ3 : Env Γ3 := Env.cons (t := keyIndRT) (keyIndRenc kr1) ρ2
-    have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 =
-        keyIndQenc (.revealSpkSk u j) := by rw [eval_mkRevealSpkSkE]; rfl
-    rw [hrv, keyIndQdec_keyIndQenc, bind_map_left]
-    refine bind_congr fun kr2 => ?_
-    change ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _) =
-      ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _)
-    refine bind_congr fun ac => ?_
-    let ρ5 : Env (BV256 :: keyIndRT :: Γ3) :=
-      Env.cons (t := BV256) ac (Env.cons (t := keyIndRT) (keyIndRenc kr2) ρ3)
-    have hfin := subs.startExt.finishStartSpkC_eval (e2eKeyIndTargetIface S ℓ)
-      nI b.q_total nS b.q_total b.q_total b.q_total
-      (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
-      ρ5 σ sid kr1 kr2
-      (by dsimp only [ρ5, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)
-      (by dsimp only [ρ5, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hsid)
-      rfl rfl hMir le_rfl
-    have hbit : (Expr.some (O := e2eOps ℓ P C K decT encT) (drvBitE (.fst .v4))).eval ρ5 = some σ.b := by
-      simp only [Expr.eval]
-      rw [eval_drvBitE (.fst .v4) ρ5 (by dsimp only [ρ5, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)]
-    have hfin' :
-        (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
-          nI b.q_total nS b.q_total b.q_total
-          (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0).eval ρ5 =
-        let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid kr1 kr2 ac
-        pure (fin.1, e2eDrvStateEnc fin.2) := by
-      rw [hfin]; dsimp only [ρ5, Expr.eval, Expr.v0, Env.get] at hbit ⊢; rw [hbit]; rfl
-    exact hfin'
+    have hkr_eval :
+        (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) .v0).eval ρ3 =
+          match kr1 with | .drKeyResp _ => true | _ => false := by
+      rw [eval_krIsDrKeyRespE]
+      simp only [ρ3, Expr.eval, Expr.v0, Env.get, keyIndRdec_keyIndRenc]
+      cases kr1 <;> rfl
+    change (if (krIsDrKeyRespE .v0).eval ρ3 = true then _ else _) = _
+    rw [hkr_eval]
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [↓reduceIte]
+      have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 =
+          keyIndQenc (.revealSpkSk u j) := by rw [eval_mkRevealSpkSkE]; rfl
+      rw [hrv, keyIndQdec_keyIndQenc, bind_map_left]
+      refine bind_congr fun kr2 => ?_
+      change ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _) =
+        ((e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= _)
+      refine bind_congr fun ac => ?_
+      let ρ5 : Env (BV256 :: keyIndRT :: Γ3) :=
+        Env.cons (t := BV256) ac (Env.cons (t := keyIndRT) (keyIndRenc kr2) ρ3)
+      have hfin := subs.startExt.finishStartSpkC_eval (e2eKeyIndTargetIface S ℓ)
+        nI b.q_total nS b.q_total b.q_total b.q_total
+        (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
+        ρ5 σ sid (.drKeyResp dk) kr2
+        (by dsimp only [ρ5, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)
+        (by dsimp only [ρ5, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hsid)
+        rfl rfl hMir le_rfl
+      have hbit : (Expr.some (O := e2eOps ℓ P C K decT encT) (drvBitE (.fst .v4))).eval ρ5 = some σ.b := by
+        simp only [Expr.eval]
+        rw [eval_drvBitE (.fst .v4) ρ5 (by dsimp only [ρ5, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, Env.get]; exact hσ)]
+      have hfin' :
+          (subs.startExt.finishStartSpkC (e2eKeyIndTargetIface S ℓ)
+            nI b.q_total nS b.q_total b.q_total
+            (.some (drvBitE (.fst .v4))) (.fst .v4) (.snd .v4) .v2 .v1 .v0).eval ρ5 =
+          let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid (.drKeyResp dk) kr2 ac
+          pure (fin.1, e2eDrvStateEnc fin.2) := by
+        rw [hfin]; dsimp only [ρ5, Expr.eval, Expr.v0, Env.get] at hbit ⊢; rw [hbit]; rfl
+      exact hfin'
+    | _ =>
+      simp [Expr.eval, Expr.v2, hσ]
 
 private abbrev bhKindImplWith {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type} (P : SignalPqxdh.Primitives)
     (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
@@ -1107,7 +1129,7 @@ private theorem bhKindHandleWith_eval_ki {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt
     (qep : ℕ) (σ : BHE2EDrvState S ℓ) (kq : SignalPqxdh.KeyIndQuery S) :
     bhKindHandleWith P ki C K qep decT encT σ (bhTargetQenc (.inl (.inl kq))) =
       if (bhDrvKiQueryOk P σ.toModelDriverBase kq &&
-          !(match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false)) = true then
+          !bhKiRefusedByInstMeta σ.instMeta kq) = true then
         query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr kq) >>= fun kr =>
           pure ((.inl (.inl kr) : BHTargetResp ℓ), bhE2EMirror σ kq kr)
       else pure ((.inl (.inl .noneResp) : BHTargetResp ℓ), σ) := rfl
@@ -1121,10 +1143,13 @@ private theorem bhKindHandleWith_eval_ctl {ℓ : ℕ} {S : SignalPqxdh.Setup} {P
       | none => pure ((.inl (.inr none) : BHTargetResp ℓ), σ)
       | some uj =>
         query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.testSession sid)) >>= fun kr1 =>
-        query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.revealSpkSk uj.1 uj.2)) >>= fun kr2 =>
-        (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
-          let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid kr1 kr2 ac
-          pure ((.inl (.inr fin.1) : BHTargetResp ℓ), fin.2) := by
+        match kr1 with
+        | .drKeyResp dk =>
+          query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inr (.revealSpkSk uj.1 uj.2)) >>= fun kr2 =>
+          (e2eKeyIndTargetIface S ℓ).liftP ($ᵗ BitVec 256) >>= fun ac =>
+            let fin := bhE2EFinishStartSpk C K (some σ.b) σ sid (.drKeyResp dk) kr2 ac
+            pure ((.inl (.inr fin.1) : BHTargetResp ℓ), fin.2)
+        | _ => pure ((.inl (.inr none) : BHTargetResp ℓ), σ) := by
   dsimp [bhKindHandleWith, bhTargetQenc]
   cases (bhE2EGuard σ sid).map (fun (_, _, uj) => uj) with
   | none => rfl
@@ -1232,7 +1257,8 @@ private theorem ClampedKindJointInv.mirrorClamped {S : SignalPqxdh.Setup} {ℓ :
       b.q_total b.q_total b.q_total (min qStart (min b.q_total S.N_send_tot)) σ :=
   ⟨h.mirror.prins_le.trans h.ki_le, h.bundles_le_nS, h.mirror.opks_le.trans h.ki_le,
    h.mirror.sends_le.trans h.ki_le, h.mirror.corrPrins_le.trans h.ki_le,
-   h.insts_le_nI, h.instMeta_le_nI, h.mirror.revSpks_le.trans h.ki_le⟩
+   h.insts_le_nI, h.instMeta_le_nI, h.mirror.revSpks_le.trans h.ki_le,
+   h.mirror.consumedOpks_le.trans h.ki_le⟩
 
 private theorem ClampedKindJointInv.qSessDone_le_sup {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {C : Crypto} {K : MlKem} {b : SignalPqxdh.QueryBudget} {qStart : ℕ} {qs : ℕ → ℕ}
@@ -1687,9 +1713,7 @@ private theorem kindRedClamped_coupled_simulateQ_eq {ℓ : ℕ} {S : SignalPqxdh
               have hmir := subs.drv.mirrorE_eval .v3 .v1 .v0 ρ_kr σ kq kr rfl rfl rfl
               dsimp only [ρ_kr] at hmir; rw [hmir]; rfl
           dsimp only [ρ_ki] at hBr ⊢
-          cases kq
-          case corruptIK u => exact hBr (bhNoOpkRespPromoted σ.instMeta u)
-          all_goals exact hBr false
+          exact hBr (bhKiRefusedByInstMeta σ.instMeta kq)
         by_cases hRo : ∃ sec, kq = .roQuery sec
         · rcases hRo with ⟨sec, rfl⟩
           have hStepInvRo : ∀ z ∈ support ((simulateQ (realKiImpl S P)
@@ -1697,7 +1721,7 @@ private theorem kindRedClamped_coupled_simulateQ_eq {ℓ : ℕ} {S : SignalPqxdh
                   (.inr (.inl (.inl (.roQuery sec))))).run σ)).run st),
               ClampedKindJointInv C K b qStart qs qKiDone qSendDone qStartDone qSessDone z.1.2 z.2 := by
             intro z hz; rw [hStepR, bhKindHandleWith_eval_ki] at hz
-            dsimp only at hz
+            dsimp only [bhKiRefusedByInstMeta] at hz
             cases hok : bhDrvKiQueryOk P σ.toModelDriverBase (.roQuery sec) && !false
             · simp only [hok, Bool.false_eq_true, ↓reduceIte, pure_bind, simulateQ_pure,
                 st_run_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
@@ -1762,9 +1786,8 @@ private theorem kindRedClamped_coupled_simulateQ_eq {ℓ : ℕ} {S : SignalPqxdh
                   simulateQ_pure, StateT.run_bind, st_run_pure, StateT.run_pure, realKiImpl_inr_run,
                   mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hzP
                 rcases hzP with ⟨out, hout, rfl⟩; exact hInv.kiMirror kq hout (by omega) (by omega)
-            revert hz; cases kq
-            case corruptIK u => exact hBrInv (bhNoOpkRespPromoted σ.instMeta u)
-            all_goals exact hBrInv false
+            revert hz
+            exact hBrInv (bhKiRefusedByInstMeta σ.instMeta kq)
           exact hCont (qKiDone + 1) (qKiRem - 1) (CompositionHaltedWitnessInst.nextSendDone qSendDone kq) qSendRem'
             qStartDone qStartRem qSessDone qSessRem hHandleEq hStepInv
             (fun a => (hKi.2 a).mono (by rw [hKiCls]; simp)) hSendCont
@@ -1784,8 +1807,13 @@ private theorem kindRedClamped_coupled_simulateQ_eq {ℓ : ℕ} {S : SignalPqxdh
           cases hG : (bhE2EGuard σ sid).map (fun (_, _, uj) => uj) with
           | none => simp [e2eGameRespEnc]
           | some uj =>
-            rcases uj with ⟨u, j⟩; simp only [bind_assoc, pure_bind, map_bind, map_pure]
-            exact bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => rfl
+            rcases uj with ⟨u, j⟩; simp only [bind_assoc, map_bind]
+            refine bind_congr fun kr1 => ?_
+            cases kr1 with
+            | drKeyResp dk =>
+              simp only [bind_assoc, pure_bind, map_bind, map_pure]
+              exact bind_congr fun _ => bind_congr fun _ => rfl
+            | _ => simp [e2eGameRespEnc]
         have hStepInv : ∀ z ∈ support ((simulateQ (realKiImpl S P)
               (((bhKindImplWith (S := S) (ℓ := ℓ) P ki C K qep decT encT)
                 (.inr (.inl (.inr (.startDR sid))))).run σ)).run st),
@@ -1799,11 +1827,51 @@ private theorem kindRedClamped_coupled_simulateQ_eq {ℓ : ℕ} {S : SignalPqxdh
                               mirror := hInv.mirror.mono le_rfl le_rfl le_rfl le_rfl le_rfl (Nat.le_succ _) }
           | some uj =>
             rcases uj with ⟨u, j⟩
-            simp only [hG, bind_assoc, pure_bind, simulateQ_bind, simulateQ_query_raw, simulateQ_pure,
-              StateT.run_bind, st_run_pure, StateT.run_pure, realKiImpl_inr_run,
-              simulateQ_realKiImpl_liftP_run, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hz
-            rcases hz with ⟨out1, hmem1, out2, hmem2, ac0, -, rfl⟩
-            exact hInv.ctlFinish (by omega) sid u j hmem1 hmem2 ac0
+            simp only [hG, bind_assoc, simulateQ_bind, simulateQ_query_raw, StateT.run_bind,
+              realKiImpl_inr_run, mem_support_bind_iff] at hz
+            rcases hz with ⟨⟨kr1, st1⟩, hmem1, hz⟩
+            cases kr1 with
+            | drKeyResp dk =>
+              dsimp only at hz
+              simp only [bind_assoc, pure_bind, simulateQ_bind, simulateQ_query_raw, simulateQ_pure,
+                StateT.run_bind, st_run_pure, StateT.run_pure, realKiImpl_inr_run,
+                simulateQ_realKiImpl_liftP_run, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hz
+              rcases hz with ⟨_, ⟨out2, hmem2, ac0, -, rfl⟩, rfl⟩
+              exact hInv.ctlFinish (by omega) sid u j hmem1 hmem2 ac0
+            | _ =>
+              dsimp only at hz
+              simp only [bind_assoc, pure_bind, simulateQ_bind, simulateQ_pure, StateT.run_bind,
+                st_run_pure, StateT.run_pure, mem_support_bind_iff, support_pure,
+                Set.mem_singleton_iff] at hz
+              rcases hz with ⟨_, rfl, rfl⟩
+              have hst1 := Computational.Proofs.E2E.Dsl.PqxdhSimTypes.pqxdhKeyIndImpl1KeyReal_testSession_preserves_stListBounded sid hInv.st_list hmem1
+              have hSpk1 : st1.spkBundles = st.spkBundles := by
+                unfold SignalPqxdh.pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl at hmem1
+                simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
+                  pure_bind, bind_assoc] at hmem1
+                by_cases ht : (!SignalPqxdh.isKeyIndSessionTestable st sid) = true
+                · simp only [ht, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
+                  rw [hmem1.2]
+                · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hmem1
+                  cases h1 : st.sessions.find? (fun e => e.sid == sid) <;> rw [h1] at hmem1
+                  · cases h2 : st.respSessions.find? (fun r => r.sid == sid) <;> rw [h2] at hmem1
+                    · split_ifs at hmem1 <;>
+                        (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
+                         rw [hmem1.2])
+                    · split_ifs at hmem1 <;>
+                        (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
+                          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
+                         rw [hmem1.2])
+                  · split_ifs at hmem1 <;>
+                      (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
+                        support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
+                       rw [hmem1.2])
+              exact { hInv with
+                start_le := by omega
+                insts_le_start := le_trans hInv.insts_le_start (Nat.le_succ _)
+                mirror := hInv.mirror.mono le_rfl le_rfl le_rfl le_rfl le_rfl (Nat.le_succ _)
+                st_list := hst1
+                bundles_le_st := by rw [hSpk1]; exact hInv.bundles_le_st }
         exact hCont qKiDone qKiRem qSendDone qSendRem (qStartDone + 1) (qStartRem - 1) qSessDone qSessRem
           hHandleEq hStepInv
           (fun a => (hKi.2 a).mono (by simp [bhClassifyTarget, bhClassifyTargetOnly]))
@@ -1980,7 +2048,7 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (Bytes BHModelInst BHE2EDrvState BHE2ESmResp BHTargetResp BHPrefixCtx
   ModelDriverInstanceMeta SampledSessionKey
   bhTargetQenc bhTargetRdec bhShallowStepPreNonCtl bhShallowStepPreCtl bhShallowStepPostLocal
-  bhShallowCheckExtSm bhShallowCommitExtSm bhShallowFinishPrefix bhDrvKiQueryOk bhNoOpkRespPromoted
+  bhShallowCheckExtSm bhShallowCommitExtSm bhShallowFinishPrefix bhDrvKiQueryOk bhNoOpkRespPromoted bhKiRefusedByInstMeta
   bhE2EMirror bhE2EGuard bhE2EFinishStartSpk bhE2EDrvInstClean bhE2EInstIkACorr bhIsBobRecvSMQuery
   bhLiftP bhPackSmResp bhE2EStepLocalSm bhTargetGameSpec bhClassifyTarget compositionLocalStart
   keyIndReductionBudget bhKindRedWith pqxdhKeyIndExpForHandshake KeyIndAdvantageForHandshake
@@ -1989,7 +2057,7 @@ open CryptoVerification.E2E.Prefix1Key (bhPrefixRedWith bhPrefixHandlePreWith bh
 open CryptoVerification.E2E.Costed (E2EUnifBase e2eSig BV256 FinT sidT sidV sidOfV prefixCtxT
   keyIndQT keyIndQenc keyIndRT keyIndRenc smQT smQenc e2eOps e2eKeyIndTargetIface
   e2eSessionTargetIface)
-open Computational.Proofs.E2E.Dsl.TablesHonest (sidOfV_sidV)
+open Computational.Proofs.E2E.Dsl.TablesHonest (sidOfV_sidV keyIndRdec_keyIndRenc)
 open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (SessionHaltTracker
   bhClassifyTargetOnly bhE2ELocalStartSessionTracked bhE2EStepLocalSmSessionTracked
   bhE2EStepLocalSmSessionTracked_eq_filter oracleImplRSessionTracked)
@@ -1997,6 +2065,7 @@ open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (e2eKeyIndStateTy e2eKeyIndState
   stListBounded pqxdhKeyIndImpl1KeyReal_testSession_preserves_stListBounded)
 open Computational.Proofs.E2E.Dsl.M3Interfaces (M3SubprogramsIface e2eDrvStateTy e2eDrvStateEnc
   drvStE drvSetStE drvSetBitE eval_drvStE eval_drvSetStE eval_drvSetBitE prefixCtxEnc
+  krIsDrKeyRespE eval_krIsDrKeyRespE
   e2eGameQT e2eGameRT defaultPrefixCtxE eval_defaultPrefixCtxE DrvMirrorBounded DrvQueryBounded
   DrvMetaAligned bhPromoteSlotK promoteSlotKEnc packSmRespEnc bhFilterSmQuery bhExtSmStep)
 open Computational.Proofs.E2E.Dsl.PqxdhSim (pqxdh1KeyRealStepClampedC pqxdh1KeyRealStepClampedC_eval
@@ -2072,14 +2141,10 @@ private theorem prefixKiStepClampedC_eval_eq {ℓ : ℕ} {S : SignalPqxdh.Setup}
     rw [hki_eval]
     clear hkq hsnd hki_eval
     by_cases hok : bhDrvKiQueryOk P σ.toModelDriverBase kq = true
-    · cases kq
-      case corruptIK u =>
-        by_cases hprom : bhNoOpkRespPromoted σ.instMeta u = true
-        · exact .inl ⟨by simp [hok, hprom], by simp [bhShallowStepPreNonCtl, hok, hprom]⟩
-        · have hpromF : bhNoOpkRespPromoted σ.instMeta u = false := Bool.eq_false_iff.mpr hprom
-          exact .inr ⟨by simp [hok, hpromF], by simp [bhShallowStepPreNonCtl, hok, hpromF]⟩
-      all_goals
-        exact .inr ⟨by simp [hok], by simp [bhShallowStepPreNonCtl, hok]⟩
+    · by_cases hprom : bhKiRefusedByInstMeta σ.instMeta kq = true
+      · exact .inl ⟨by simp [hok, hprom], by simp [bhShallowStepPreNonCtl, hok, hprom]⟩
+      · have hpromF : bhKiRefusedByInstMeta σ.instMeta kq = false := Bool.eq_false_iff.mpr hprom
+        exact .inr ⟨by simp [hok, hpromF], by simp [bhShallowStepPreNonCtl, hok, hpromF]⟩
     · have hokF : bhDrvKiQueryOk P σ.toModelDriverBase kq = false := Bool.eq_false_iff.mpr hok
       exact .inl ⟨by simp [hokF], by simp [bhShallowStepPreNonCtl, hokF]⟩
   rcases hki_split with ⟨hokE, hbh⟩ | ⟨hokE, hbh⟩
@@ -2187,41 +2252,62 @@ private theorem prefixLocalStartClampedC_eval_eq {ℓ : ℕ} {S : SignalPqxdh.Se
           rcases hx with ⟨v, -, hxv⟩
           exact ⟨v, mem_support_query n v, ih v x hxv⟩
       exact hsup _ _ hmem1
-    have hst1 := pqxdhKeyIndImpl1KeyReal_testSession_preserves_stListBounded sid hst hmem1'
     let ρ3 : Env Γ3 := Env.cons (t := Ty.prod keyIndRT (e2eKeyIndStateTy ℓ S))
       (keyIndRenc kr1, e2eKeyIndStateToVal st1) ρ2
-    have hpq2 := pqxdhRevealSpkStepC_eval ℓ S (Pt := Pt) P C K decT encT
-      (e2eSessionTargetIface ℓ) b.q_total (.snd .v0) (.fst .v1) (.snd .v1) ρ3 st1
-      rfl hst1
-    have hu3 : (Expr.fst (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 = u := rfl
-    have hj3 : (Expr.snd (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 = j := rfl
-    rw [hu3, hj3] at hpq2
-    rw [hpq2, liftP_map, bind_map_left]
-    refine bind_congr fun ⟨kr2, st2⟩ => ?_
-    change ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _) =
-      ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _)
-    refine bind_congr fun ac => ?_
-    let ρ4 : Env Γ4 := Env.cons (t := Ty.prod keyIndRT (e2eKeyIndStateTy ℓ S))
-      (keyIndRenc kr2, e2eKeyIndStateToVal st2) ρ3
-    let ρ5 : Env Γ5 := Env.cons (t := BV256) ac ρ4
-    have hset : (drvSetStE (O := e2eOps ℓ P C K decT encT) (.fst .v4) (.snd .v1)).eval ρ5 =
-        e2eDrvStateEnc { σ with st := st2 } :=
-      eval_drvSetStE (.fst .v4) (.snd .v1) ρ5
-        (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hσ])
+    have hkr_eval :
+        (krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (.fst .v0)).eval ρ3 =
+          match kr1 with | .drKeyResp _ => true | _ => false := by
+      rw [eval_krIsDrKeyRespE]
+      simp only [ρ3, Expr.eval, Expr.v0, Env.get, keyIndRdec_keyIndRenc]
+      cases kr1 <;> rfl
+    change (if (krIsDrKeyRespE (.fst .v0)).eval ρ3 = true then _ else _) = _
+    rw [hkr_eval]
+    cases kr1 with
+    | drKeyResp dk =>
+      have hst1 := pqxdhKeyIndImpl1KeyReal_testSession_preserves_stListBounded sid hst hmem1'
+      simp only [↓reduceIte]
+      have hpq2 := pqxdhRevealSpkStepC_eval ℓ S (Pt := Pt) P C K decT encT
+        (e2eSessionTargetIface ℓ) b.q_total (.snd .v0) (.fst .v1) (.snd .v1) ρ3 st1
+        rfl hst1
+      have hu3 : (Expr.fst (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 = u := rfl
+      have hj3 : (Expr.snd (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 = j := rfl
+      rw [hu3, hj3] at hpq2
+      rw [hpq2, liftP_map, bind_map_left]
+      simp only [liftP_bind, liftP_pure, bind_assoc, pure_bind]
+      refine bind_congr fun ⟨kr2, st2⟩ => ?_
+      change ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _) =
+        ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _)
+      refine bind_congr fun ac => ?_
+      let ρ4 : Env Γ4 := Env.cons (t := Ty.prod keyIndRT (e2eKeyIndStateTy ℓ S))
+        (keyIndRenc kr2, e2eKeyIndStateToVal st2) ρ3
+      let ρ5 : Env Γ5 := Env.cons (t := BV256) ac ρ4
+      have hset : (drvSetStE (O := e2eOps ℓ P C K decT encT) (.fst .v4) (.snd .v1)).eval ρ5 =
+          e2eDrvStateEnc { σ with st := st2 } :=
+        eval_drvSetStE (.fst .v4) (.snd .v1) ρ5
+          (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hσ])
+          (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
+      have hMir2 :
+          DrvMirrorBounded b.q_total nS b.q_total b.q_total b.q_total nI
+            { σ with st := st2 } :=
+        ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
+         hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le, hMir.consumedOpks_le⟩
+      exact subs.startExt.finishStartSpkC_eval (e2eSessionTargetIface ℓ)
+        nI b.q_total nS b.q_total b.q_total b.q_total
+        (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
+        ρ5 { σ with st := st2 } sid (.drKeyResp dk) kr2 hset
+        (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hsid])
+        (by simp [ρ5, ρ4, ρ3, Expr.eval, Expr.v2])
         (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
-    have hMir2 :
-        DrvMirrorBounded b.q_total nS b.q_total b.q_total b.q_total nI
-          { σ with st := st2 } :=
-      ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-       hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le⟩
-    exact subs.startExt.finishStartSpkC_eval (e2eSessionTargetIface ℓ)
-      nI b.q_total nS b.q_total b.q_total b.q_total
-      (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
-      ρ5 { σ with st := st2 } sid kr1 kr2 hset
-      (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hsid])
-      (by simp [ρ5, ρ4, ρ3, Expr.eval, Expr.v2])
-      (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
-      hMir2 le_rfl
+        hMir2 le_rfl
+    | _ =>
+      have hsetFail : (drvSetStE (O := e2eOps ℓ P C K decT encT) (.fst .v2) (.snd .v0)).eval ρ3 =
+          e2eDrvStateEnc { σ with st := st1 } :=
+        eval_drvSetStE (.fst .v2) (.snd .v0) ρ3
+          (by simp [ρ3, ρ2, ρ1, Expr.eval, Expr.v2, hσ])
+          (by simp [ρ3, Expr.eval, Expr.v0])
+      dsimp only [ρ3, ρ2, ρ1, Expr.eval] at hsetFail
+      simp only [Bool.false_eq_true, ↓reduceIte, Expr.eval, pure_bind, liftP_pure]
+      rw [hsetFail]
 
 private def noopTracker {ℓ : ℕ} :
     SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey Unit where
@@ -2287,9 +2373,22 @@ private theorem compositionLocalStart_preserves_clamped {S : SignalPqxdh.Setup} 
       exact ⟨List.replicate σ.insts.length (), by simp⟩
     | some val =>
       rcases val with ⟨_, _, ⟨u, j⟩⟩
-      simp only [hg, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout ⊢
-      rcases hout with ⟨⟨kr1, st1⟩, h1, ⟨kr2, st2⟩, h2, ac, hac, rfl⟩
-      exact ⟨_, ⟨(kr1, st1), h1, ⟨(kr2, st2), h2, ⟨ac, hac, rfl⟩⟩⟩⟩
+      simp only [hg, mem_support_bind_iff] at hout ⊢
+      rcases hout with ⟨⟨kr1, st1⟩, h1, hout⟩
+      cases kr1 with
+      | drKeyResp dk =>
+        dsimp only at hout
+        simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+        rcases hout with ⟨⟨kr2, st2⟩, h2, ac, hac, rfl⟩
+        exact ⟨_, ⟨(.drKeyResp dk, st1), h1, by
+          dsimp only
+          simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff]
+          exact ⟨(kr2, st2), h2, ac, hac, rfl⟩⟩⟩
+      | _ =>
+        dsimp only at hout
+        simp only [support_pure, Set.mem_singleton_iff] at hout
+        subst hout
+        exact ⟨List.replicate σ.insts.length (), ⟨(_, st1), h1, by simp⟩⟩
   rcases hsup with ⟨tracks', htr⟩
   obtain ⟨hInv', hPau'⟩ :=
     h.localStartSessionTracked_preserves validSimTrackInv_noop P C K bMode? hStartNext sid htr
@@ -2368,7 +2467,8 @@ private theorem stepLocalSm_preserves_clamped {S : SignalPqxdh.Setup} {ℓ : ℕ
               subsetSends := ⟨h.base.subsetSends.1, h.base.subsetSends.2⟩
               mirror := ⟨h.base.mirror.prins_le, h.base.mirror.bundles_le, h.base.mirror.opks_le,
                 h.base.mirror.sends_le, h.base.mirror.corrPrins_le, h.base.mirror.insts_le,
-                by simp [h.base.mirror.instMeta_le], h.base.mirror.revSpks_le⟩
+                by simp [h.base.mirror.instMeta_le], h.base.mirror.revSpks_le,
+                h.base.mirror.consumedOpks_le⟩
               metaAligned := by
                 have hm := h.base.metaAligned
                 simp [DrvMetaAligned] at hm ⊢; exact hm
@@ -2430,7 +2530,7 @@ private theorem stepLocalSm_preserves_clamped {S : SignalPqxdh.Setup} {ℓ : ℕ
                   mirror := ⟨h.base.mirror.prins_le, h.base.mirror.bundles_le, h.base.mirror.opks_le,
                     h.base.mirror.sends_le, h.base.mirror.corrPrins_le,
                     by simp [h.base.mirror.insts_le], by simp [h.base.mirror.instMeta_le],
-                    h.base.mirror.revSpks_le⟩
+                    h.base.mirror.revSpks_le, h.base.mirror.consumedOpks_le⟩
                   metaAligned := by
                     have hm := h.base.metaAligned
                     simp [DrvMetaAligned] at hm ⊢; exact hm
@@ -3412,7 +3512,7 @@ private theorem bhShallowStepPreNonCtl_roQuery_support {ℓ : ℕ} {S : SignalPq
       C K qep decT encT σ (.inl (.inl (.roQuery sec))))) :
     out.2 = σ := by
   by_cases hok : bhDrvKiQueryOk P σ.toModelDriverBase (.roQuery sec) = true
-  · simp only [bhShallowStepPreNonCtl, hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+  · simp only [bhShallowStepPreNonCtl, bhKiRefusedByInstMeta, hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
     rcases hout with ⟨⟨kr, st'⟩, hrun, rfl⟩
     dsimp only [SignalPqxdh.pqxdhKeyIndImpl1KeyReal, SignalPqxdh.evalHkdfOrRo] at hrun

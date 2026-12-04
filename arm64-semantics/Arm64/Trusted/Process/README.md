@@ -1,19 +1,18 @@
 # `Arm64/Trusted/Process/`: Static ELF64 Process Loading & Whole-Binary Semantics
 
 - **Layer / Role:** `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
-- **Umbrella Module:** [`Arm64/Trusted/Process.lean`](../Process.lean) (`import Arm64.Trusted.Process`). It does not re-export [`Placed.lean`](Placed.lean) or [`OverrideWellBehaved.lean`](OverrideWellBehaved.lean) (library-spec vocabulary; the latter imports `Spec.Hoare`) or [`Overrides.lean`](Overrides.lean) (symbol-keyed hook overrides, needed only by statements that use `ElfRunsToWithOverrides`); import them directly.
+- **Umbrella Module:** [`Arm64/Trusted/Process.lean`](../Process.lean) (`import Arm64.Trusted.Process`). It does not re-export [`Overrides.lean`](Overrides.lean) (symbol-keyed hook overrides, needed only by statements that use `ElfRunsToWithOverrides`); import it directly. Program logic (`SafeRun`, `ExecAt`, `Reaches`, `ReachesAt` in [`../../../ProofLib/Core/Model.lean`](../../../ProofLib/Core/Model.lean) and [`../../../ProofLib/Logic/Hoare.lean`](../../../ProofLib/Logic/Hoare.lean)) and per-atom relocatable library code/data ownership (`CodeAtomLoaded`, `RODataAtomLoaded` in [`../../../ProofLib/Core/ObjUnit.lean`](../../../ProofLib/Core/ObjUnit.lean)) are untrusted and live outside the TCB.
 
 ## Which file to read for X
 
 | Need | File |
 |---|---|
 | Process inputs (`ProcessInputs`: user inputs `argv`, `envp`, `execfn`, `stdin` bytes, initial `files`/`dirs`, plus kernel/environment initialization record `init : ProcessInit` holding `AuxvConfig` incl. `AT_SECURE` and baseline `AT_HWCAP = 0x3`, `stackTop`, `8 MiB` `defaultStackSize`, and `oracle`), parsed `ElfImage`, and observable outcome (`ProcessOutcome`) | [`Types.lean`](Types.lean) |
-| Shared Linux `execve(2)` input validity (`ProcessInit.Valid := AuxvValid ∧ StackValid`, `ProcessInputs.Valid := ArgsValid ∧ ProcessInit.Valid ∧ FsValid`), kernel-cited limit constants (`MAX_ARG_STRLEN`, `ARG_MAX`, `STK_LIM`, `STACK_SIZE_MAX`, `TASK_SIZE`, `STACK_BASE_MIN`, `MAX_LFS_FILESIZE`, `argLimit`, `argBytes`), boolean mirrors (`*.check`), and `Decidable` instances | [`Assumptions.lean`](Assumptions.lean) |
+| Shared Linux `execve(2)` input validity (`ProcessInit.Valid := AuxvValid ∧ StackValid`, `ProcessInputs.Valid := ArgsValid ∧ ProcessInit.Valid ∧ FsValid`), kernel-cited limit constants (`MAX_ARG_STRLEN`, `ARG_MAX`, `NAME_MAX`, `STK_LIM`, `STACK_SIZE_MAX`, `TASK_SIZE`, `STACK_BASE_MIN`, `MAX_LFS_FILESIZE`, `argLimit`, `argBytes`), boolean mirrors (`*.check`), and `Decidable` instances | [`Assumptions.lean`](Assumptions.lean) |
 | Fail-closed static ELF64 `ET_EXEC` parser (`ElfImage.parse`), deterministic Linux AArch64 initial stack/auxv construction (`buildInitialStack`), initial `FsState` (`initFsState` with `fd 0/1/2`), and initial `State` construction (`ElfImage.loadState`, `loadElf`); SHA-256-pinned file-byte literal (`file_bytes%`) in [`../Surface/FileBytes.lean`](../Surface/FileBytes.lean) (re-exported by [`../Process.lean`](../Process.lean)) | [`Loader.lean`](Loader.lean) |
 | Whole-binary run/exit relations (`ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessPartialRunsTo`, `ProcessTerminates`, `ProcessRunsTo`), the top-level total-correctness contract `ElfRunsTo elfBytes pre post` (with the wrappers `ElfCorrect` and `ElfSafe`), and the partial-correctness contract `ElfPartialRunsTo elfBytes pre post` | [`Semantics.lean`](Semantics.lean) |
-| A layout-generic placed library inside a parsed ELF: patched text mapped `r-x` at the placement base, data objects mapped with their patched bytes, unique `.symtab` entries for exports (`ElfMaps`, `PlacedLib.InElf`, `PlacedLib.LinkedAt`, `PlacedLib.LinkedIn`) | [`Placed.lean`](Placed.lean) |
+| Untrusted Hoare execution judgments (`SafeRun`, `ExecAt`, `Reaches`, `ReachesAt`) and per-atom relocatable code/data ownership (`CodeAtomLoaded`, `RODataAtomLoaded`) outside the TCB | [`../../../ProofLib/Logic/Hoare.lean`](../../../ProofLib/Logic/Hoare.lean), [`../../../ProofLib/Core/ObjUnit.lean`](../../../ProofLib/Core/ObjUnit.lean) |
 | Whole-binary judgments that replace named functions by Lean models, selected by `.symtab` name and resolved fail-closed (`parseSymtabFull`, `resolveSym`, `resolveAddrs`, `Program.ofSites`, `ElfRunsToWithOverrides`) | [`Overrides.lean`](Overrides.lean) |
-| Review predicate for an override model (`Override.WellBehaved pre fp f`: returns to `x30`, keeps `sp`/callee-saved registers/permissions and every non-register field, writes only writable bytes in the footprint `fp`); not used by the semantics, proved alongside `ElfRunsToWithOverrides` statements (theorem template `WellBehaved.hookOk` in [`ProofLib/Process/OverrideWellBehaved.lean`](../../../ProofLib/Process/OverrideWellBehaved.lean)) | [`OverrideWellBehaved.lean`](OverrideWellBehaved.lean) |
 
 ---
 
@@ -54,23 +53,25 @@ ElfRunsTo elfBytes (pre : ProcessInputs → Prop) (post : ProcessInputs → Proc
 - `ElfPartialRunsTo elfBytes pre post (oom := …) (prog := …)` has the same shape with
   `ProcessPartialRunsTo` in place of `ProcessRunsTo`. It is **partial correctness**: it makes no
   termination claim and holds vacuously for runs that never stop, but every run that does stop
-  satisfies `post` (or `oom`) and no reachable state is stuck. `ElfRunsTo` implies it
-  (`ElfRunsTo.toPartial` in [`ProofLib/Process/Core.lean`](../../../ProofLib/Process/Core.lean)).
+  satisfies `post` (or `oom`) and no reachable state is stuck. `ElfRunsTo` implies it directly.
 - `ElfCorrect elfBytes pre post` adds `out.exitCode = 0#64 ∧ out.signal = none` to `post` and forbids
   OOM; `ElfSafe elfBytes pre` is `ElfCorrect` with a trivial `post`.
+- `elfRunsTo_oomTrue_of_budgeted` lifts any budgeted `ElfRunsTo` (`oom := fun _ _ => False` under a
+  `physMemAvail` bound) to unconditional memory safety (`oom := fun _ _ => True`).
 - Specs keep auxiliary parameters (`src dst`, `level oneshot`) as outer `∀` binders, put all input
   assumptions in `pre` (`fun inputs => inputs.Valid ∧ …`), and pair each statement with a
   non-vacuity `example : ∃ inputs …, inputs.Valid ∧ …`.
 - Passing `(prog := Program.stdioCli)` (or another minimal bundle) keeps `Syscall.standard` out of
-  the statement's constant closure (checked by `#trusted_closure!`).
-- The per-image stepping stones `ElfImageRunsTo` / `ElfImageCorrect` / `ElfImageSafe` (one parsed
-  image, one input) are untrusted and live in [`ProofLib/Process/Core.lean`](../../../ProofLib/Process/Core.lean).
+  the statement's constant closure (checked by `#trusted_closure_modules!`).
+- Untrusted `execve` stack adequacy (`ExecveStackLayout`, `elfRunsTo_of_safeRun`) and O(N) static ELF
+  carving (`elab_static_carve`) live in [`../../../ProofLib/Process/ElfInit.lean`](../../../ProofLib/Process/ElfInit.lean)
+  and [`../../../ProofLib/Process/StaticCarve.lean`](../../../ProofLib/Process/StaticCarve.lean).
 
 ---
 
 ## Differential Testing Against `qemu-aarch64` & Remaining Assumptions
 
-[`Arm64/Testing/Harness/ElfLoaderDiff.lean`](../../Testing/Harness/ElfLoaderDiff.lean) and [`scripts/elf-loader-diff`](../../../scripts/elf-loader-diff) differentially test `ElfImage.parse` (via the untrusted `ByteArray` wrapper `ElfImage.parseByteArray`), `buildInitialStack`, and `ElfImage.loadState` at `pc == e_entry` against `qemu-aarch64` user mode (`tools/proc-snapshot --entry-only` with `ADDR_NO_RANDOMIZE` and `-seed 0`) across a multi-compiler corpus (`llvm-mc` + `ld.lld` assembly and custom multi-RW / mid-page `.bss` / `PT_TLS` + `PT_GNU_RELRO` layouts, `zig cc`/musl at `-O0` and `-O2`, optional `gcc`+`glibc`, Rust `no_std` and `std`, and Go `GOOS=linux GOARCH=arm64 CGO_ENABLED=0`).
+[`Arm64/Testing/ElfLoaderDiff/`](../../Testing/ElfLoaderDiff/README.md) ([`tools/run-trusted-tests/src/elf_loader_diff/`](../../../tools/run-trusted-tests/src/elf_loader_diff/mod.rs) via [`scripts/elf-loader-diff`](../../../scripts/elf-loader-diff)) differentially tests `ElfImage.parse`, `buildInitialStack`, and `ElfImage.loadState` at `pc == e_entry` against `qemu-aarch64` user mode (`tools/proc-snapshot --entry-only` with `ADDR_NO_RANDOMIZE` and `-seed 0`) across a multi-compiler corpus (`llvm-mc` + `ld.lld` assembly and custom multi-RW / mid-page `.bss` / `PT_TLS` + `PT_GNU_RELRO` layouts, `zig cc`/musl at `-O0` and `-O2`, optional `gcc`+`glibc`, Rust `no_std` and `std`, and Go `GOOS=linux GOARCH=arm64 CGO_ENABLED=0`).
 
 ### Explicit Normalizations and Modeling Assumptions at `pc == e_entry`
 
@@ -114,8 +115,6 @@ program's empty `code` is never read.
 
 ## Untrusted Counterparts
 
-- **Per-image stepping stones (`ElfImageRunsTo`, `ElfImageCorrect`, `ElfImageSafe`), `ElfRunsTo.intro` / `ElfRunsTo.image` / `ElfRunsTo.mono`, `ByteArray` helpers (`ElfImage.parseByteArray`), proof rules, `ProcessInputs.check_iff_valid`, loader/filesystem consequences (`buildInitialStack_ok_of_valid`, `loadState_ok_of_valid`, `initFsState_*`), concrete ELF elaboration (`elf_image%`), kernel-speed `fastParse` (`fastParse_eq_parse` / `ElfImage.parse_of_fastParse`), & executable runners:** [`ProofLib/Process.lean`](../../../ProofLib/Process.lean) and [`ProofLib/Process/Assumptions.lean`](../../../ProofLib/Process/Assumptions.lean).
-- **Override resolution lemmas (`overrideProgram_externAt_iff`, `overrideProgram_externAt_none`), kernel-speed checker (`checkOverrides`, `resolveAddrs_of_check`), and constructors (`ElfRunsToWithOverrides.intro`, `ElfRunsToWithOverrides.not_of_check`):** [`ProofLib/Process/Overrides.lean`](../../../ProofLib/Process/Overrides.lean); tests in [`Arm64/Testing/Regression/ProcessOverrides.lean`](../../Testing/Regression/ProcessOverrides.lean).
-- **Entry-state differential harness & corpus against `qemu-aarch64`:** [`Arm64/Testing/ElfLoaderDiff/README.md`](../../Testing/ElfLoaderDiff/README.md), [`Arm64/Testing/Harness/ElfLoaderDiff.lean`](../../Testing/Harness/ElfLoaderDiff.lean), and [`Arm64/Testing/Regression/ElfLoaderDiff.lean`](../../Testing/Regression/ElfLoaderDiff.lean).
-- **Unit & conformance tests:** [`Arm64/Testing/Regression/Process.lean`](../../Testing/Regression/Process.lean) (`checkElfParserFailClosed`, `checkInitialStackAndAuxv`) and [`Arm64/Testing/Regression/ProcessAssumptions.lean`](../../Testing/Regression/ProcessAssumptions.lean) (`ProcessInputs.Valid` positive/negative `decide +kernel` tests).
-- **Examples (`echo_stdin.elf`):** [`Arm64/Testing/Tours/EchoStdinFixture.lean`](../../Testing/Tours/EchoStdinFixture.lean) and [`Arm64/Testing/Tours/ProcessSemanticsTour.lean`](../../Testing/Tours/ProcessSemanticsTour.lean) (fixture [`echo_stdin.c`](../../Testing/Regression/fixtures/echo_stdin.c)).
+- **`execve` initial stack layout (`ExecveStackLayout`), `SafeRun` adequacy bridges (`elfRunsTo_of_safeRun`, `world_init_of_carve_static`, `world_init_with_sigs_of_carve_static`), O(N) ELF64 checker (`FastElf`), and static ELF carving (`elab_static_carve`, `extract_loaded_ctx`, `extract_writable_init`):** [`../../../ProofLib/Process/ElfInit.lean`](../../../ProofLib/Process/ElfInit.lean), [`../../../ProofLib/Process/FastElf.lean`](../../../ProofLib/Process/FastElf.lean), and [`../../../ProofLib/Process/StaticCarve.lean`](../../../ProofLib/Process/StaticCarve.lean) (guide: [`../../../ProofLib/Process/README.md`](../../../ProofLib/Process/README.md)).
+- **Entry-state & end-to-end differential harnesses against `qemu-aarch64`:** [`Arm64/Testing/ElfLoaderDiff/README.md`](../../Testing/ElfLoaderDiff/README.md) (`scripts/elf-loader-diff`) and [`Arm64/Testing/ProcessE2E/README.md`](../../Testing/ProcessE2E/README.md) (`scripts/process-e2e`).
+- **Syscall regression & differential tests:** [`Arm64/Testing/Regression/StdSyscalls.lean`](../../Testing/Regression/StdSyscalls.lean), [`Arm64/Testing/Regression/SyscallFamilies.lean`](../../Testing/Regression/SyscallFamilies.lean), and [`Arm64/Testing/SyscallDiff/README.md`](../../Testing/SyscallDiff/README.md) (`scripts/syscall-diff-cases`).

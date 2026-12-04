@@ -34,7 +34,7 @@ public import Arm64.Trusted.Syscalls.Common
 
 namespace Arm64
 
-namespace Memory
+namespace Mem
 
 /-- Unmap all non-frozen bytes of `[base, base + len)` (they lose their cell); frozen bytes
     (`some Perm.ro`, `some Perm.rx`) and bytes outside the range are unchanged. Used for `munmap`
@@ -51,11 +51,11 @@ def unmapNonFrozen (m : Memory) (base : BitVec 64) (len : Nat) : Memory :=
 def setPermNonFrozen (m : Memory) (base : BitVec 64) (len : Nat) (p : Perm) : Memory :=
   ⟨fun a =>
     if (a - base).toNat < len && (m.perm a).mapped && !(m.perm a).frozen then
-      some (some { p with lazyFree := m.isLazyFree a, anon := m.isAnon a }, m.read8 a)
+      some (some (p, { lazyFree := m.isLazyFree a, anon := m.isAnon a }), m.read8 a)
     else
       m.cells a⟩
 
-end Memory
+end Mem
 
 /-- Linux page size on AArch64 (4 KiB granule, `arch/arm64/include/asm/page-def.h:16`). -/
 def PAGE_SIZE : Nat := 4096

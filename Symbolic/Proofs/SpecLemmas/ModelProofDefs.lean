@@ -12,8 +12,8 @@ module
 public import Symbolic.Specifications.Model.TripleRatchet
 public import Symbolic.Specifications.Model.PQXDH
 public import Symbolic.Specifications.Model.Composed
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Trace.Monad
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Monad
 
 /-!
 # Model Proof Definitions and Unfolding Lemmas
@@ -82,8 +82,8 @@ theorem traceful_ext [ExecTraceTypes] {α : Type} {x y : Traceful α}
     dsimp only at h1 h2
     subst h1 h2
     rfl
-  exact (Symbolic.DYBridge.DY.Traceful.run_eq_1 x tr).symm.trans
-    (heq.trans (Symbolic.DYBridge.DY.Traceful.run_eq_1 y tr))
+  exact (DY.Traceful.run_eq_1 x tr).symm.trans
+    (heq.trans (DY.Traceful.run_eq_1 y tr))
 
 theorem traceful_pure_bind [ExecTraceTypes] {α β : Type} (a : α) (f : α → Traceful β) :
     (Pure.pure a >>= f) = f a := by
@@ -124,7 +124,7 @@ theorem anyEventOnTrace_eq_at? (EventT : Type) [ExecTraceTypes]
   unfold anyEventOnTrace
   apply List.any_congr rfl
   intro i
-  rw [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+  rw [DY.Trace.getEventAt_eq_1]
   cases (tr.at? i : Option (ProtocolEvent.ExecEntryT EventT)) <;> rfl
 
 end TraceHelperLemmas

@@ -14,7 +14,6 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit4
 import Computational.Specifications.Pqxdh.Game
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 
 /-!

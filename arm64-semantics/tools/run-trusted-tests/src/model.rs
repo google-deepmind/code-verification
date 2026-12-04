@@ -203,6 +203,9 @@ pub struct DiffTestCase {
     /// If set, Sail is not run for this case; the string documents why (Unicorn is still required).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip_sail: Option<String>,
+    /// If set, Unicorn is not run for this case; the string documents why (Sail is still required).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_unicorn: Option<String>,
 }
 
 fn default_base_pc() -> String {

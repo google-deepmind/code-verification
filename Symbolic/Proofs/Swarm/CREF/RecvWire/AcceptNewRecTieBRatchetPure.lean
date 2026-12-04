@@ -34,10 +34,12 @@ import Symbolic.Proofs.Swarm.CREF.Xpl.RatchetHit
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
 public import Symbolic.Proofs.Swarm.CREF.CBad -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecStepPure
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieBRatchetPureA
 
 /-!
 # Block-Level DH-Ratchet Whisper Decrypt Tie
@@ -94,60 +96,13 @@ open Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins (recordBytes_sessionToRecordRec
 
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep (receiverKeyUsedB_false_of_gt_rIdx_tr not_consumed_of_skippedKeyStored_gt_rIdx_tr)
 
-private theorem a2b_findRecvChain_setRecvChain_isSome (recv : List RecvChain) (c : RecvChain) (pk : DY.Bytes) :
-    (findRecvChain (setRecvChain recv c) pk).isSome = (findRecvChain recv pk).isSome := by
-  unfold findRecvChain setRecvChain
-  induction recv with
-  | nil => rfl
-  | cons d tl ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons]
-    have hrk : (if (d.ratchetKey == c.ratchetKey) = true then c else d).ratchetKey = d.ratchetKey := by
-      cases h : d.ratchetKey == c.ratchetKey
-      · rfl
-      · exact (beq_iff_eq.mp h).symm
-    rw [hrk]
-    cases d.ratchetKey == pk
-    · exact ih
-    · rfl
-
-private theorem a2b_drop_append_of_le {α : Type} :
-    ∀ (xs ys : List α) (d : Nat), d ≤ xs.length → (xs ++ ys).drop d = xs.drop d ++ ys
-  | xs, ys, 0, _ => rfl
-  | [], _, d + 1, h => absurd h (Nat.not_le_of_gt (Nat.succ_pos d))
-  | _ :: xs, ys, d + 1, h => a2b_drop_append_of_le xs ys d (Nat.le_of_succ_le_succ h)
-
-private theorem a2b_map_drop_eq {α β : Type} (f : α → β) :
-    ∀ (xs : List α) (d : Nat), (xs.drop d).map f = (xs.map f).drop d
-  | xs, 0 => rfl
-  | [], _ + 1 => rfl
-  | _ :: xs, d + 1 => a2b_map_drop_eq f xs d
-
-private theorem a2b_eq_of_mem_of_nodup_map {α β : Type} (f : α → β) :
-    ∀ {xs : List α} {a b : α}, (xs.map f).Nodup → a ∈ xs → b ∈ xs → f a = f b → a = b
-  | [], _, _, _, ha, _, _ => nomatch ha
-  | x :: xs, a, b, hnd, ha, hb, heq => by
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · rfl
-    · exact absurd (heq ▸ List.mem_map_of_mem hb') hnd.1
-    · exact absurd (heq.symm ▸ List.mem_map_of_mem ha') hnd.1
-    · exact a2b_eq_of_mem_of_nodup_map f hnd.2 ha' hb' heq
-
 private theorem a2b_findRecvChain_trDhRatchetState_self_isSome
     (st : TRState) (pk : DY.Bytes) (ts : Nat) (c' : RecvChain) (spqr' : DY.Bytes) :
     (findRecvChain
       { (trDhRatchetState st pk ts).1 with
         recv := setRecvChain (trDhRatchetState st pk ts).1.recv c',
-        spqr := spqr' }.toDRState.recv pk).isSome = true := by
-  dsimp only
-  rw [a2b_findRecvChain_setRecvChain_isSome]
-  unfold trDhRatchetState
-  dsimp only
-  have hd : (st.recv.length + 1) - DY.Libsignal.TripleRatchet.maxReceiverChains ≤ st.recv.length := by
-    change (st.recv.length + 1) - 5 ≤ st.recv.length; omega
-  rw [a2b_drop_append_of_le _ _ _ hd]
-  exact List.find?_isSome.mpr
-    ⟨_, List.mem_append_right _ (List.Mem.head []), beq_self_eq_true pk⟩
+        spqr := spqr' }.toDRState.recv pk).isSome = true :=
+  _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.a2b_findRecvChain_trDhRatchetState_self_isSome st pk ts c' spqr'
 
 private theorem a2b_findRecvChain_trDhRatchetState_old_isSome
     {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost}
@@ -164,65 +119,8 @@ private theorem a2b_findRecvChain_trDhRatchetState_old_isSome
     (findRecvChain
       { (trDhRatchetState st pk ts).1 with
         recv := setRecvChain (trDhRatchetState st pk ts).1.recv c',
-        spqr := spqr' }.toDRState.recv pk_k).isSome = true := by
-  dsimp only
-  rw [a2b_findRecvChain_setRecvChain_isSome]
-  have hrc_eq : (sessionToRecordRec s).current.receiverChains.map
-        (fun c => { c with messageKeys := [] }) =
-      (Symbolic.Swarm.CREF.TR.sessionOf interpretation (gamma interpretation S g) st).receiverChains := by
-    simpa [Symbolic.Swarm.CREF.TR.eraseSkipped, Symbolic.Swarm.CREF.TR.eraseUnmodelled] using
-      congrArg SessionRec.receiverChains hrel.2
-  let f_bin : ReceiverChain → HwBytes := fun rc => rc.senderRatchetKey.serialize
-  let f_mod : RecvChain → HwBytes := fun c => serializedKey (gamma interpretation S g c.ratchetKey)
-  have hmap_rec : (sessionToRecordRec s).current.receiverChains.map ChainRec.senderRatchetKey =
-      s.state.receiverChains.map f_bin := by
-    dsimp only [sessionToRecordRec, sessionToSessionRec, receiverChainToChainRec, f_bin]
-    rw [List.map_map]; rfl
-  have hmap_eq : s.state.receiverChains.map f_bin = st.recv.map f_mod := by
-    have h1 := congrArg (List.map ChainRec.senderRatchetKey) hrc_eq
-    rw [List.map_map] at h1
-    dsimp only [Symbolic.Swarm.CREF.TR.sessionOf] at h1
-    rw [List.map_map] at h1
-    exact hmap_rec.symm.trans h1
-  have hlen_eq : s.state.receiverChains.length = st.recv.length := by
-    have h := congrArg List.length hmap_eq
-    simpa only [List.length_map] using h
-  have hd_bin : (s.state.receiverChains.length + 1) -
-      CryptoGames.LibsignalSession.maxReceiverChains ≤ s.state.receiverChains.length := by
-    change (s.state.receiverChains.length + 1) - 5 ≤ s.state.receiverChains.length; omega
-  have hrc_in_drop : rc' ∈ s.state.receiverChains.drop ((st.recv.length + 1) - 5) := by
-    unfold RatchetState.evictReceiverChains at hrc_drop
-    simp only [List.length_append, List.length_cons, List.length_nil, Nat.zero_add] at hrc_drop
-    rw [a2b_drop_append_of_le _ _ _ hd_bin] at hrc_drop
-    change rc' ∈ s.state.receiverChains.drop ((s.state.receiverChains.length + 1) - 5) ++ [rc_new] at hrc_drop
-    rw [hlen_eq] at hrc_drop
-    rcases List.mem_append.mp hrc_drop with h | h
-    · exact h
-    · cases h with
-      | head => exact absurd rfl hne_new
-      | tail _ h' => nomatch h'
-  have hf_in_drop : f_bin rc' ∈ (st.recv.drop ((st.recv.length + 1) - 5)).map f_mod := by
-    rw [a2b_map_drop_eq, ← hmap_eq, ← a2b_map_drop_eq]
-    exact List.mem_map_of_mem hrc_in_drop
-  obtain ⟨c₁, hc₁_drop, hc₁_f⟩ := List.mem_map.mp hf_in_drop
-  obtain ⟨c₀, hc₀_mem, hc₀_beq⟩ := List.find?_isSome.mp hfind_old
-  have hc₀_rk : c₀.ratchetKey = pk_k := beq_iff_eq.mp hc₀_beq
-  have hnd_mod : (st.recv.map f_mod).Nodup := by
-    rw [← hmap_eq, ← hmap_rec]; exact hnd
-  have hf_eq : f_mod c₁ = f_mod c₀ := by
-    rw [hc₁_f]
-    dsimp only [f_bin, f_mod]
-    rw [hc₀_rk]
-    exact hlink
-  have hc_eq : c₁ = c₀ :=
-    a2b_eq_of_mem_of_nodup_map f_mod hnd_mod (List.mem_of_mem_drop hc₁_drop) hc₀_mem hf_eq
-  subst hc_eq
-  unfold trDhRatchetState
-  dsimp only
-  have hd_mod : (st.recv.length + 1) - DY.Libsignal.TripleRatchet.maxReceiverChains ≤ st.recv.length := by
-    change (st.recv.length + 1) - 5 ≤ st.recv.length; omega
-  rw [a2b_drop_append_of_le _ _ _ hd_mod]
-  exact List.find?_isSome.mpr ⟨c₁, List.mem_append_left _ hc₁_drop, hc₀_beq⟩
+        spqr := spqr' }.toDRState.recv pk_k).isSome = true :=
+  _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.a2b_findRecvChain_trDhRatchetState_old_isSome hrel hnd hrc_drop hne_new hlink hfind_old
 
 /-- Skipped-key preservation across a DH-ratchet `decrypt` move at a general trace `runTraceMoves r₀ ms`. -/
 theorem a2b_skippedOk_ratchet_decTail
@@ -310,8 +208,8 @@ theorem a2b_skippedOk_ratchet_decTail
       dsimp only [tr_pre]
       rw [a2b_skippedKeyUsedB_decRatchetPreTr]
       have hge : tr.length ≤ tr_pre.length + j := by
-        simp only [tr_pre, decRatchetPreTr, Symbolic.DYBridge.DY.Trace.append_eq_1,
-          Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [tr_pre, decRatchetPreTr, DY.Trace.append_eq_1,
+          DY.Trace.length_eq_2]
         omega
       rw [Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.skippedKeyUsedB_of_ge_length_tr hreach hge]; rfl
     · rw [← hsinfo, receiverKeyUsedB_decTailTr, hsinfo]
@@ -337,11 +235,11 @@ theorem a2b_skippedOk_ratchet_decTail
     have hlt_tr : skIdx_k < tr.length := by
       have := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr skIdx_k
       have hlog' := hlog
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog'
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
       rw [hlog'] at this; exact this
     have hlt_pre : skIdx_k < tr_pre.length := by
-      simp only [tr_pre, decRatchetPreTr, Symbolic.DYBridge.DY.Trace.append_eq_1,
-        Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [tr_pre, decRatchetPreTr, DY.Trace.append_eq_1,
+        DY.Trace.length_eq_2]
       omega
     have hlog_pre : tr_pre.EventLoggedAt
         (TREvent.SkippedKeyStored (st1.sessionInfo p) pk_k (UInt32.ofBitVec mk.counter) seed_k rIdx_k

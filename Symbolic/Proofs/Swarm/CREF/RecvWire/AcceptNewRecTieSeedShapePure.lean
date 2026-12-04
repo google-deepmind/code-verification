@@ -35,18 +35,18 @@ import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 
@@ -149,7 +149,7 @@ theorem a2b_recvCollision_of_seed_shape_ne
       seed_s (by
         subst hs_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
-        rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _]
+        rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]
         rfl)
     rwa [List.append_nil] at h
   have hc_npt : seed_c ∉ plaintextTerms (runVis r₀ ms) := by
@@ -157,7 +157,7 @@ theorem a2b_recvCollision_of_seed_shape_ne
       seed_c (by
         subst hc_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
-        rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _]
+        rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]
         rfl)
     rwa [List.append_nil] at h
   refine ⟨_, List.mem_flatMap.mpr ⟨t, List.mem_cons_self .., hs_t⟩, _, List.mem_append_right _ hc_new,
@@ -185,7 +185,7 @@ theorem a2b_skippedSeed_hmac {tr : ExecTrace} (hreach : tr.Reachable reachabilit
   obtain ⟨_, _, _, _, _, ck₀_s, _, _, hseed_s⟩ :=
     (Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach).eventOK
       (TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx)
-      ⟨skIdx, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
+      ⟨skIdx, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
   exact ⟨_, _, hseed_s⟩
 
 theorem a2b_recvSeed_of_find {st : TRState} {msg : TRSignalMsg} {c c' : RecvChain}
@@ -340,6 +340,6 @@ theorem a2b_mem_skippedSeedsFor {tr : ExecTrace} {skIdx : Nat} {s : SessionInfo}
     cases hsk
   unfold skippedSeedsFor
   refine List.mem_filterMap.mpr ⟨skIdx, List.mem_range.mpr hlt, ?_⟩
-  simp [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hsk]
+  simp [DY.Trace.getEventAt_eq_1, hsk]
 
 end Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure

@@ -12,8 +12,10 @@ module
 public import Computational.Proofs.SignalPqxdh.CostedTablesCompat -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthStatements -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicSizeHonest
+public import Computational.Proofs.SignalPqxdh.PqFixFacts -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+public import Computational.Proofs.ReductionDsl.IoHonest -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 
 /-!
@@ -166,90 +168,48 @@ theorem gred_nq_le_totalCost_atomic {ι κ : Type} {T : OracleSpec ι} {I : Ifac
 theorem gredBlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {G : OracleSpec κ} {C : GameCodec pqAtomicSig G}
     {rIn out : Ty pqAtomicSig}
-    (hS : SampSizeHonest I.smp) (hqCost : ∀ g, 1 ≤ I.qCost g) (hsCost : ∀ s, 1 ≤ I.smp.sCost s)
+    (hS : SampSizeHonest I.smp) (_hqCost : ∀ g, 1 ≤ I.qCost g) (_hsCost : ∀ s, 1 ≤ I.smp.sCost s)
     (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (ℓ : Nat)
     (R : CostedReduction pqAtomicOps I G C rIn .unit .bool out)
     (hCost : R.totalCost b.q_total ≤ SignalPqxdh.Security.stepCostBudget S b)
     (hSize : R.size ≤ _root_.ReductionDsl.reductionSizeBudget +
-      2 ^ 12 * _root_.ReductionDsl.bits (SignalPqxdh.Security.stepCostBudget S b)) :
+      2 ^ 12 * _root_.ReductionDsl.bits (SignalPqxdh.Security.stepCostBudget S b))
+    (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C)
+    (hSF : Computational.Proofs.ReductionDsl.RunFixFits.SampFixHonest I.smp (SignalPqxdh.Security.pqFix S b))
+    (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
     SignalPqxdh.Security.GRedBlockBounded S b ℓ R := by
-  refine ⟨hSize, fun A hA hfit x hx y hy => ?_⟩
+  refine ⟨hSize, R.time_le_timeBudgetDeg (hIoF.capHyps S b _) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqTimeDeg_cap _)
+      (R.allOps_of_allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE_imp hFix) hCost,
+    fun A hA hfit hfix x hx hxF => ⟨?_, R.runFixFits_of rfl (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicOps_fixHonestE S b) hSF hFix
+      (fun _ => trivial) ℓ hfix hxF⟩⟩
   have hA' : ∀ u, (A u).IsQueryBoundP (_root_.ReductionDsl.isGameQuery (G := G)) b.q_total := by
     intro u
     convert hA u using 1
     funext q; cases q <;> simp [_root_.ReductionDsl.isGameQuery, SignalPqxdh.isGameQuery]
-  have hEval := R.fits_eval_when
+  exact R.runFits_of_bounds hCost
     Computational.Proofs.ReductionDsl.AtomicSizeHonest.pqAtomicOps_sizeHonest hS
-    ℓ ℓ 0 (fun _ => trivial) A b.q_total ℓ hA' hfit x hx y hy
-  have hNq := le_trans (gred_nq_le_totalCost_atomic hqCost hsCost R b.q_total) hCost
-  refine Ty.fits_mono ?_ out y hEval
-  unfold SignalPqxdh.Security.outputSizeBudget
-  nlinarith
+    (fun _ => trivial) hA' hfit hx le_rfl
 
 theorem gred2BlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {G : OracleSpec κ} {C : GameCodec pqAtomicSig G}
     {rIn ch rIn2 out : Ty pqAtomicSig}
-    (hS : SampSizeHonest I.smp) (hqCost : ∀ g, 1 ≤ I.qCost g) (hsCost : ∀ s, 1 ≤ I.smp.sCost s)
+    (hS : SampSizeHonest I.smp) (_hqCost : ∀ g, 1 ≤ I.qCost g) (_hsCost : ∀ s, 1 ≤ I.smp.sCost s)
     (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (ℓ : Nat)
     (R : TwoStageCostedReduction pqAtomicOps I G C rIn .unit .bool ch rIn2 out)
     (hCost : R.totalCost b.q_total ≤ SignalPqxdh.Security.stepCostBudget S b)
     (hSize : R.size ≤ _root_.ReductionDsl.reductionSizeBudget +
-      2 ^ 12 * _root_.ReductionDsl.bits (SignalPqxdh.Security.stepCostBudget S b)) :
-    SignalPqxdh.Security.GRed2BlockBounded S b ℓ R := by
-  refine ⟨hSize, fun A hfit x hx cm hcm => ?_⟩
-  have ⟨hc1, hm1⟩ := R.fits_eval1_when
-    Computational.Proofs.ReductionDsl.AtomicSizeHonest.pqAtomicOps_sizeHonest hS
-    ℓ ℓ 0 (fun _ => trivial) A hfit b.q_total ℓ x hx false cm hcm
-  have hI := comp_nq_le_cost_atomic hqCost hsCost R.init
-  have hPre := comp_nq_le_cost_atomic hqCost hsCost R.handlePre
-  have hPost := comp_nq_le_cost_atomic hqCost hsCost R.handlePost
-  have hDone := comp_nq_le_cost_atomic hqCost hsCost R.chDone
-  have hRes := comp_nq_le_cost_atomic hqCost hsCost R.resume
-  have hFin := comp_nq_le_cost_atomic hqCost hsCost R.finish
-  have hPreC : R.handlePre.cost ≤
-      max I.uCost (max R.handlePre.cost R.handlePost.cost + C.codecCost) :=
-    le_trans (le_max_left _ _) (le_trans (Nat.le_add_right _ _) (le_max_right _ _))
-  have hPostC : R.handlePost.cost ≤
-      max I.uCost (max R.handlePre.cost R.handlePost.cost + C.codecCost) :=
-    le_trans (le_max_right _ _) (le_trans (Nat.le_add_right _ _) (le_max_right _ _))
-  have hMaxH : max R.handlePre.nq R.handlePost.nq ≤
-      max I.uCost (max R.handlePre.cost R.handlePost.cost + C.codecCost) :=
-    max_le (le_trans hPre hPreC) (le_trans hPost hPostC)
-  have hMaxCR : max R.chDone.nq R.resume.nq ≤ max R.chDone.cost R.resume.cost :=
-    max_le (le_trans hDone (le_max_left _ _)) (le_trans hRes (le_max_right _ _))
-  have hMulH := Nat.mul_le_mul_left b.q_total hMaxH
-  have hMulPreC := Nat.mul_le_mul_left b.q_total hPreC
-  have hMulPostC := Nat.mul_le_mul_left b.q_total hPostC
-  have hMulPreN := Nat.mul_le_mul_left b.q_total (le_trans hPre hPreC)
-  have hMulPostN := Nat.mul_le_mul_left b.q_total (le_trans hPost hPostC)
-  have hNqLe : R.nq b.q_total ≤ SignalPqxdh.Security.stepCostBudget S b := by
-    dsimp only [TwoStageCostedReduction.nq, TwoStageCostedReduction.totalQueries,
-      TwoStageCostedReduction.totalCost, Comp.nq] at *
-    omega
-  have hB1Le : R.init.cost + b.q_total * R.handlePre.cost ≤
-      SignalPqxdh.Security.stepCostBudget S b := by
-    dsimp only [TwoStageCostedReduction.totalCost] at hCost; omega
-  have hN1Le : R.init.nq + b.q_total * R.handlePre.nq ≤
-      SignalPqxdh.Security.stepCostBudget S b := by
-    dsimp only [TwoStageCostedReduction.totalCost] at hCost; omega
-  have hB2Le : R.resume.cost + b.q_total * R.handlePost.cost + R.finish.cost ≤
-      SignalPqxdh.Security.stepCostBudget S b := by
-    have : R.resume.cost ≤ max R.chDone.cost R.resume.cost := le_max_right _ _
-    dsimp only [TwoStageCostedReduction.totalCost] at hCost; omega
-  have hN2Le : R.resume.nq + b.q_total * R.handlePost.nq + R.finish.nq ≤
-      SignalPqxdh.Security.stepCostBudget S b := by
-    have : R.resume.nq ≤ max R.chDone.cost R.resume.cost := le_trans hRes (le_max_right _ _)
-    dsimp only [TwoStageCostedReduction.totalCost] at hCost; omega
-  refine ⟨?_, fun y hy z hz => ?_⟩
-  · refine Ty.fits_mono ?_ ch cm.1 hc1
-    unfold SignalPqxdh.Security.outputSizeBudget
-    nlinarith
-  · have hz' := R.fits_eval2_when
+      2 ^ 12 * _root_.ReductionDsl.bits (SignalPqxdh.Security.stepCostBudget S b))
+    (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C)
+    (hSF : Computational.Proofs.ReductionDsl.RunFixFits.SampFixHonest I.smp (SignalPqxdh.Security.pqFix S b))
+    (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
+    SignalPqxdh.Security.GRed2BlockBounded S b ℓ R :=
+  ⟨hSize, R.time_le_timeBudgetDeg (hIoF.capHyps S b _) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqTimeDeg_cap _)
+      (R.allOps_of_allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE_imp hFix) hCost,
+    fun _ hfit hfix _ hx hxF => ⟨R.runFits_of_bounds hCost
       Computational.Proofs.ReductionDsl.AtomicSizeHonest.pqAtomicOps_sizeHonest hS
-      ℓ ℓ 0 (fun _ => trivial) cm.2 _ hm1 y ℓ hy b.q_total false z hz
-    refine Ty.fits_mono ?_ out z hz'
-    unfold SignalPqxdh.Security.outputSizeBudget
-    nlinarith
+      (fun _ => trivial) hfit hx false le_rfl,
+      R.runFixFits_of rfl (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicOps_fixHonestE S b) hSF hFix (fun _ => trivial) ℓ _ false
+        hfix hxF⟩⟩
 
 /-! ## Sort, type, and value embedding -/
 
@@ -3956,8 +3916,8 @@ theorem param_le_stepCostBudget (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBu
     2 * b.q_total + 2 * min b.q_total S.N_dh + 2 * min b.q_total S.N_sess_tot +
       Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot + 1 ≤
       SignalPqxdh.Security.stepCostBudget S b := by
-  unfold SignalPqxdh.Security.stepCostBudget
-  dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have h0 : 2 * b.q_total + 1 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) := by nlinarith
   have h1 : 2 * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) ≤
       2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) :=

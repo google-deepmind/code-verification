@@ -10,10 +10,10 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables -- proof-setup: allow-public-import
-public import Computational.Specifications.Game.StatementBinaryHarnessCore
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore
 public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 
 /-!
 # Shallow reference reductions for binary-harness and composition games
@@ -389,7 +389,7 @@ structure BhShallowTwoStageRed {κ ι : Type} (G : OracleSpec κ) (T : OracleSpe
   | .inl (.inl kq) =>
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return (.inl (.inl .noneResp), σ)
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return (.inl (.inl .noneResp), σ)
     else
       let (kr, st') ← (ki kq).run σ.st
@@ -425,7 +425,7 @@ structure BhShallowTwoStageRed {κ ι : Type} (G : OracleSpec κ) (T : OracleSpe
   | .inl (.inl kq) =>
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return (.inl (.inl .noneResp), σ)
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return (.inl (.inl .noneResp), σ)
     else
       let (kr, st') ← (ki kq).run σ.st
@@ -458,7 +458,7 @@ structure BhShallowTwoStageRed {κ ι : Type} (G : OracleSpec κ) (T : OracleSpe
   match q with
   | .inl (.inl kq) =>
     if bhDrvKiQueryOk P drv.toModelDriverBase kq &&
-        !(match kq with | .corruptIK u => bhNoOpkRespPromoted drv.instMeta u | _ => false) then do
+        !bhKiRefusedByInstMeta drv.instMeta kq then do
       let kr ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr kq)) :
         OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
       return (.inl (.inl kr), bhE2EMirror drv kq kr)
@@ -470,11 +470,14 @@ structure BhShallowTwoStageRed {κ ι : Type} (G : OracleSpec κ) (T : OracleSpe
     | some (u, j) => do
       let ts ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.testSession sid))) :
         OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
-      let sk ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
-        OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
-      let bv ← bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-      let fin := bhE2EFinishStartSpk C K (some drv.b) drv sid ts sk bv
-      return (.inl (.inr fin.1), fin.2)
+      match ts with
+      | .drKeyResp dk =>
+        let sk ← (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
+          OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _)
+        let bv ← bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+        let fin := bhE2EFinishStartSpk C K (some drv.b) drv sid (.drKeyResp dk) sk bv
+        return (.inl (.inr fin.1), fin.2)
+      | _ => return (.inl (.inr none), drv)
   | .inr (i, sq) => do
     let res ← bhLiftP (G := SignalPqxdh.keyIndSpec S)
       (bhE2EStepLocalSm C K qep decT encT drv i sq)

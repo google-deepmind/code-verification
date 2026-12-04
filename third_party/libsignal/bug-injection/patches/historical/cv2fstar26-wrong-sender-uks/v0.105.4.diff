@@ -1,0 +1,71 @@
+Bug patch cv2fstar26-wrong-sender-uks, ported to libsignal v0.105.4 (b2a5c30f3245c1bcad04b27b1e752a38321c793d).
+
+Derived from Signal Messenger's libsignal (https://github.com/signalapp/libsignal):
+Copyright 2020-2026 Signal Messenger, LLC. SPDX-License-Identifier: AGPL-3.0-only
+(full text: ../../../LICENSE). See ../../README.md.
+
+Reverses upstream commit 81afdfe2fa581edf74b1f7bc4e477d938071b613 ("MAC sender ID";
+https://github.com/signalapp/libsignal/commit/81afdfe2fa581edf74b1f7bc4e477d938071b613) on the
+v0.105.4 tree. The upstream diff does not reverse-apply there because 5cf8b0d717 ("Refactor 1:1
+messaging code") moved `message_encrypt` and decryption into session_management.rs and
+triple_ratchet.rs, and 202df549ef threaded `local_address` through `message_decrypt_signal`,
+`process_prekey`, and `process_prekey_bundle`.
+
+To preserve the v0.105.4 public Rust signatures expected by `libsignal-session` and the harness
+while faithfully restoring post-98794de7 / pre-81afdfe2 recipient-only field-6 behavior, this port
+patches rust/protocol/src/protocol.rs so that:
+  * `SignalMessage::serialize_addresses` ignores `_sender` and serializes only the 18-byte
+    recipient address (`recipient_service_id [17B] || recipient_device_id [1B]`), matching
+    98794de7's `serialize_recipient_address`; because both `SignalMessage::new` and
+    `SignalMessage::verify_mac_with_addresses` call `serialize_addresses`, PreKeySignalMessage sends
+    write only the 18-byte recipient address into protobuf field 6 and receives verify only the
+    recipient address (omitting sender-address binding);
+  * the wrong-sender rejection assertion added by 81afdfe2 in
+    `test_signal_message_verify_mac_rejects_wrong_address` is removed while keeping wrong-recipient
+    rejection.
+git apply ignores this preamble.
+
+diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs
+index 28c7ac0..87c3309 100644
+--- a/rust/protocol/src/protocol.rs
++++ b/rust/protocol/src/protocol.rs
+@@ -234,18 +234,16 @@ impl SignalMessage {
+         Ok(result)
+     }
+ 
+-    /// Serializes sender and recipient addresses into a single byte vector.
+-    /// Returns `None` if either address name is not a valid ServiceId.
++    /// Serializes the recipient address to Service-Id-Fixed-Width-Binary (17 bytes) + device ID
++    /// (1 byte), omitting the sender address (pre-81afdfe2 behavior).
++    /// Returns `None` if the recipient address name is not a valid ServiceId.
+     fn serialize_addresses(
+-        sender: &ProtocolAddress,
++        _sender: &ProtocolAddress,
+         recipient: &ProtocolAddress,
+     ) -> Option<Vec<u8>> {
+-        let sender_service_id = ServiceId::parse_from_service_id_string(sender.name())?;
+         let recipient_service_id = ServiceId::parse_from_service_id_string(recipient.name())?;
+ 
+-        let mut bytes = Vec::with_capacity(36);
+-        bytes.extend_from_slice(&sender_service_id.service_id_fixed_width_binary());
+-        bytes.push(sender.device_id().into());
++        let mut bytes = Vec::with_capacity(18);
+         bytes.extend_from_slice(&recipient_service_id.service_id_fixed_width_binary());
+         bytes.push(recipient.device_id().into());
+         Some(bytes)
+@@ -1192,15 +1190,6 @@ mod tests {
+             b"",
+         )?;
+ 
+-        // Wrong sender address should be rejected.
+-        assert!(!message.verify_mac_with_addresses(
+-            &wrong_address,
+-            &recipient_address,
+-            &sender_identity_key_pair.public_key.into(),
+-            &receiver_identity_key_pair.public_key.into(),
+-            &mac_key,
+-        )?);
+-
+         // Wrong recipient address should be rejected.
+         assert!(!message.verify_mac_with_addresses(
+             &sender_address,

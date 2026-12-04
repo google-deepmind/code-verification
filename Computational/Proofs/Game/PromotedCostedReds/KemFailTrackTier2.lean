@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslEvalAux -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Keys -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDsl
 
 /-!

@@ -30,15 +30,16 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2 -- proof-setup: allow-public-import
 import VCVio.Prelude.Core
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- shake: keep -- proof-setup: allow-public-import
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Bob's Session Base-Key Invariant Across Ratchet and Non-Start Moves
@@ -158,20 +159,20 @@ theorem bkNew_append_non_st {bob : Participant} {tr₀ t : ExecTrace} {E : Type}
   refine h.ext (DY.Trace.append_le t e) fun j hj => ?_
   by_cases hj' : j < (t.append e).length
   · have heq : j = t.length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj'
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj'
       omega
     subst heq
     have hat' : ((t.append e).at? t.length : Option TRStEntry) =
         (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) := by
-      simp [DY.Trace.at?, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp [DY.Trace.at?, DY.Trace.append_eq_1, DY.Trace.at_eq_2, DY.Trace.length_eq_2]
     rw [hat', hnone]
   · exact bksTR_at?_none_of_ge (Nat.le_of_not_lt hj')
 
 theorem BkTraceful.logEvent_tr {bob : Participant} {tr₀ : ExecTrace} (ev : TREvent) :
     BkTraceful bob tr₀ (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro t _ ht
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
     DY.Traceful.run_pure]
   exact ⟨bkNew_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent) rfl ht,
     fun _ _ => trivial⟩
@@ -179,8 +180,8 @@ theorem BkTraceful.logEvent_tr {bob : Participant} {tr₀ : ExecTrace} (ev : TRE
 theorem BkTraceful.logEvent_pq {bob : Participant} {tr₀ : ExecTrace} (ev : PQXDH.PQXDHEvent) :
     BkTraceful bob tr₀ (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro t _ ht
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
     DY.Traceful.run_pure]
   exact ⟨bkNew_append_non_st
     (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent) rfl ht, fun _ _ => trivial⟩
@@ -188,8 +189,8 @@ theorem BkTraceful.logEvent_pq {bob : Participant} {tr₀ : ExecTrace} (ev : PQX
 theorem BkTraceful.logEvent_c {bob : Participant} {tr₀ : ExecTrace} (ev : ComposedEvent) :
     BkTraceful bob tr₀ (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro t _ ht
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
     DY.Traceful.run_pure]
   exact ⟨bkNew_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent) rfl ht,
     fun _ _ => trivial⟩
@@ -216,7 +217,7 @@ theorem bkNew_append_st_ne {bob me : Participant} {tr₀ t : ExecTrace} {st : TR
       COMPOSED.CompTrace.eventLoggedAt_mono (DY.Trace.append_le t _) hlog⟩
   · by_cases hj' : j < (t.append (⟨⟨me, st⟩⟩ : RoleStE)).length
     · have heq : j = t.length := by
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj'
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj'
         omega
       subst heq
       rw [DY.Trace.at?_append t (⟨⟨me, st⟩⟩ : RoleStE)] at hat
@@ -229,9 +230,9 @@ theorem BkTraceful.storeLocalState_ne {bob : Participant} {tr₀ : ExecTrace} {m
     {st : TRState} (hne : me ≠ bob) :
     BkTraceful bob tr₀ (fun _ => True) (PersistentLocalState.storeLocalState me st) := by
   intro t _ ht
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact ⟨bkNew_append_st_ne hne ht, fun _ _ => trivial⟩
 
 theorem bkNew_append_mk_st {bob : Participant} {tr₀ t : ExecTrace} {par : Nat} {st₀ st : TRState}
@@ -250,8 +251,8 @@ theorem bkNew_append_mk_st {bob : Participant} {tr₀ t : ExecTrace} {par : Nat}
     COMPOSED.CompTrace.eventLoggedAt_here t _
   have htr₀ : tr₀.length ≤ t.length := DY.Trace.length_le _ _ hle
   have hlen₁ : t₁.length = t.length + 1 := by
-    simp only [ht₁, Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [ht₁, DY.Trace.append_eq_1,
+      DY.Trace.length_eq_2]
   intro j st' hj hat
   by_cases hjt : j < t₁.length
   · rw [XplSteps.xat?_le_eq (DY.Trace.append_le t₁ _) hjt] at hat
@@ -261,7 +262,7 @@ theorem bkNew_append_mk_st {bob : Participant} {tr₀ t : ExecTrace} {par : Nat}
       COMPOSED.CompTrace.eventLoggedAt_mono (DY.Trace.append_le t₁ _) hlog'⟩
   · by_cases hj' : j < (t₁.append (⟨⟨bob, st⟩⟩ : RoleStE)).length
     · have heq : j = t₁.length := by
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj'
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj'
         omega
       subst heq
       rw [DY.Trace.at?_append t₁ (⟨⟨bob, st⟩⟩ : RoleStE)] at hat
@@ -280,10 +281,10 @@ theorem BkTraceful.logMessageKeyAndStore {bob : Participant} {tr₀ : ExecTrace}
       (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
   intro t hle ht
   unfold TripleRatchet.logMessageKeyAndStore
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
     DY.Traceful.run_pure]
   refine ⟨?_, fun _ _ => trivial⟩
   by_cases hme : me = bob
@@ -298,7 +299,7 @@ theorem BkTraceful.dhRatchetStep {bob : Participant} {tr₀ : ExecTrace} (st : T
     BkTraceful bob tr₀
       (fun x : TRState × TripleRatchet.RecvChain => ∀ p : Participant, x.1.sessionInfo p = st.sessionInfo p)
       (TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   refine BkTraceful.bind
     (BkTraceful.of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_guard _))) fun _ _ => ?_
   refine BkTraceful.bind (BkTraceful.of_xquiet (XplSteps.xquiet_genRand 32)) fun _ _ => ?_
@@ -312,7 +313,7 @@ theorem BkTraceful.ensureReceiverChain {bob : Participant} {tr₀ : ExecTrace} (
       (fun x : TRState × TripleRatchet.RecvChain × Bool =>
         ∀ p : Participant, x.1.sessionInfo p = st.sessionInfo p)
       (TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact BkTraceful.pure
       (Q := fun x : TRState × TripleRatchet.RecvChain × Bool =>
@@ -390,7 +391,7 @@ theorem bkNew_messageDecrypt {bob : Participant} {tr₀ : ExecTrace} (me : Parti
     (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     BkNew bob tr₀
       ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr₀).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine bkNew_getLocalState_bind fun st hst => BkTraceful.run_start (Q := fun _ => True) ?_
   refine BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx)) fun msg => ?_
   refine BkTraceful.bind (BkTraceful.ensureReceiverChain st msg.ratchetKey) fun x hx => ?_
@@ -438,7 +439,7 @@ theorem BkTraceful.aliceStart {bob : Participant} {tr₀ : ExecTrace} {a : Parti
     (ha : a ≠ bob) (b : Participant) (ikIdxA regIdxB : Nat) (h : PQXDH.BundleHandles) :
     BkTraceful bob tr₀ (fun _ => True)
       (Composed.aliceStart a b ikIdxA regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   exact BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_aliceHandshake _ _ _ _ _)) fun _ =>
     BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_genRand 32)) fun _ =>
     BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_sendMessage _)) fun _ =>

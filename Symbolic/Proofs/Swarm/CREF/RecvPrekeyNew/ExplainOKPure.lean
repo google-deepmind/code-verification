@@ -31,6 +31,7 @@ import Symbolic.Proofs.Refinement.Composed.Cli.LeakRecordsCompat -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.Initiate.MidRngPure -- shake: keep
 public import Symbolic.Proofs.Swarm.CREF.OpkRelC -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.RoleSnapshots
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptRelPureB
 
 /-!
 # Explanation Construction for Accepting Pre-Key Calls
@@ -144,7 +145,6 @@ theorem rpk_exactRep_of_not_bobStartCollision {interpretation : ExternInterpreta
     (hseed_hyp : RpkSeedAkHyp interpretation r S)
     (hmp' : MatchedPrefix interpretation r S who g' ms' acc)
     (hp : parsePreKeyWire b = some p)
-    (hnkm : ¬ KyberMismatch interpretation r p)
     (hct_wire : p.kyberCiphertext = some (kyberKey ct_wire))
     (hct_len : ct_wire.length = 1568)
     (hopk : p.preKeyId = none ∨ (r.withOpk = true ∧ p.preKeyId = some r.opkId))
@@ -176,6 +176,7 @@ theorem rpk_exactRep_of_not_bobStartCollision {interpretation : ExternInterpreta
     (hpq_ne : gamma interpretation S g' msg'.pqRatchet ≠ [])
     (hpt_mac : msg'.mac ∉ plaintextTerms (runVis r ms')) :
     ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes),
+      x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g' ms' b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -191,6 +192,7 @@ theorem rpk_exactRep_of_not_bobStartCollision {interpretation : ExternInterpreta
       gamma interpretation S g' m = pt := by
   have hreach' : (runTraceMoves r ms').Reachable reachability := hmp'.2.1.2.2.1.1
   have hmac_ne : gamma interpretation S g' msg'.mac ≠ [] := by intro h; rw [h] at hmac_len; cases hmac_len
+  have hnkm := MacInv.not_kyberMismatchOn_of_noBobStartCollision hnbsc
   have hNotMemo := MacInv.not_memoCollision_of_noBobStartCollision hparse' hnbsc
   have hNotOwn := MacInv.not_ownSaltMacCollision_of_noBobStartCollision hparse' hnbsc
   by_cases hseed_ak : seed'.AttackerKnows (runTraceMoves r ms')
@@ -201,12 +203,12 @@ theorem rpk_exactRep_of_not_bobStartCollision {interpretation : ExternInterpreta
         (hns_hyp hp hx' hparse' hmac_len) hpt_mac hNotMemo hNotOwn hmac_bytes with
       hseed_ak' | hCaseB | hCaseC
     · exact False.elim (hseed_ak hseed_ak')
-    · obtain ⟨x₁, msg₁, pqSalt_s, m_s, hx₁, hcan₁, hparse₁, hlow₁, hss₁, hpq_ak,
+    · obtain ⟨x₁, msg₁, pqSalt_s, m_s, hct₁_eq, hx₁, hcan₁, hparse₁, hlow₁, hss₁, hpq_ak,
           hmac₁, hdec₁, hpt₁⟩ :=
         rpk_bsG1bHonestSendCase hwf hEq hpubcanon hmp' hp hx' hnbsc hbk' hparse' hcmk'
           hspqr' hss' hek_len hek_can hek_notlow hlow' hdec_wire hpq_ne hseed_ak hCaseB
       exact ⟨x₁, msg₁, salt', seed', pqSalt_s, m_s,
-        hx₁, hcan₁, hparse₁, hlow₁, hss₁, hpq_ak, hmac₁, hdec₁, hpt₁⟩
+        hct₁_eq, hx₁, hcan₁, hparse₁, hlow₁, hss₁, hpq_ak, hmac₁, hdec₁, hpt₁⟩
     · exact False.elim (rpk_not_bsG1cOwnKeyCase hwf.1 hreach' hx'.1 hx'.2.1 hx'.2.2.1
         (TR.G1.Spine.aliceKemLen32_of_matchedPrefix hmp') hbk' hparse' hcmk' hseed_ak hCaseC)
 
@@ -221,11 +223,11 @@ private theorem rpk_exactRep_of_not_bobStartCollision_contract {interpretation :
     (hCOpk : COpkRelC interpretation r S who ok opkUsed acc)
     (hSeedAk : RpkSeedAkHyp interpretation r S)
     (hNotSpqrMac : RpkNotSpqrMacHyp interpretation r S)
-    (hnk : ¬ KyberMismatch interpretation r p)
     (hc' : Clean interpretation r S who ok g' ms' acc)
     (hx' : x' ∈ preKeyRepresentations interpretation r S g' ms' b)
     (hnbsc : ¬ BobSessionStartCollidesOrImplicitRejects interpretation r S g' ms' p x') :
     ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes),
+      x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g' ms' b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -256,10 +258,11 @@ private theorem rpk_exactRep_of_not_bobStartCollision_contract {interpretation :
     rw [hpq'_gamma]; exact hC.pqRatchet_ne_nil
   obtain ⟨keys', c'', st'', salt', seed', hbk', hcmk', hspqr', hbss', _hmac'_T⟩ :=
     bobSaltSeed_some_of_not_implicitReject hopk_ok hparse' hctr'_le hpq'_ne
+  have hnk := MacInv.not_kyberMismatchOn_of_noBobStartCollision hnbsc
   obtain ⟨hsalt'_gamma, hseed'_gamma, _⟩ :=
-    TR.bobSaltSeed_gamma interpretation hext.1 r hwf S g' hCompat' opkUsed b p hC.parse hnk
+    TR.bobSaltSeed_gamma interpretation hext.1 r hwf S g' hCompat' opkUsed b p hC.parse
       ct_wire hC.kyber_ct hC.ct_len hopk_ok hC.counter_le hC.pqRatchet_ne_nil
-      ms' x' hx' msg' salt' seed' hparse' hbss'
+      ms' x' hnk hx' msg' salt' seed' hparse' hbss'
   have hlow' : TripleRatchet.x25519LowOrder msg'.ratchetKey = false :=
     x25519LowOrder_false_of_gamma_notLow interpretation hext.1 S g'
       (by rw [hrk'_gamma]; exact hC.ratchetKey_ok)
@@ -319,7 +322,7 @@ private theorem rpk_exactRep_of_not_bobStartCollision_contract {interpretation :
   have hguard :=
     rpk_bobTrialGuard_of_contract hext.1 hwf.1 hC hCOpk hc' hx' hparse'
   exact rpk_exactRep_of_not_bobStartCollision hwf hext.1 hext.2 hNotSpqrMac hSeedAk
-    hmp' hC.parse hnk hC.kyber_ct hC.ct_len hopk_ok₂ hx' hnbsc hbk' hguard hparse' hcmk' hspqr'
+    hmp' hC.parse hC.kyber_ct hC.ct_len hopk_ok₂ hx' hnbsc hbk' hguard hparse' hcmk' hspqr'
     hbss' hek'_len hek'_canon hek'_notlow hlow' hctr'_le hmac_len hmac_T_gamma hdec_salt'_seed'
     hpq'_ne hpt_mac
 
@@ -331,37 +334,11 @@ private theorem rpk_exactRep_of_not_bobStartCollision_contract {interpretation :
   simp only [BobSessionStartCollidesOrImplicitRejects, Sanitize.runTrace_sanitizeMoves,
     Sanitize.runVis_sanitizeMoves, Sanitize.honestSalts_sanitizeMoves]
 
-private theorem rpk_clearStuckWrap_prekeyPath?_imp {tr : ExecTrace} {m : Move} {promote : Bool}
-    (hp : (Sanitize.clearStuckWrap tr m).prekeyPath? = some promote) :
-    m.prekeyPath? = some promote := by
-  cases m <;> simp only [Sanitize.clearStuckWrap, Move.prekeyPath?] at hp ⊢
-  case bobStart => exact hp
-  case decrypt me si mi pq sp w => revert hp; cases (tr.getMessageSentAt mi).isSome <;> simp
-  case decryptSkipped me si mi k pq sp w => revert hp; cases (tr.getMessageSentAt mi).isSome <;> simp
-  all_goals cases hp
-
 private theorem rpk_sanitize_clean {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
     {acc : List MachineEvent} (hc : Clean interpretation r S who ok g ms acc) :
-    Clean interpretation r S who ok g (Sanitize.sanitizeMoves (setupTrace r) ms) acc := by
-  let ms_s := Sanitize.sanitizeMoves (setupTrace r) ms
-  have hpath_s : PathFaithful interpretation r S g ms_s acc := by
-    intro i m' promote b' p hi hpath hcall hparse
-    rw [Sanitize.getElem?_sanitizeMoves] at hi
-    rcases hmi : ms[i]? with _ | m
-    · simp [hmi] at hi
-    · simp only [hmi, Option.map_some, Option.some.injEq] at hi
-      subst hi
-      simp only [ms_s, Sanitize.sanitizeMoves_take, Sanitize.runVis_sanitizeMoves,
-        Sanitize.runTrace_sanitizeMoves] at hcall ⊢
-      exact hc.matched.2.2.2.1 i m promote b' p hmi
-        (rpk_clearStuckWrap_prekeyPath?_imp hpath) hcall hparse
-  exact ⟨⟨⟨hc.matched.1, Sanitize.modelRun_sanitizeMoves hc.matched.2.1,
-    Sanitize.roleFaithful_sanitizeMoves hc.matched.2.2.1, hpath_s,
-    Sanitize.readFaithful_sanitizeMoves hc.matched.2.2.2.2.1,
-    by simpa [ms_s] using hc.matched.2.2.2.2.2⟩,
-    Sanitize.outcomeFaithful_sanitizeMoves hc.1.2⟩,
-    mt Sanitize.readCollision_sanitizeMoves_iff.mp hc.2⟩
+    Clean interpretation r S who ok g (Sanitize.sanitizeMoves (setupTrace r) ms) acc :=
+  _root_.Symbolic.Swarm.CREF.CliPure.rpkRel_sanitize_clean hc
 
 private theorem rpk_clean_snoc_attackerSend {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
@@ -390,7 +367,7 @@ private theorem rpk_callCount_lt_snoc_attackerSend {r : ProtocolSetup} {ms : Lis
       subst hi; cases hpath
     · rw [List.getElem?_eq_none (by simp; omega)] at hi; cases hi
 
-private theorem rpk_clean_snoc_bobStart {interpretation : ExternInterpretation}
+theorem rpk_clean_snoc_bobStart {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms : List Move} {acc : List MachineEvent}
     {b d pt : HwBytes} {kh : PQXDH.BobKeyHandles} {mh : PQXDH.PreKeyMsgHandles}
@@ -399,7 +376,12 @@ private theorem rpk_clean_snoc_bobStart {interpretation : ExternInterpretation}
     (hmp_out : MatchedPrefix interpretation r S who g
       (ms ++ [Move.bobStart r.bob r.alice kh 1 mh pqIdx spqrMsgIdx 3])
       (acc ++ [.recv b, .rng d, .accept pt]))
-    (hok : ok (callStarts acc).length = true) :
+    (hok : ok (callStarts acc).length = true)
+    (hnkm : ∀ p ek ct msg, parsePreKeyWire b = some p →
+      (runTraceMoves r ms).getMessageSentAt mh.ek = some ek →
+      (runTraceMoves r ms).getMessageSentAt mh.ct = some ct →
+      (runTraceMoves r ms).getMessageSentAt mh.msg = some msg →
+      ¬ KyberMismatchOn interpretation r S g p ⟨ek, ct, msg⟩) :
     Clean interpretation r S who ok g
       (ms ++ [Move.bobStart r.bob r.alice kh 1 mh pqIdx spqrMsgIdx 3])
       (acc ++ [.recv b, .rng d, .accept pt]) := by
@@ -420,10 +402,8 @@ private theorem rpk_clean_snoc_bobStart {interpretation : ExternInterpretation}
       · rw [List.getElem?_eq_none (by simp; omega)] at hi; cases hi
   have hnd_out : ¬ ReadCollision interpretation r S g (ms ++ [mBob])
       (acc ++ [.recv b, .rng d, .accept pt]) :=
-    not_readCollision_append_of_no_decrypt hc.not_readCollision
-      (DY.Libsignal.Composed.Refinement.matchedPrefix_length_eq hc.matched)
-      (by intro m hm _; simp only [List.mem_singleton] at hm; subst hm; rfl)
-      (by intro pt' h; cases h)
+    not_readCollision_snoc_bobStart hc.not_readCollision
+      (DY.Libsignal.Composed.Refinement.matchedPrefix_length_eq hc.matched) hnkm
   exact ⟨⟨hmp_out, hof_out⟩, hnd_out⟩
 
 private theorem rpk_not_preKeyExcused_of_not_collisionAt
@@ -447,15 +427,13 @@ private theorem rpk_reselect_of_not_preKeyExcused
     {acc : List MachineEvent} {b : HwBytes} {p : PreKeyFields}
     (hrep : ∃ x, x ∈ preKeyRepresentations interpretation r S g ms b)
     (hnexc : ¬ PreKeyExcused interpretation r S who ok g ms acc b p) :
-    ¬ KyberMismatch interpretation r p ∧
-      ∃ g' ms' x',
-        Clean interpretation r S who ok g' ms' acc ∧
-        x' ∈ preKeyRepresentations interpretation r S g' ms' b ∧
-        ¬ BobSessionStartCollidesOrImplicitRejects interpretation r S g' ms' p x' := by
-  refine ⟨fun hkm => hnexc ⟨hrep, Or.inl hkm⟩, ?_⟩
+    ∃ g' ms' x',
+      Clean interpretation r S who ok g' ms' acc ∧
+      x' ∈ preKeyRepresentations interpretation r S g' ms' b ∧
+      ¬ BobSessionStartCollidesOrImplicitRejects interpretation r S g' ms' p x' := by
   by_contra hall
   apply hnexc
-  refine ⟨hrep, Or.inr fun g' ms' hexpl' hnrc x' hx' => ?_⟩
+  refine ⟨hrep, fun g' ms' hexpl' hnrc x' hx' => ?_⟩
   by_contra hcol
   exact hall ⟨g', ms', x', ⟨hexpl', hnrc⟩, hx', hcol⟩
 
@@ -493,7 +471,7 @@ theorem rpk_explainOK (interpretation : ExternInterpretation)
     exact hA.fresh p hp (heq ▸ ha2 ek hek)
   have hnexc : ¬ PreKeyExcused interpretation r S who ok g₀ ms₀ acc b p :=
     rpk_not_preKeyExcused_of_not_collisionAt hc₀.1 hp hnk₀ hcol
-  obtain ⟨hnkm, g', ms', x', hc', hx', hnbsc⟩ :=
+  obtain ⟨g', ms', x', hc', hx', hnbsc⟩ :=
     rpk_reselect_of_not_preKeyExcused hrep₀ hnexc
   set ms_s := Sanitize.sanitizeMoves (setupTrace r) ms'
   have hc_s : Clean interpretation r S who ok g' ms_s acc :=
@@ -505,8 +483,8 @@ theorem rpk_explainOK (interpretation : ExternInterpretation)
     rwa [Sanitize.preKeyRepresentations_sanitizeMoves]
   have hnbsc_s : ¬ BobSessionStartCollidesOrImplicitRejects interpretation r S g' ms_s p x' := by
     rwa [rpk_bobStartCollision_sanitizeMoves]
-  obtain ⟨x, msg, salt, seed, pqSalt, m, hx, hcan, hparse, hlow, hbss, hpq_ak, hmac, hdec, hpt⟩ :=
-    rpk_exactRep_of_not_bobStartCollision_contract hext hwf hSeq hC hA.ready.2.2 hSeedAk hNotSpqrMac hnkm
+  obtain ⟨x, msg, salt, seed, pqSalt, m, hct_eq, hx, hcan, hparse, hlow, hbss, hpq_ak, hmac, hdec, hpt⟩ :=
+    rpk_exactRep_of_not_bobStartCollision_contract hext hwf hSeq hC hA.ready.2.2 hSeedAk hNotSpqrMac
       hc_s hx_s hnbsc_s
   let ms₁ := ms_s ++ [Move.attackerSend x.ek]
   let ms₂ := ms₁ ++ [Move.attackerSend x.ct]
@@ -585,7 +563,18 @@ theorem rpk_explainOK (interpretation : ExternInterpretation)
     cBadSigmaFrame_updateFreshAt g' (Nat.le_refl _) 32 d
   have hc₄' : Clean interpretation r S who ok g_out ms₄ acc :=
     cbadG2_cleanBy_transfer hfr hc₄
-  exact ⟨g_out, ms₄ ++ [mBob], rpk_clean_snoc_bobStart hc₄' hmp_out hok_cs⟩
+  have hnkm_x : ¬ KyberMismatchOn interpretation r S g' p x :=
+    (Symbolic.Swarm.CREF.Stage1Kyber.kyberMismatchOn_congr_ct hct_eq).not.mpr
+      (MacInv.not_kyberMismatchOn_of_noBobStartCollision hnbsc_s)
+  have hnkm_out : ¬ KyberMismatchOn interpretation r S g_out p x :=
+    cbadG2_not_kyberMismatchOn_transfer hfr hc₄.matched hx₄.2.1 hnkm_x
+  refine ⟨g_out, ms₄ ++ [mBob], rpk_clean_snoc_bobStart hc₄' hmp_out hok_cs ?_⟩
+  intro p' ek' ct' msg' hp' _ hct' _
+  cases hp.symm.trans hp'
+  have hct₄_get : (runTraceMoves r ms₄).getMessageSentAt mh.ct = some x.ct :=
+    cbadG2_getMessageSentAt_of_at? hct₄
+  cases hct₄_get.symm.trans hct'
+  exact (Symbolic.Swarm.CREF.Stage1Kyber.kyberMismatchOn_congr_ct (x := ⟨ek', x.ct, msg'⟩) rfl).not.mpr hnkm_out
 
 theorem slot_rpk_hxpl (interpretation : ExternInterpretation)
     (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation)

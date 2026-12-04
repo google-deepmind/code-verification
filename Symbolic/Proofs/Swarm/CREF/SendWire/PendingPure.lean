@@ -19,8 +19,8 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.SrHonestVer
 import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
 import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.Network
 
 /-!
 # Pending-PreKey `SendWire` Record Canonicality and `COooAll` Preservation
@@ -381,7 +381,7 @@ theorem sentBody_pending_wire (F : ShaCompress) (regId : BitVec 32)
 theorem getMessageSentAt_encTr_of_some {tr : ExecTrace} {p : Participant} {stateIdx cLen j : Nat}
     {st : TripleRatchet.TRState} {x : DY.Bytes} (h : tr.getMessageSentAt j = some x) :
     (encTr tr p stateIdx cLen st).getMessageSentAt j = some x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at h ⊢
+  simp only [DY.Trace.getMessageSentAt_eq_1] at h ⊢
   rcases hat : (tr.at? j : Option DY.Network.ExecEntryT) with _ | e
   · rw [hat] at h; cases h
   · have hj_lt : j < tr.length := by

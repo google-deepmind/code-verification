@@ -1001,7 +1001,7 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem atomicTyDescBits_candT : atomicTyDescBits (candT ℓ Pt) = 28 := rfl
 
-def orElseOptE {O' : Ops ASig} {Γ : List (Ty ASig)} {α : Ty ASig}
+@[expose] def orElseOptE {O' : Ops ASig} {Γ : List (Ty ASig)} {α : Ty ASig}
     (x y : Expr O' Γ (.opt α)) : Expr O' Γ (.opt α) :=
   .caseOpt x y (.some .v0)
 
@@ -1029,7 +1029,7 @@ theorem descBits_orElseOptE {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty
   dsimp only [orElseOptE, Expr.v0, atomicExprDescBits, varIdx]
   omega
 
-def findSomeOptB {O' : Ops ASig} {Γ : List (Ty ASig)} {α β : Ty ASig} (L : ℕ)
+@[expose] def findSomeOptB {O' : Ops ASig} {Γ : List (Ty ASig)} {α β : Ty ASig} (L : ℕ)
     (xs : Expr O' Γ (.list α)) (f : Expr O' (α :: .opt β :: Γ) (.opt β)) :
     Expr O' Γ (.opt β) :=
   .foldrB L xs .none (.caseOpt f .v1 (.some .v0))
@@ -1086,7 +1086,7 @@ private theorem foldr_getLast? {α : Type} :
     have hs : (y :: tl).getLast? = some ((y :: tl).getLast hne) := List.getLast?_eq_some_getLast hne
     rw [List.foldr_cons, ih, hs, List.getLast?_cons_cons, hs]
 
-def getLastOptB {O' : Ops ASig} {Γ : List (Ty ASig)} {α : Ty ASig} (K_cap : ℕ)
+@[expose] def getLastOptB {O' : Ops ASig} {Γ : List (Ty ASig)} {α : Ty ASig} (K_cap : ℕ)
     (xs : Expr O' Γ (.list α)) : Expr O' Γ (.opt α) :=
   .foldrB K_cap xs .none (.caseOpt .v1 (.some .v0) (.some .v0))
 
@@ -1118,16 +1118,16 @@ theorem descBits_getLastOptB {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (T
   simp only [getLastOptB, Expr.v0, Expr.v1, atomicExprDescBits, varIdx, Nat.reduceAdd]
   omega
 
-def gpRootKey {O' : Ops ASig} {Γ : List (Ty ASig)}
+@[expose] def gpRootKey {O' : Ops ASig} {Γ : List (Ty ASig)}
     (gp : Expr O' Γ (ghostPartsT (ℓ := ℓ) (Pt := Pt))) : Expr O' Γ BV256 :=
   .fst (.snd (.snd (.snd (.snd gp))))
 
-def gpSenderChain {O' : Ops ASig} {Γ : List (Ty ASig)}
+@[expose] def gpSenderChain {O' : Ops ASig} {Γ : List (Ty ASig)}
     (gp : Expr O' Γ (ghostPartsT (ℓ := ℓ) (Pt := Pt))) :
     Expr O' Γ (.opt (drSenderChainT (ℓ := ℓ) (Pt := Pt))) :=
   .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd gp)))))))))
 
-def gpRecvChains {O' : Ops ASig} {Γ : List (Ty ASig)}
+@[expose] def gpRecvChains {O' : Ops ASig} {Γ : List (Ty ASig)}
     (gp : Expr O' Γ (ghostPartsT (ℓ := ℓ) (Pt := Pt))) :
     Expr O' Γ (.list (drRecvChainT (ℓ := ℓ) (Pt := Pt))) :=
   .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd gp))))))))))
@@ -1182,7 +1182,7 @@ private theorem getLast?_map_local {α β : Type} (xs : List α) (f : α → β)
       simp only [List.map_cons, List.getLast?_cons_cons] at ih ⊢
       exact ih
 
-def ckCandNatE {Γ : List (Ty ASig)} (ckKeyE : Expr AOps Γ BV256)
+@[expose] def ckCandNatE {Γ : List (Ty ASig)} (ckKeyE : Expr AOps Γ BV256)
     (ckIdxNatE nNatE lckNatE : Expr AOps Γ .nat) : Expr AOps Γ (.opt (candT ℓ Pt)) :=
   eLet (.pair ckKeyE (.pair ckIdxNatE (.pair nNatE lckNatE)))
     (let k0 : Expr AOps _ BV256 := .fst .v0
@@ -1234,7 +1234,7 @@ private theorem partyEnc_beq_eq_decide (p q : Party) :
     (partyEnc p == partyEnc q) = decide (p = q) := by
   cases p <;> cases q <;> rfl
 
-def candK1EntryE {Γ : List (Ty ASig)}
+@[expose] def candK1EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qBE : Expr AOps Γ .bool)
     (yE : Expr AOps Γ PK) (nE : Expr AOps Γ U32)
     (nNatE lckNatE : Expr AOps Γ .nat) : Expr AOps Γ (.opt (candT ℓ Pt)) :=
@@ -1355,7 +1355,7 @@ theorem descBits_candK1EntryE {Γ : List (Ty ASig)}
     atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
   omega
 
-def candK3EntryE {Γ : List (Ty ASig)}
+@[expose] def candK3EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
     (yE : Expr AOps Γ PK) (nNatE lckNatE : Expr AOps Γ .nat) :
     Expr AOps Γ (.opt (candT ℓ Pt)) :=
@@ -1447,7 +1447,7 @@ theorem descBits_candK3EntryE {Γ : List (Ty ASig)}
     atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
   omega
 
-def candK2EntryE {Γ : List (Ty ASig)}
+@[expose] def candK2EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qBE : Expr AOps Γ .bool)
     (tE : Expr AOps Γ .nat) (yE : Expr AOps Γ PK)
     (nNatE lckNatE : Expr AOps Γ .nat) : Expr AOps Γ (.opt (candT ℓ Pt)) :=
@@ -1572,7 +1572,7 @@ theorem descBits_candK2EntryE {Γ : List (Ty ASig)}
     atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
   omega
 
-def candK4InnerE {Γ : List (Ty ASig)}
+@[expose] def candK4InnerE {Γ : List (Ty ASig)}
     (ePrevE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
     (tE : Expr AOps Γ .nat) (rcSrkE : Expr AOps Γ PK) (scCurPrivE : Expr AOps Γ BV256)
     (nNatE lckNatE : Expr AOps Γ .nat) : Expr AOps Γ (.opt (candT ℓ Pt)) :=
@@ -1717,7 +1717,7 @@ theorem descBits_candK4InnerE {Γ : List (Ty ASig)}
     atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
   omega
 
-def candK4EntryE (Ls : ℕ) {Γ : List (Ty ASig)}
+@[expose] def candK4EntryE (Ls : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
     (eCurE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
     (tE : Expr AOps Γ .nat) (yE : Expr AOps Γ PK)
@@ -1899,7 +1899,7 @@ theorem descBits_candK4EntryE (Ls : ℕ) {Γ : List (Ty ASig)}
     atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hin hfs hgl ⊢
   omega
 
-def snapCandE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
+@[expose] def snapCandE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
     (qBE : Expr AOps Γ .bool) (tE : Expr AOps Γ .nat) (wE : Expr AOps Γ (B 32)) :
     Expr AOps Γ (.opt (candT ℓ Pt)) :=
@@ -2178,7 +2178,7 @@ theorem descBits_snapCandE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
 @[expose, reducible] def candK4CurT (ℓ : ℕ) (Pt : Type) : Ty (atomicSig ℓ Pt) :=
   .prod (PK (ℓ := ℓ) (Pt := Pt)) (BV256 (ℓ := ℓ) (Pt := Pt))
 
-def candK4CurE {Γ : List (Ty ASig)}
+@[expose] def candK4CurE {Γ : List (Ty ASig)}
     (eCurE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
     (tE : Expr AOps Γ .nat) (yE : Expr AOps Γ PK) :
     Expr AOps Γ (.opt (candK4CurT ℓ Pt)) :=
@@ -2286,7 +2286,7 @@ theorem descBits_candK4CurE {Γ : List (Ty ASig)}
     atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hgl ⊢
   omega
 
-def snapCandFastE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
+@[expose] def snapCandFastE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
     (qBE : Expr AOps Γ .bool) (tE : Expr AOps Γ .nat) (wE : Expr AOps Γ (B 32)) :
     Expr AOps Γ (.opt (candT ℓ Pt)) :=
@@ -2653,7 +2653,7 @@ private theorem eval_compCaseSum_eq {ι : Type} {T : OracleSpec ι} {I' : Iface 
       | .inr b => r.eval (.cons b ρ)
   | rfl => by simp only [Comp.eval]; cases o.eval ρ <;> rfl
 
-def candFinishIterC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) (Kc : ℕ)
+@[expose] def candFinishIterC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) (Kc : ℕ)
     {Γ : List (Ty ASig)} (candOptE : Expr AOps Γ (.opt (candT ℓ Pt))) :
     Comp AOps I' Γ (.opt (B 32)) :=
   .caseOpt candOptE
@@ -2689,7 +2689,7 @@ theorem eval_candFinishIterC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     rw [keyToBytes32_bytesToKey32 _
       (hmacWith_length C.F (keyToBytes32 (chainKeyAfter C.F steps ckKey)) [messageKeySeed])]
 
-def knownSeedBAtomicC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) (L Kc : ℕ)
+@[expose] def knownSeedBAtomicC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) (L Kc : ℕ)
     {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
     (qBE : Expr AOps Γ .bool) (tE : Expr AOps Γ .nat) (wE : Expr AOps Γ (B 32)) :
@@ -3065,7 +3065,7 @@ theorem keyToBytesVec32_salt32V (s : List.Vector (BitVec 8) 32) :
   apply List.Vector.eq
   exact keyToBytes32_bytesToKey32 bs hbs
 
-def kDecryptAtomicPE (P : Params Bytes (BitVec 512))
+@[expose] def kDecryptAtomicPE (P : Params Bytes (BitVec 512))
     (idA idB : IdentityKey) (B_cap : ℕ) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
@@ -3329,7 +3329,7 @@ theorem kDecryptAtomicE_descBits_le (idA idB : IdentityKey) (B_cap : ℕ) {Γ : 
     atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hlpub ⊢
   omega
 
-def knownSeedDecryptAtomicC (idA idB : IdentityKey) (L Kc B_cap : ℕ)
+@[expose] def knownSeedDecryptAtomicC (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
     (qBE : Expr AOps Γ .bool) (tE : Expr AOps Γ .nat) (wE : Expr AOps Γ (B 32))
@@ -4231,7 +4231,7 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
     (parseOutT ℓ Pt).denote :=
   (x.1, (x.2.1, (x.2.2.1, (x.2.2.2.1, lctV (ℓ := ℓ) (Pt := Pt) x.2.2.2.2))))
 
-def addrCheckE (idA idB : IdentityKey) {Γ : List (Ty ASig)}
+@[expose] def addrCheckE (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (addrs : Expr AOps Γ (.opt (B 32))) : Expr AOps Γ .bool :=
   eLet (.pair addrs (.ite qBE (optBytesLitE (paramsV1 C K idA idB).addrAB)
       (optBytesLitE (paramsV1 C K idA idB).addrBA)))
@@ -4296,7 +4296,7 @@ theorem addrCheckE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     Expr.v0, Expr.v1, varIdx, Nat.reduceAdd]
   omega
 
-def parseBodyE (Bc : ℕ) {Γ : List (Ty ASig)} :
+@[expose] def parseBodyE (Bc : ℕ) {Γ : List (Ty ASig)} :
     Expr AOps
       ((.prod (B 32) (.opt BV256)) :: (.opt (.prod (B 32) (.opt BV256))) ::
         (signalParsedT (ℓ := ℓ) (Pt := Pt)) :: (.prod .bool (.prod (B 32) (B 32))) :: Γ)
@@ -4393,7 +4393,8 @@ theorem parseRecvRawAtomicC_cost {ι : Type} {T : OracleSpec ι} (I' : Iface ASi
     (decT := decT) (lam := lam) I' (Γ := Γ2) _ = cspqr at hspqr ⊢
   generalize parseBodyE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) Bc = ebody at hbody ⊢
-  simp only [Comp.cost, Expr.cost, cost_sOpPure, AtomicPureOp.cost, hb9,
+  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
+  simp only [Comp.cost, Expr.cost, cost_sOpPure, AtomicPureOp.cost, hb9, h32,
     Expr.v0, Expr.v1] at hac hspqr hbody ⊢
   omega
 

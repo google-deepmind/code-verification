@@ -14,8 +14,7 @@ import Computational.Proofs.E2E.BhKindCouplingV1
 import Computational.Proofs.LibsignalCli.CliPqHandshakeStepCore
 import Computational.Proofs.LibsignalCli.CliPqKeyIndStepCore
 import Computational.Proofs.ReductionDsl.SM.GameCosted
-import Computational.Specifications.Pqxdh.Security.HeadlineDelta
-import ProofLib.SepLogic.WP.StateNorm
+import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.E2E.ComposedKeyIndHop
 import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.ModelProofDefs
@@ -153,7 +152,8 @@ theorem bhDrvGuard_eq_bhE2EGuard_of_cliRel {S : SignalPqxdh.Setup} {ℓ : ℕ}
         cli_list_any_eq_of_getElem?_rel ds_cli.bhInsts σ_e2e.insts hRel.insts_len_eq
           (fun i bi d hbi hd => by rw [(hElem i bi d hbi hd).2])
       rw [hEkAny, congrArg ModelDriverBase.bundles hRel.base_e2e_eq,
-        congrArg ModelDriverBase.prins hRel.base_e2e_eq, hRel.base_e2e_eq, hRel.corrPrins_eq]
+        congrArg ModelDriverBase.prins hRel.base_e2e_eq, hRel.base_e2e_eq, hRel.corrPrins_eq,
+        hRel.instMeta_eq, hRel.consumedOpks_eq]
   · rfl
 
 theorem stepMirrorGuard_of_bhDrvGuard_eq_some {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -183,7 +183,7 @@ theorem stepMirrorGuard_of_bhDrvGuard_eq_some {S : SignalPqxdh.Setup} {ℓ : ℕ
       rcases hGuard with ⟨rfl, rfl, rfl, rfl⟩
       have hOk1 : (ds_cli.prins.any (fun (u', pk) => u' == u0 && pk == bnd0.ikB) &&
           bhBaseOpkOk ds_cli.toModelDriverBase u0 j0 bnd0) = true :=
-        (Bool.and_eq_true _ _).mp hOk |>.1
+        ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hOk).1).1
       simp [hOk1]
 
 theorem bhDrvGuard_eq_some_facts {S : SignalPqxdh.Setup} {ℓ : ℕ}
@@ -192,7 +192,8 @@ theorem bhDrvGuard_eq_some_facts {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (hGuard : bhDrvGuard ds sid = some (hdr, bnd, (u_resp, j_resp))) :
     (sid, bnd, hdr) ∈ ds.sends ∧ ((u_resp, j_resp), (bnd.spkB, bnd.pqspkB)) ∈ ds.bundles ∧
     hdr.spkId = UInt32.ofNat j_resp.val ∧ hdr.pqspkId = UInt32.ofNat j_resp.val ∧
-    (u_resp, bnd.ikB) ∈ ds.prins ∧ bhBaseOpkOk ds.toModelDriverBase u_resp j_resp bnd = true := by
+    (u_resp, bnd.ikB) ∈ ds.prins ∧ bhBaseOpkOk ds.toModelDriverBase u_resp j_resp bnd = true ∧
+    bhOpkAvailable ds.instMeta ds.consumedOpks u_resp j_resp bnd = true := by
   unfold bhDrvGuard at hGuard; split_ifs at hGuard with hSid
   cases hSends : ds.sends.find? (fun (s, _, _) => s == sid) with
   | none => simp [hSends] at hGuard
@@ -216,8 +217,8 @@ theorem bhDrvGuard_eq_some_facts {S : SignalPqxdh.Setup} {ℓ : ℕ}
       simp only [Bool.and_eq_true, beq_iff_eq] at hb_pred
       rcases hb_pred with ⟨⟨⟨rfl, rfl⟩, hspkId⟩, hpqspkId⟩
       simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hOk
-      rcases hOk with ⟨⟨⟨⟨u', pk'⟩, hprin_mem, rfl, rfl⟩, hopkOk⟩, _⟩
-      exact ⟨hs_mem, hb_mem, hspkId, hpqspkId, hprin_mem, hopkOk⟩
+      rcases hOk with ⟨⟨⟨⟨⟨u', pk'⟩, hprin_mem, rfl, rfl⟩, hopkOk⟩, hopkAvail⟩, _⟩
+      exact ⟨hs_mem, hb_mem, hspkId, hpqspkId, hprin_mem, hopkOk, hopkAvail⟩
 
 /-! ## `testSession` and `revealSpkSk` coupling -/
 
@@ -251,7 +252,7 @@ theorem revealSpkSk_unilateral_rel {S : SignalPqxdh.Setup} (P : SignalPqxdh.Prim
       by simp [hFind, StateT.run_bind, StateT.run_set, StateT.run_pure], {
         secb_cli := hSt.secb_cli, secb_e2e := hSt.secb_e2e, principals_eq := hSt.principals_eq
         spkBundles_rel := forall2_cliSpkBundles_map_reveal_right hSt.spkBundles_rel (u_resp.val, j_resp.val)
-        opkEntries_eq := hSt.opkEntries_eq, sessions_eq := hSt.sessions_eq
+        opkEntries_rel := hSt.opkEntries_rel, sessions_eq := hSt.sessions_eq
         respSessions_eq := hSt.respSessions_eq, usedRecvOPK_eq := hSt.usedRecvOPK_eq
         usedRecvNoOPK_eq := hSt.usedRecvNoOPK_eq, usedKyberTriples_eq := hSt.usedKyberTriples_eq
         roCache_eq := hSt.roCache_eq, advKeys_eq := hSt.advKeys_eq, resp_not_tested := hSt.resp_not_tested
@@ -266,7 +267,10 @@ theorem cliAdapterKeyIndInv_of_test_and_revealSpk {S : SignalPqxdh.Setup} {ℓ :
     {P : SignalPqxdh.Primitives} {W : PEParams} {st_cli : SignalPqxdh.KeyIndState S}
     {ds_cli ds_cli' : ModelDriverState S ℓ} (hInv : CliAdapterKeyIndInv S P W st_cli ds_cli)
     (sid : SignalPqxdh.SessionId S) (target : ℕ × ℕ)
-    (hBase : ds_cli'.toModelDriverBase = ds_cli.toModelDriverBase) (hTapes : ds_cli'.initTapes = ds_cli.initTapes) :
+    (hBase : ds_cli'.toModelDriverBase = ds_cli.toModelDriverBase)
+    (hTapes : ds_cli'.initTapes = ds_cli.initTapes)
+    (hCons : ds_cli'.consumedOpks = ds_cli.consumedOpks)
+    (hMeta : ∀ im ∈ ds_cli.instMeta, im ∈ ds_cli'.instMeta) :
     let st2_cli : SignalPqxdh.KeyIndState S :=
       { st_cli with
         sessions := st_cli.sessions.map (fun s => if s.sid == sid then { s with tested := true } else s),
@@ -320,6 +324,10 @@ theorem cliAdapterKeyIndInv_of_test_and_revealSpk {S : SignalPqxdh.Setup} {ℓ :
              e13.trans (u3.trans e23.symm), e14.trans (u4.trans e24.symm),
              e15.trans (u5.trans e25.symm), e16.trans (u6.trans e26.symm)⟩
     opk_wf := hInv.opk_wf, opk_uniq := hInv.opk_uniq
+    opk_consumed_tracked := fun idx oe hmem hcons => by
+      rcases hInv.opk_consumed_tracked idx oe hmem hcons with hL | ⟨im, him, rest⟩
+      · exact Or.inl (hCons.symm ▸ hL)
+      · exact Or.inr ⟨im, hMeta im him, rest⟩
     ds_prins := fun u ik hmem => hInv.ds_prins u ik (hPrins ▸ hmem)
     prins_ds := fun idx e hmem => let ⟨u, hu⟩ := hInv.prins_ds idx e hmem; ⟨u, hPrins.symm ▸ hu⟩
     ds_bundles := fun slot spkB pqspkB hmem => by
@@ -359,6 +367,97 @@ theorem cliAdapterKeyIndInv_of_test_and_revealSpk {S : SignalPqxdh.Setup} {ℓ :
           (hTapes ▸ ht_mem) hsid_eq hs_mem (hse_sid.symm.trans hs'_sid) hu_mem hu_eq
         exact ⟨ss, henc, hek, hse_dr.trans hdr_eq⟩ }
 
+private theorem cliAdapterKeyIndInv_of_consume_opk_start {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    {P : SignalPqxdh.Primitives} {W : PEParams} {st : SignalPqxdh.KeyIndState S}
+    {ds : ModelDriverState S ℓ} (hInv : CliAdapterKeyIndInv S P W st ds)
+    (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv) (opkId : SignalPqxdh.KeyId)
+    {im0 : ModelDriverInstanceMeta S} (him0 : im0 ∈ ds.instMeta)
+    (h1 : im0.respPrin = some u_resp) (h2 : im0.respSpkIdx = some j_resp)
+    (h3 : im0.instOpkId? = some opkId) :
+    CliAdapterKeyIndInv S P W
+      { st with opkEntries := st.opkEntries.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+          if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+          else (idx, e)) } ds := by
+  refine { hInv with
+    opk_wf := fun idx o' hmem => by
+      rcases List.mem_map.mp hmem with ⟨⟨i, o⟩, ho, heq⟩
+      dsimp only at heq
+      split_ifs at heq <;> { rcases Prod.mk.inj heq with ⟨rfl, rfl⟩; exact hInv.opk_wf i o ho }
+    opk_uniq := fun idx₁ idx₂ o₁' o₂' hm1 hm2 hidx => by
+      rcases List.mem_map.mp hm1 with ⟨⟨i₁, o₁⟩, ho₁, heq₁⟩
+      rcases List.mem_map.mp hm2 with ⟨⟨i₂, o₂⟩, ho₂, heq₂⟩
+      dsimp only at heq₁ heq₂
+      have h1' : i₁ = idx₁ ∧ o₁'.opkSk = o₁.opkSk ∧ o₁'.opkPk = o₁.opkPk := by
+        split_ifs at heq₁ <;> { rcases Prod.mk.inj heq₁ with ⟨rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩ }
+      have h2' : i₂ = idx₂ ∧ o₂'.opkSk = o₂.opkSk ∧ o₂'.opkPk = o₂.opkPk := by
+        split_ifs at heq₂ <;> { rcases Prod.mk.inj heq₂ with ⟨rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩ }
+      obtain ⟨hs, hp⟩ := hInv.opk_uniq i₁ i₂ o₁ o₂ ho₁ ho₂ (h1'.1.trans (hidx.trans h2'.1.symm))
+      exact ⟨h1'.2.1.trans (hs.trans h2'.2.1.symm), h1'.2.2.trans (hp.trans h2'.2.2.symm)⟩
+    opk_consumed_tracked := fun idx oe hmem hcons => by
+      rcases List.mem_map.mp hmem with ⟨⟨i, o⟩, ho, heq⟩
+      dsimp only at heq
+      split_ifs at heq with hi
+      · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
+        exact Or.inr ⟨im0, him0, u_resp, j_resp, opkId, h1, h2, h3, beq_iff_eq.mp hi⟩
+      · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
+        exact hInv.opk_consumed_tracked i o ho hcons
+    ds_opks := fun slot opkPk hmem => by
+      obtain ⟨o, ho, hpk⟩ := hInv.ds_opks slot opkPk hmem
+      refine ⟨if (slot.1.val, slot.2.1.val, slot.2.2.val) == (u_resp.val, j_resp.val, opkId.toNat)
+        then { o with consumed := true } else o, ?_, ?_⟩
+      · have hm := List.mem_map_of_mem
+          (f := fun ((i, e) : (ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry) =>
+            if i == (u_resp.val, j_resp.val, opkId.toNat) then (i, { e with consumed := true }) else (i, e)) ho
+        dsimp only at hm; split_ifs at hm ⊢ <;> exact hm
+      · split_ifs <;> exact hpk }
+
+private theorem forall2_cliOpkEntries_map_consumed_left
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (h : List.Forall₂ CliOpkEntryRel opks₁ opks₂) (target : ℕ × ℕ × ℕ) :
+    List.Forall₂ CliOpkEntryRel
+      (opks₁.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+        if idx == target then (idx, { e with consumed := true }) else (idx, e)))
+      opks₂ := by
+  induction h with
+  | nil => exact List.Forall₂.nil
+  | cons hhead _ ih =>
+    rcases hhead with ⟨hidx, h1, h2⟩
+    refine List.Forall₂.cons (by dsimp only; split_ifs <;> exact ⟨hidx, h1, h2⟩) ih
+
+private theorem forall2_opk_consumed_agree_start {S : SignalPqxdh.Setup}
+    {instMeta : List (ModelDriverInstanceMeta S)} {im0 : ModelDriverInstanceMeta S}
+    (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv) (opkId : SignalPqxdh.KeyId)
+    (h1 : im0.respPrin = some u_resp) (h2 : im0.respSpkIdx = some j_resp)
+    (h3 : im0.instOpkId? = some opkId)
+    {opks₁ opks₂ : List ((ℕ × ℕ × ℕ) × SignalPqxdh.OpkEntry)}
+    (hAgree : List.Forall₂ (fun p₁ p₂ =>
+        p₁.2.consumed ≠ p₂.2.consumed →
+          ∃ im ∈ instMeta, ∃ u j oid,
+            im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some oid ∧
+            p₁.1 = (u.val, j.val, oid.toNat))
+      opks₁ opks₂) :
+    List.Forall₂ (fun p₁ p₂ =>
+        p₁.2.consumed ≠ p₂.2.consumed →
+          ∃ im ∈ instMeta ++ [im0], ∃ u j oid,
+            im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some oid ∧
+            p₁.1 = (u.val, j.val, oid.toNat))
+      (opks₁.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+        if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+        else (idx, e)))
+      opks₂ := by
+  induction hAgree with
+  | nil => exact List.Forall₂.nil
+  | @cons p₁ p₂ t₁ t₂ hhead _ ih =>
+    refine List.Forall₂.cons ?_ ih
+    dsimp only
+    split_ifs with hi
+    · intro _
+      exact ⟨im0, List.mem_append_right _ List.mem_cons_self, u_resp, j_resp, opkId,
+        h1, h2, h3, beq_iff_eq.mp hi⟩
+    · intro hne
+      obtain ⟨im, him, rest⟩ := hhead hne
+      exact ⟨im, List.mem_append_left _ him, rest⟩
+
 /-- Joint execution of `testSession sid` and `revealSpkSk u_resp j_resp` when `bhDrvGuard` succeeds
 and `isKeyIndSessionTestable st_cli sid = true`. -/
 theorem testSession_and_revealSpk_of_guard_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
@@ -394,7 +493,7 @@ theorem testSession_and_revealSpk_of_guard_some {S : SignalPqxdh.Setup} {ℓ : �
       ((SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P (.revealSpkSk u_resp j_resp)).run st1_e2e) =
         pure (.spkSkResp respSpk0.spkSk, st2_e2e) ∧
       CliKeyIndStateRel P st2_cli st2_e2e := by
-  obtain ⟨hSendsMem, hBundlesMem, _, _, _, _⟩ := bhDrvGuard_eq_some_facts hGuard
+  obtain ⟨hSendsMem, hBundlesMem, _, _, _, _, _⟩ := bhDrvGuard_eq_some_facts hGuard
   obtain ⟨⟨sEntry, hsEntry_mem, hsEntry_sid, hsEntry_spk, hsEntry_hdr⟩, _⟩ :=
     hInv.sends_wf sid bnd hdr hSendsMem
   obtain ⟨_, bResp, _, hbResp_mem, hbResp_spk, hbResp_pqspk⟩ :=
@@ -459,7 +558,7 @@ theorem testSession_and_revealSpk_of_guard_some {S : SignalPqxdh.Setup} {ℓ : �
       · refine {
           secb_cli := hSt.secb_cli, secb_e2e := hSt.secb_e2e, principals_eq := hSt.principals_eq
           spkBundles_rel := forall2_cliSpkBundles_map_reveal hSt.spkBundles_rel (u_resp.val, j_resp.val)
-          opkEntries_eq := hSt.opkEntries_eq, sessions_eq := by dsimp only; rw [hSt.sessions_eq]
+          opkEntries_rel := hSt.opkEntries_rel, sessions_eq := by dsimp only; rw [hSt.sessions_eq]
           respSessions_eq := hSt.respSessions_eq, usedRecvOPK_eq := hSt.usedRecvOPK_eq
           usedRecvNoOPK_eq := hSt.usedRecvNoOPK_eq, usedKyberTriples_eq := hSt.usedKyberTriples_eq
           roCache_eq := hSt.roCache_eq, advKeys_eq := hSt.advKeys_eq
@@ -881,7 +980,7 @@ private theorem cliDrvStart_step_succ {Pt : Type}
     have hMirror := stepMirrorGuard_of_bhDrvGuard_eq_some (ℓ := ℓ) decT encT
       ds_cli σ_ad.2.2 sid hdr bnd u_resp j_resp hRel.base_ad_eq hG
     by_cases hFresh : SignalPqxdh.isKeyIndSessionTestable st_cli sid = true
-    · obtain ⟨hsends, hbundles, hspkid_j, hpqspkid_j, hprins, hopk_ok⟩ := bhDrvGuard_eq_some_facts hG
+    · obtain ⟨hsends, hbundles, hspkid_j, hpqspkid_j, hprins, hopk_ok, hopk_avail⟩ := bhDrvGuard_eq_some_facts hG
       obtain ⟨sFound, respSpk0, hsFound_mem, hsFound_sid, hsFound_spk, hsFound_hdr,
               hresp0_mem, hFindB, hresp0_spk, hresp0_pqspk,
               htest_cli, htest_e2e, hrev_cli, hrev_e2e, hSt2⟩ :=
@@ -950,17 +1049,18 @@ private theorem cliDrvStart_step_succ {Pt : Type}
            | some opkId =>
              match st_cli.opkEntries.find?
                  (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) with
-             | some (_, oe) => some (some (opkId.toNat, oe.opkSk))
+             | some (_, oe) => if !oe.consumed then some (some (opkId.toNat, oe.opkSk)) else none
              | none => none) = some opkOpt ∧
           (∀ o sk, opkOpt = some (o, sk) → sk.length = 32) ∧
           (∀ id pk, bnd.opkB? = some (id, pk) → pk.length = 32) ∧
           ((bnd.opkB? = none ∧ opkOpt = none) ∨
            (∃ opkId opkPk opkSk, bnd.opkB? = some (opkId, opkPk) ∧
              opkOpt = some (opkId.toNat, opkSk) ∧ opkPk = P.x25519Base opkSk)) := by
-        rw [hopkid_bnd]; unfold bhBaseOpkOk at hopk_ok
+        rw [hopkid_bnd]; unfold bhBaseOpkOk at hopk_ok; unfold bhOpkAvailable at hopk_avail
         rcases hopk? : bnd.opkB? with _ | ⟨opkId, opkPk⟩
         · exact ⟨none, rfl, fun _ _ h => (by cases h), fun _ _ h => (by cases h), Or.inl ⟨rfl, rfl⟩⟩
         · rw [hopk?, List.any_eq_true] at hopk_ok
+          rw [hopk?] at hopk_avail
           rcases hopk_ok with ⟨⟨⟨u', j', o⟩, pk⟩, hopk_mem, hopk_pred⟩
           simp only [Bool.and_eq_true, beq_iff_eq] at hopk_pred
           rcases hopk_pred with ⟨⟨⟨⟨hu', hj'⟩, _⟩, ho_val⟩, hpk'⟩
@@ -976,10 +1076,31 @@ private theorem cliDrvStart_step_succ {Pt : Type}
           have hidx_o : idx_o = (u_resp.val, j_resp.val, opkId.toNat) := by
             have hp := List.find?_some hfind_oe; simpa using hp
           subst idx_o
+          have hoe_not_cons : oe.consumed = false := by
+            by_contra hcon
+            simp only [Bool.not_eq_false] at hcon
+            simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at hopk_avail
+            rcases hRel.ki_inv.opk_consumed_tracked (u_resp.val, j_resp.val, opkId.toNat) oe hoe_mem hcon with
+              ⟨u₁, j₁, o₁, hidx₁, hmem₁⟩ | ⟨im₁, him₁, u₁, j₁, opkId₁, h1', h2', h3', hidx₁⟩
+            · rcases Prod.mk.inj hidx₁ with ⟨hu₁, hj_o₁⟩
+              rcases Prod.mk.inj hj_o₁ with ⟨hj₁, ho₁⟩
+              have hu_eq : u₁ = u_resp := Fin.ext hu₁.symm
+              have hj_eq : j₁ = j_resp := Fin.ext hj₁.symm
+              rw [hu_eq, hj_eq] at hmem₁
+              have hbad := hopk_avail.2 (u_resp, j_resp, o₁) hmem₁
+              simp [ho₁] at hbad
+            · rcases Prod.mk.inj hidx₁ with ⟨hu₁, hj_o₁⟩
+              rcases Prod.mk.inj hj_o₁ with ⟨hj₁, ho₁⟩
+              have hu_eq : u₁ = u_resp := Fin.ext hu₁.symm
+              have hj_eq : j₁ = j_resp := Fin.ext hj₁.symm
+              have hid_eq : opkId₁ = opkId := UInt32.toNat_inj.mp ho₁.symm
+              rw [hu_eq] at h1'; rw [hj_eq] at h2'; rw [hid_eq] at h3'
+              have hbad := hopk_avail.1 im₁ him₁
+              simp [h1', h2', h3'] at hbad
           have hoe_wf := hRel.ki_inv.opk_wf _ oe hoe_mem
           have hoe₀_wf := hRel.ki_inv.opk_wf _ oe₀ hoe₀_mem
           have hoe_uniq := hRel.ki_inv.opk_uniq _ _ oe oe₀ hoe_mem hoe₀_mem rfl
-          dsimp only [Option.map]; rw [hfind_oe]
+          dsimp only [Option.map]; rw [hfind_oe]; simp only [hoe_not_cons, Bool.not_false, ↓reduceIte]
           exact ⟨some (opkId.toNat, oe.opkSk), rfl, fun _ sk hsk => (by cases hsk; exact hoe_wf.1),
             fun _ pk' hpk' => (by cases hpk'; rw [hpk_eq]; exact hoe₀_wf.2.2.2),
             Or.inr ⟨opkId, opkPk, oe.opkSk, rfl, rfl, (by rw [hpk_eq, ← hoe_uniq.2, hoe_wf.2.1])⟩⟩
@@ -992,9 +1113,17 @@ private theorem cliDrvStart_step_succ {Pt : Type}
       let st2_cli : SignalPqxdh.KeyIndState S :=
         { st1_cli with spkBundles := st_cli.spkBundles.map (fun (idx, b0) =>
             if idx == target then (idx, { b0 with revealed := true }) else (idx, b0)) }
+      let st3_cli : SignalPqxdh.KeyIndState S := match hdr.opkId? with
+        | none => st2_cli
+        | some opkId =>
+          { st2_cli with opkEntries := st_cli.opkEntries.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+              if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+              else (idx, e)) }
       let st2_e2e : SignalPqxdh.KeyIndState S :=
         { st1_e2e with spkBundles := σ_e2e.st.spkBundles.map (fun (idx, b0) =>
             if idx == target then (idx, { b0 with revealed := true }) else (idx, b0)) }
+      have hst3_spk : st3_cli.spkBundles = st2_cli.spkBundles := by
+        dsimp only [st3_cli]; cases hdr.opkId? <;> rfl
       have hfind_spk2 : st2_cli.spkBundles.find? (fun (idx, _) => idx == target) =
           some (target, { respSpk0 with revealed := true }) := by
         change (st_cli.spkBundles.map _).find? _ = _
@@ -1036,7 +1165,39 @@ private theorem cliDrvStart_step_succ {Pt : Type}
         { σ_e2e with st := st2_e2e, insts := σ_e2e.insts ++ [d ac], instMeta := σ_e2e.instMeta ++ [im_e2e] }
       let σ_ad' : CliAdapterState S := ((fun j => if j = σ_e2e.insts.length then some inst else σ_ad.1 j), σ_ad.2)
       have hInv2 : ∀ t_dr, CliAdapterKeyIndInv S P W st2_cli (ds_cli' t_dr) := fun _ =>
-        cliAdapterKeyIndInv_of_test_and_revealSpk hRel.ki_inv sid target rfl rfl
+        cliAdapterKeyIndInv_of_test_and_revealSpk hRel.ki_inv sid target rfl rfl rfl
+          (fun _ hm => List.mem_append_left _ hm)
+      have hInv3 : ∀ t_dr, CliAdapterKeyIndInv S P W st3_cli (ds_cli' t_dr) := fun t_dr => by
+        dsimp only [st3_cli]
+        cases hopk_h : hdr.opkId? with
+        | none => exact hInv2 t_dr
+        | some opkId =>
+          exact cliAdapterKeyIndInv_of_consume_opk_start (hInv2 t_dr) u_resp j_resp opkId
+            (im0 := im0) (List.mem_append_right _ List.mem_cons_self) rfl rfl
+            (by dsimp only [im0]; rw [← hopkid_bnd, hopk_h])
+      have hSt3 : CliKeyIndStateRel P st3_cli st2_e2e := by
+        dsimp only [st3_cli]
+        cases hopk_h : hdr.opkId? with
+        | none => exact hSt2
+        | some opkId =>
+          exact { hSt2 with
+            opkEntries_rel := forall2_cliOpkEntries_map_consumed_left hSt2.opkEntries_rel
+              (u_resp.val, j_resp.val, opkId.toNat) }
+      have hOpkAgree3 :
+          List.Forall₂ (fun p₁ p₂ =>
+              p₁.2.consumed ≠ p₂.2.consumed →
+                ∃ im ∈ ds_cli.instMeta ++ [im0], ∃ u j oid,
+                  im.respPrin = some u ∧ im.respSpkIdx = some j ∧ im.instOpkId? = some oid ∧
+                  p₁.1 = (u.val, j.val, oid.toNat))
+            st3_cli.opkEntries st2_e2e.opkEntries := by
+        dsimp only [st3_cli, st2_cli, st1_cli, st2_e2e, st1_e2e]
+        cases hopk_h : hdr.opkId? with
+        | none =>
+          exact hRel.opk_consumed_agree.imp fun _ _ h hne =>
+            let ⟨im, him, rest⟩ := h hne; ⟨im, List.mem_append_left _ him, rest⟩
+        | some opkId =>
+          exact forall2_opk_consumed_agree_start u_resp j_resp opkId rfl rfl
+            (by dsimp only [im0]; rw [← hopkid_bnd, hopk_h]) hRel.opk_consumed_agree
       have hInitRel := fun t_dr =>
         cliPqInit_and_instRel_of_startDR run X W hCli hP b (qs_rem ds_cli.bhInsts.length)
           (hInv2 t_dr) sid u_init u_resp j_resp initPrinEntry.secIKA0 respPrinEntry.secIKA0
@@ -1055,7 +1216,7 @@ private theorem cliDrvStart_step_succ {Pt : Type}
       have h_cli_eval :
           (((cliDrvStart S ℓ P run W (fun _ _ _ _ _ => some b) sid).run ds_cli).run st_cli) =
             (do let t_dr ← ($ᵗ List.Vector (BitVec 8) 32 : ProbComp (List.Vector (BitVec 8) 32))
-                return ((some ds_cli.bhInsts.length, ds_cli' t_dr), st2_cli)) := by
+                return ((some ds_cli.bhInsts.length, ds_cli' t_dr), st3_cli)) := by
         unfold cliDrvStart; rw [stateT_run_get_bind_cli, hG]; dsimp only
         simp only [StateT.run_bind, stateT_lift_run_cli, stateT_monadLift_run_cli,
           StateT.run_get, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
@@ -1077,17 +1238,22 @@ private theorem cliDrvStart_step_succ {Pt : Type}
           rw [hkeysB_eq]; dsimp only; rw [hbundleE_eq]; dsimp only
           rw [hcli_init]; dsimp only [Option.map]
           simp only [StateT.run_bind, stateT_lift_run_cli, StateT.run_set, StateT.run_pure,
-            bind_assoc, pure_bind]; rfl
+            bind_assoc, pure_bind, st3_cli, hopk_hdr]; rfl
         · rw [hopk_hdr] at hopk_eq; dsimp only at hopk_eq ⊢
           rcases hfind_oe : st_cli.opkEntries.find?
               (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) with _ | ⟨_, oe⟩
           · rw [hfind_oe] at hopk_eq; cases hopk_eq
-          · rw [hfind_oe] at hopk_eq ⊢; cases hopk_eq; dsimp only
-            rw [hmeA_eq]; dsimp only; rw [hmeB_eq]; dsimp only
-            rw [hkeysB_eq]; dsimp only; rw [hbundleE_eq]; dsimp only
-            rw [hcli_init]; dsimp only [Option.map]
-            simp only [StateT.run_bind, stateT_lift_run_cli, StateT.run_set, StateT.run_pure,
-              bind_assoc, pure_bind]; rfl
+          · rw [hfind_oe] at hopk_eq ⊢
+            cases hcon_oe : oe.consumed
+            · simp only [hcon_oe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hopk_eq ⊢
+              subst hopk_eq
+              rw [hmeA_eq]; dsimp only; rw [hmeB_eq]; dsimp only
+              rw [hkeysB_eq]; dsimp only; rw [hbundleE_eq]; dsimp only
+              rw [hcli_init]; dsimp only [Option.map]
+              simp only [StateT.run_bind, stateT_lift_run_cli, StateT.run_set, StateT.run_pure,
+                bind_assoc, pure_bind, st3_cli, hopk_hdr]; rfl
+            · simp only [hcon_oe, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hopk_eq
+              cases hopk_eq
       have h_ad_eval :
           adapterStartDRRun (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) W.C W.Q.K decT encT
             sid σ_ad σ_e2e =
@@ -1099,13 +1265,14 @@ private theorem cliDrvStart_step_succ {Pt : Type}
         simp [hsFound_wf.1, hsFound_wf.2.1, hsFound_wf.2.2.1, hresp0_wf.1, hRel.b_eq,
           σ_ad', σ_e2e', st2_e2e, st1_e2e, target, d, im_e2e, gs_m, sch_m, P_v1, idA, idB, s, inst]
       refine cliAdapterStepCoupled_of_tape32 _ _
-        (fun t_dr => ((some ds_cli.bhInsts.length, ds_cli' t_dr), st2_cli))
+        (fun t_dr => ((some ds_cli.bhInsts.length, ds_cli' t_dr), st3_cli))
         (fun ac => ((some σ_e2e.insts.length, σ_ad'), σ_e2e' ac)) h_cli_eval h_ad_eval (fun t_dr => ?_)
       dsimp only; refine ⟨congrArg some hRel.insts_len_eq, ?_⟩
       refine {
-        b_eq := hRel.b_eq, st_rel := hSt2, ki_inv := hInv2 t_dr
+        b_eq := hRel.b_eq, st_rel := hSt3, ki_inv := hInv3 t_dr
         base_e2e_eq := hRel.base_e2e_eq, base_ad_eq := hRel.base_ad_eq
         corrPrins_eq := hRel.corrPrins_eq, revealedSpks_eq := hRel.revealedSpks_eq
+        consumedOpks_eq := hRel.consumedOpks_eq, opk_consumed_agree := hOpkAgree3
         insts_len_le := by simp [ds_cli']; have := hRel.insts_len_le; omega
         insts_len_eq := by simp [ds_cli', σ_e2e', hRel.insts_len_eq]
         meta_cli_len_eq := by simp [ds_cli', hRel.meta_cli_len_eq]
@@ -1124,7 +1291,7 @@ private theorem cliDrvStart_step_succ {Pt : Type}
         refine ⟨inst_i, by simp [σ_ad', hne, h_ad_i], ?_⟩; dsimp only [ds_cli', σ_e2e', σ_ad']
         rw [List.getElem_append_left hi, List.getElem_append_left hi_e2e,
           List.getElem_append_left hi_mb, List.getElem_append_left hi_me]
-        exact cliAdapterInstRel_of_map_reveal_spk hInst_i (fun _ hm => hm) (fun _ _ => rfl) rfl
+        exact cliAdapterInstRel_of_map_reveal_spk hInst_i (fun _ hm => hm) (fun _ _ => rfl) hst3_spk
       · simp only [ds_cli', List.length_append, List.length_singleton] at h_cli
         have hi_eq : i = ds_cli.bhInsts.length := by omega
         subst hi_eq; have hlen_e2e : ds_cli.bhInsts.length = σ_e2e.insts.length := hRel.insts_len_eq
@@ -1136,7 +1303,8 @@ private theorem cliDrvStart_step_succ {Pt : Type}
           List.getElem_append_right (by omega : ds_cli.instMeta.length ≤ ds_cli.bhInsts.length),
           List.getElem_append_right (by omega : σ_e2e.instMeta.length ≤ ds_cli.bhInsts.length)]
         simp only [hlen_e2e, hmc, hme, Nat.sub_self, List.getElem_cons_zero]
-        rw [← hlen_e2e]; exact (hInitRel t_dr).2
+        rw [← hlen_e2e]
+        exact cliAdapterInstRel_of_st_ds_unchanged (hInitRel t_dr).2 (fun _ hm => hm) hst3_spk
     · have hFreshF : SignalPqxdh.isKeyIndSessionTestable st_cli sid = false := Bool.eq_false_iff.mpr hFresh
       have hFreshF_e2e : SignalPqxdh.isKeyIndSessionTestable σ_e2e.st sid = false := by
         rw [eq_cliReplaceSpkBundles_of_cliKeyIndStateRel hRel.st_rel,
@@ -1148,7 +1316,6 @@ private theorem cliDrvStart_step_succ {Pt : Type}
           pure (.noneResp, σ_e2e.st) := by
         change ((SignalPqxdh.pqxdhKeyIndImpl false S P (.testSession sid)).run σ_e2e.st) = _
         unfold SignalPqxdh.pqxdhKeyIndImpl; simp [hFreshF_e2e, StateT.run_bind, StateT.run_get, StateT.run_pure]
-      obtain ⟨kr2, st2_e2e, hrev2, hSt2⟩ := revealSpkSk_unilateral_rel P hRel.st_rel u_resp j_resp
       have h_cli_eval : (((cliDrvStart S ℓ P run W (fun _ _ _ _ _ => some b) sid).run ds_cli).run st_cli) =
           pure (((none : Option ℕ), ds_cli), st_cli) := by
         unfold cliDrvStart; rw [stateT_run_get_bind_cli, hG]; dsimp only
@@ -1158,24 +1325,12 @@ private theorem cliDrvStart_step_succ {Pt : Type}
       have h_ad_eval :
           adapterStartDRRun (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) W.C W.Q.K decT encT
             sid σ_ad σ_e2e =
-            (($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>=
-              fun _ => pure (((none : Option ℕ), σ_ad), { σ_e2e with st := st2_e2e })) := by
+            pure (((none : Option ℕ), σ_ad), σ_e2e) := by
         unfold adapterStartDRRun compositionLocalStart; rw [hG_e2e]; dsimp only
-        rw [htest_e2eF]; simp only [pure_bind, bind_assoc]; rw [hrev2]; simp only [pure_bind, bind_assoc]
-        congr 1; funext ac; unfold bhE2EFinishStartSpk; rw [bhE2EGuard_with_st, hG_e2e]
+        rw [htest_e2eF]; simp only [pure_bind, bind_assoc]
       rw [h_cli_eval, h_ad_eval]
-      refine cliAdapterStepCoupled_of_deq
-        (cliAdapterStepCoupled_ret (none : Option ℕ) st_cli ds_cli σ_ad { σ_e2e with st := st2_e2e } ?_)
-        (CryptoGames.Lazy.DEq.refl _)
-        (CryptoGames.Lazy.DEq.bind_const _ _)
-      exact {
-        b_eq := hRel.b_eq, st_rel := hSt2, ki_inv := hRel.ki_inv
-        base_e2e_eq := hRel.base_e2e_eq, base_ad_eq := hRel.base_ad_eq
-        corrPrins_eq := hRel.corrPrins_eq, revealedSpks_eq := hRel.revealedSpks_eq
-        insts_len_le := hRel.insts_len_le.trans (Nat.le_succ n), insts_len_eq := hRel.insts_len_eq
-        meta_cli_len_eq := hRel.meta_cli_len_eq, meta_e2e_len_eq := hRel.meta_e2e_len_eq
-        ad_none_of_ge := by dsimp only; exact hRel.ad_none_of_ge
-        insts_rel := by dsimp only; exact hRel.insts_rel }
+      exact cliAdapterStepCoupled_ret (none : Option ℕ) st_cli ds_cli σ_ad σ_e2e
+        (hRel.mono_qStart (Nat.le_succ n))
 
 set_option linter.unusedVariables false in
 theorem cliStartStepBridgeProp_holds

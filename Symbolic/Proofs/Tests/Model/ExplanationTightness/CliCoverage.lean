@@ -20,16 +20,16 @@ import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
-public import Symbolic.Specifications.Security.AsmSecure
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+public import Symbolic.Proofs.LegacyFromInit.AsmSecure
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # CLI-Level Excuse Coverage on Break-Free Traces
@@ -79,8 +79,8 @@ def NoBreak (tr : ExecTrace) : Prop :=
 
 theorem noBreak_nil : NoBreak (Trace.nil : ExecTrace) := by
   rintro _ ⟨_, h⟩
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-    Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+  simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
+    DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
 theorem noBreak_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace}
     (hok : NoBreak tr) (e : E)
@@ -100,55 +100,55 @@ theorem noBreak_append_pqEv {tr : ExecTrace} (hok : NoBreak tr) (ev₀ : PQXDHEv
 theorem NoBreak.preserves_storeLocalState_pq (me : Participant) (st : PQXDHState) :
     CompTrace.Preserves NoBreak (PersistentLocalState.storeLocalState me st) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact noBreak_append_other hok (PQStE me st) rfl
 
 theorem NoBreak.preserves_logEvent_pq (ev : PQXDHEvent) (hev : isBreak ev = false) :
     CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBreak_append_pqEv hok ev hev
 
 theorem NoBreak.preserves_sendMessage (msg : Bytes) :
     CompTrace.Preserves NoBreak (Network.sendMessage msg) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact noBreak_append_other hok (NetE msg) rfl
 
 theorem NoBreak.preserves_genRand (n : Nat) :
     CompTrace.Preserves NoBreak (Random.genRand n) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.Random.genRand_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBreak_append_other hok (RndE n) rfl
 
 theorem NoBreak.preserves_storeLocalState_tr (me : Participant) (st : TRState) :
     CompTrace.Preserves NoBreak (PersistentLocalState.storeLocalState me st) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact noBreak_append_other hok (TRStE me st) rfl
 
 theorem NoBreak.preserves_logEvent_tr (ev : TREvent) :
     CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBreak_append_other hok (TREvE ev) rfl
 
 theorem NoBreak.preserves_logEvent_c (ev : ComposedEvent) :
     CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBreak_append_other hok (CEvE ev) rfl
 
@@ -462,8 +462,8 @@ theorem not_noBreak_runTrace_breakDH (r : ProtocolSetup) : ¬ NoBreak (runTrace 
     rw [← (DY.ReachabilityConfig.HasStep.pf_step
       (config1 := PQXDH.breakDH.reachability) (config2 := reachability) ())]
     dsimp only [PQXDH.breakDH.reachability, PQXDH.breakDH]
-    rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
+    rw [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
     dsimp only
     rw [DY.Traceful.run_pure]
   have hlog : (runTrace r [.breakDH]).EventLogged PQXDHEvent.BrokenDH := by
@@ -478,8 +478,8 @@ theorem not_noBreak_runTrace_breakKEM (r : ProtocolSetup) : ¬ NoBreak (runTrace
     rw [← (DY.ReachabilityConfig.HasStep.pf_step
       (config1 := PQXDH.breakKEM.reachability) (config2 := reachability) ())]
     dsimp only [PQXDH.breakKEM.reachability, PQXDH.breakKEM]
-    rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
+    rw [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
     dsimp only
     rw [DY.Traceful.run_pure]
   have hlog : (runTrace r [.breakKEM]).EventLogged PQXDHEvent.BrokenKEM := by

@@ -9,14 +9,14 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.LibsignalCli.MainHaltedDefs
 import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore
 import Computational.Proofs.LibsignalCli.MainHaltedKeyInd
 import Computational.Proofs.LibsignalCli.MainHaltedLazy1Key
 import Computational.Proofs.LibsignalCli.MainHaltedPrefix
 import Computational.Proofs.E2E.Dsl.CompositionHaltedWitness
-import Computational.Proofs.E2E.Dsl.CompositionHaltedReds
+public import Computational.Proofs.E2E.Dsl.CompositionHaltedReds -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Soundness
 import VCVio.EvalDist.ProbabilityBounds
 import VCVio.OracleComp.EvalDist.Measure
@@ -278,6 +278,54 @@ private theorem boolBias_bhE2EExpWithKiSessionTracked_1KeyReal_true_le_sum
 
 /-! ## Halted composition reductions bound -/
 
+/-- Witness-explicit body of `exists_haltedCompositionRedsBound` at `reds`. -/
+@[expose] def HaltedCompositionRedsBoundAt
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (reds : ∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+        (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+        CompositionCostedReductionFamily S ℓ P C K qep decT encT) : Prop :=
+  (∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+    CompositionCostedReductionFamilyBounded P C K qep decT encT (reds P C K qep decT encT)) ∧
+  ∀ (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
+    (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
+    (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X Wp))
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
+    (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
+    (_hdec : ∀ T, decT (encT T) = some T)
+    (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
+    (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x)
+    (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+    (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool)
+    (_hB : TargetAdvPerInstanceBounded B_A b qStart qs),
+    let P := modelPrims X Wp
+    let spqr := spqrV1SessionUniformCoins Wp.C.F Wp.Q.K
+    let qDR := ∑ k ∈ Finset.range qStart, qs k
+    let qInst := Finset.sup (Finset.range qStart) qs
+    let qTot := b.q_total + qStart + qDR
+    let Re := reds P Wp.C Wp.Q.K qep decT encT b qStart qDR qInst
+    let b_ki := keyIndReductionBudget S qStart b
+    let advK : SignalPqxdh.KeyIndAdversary S := ⟨Re.kindRed.eval (fun _ => B_A) ()⟩
+    let exp_H :=
+      bhE2EExpWithKiSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K) true S P
+        (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) Wp.C Wp.Q.K qep decT encT B_A
+    SignalPqxdh.QueryBounded advK b_ki ∧
+    (∀ k < qStart,
+      ∀ o ∈ support (stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false)),
+      ∀ flip,
+      CryptoGames.SM.MakesAtMostQueries ((Re.prefixRed k).eval2 o.2 flip qTot false) (qs k)) ∧
+    𝒟[exp_H].boolBias ≤
+      2 * SignalPqxdh.KeyInd1KeyRealAdvantage S P advK +
+        ∑ k ∈ Finset.range qStart, ⨆ flip : Bool,
+          𝒟[stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false) >>=
+            fun o =>
+              Prod.fst <$> gameRSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
+                (sessionSchemeFixedSpk (paramsIdsWithSpqr Wp.C spqr o.1.1 o.1.2.1) ℓ o.1.2.2)
+                (2 + 1) qep (configRefuseEarlyBobCorr decT encT)
+                ((Re.prefixRed k).eval2 o.2 flip qTot false)].boolBias
+
 private theorem exists_haltedCompositionRedsBound_of_witness
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (S : SignalPqxdh.Setup) (ℓ : ℕ)
@@ -362,50 +410,8 @@ private theorem exists_haltedCompositionRedsBound_of_witness
                 ((bhPrefixRedWithSessionTracked (T C.F K)
                     P (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) C K qep decT encT k).eval2
                   o.2 flip qTot false))) :
-    ∃ (reds : ∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
-        (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
-        CompositionCostedReductionFamily S ℓ P C K qep decT encT),
-      (∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
-        (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
-        CompositionCostedReductionFamilyBounded P C K qep decT encT (reds P C K qep decT encT)) ∧
-      ∀ (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
-        (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
-        (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X Wp))
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-        (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
-        (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
-        (_hdec : ∀ T, decT (encT T) = some T)
-        (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
-        (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x)
-        (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
-        (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool)
-        (_hB : TargetAdvPerInstanceBounded B_A b qStart qs),
-        let P := modelPrims X Wp
-        let spqr := spqrV1SessionUniformCoins Wp.C.F Wp.Q.K
-        let qDR := ∑ k ∈ Finset.range qStart, qs k
-        let qInst := Finset.sup (Finset.range qStart) qs
-        let qTot := b.q_total + qStart + qDR
-        let Re := reds P Wp.C Wp.Q.K qep decT encT b qStart qDR qInst
-        let b_ki := keyIndReductionBudget S qStart b
-        let advK : SignalPqxdh.KeyIndAdversary S := ⟨Re.kindRed.eval (fun _ => B_A) ()⟩
-        let exp_H :=
-          bhE2EExpWithKiSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K) true S P
-            (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) Wp.C Wp.Q.K qep decT encT B_A
-        SignalPqxdh.QueryBounded advK b_ki ∧
-        (∀ k < qStart,
-          ∀ o ∈ support (stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false)),
-          ∀ flip,
-          CryptoGames.SM.MakesAtMostQueries ((Re.prefixRed k).eval2 o.2 flip qTot false) (qs k)) ∧
-        𝒟[exp_H].boolBias ≤
-          2 * SignalPqxdh.KeyInd1KeyRealAdvantage S P advK +
-            ∑ k ∈ Finset.range qStart, ⨆ flip : Bool,
-              𝒟[stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false) >>=
-                fun o =>
-                  Prod.fst <$> gameRSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
-                    (sessionSchemeFixedSpk (paramsIdsWithSpqr Wp.C spqr o.1.1 o.1.2.1) ℓ o.1.2.2)
-                    (2 + 1) qep (configRefuseEarlyBobCorr decT encT)
-                    ((Re.prefixRed k).eval2 o.2 flip qTot false)].boolBias := by
-  refine ⟨redsHalted, redsHalted_familyBounded, ?_⟩
+    HaltedCompositionRedsBoundAt (Pt := Pt) S ℓ redsHalted := by
+  refine ⟨redsHalted_familyBounded, ?_⟩
   intro X Wp _hK_tot hP _Dh _encPt encT decT qep _hℓ _hDh _hX _hdec _hdum _hz _hD
     b qStart qs B_A hB
   dsimp only
@@ -446,53 +452,11 @@ private theorem exists_haltedCompositionRedsBound_of_witness
 `MakesAtMostQueries` on any `TargetAdvPerInstanceBounded` target adversary `B_A`, telescoping
 `𝒟[bhE2EExpWithKiSessionTracked (kemFailCoreTracker ...) true].boolBias` into `KeyInd` and
 per-session prefix mixture terms. -/
-theorem exists_haltedCompositionRedsBound
+theorem haltedCompositionRedsBound_redsHalted
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (S : SignalPqxdh.Setup) (ℓ : ℕ) :
-    ∃ (reds : ∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
-        (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
-        CompositionCostedReductionFamily S ℓ P C K qep decT encT),
-      (∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
-        (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
-        CompositionCostedReductionFamilyBounded P C K qep decT encT (reds P C K qep decT encT)) ∧
-      ∀ (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
-        (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
-        (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X Wp))
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-        (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
-        (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
-        (_hdec : ∀ T, decT (encT T) = some T)
-        (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
-        (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x)
-        (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
-        (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool)
-        (_hB : TargetAdvPerInstanceBounded B_A b qStart qs),
-        let P := modelPrims X Wp
-        let spqr := spqrV1SessionUniformCoins Wp.C.F Wp.Q.K
-        let qDR := ∑ k ∈ Finset.range qStart, qs k
-        let qInst := Finset.sup (Finset.range qStart) qs
-        let qTot := b.q_total + qStart + qDR
-        let Re := reds P Wp.C Wp.Q.K qep decT encT b qStart qDR qInst
-        let b_ki := keyIndReductionBudget S qStart b
-        let advK : SignalPqxdh.KeyIndAdversary S := ⟨Re.kindRed.eval (fun _ => B_A) ()⟩
-        let exp_H :=
-          bhE2EExpWithKiSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K) true S P
-            (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) Wp.C Wp.Q.K qep decT encT B_A
-        SignalPqxdh.QueryBounded advK b_ki ∧
-        (∀ k < qStart,
-          ∀ o ∈ support (stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false)),
-          ∀ flip,
-          CryptoGames.SM.MakesAtMostQueries ((Re.prefixRed k).eval2 o.2 flip qTot false) (qs k)) ∧
-        𝒟[exp_H].boolBias ≤
-          2 * SignalPqxdh.KeyInd1KeyRealAdvantage S P advK +
-            ∑ k ∈ Finset.range qStart, ⨆ flip : Bool,
-              𝒟[stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false) >>=
-                fun o =>
-                  Prod.fst <$> gameRSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
-                    (sessionSchemeFixedSpk (paramsIdsWithSpqr Wp.C spqr o.1.1 o.1.2.1) ℓ o.1.2.2)
-                    (2 + 1) qep (configRefuseEarlyBobCorr decT encT)
-                    ((Re.prefixRed k).eval2 o.2 flip qTot false)].boolBias := by
-  exact exists_haltedCompositionRedsBound_of_witness (Pt := Pt) S ℓ
+    HaltedCompositionRedsBoundAt (Pt := Pt) S ℓ (redsHalted (Pt := Pt) S ℓ) :=
+  exists_haltedCompositionRedsBound_of_witness (Pt := Pt) S ℓ
     (fun F K => kemFailSessionTracker (ℓ := ℓ) F K)
     (fun F K => kemFailCoreTracker_eq_kemFailSessionTracker F K)
     (redsHalted (Pt := Pt) S ℓ)
@@ -500,5 +464,14 @@ theorem exists_haltedCompositionRedsBound
     (makesAtMostQueries (Pt := Pt) S ℓ)
     (kindRealExp_eq (Pt := Pt) S ℓ)
     (prefixEval_eq (Pt := Pt) S ℓ)
+
+theorem exists_haltedCompositionRedsBound
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) :
+    ∃ (reds : ∀ (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+        (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+        CompositionCostedReductionFamily S ℓ P C K qep decT encT),
+      HaltedCompositionRedsBoundAt (Pt := Pt) S ℓ reds :=
+  ⟨_, haltedCompositionRedsBound_redsHalted (Pt := Pt) S ℓ⟩
 
 end Computational.Proofs.LibsignalCli.MainHaltedCompBound

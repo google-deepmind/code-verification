@@ -444,7 +444,7 @@ private theorem bhKioDrvM_run_liftM {M : Type → Type} [Monad M] [MonadLiftT Pr
   let σ ← get
   if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
     return .noneResp
-  else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+  else if bhKiRefusedByInstMeta σ.instMeta kq then
     return .noneResp
   else
     let kr ← StateT.lift (kio kq)
@@ -461,12 +461,14 @@ private theorem bhKioDrvM_run_liftM {M : Type → Type} [Monad M] [MonadLiftT Pr
   match bhE2EGuard σ sid with
   | none => return none
   | some (_, _, (u, j)) =>
-    let kr1 ← StateT.lift (kio (.testSession sid))
-    let kr2 ← StateT.lift (kio (.revealSpkSk u j))
-    let kb ← liftM (mkKB kr1 kr2)
-    let (idx?, σ') := bhFinishStartSpkGen C K σ sid kr1 kr2 kb
-    set σ'
-    return idx?
+    match ← StateT.lift (kio (.testSession sid)) with
+    | .drKeyResp dk =>
+      let kr2 ← StateT.lift (kio (.revealSpkSk u j))
+      let kb ← liftM (mkKB (.drKeyResp dk) kr2)
+      let (idx?, σ') := bhFinishStartSpkGen C K σ sid (.drKeyResp dk) kr2 kb
+      set σ'
+      return idx?
+    | _ => return none
 
 @[expose] def bhKioSm {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
@@ -531,7 +533,7 @@ private theorem simulateQ_bhKioImplGen_kioKind_step {St : Type}
     by_cases hOk : (!bhDrvKiQueryOk P σ.toModelDriverBase kq) = true
     · simp only [hOk, ↓reduceIte, StateT.run_pure, simulateQ_pure]
     · simp only [hOk, Bool.false_eq_true, ↓reduceIte]
-      cases kq <;> dsimp only <;> split_ifs <;>
+      split_ifs <;>
         simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
           stateT_run_lift, StateT.run_modify, bind_assoc, pure_bind, simulateQ_bind,
           simulateQ_kioFullImpl_kioKind, simulateQ_pure]
@@ -545,9 +547,16 @@ private theorem simulateQ_bhKioImplGen_kioKind_step {St : Type}
       simp only [stateT_run_lift, bhKioDrvM_run_liftM, stateT_run_liftM, StateT.run_bind,
         StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind,
         simulateQ_kioFullImpl_kioKind, simulateQ_pure]
-      refine bind_congr fun ⟨kr1, st1⟩ => bind_congr fun ⟨kr2, st2⟩ => ?_
-      rw [simulateQ_kioFullImpl_liftM_run kioImpl (mkKB kr1 kr2) st2]
-      simp only [stateT_run_lift, bind_assoc, pure_bind]
+      refine bind_congr fun ⟨kr1, st1⟩ => ?_
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, stateT_run_lift,
+          bhKioDrvM_run_liftM, stateT_run_liftM, bind_assoc, pure_bind, simulateQ_bind,
+          simulateQ_kioFullImpl_kioKind, simulateQ_pure]
+        refine bind_congr fun ⟨kr2, st2⟩ => ?_
+        rw [simulateQ_kioFullImpl_liftM_run kioImpl (mkKB (.drKeyResp dk) kr2) st2]
+        simp only [stateT_run_lift, bind_assoc, pure_bind]
+      | _ => simp only [StateT.run_pure, simulateQ_pure]
   · dsimp only [bhKioImplGen, bhKioSm]
     simp only [StateT.run_bind, StateT.run_get, bhKioDrvM_run_liftM, stateT_run_liftM,
       StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind, simulateQ_pure]

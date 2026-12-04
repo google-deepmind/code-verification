@@ -12,6 +12,8 @@ module
 public import LibsignalBinary.Specifications.SignalSession.SmDir
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
+public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen
+public import LibsignalBinary.Specifications.CryptoGames.XEdDSA
 
 /-!
 # Functional specification of the `signal-session` CLI on PQXDH directories: `CliSpecPqxdh`
@@ -460,5 +462,170 @@ def CliSpecPqxdh (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) : 
           some (.exited 2 [] (filesOf (pqRecvInputs W st c rc).files))
         else
           some (.exited 1 [] (filesOf (pqRecvInputs W st c rc).files)))
+
+/-! ## `keygen <address> <n>` (`0 ≤ n ≤ 100`) functional specification (`cli/src/lib.rs:206-244`) -/
+
+/-- Exact coin tape length consumed by `libsignal-cli keygen <addr> <n>` (`452 + 352 * n` bytes,
+accounting for `rand 0.9.5` stride-4 `next_u32() as u8` sampling in `kem::KeyPair::generate`,
+cf. `DEV-PQ6` / `initiateKemCoins`). -/
+def keygenTapeLen (n : Nat) : Nat := 452 + 352 * n
+
+/-- Extract 64 stride-4 low bytes starting at `off` (`bs[off + 4 * j]` for `j < 64`, matching
+`rand 0.9.5`'s `64 × next_u32() as u8` draw in `kem/kyber1024.rs:27`). -/
+def stride4Bytes64 (bs : List (BitVec 8)) (off : Nat) : List.Vector (BitVec 8) 64 :=
+  List.Vector.ofFn fun j : Fin 64 => bs.getD (off + 4 * j.val) 0#8
+
+/-- Decode 4 little-endian bytes into a `BitVec 32` (`u32::from_le_bytes`, zero-padded if short). -/
+def le32Val (bs : List (BitVec 8)) : BitVec 32 :=
+  let b0 := (bs.getD 0 0#8).zeroExtend 32
+  let b1 := (bs.getD 1 0#8).zeroExtend 32
+  let b2 := (bs.getD 2 0#8).zeroExtend 32
+  let b3 := (bs.getD 3 0#8).zeroExtend 32
+  b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
+
+/-- Directories required for `keygen`: identical to `partyDirs` (`Run.lean`). -/
+def pqKeygenDirs : List String := partyDirs
+
+/-- Initial process inputs for `keygen <addr> <n>` on an empty party directory with coin tape `t`
+(for arbitrary protocol address `addr`). -/
+def pqKeygenInputsFor (addr : Address) (n : Nat)
+    (t : List.Vector (BitVec 8) (keygenTapeLen n)) : Inputs :=
+  { argv  := (Cmd.keygen addr n).argv
+    dirs  := pqKeygenDirs
+    files := [(coinsFile, t.toList)]
+    stdin := [] }
+
+/-- Initial process inputs for `keygen <party> <n>` on an empty party directory with coin tape `t`. -/
+def pqKeygenInputs (P : Party) (n : Nat) (t : List.Vector (BitVec 8) (keygenTapeLen n)) : Inputs :=
+  pqKeygenInputsFor (partyAddress P) n t
+
+/-- Structured contents written under `public/` by `keygen` (`cli/src/public.rs:10-90`). -/
+structure KeygenPublicDir where
+  /-- Serialized `IdentityKey` (`0x05 ‖ pk[32]`, 33 B). -/
+  identityKey  : List (BitVec 8)
+  /-- Local registration id (`u32`, 4 B LE on disk). -/
+  regId        : BitVec 32
+  /-- Signed pre-key `(1, 0x05 ‖ pk[32], sig[64])`. -/
+  signedPreKey : BitVec 32 × List (BitVec 8) × List (BitVec 8)
+  /-- Last-resort Kyber pre-key `(1, 0x08 ‖ pk[1568], sig[64])`. -/
+  lastResort   : BitVec 32 × List (BitVec 8) × List (BitVec 8)
+  /-- One-time X25519 pre-keys `[(1..n, 0x05 ‖ pk[32])]`. -/
+  oneTime      : List (BitVec 32 × List (BitVec 8))
+  /-- One-time Kyber pre-keys `[(2..n+1, 0x08 ‖ pk[1568], sig[64])]`. -/
+  kyberOneTime : List (BitVec 32 × List (BitVec 8) × List (BitVec 8))
+
+/-- Exact `(path, bytes)` list written under `public/` by `keygen` (`cli/src/public.rs:45-90`). -/
+def encodePublicDir (pub : KeygenPublicDir) : List (String × List (BitVec 8)) :=
+  [(publicIdentityKeyFile, pub.identityKey),
+   (publicRegistrationIdFile, le32 pub.regId),
+   (publicSignedPreKeyFile pub.signedPreKey.1,
+      le32 pub.signedPreKey.1 ++ pub.signedPreKey.2.1 ++ pub.signedPreKey.2.2),
+   (publicLastResortKyberPreKeyFile pub.lastResort.1,
+      le32 pub.lastResort.1 ++ pub.lastResort.2.1 ++ pub.lastResort.2.2)] ++
+  pub.oneTime.map (fun (id, pk) => (publicOneTimePreKeyFile id, le32 id ++ pk)) ++
+  pub.kyberOneTime.map (fun (id, pk, sig) =>
+    (publicOneTimeKyberPreKeyFile id, le32 id ++ pk ++ sig))
+
+/-- Directory encoding matching actual `libsignal-cli keygen` output on arbitrary address `addr`,
+omitting empty `.base-keys` files (`seen = []` → absent on disk, matching `stores.rs:390-393`). -/
+def encodeDirForNoEmptyBaseKeys (W : PEParams) (addr : Address) (st : PqParty) :
+    List (String × List (BitVec 8)) :=
+  [(addressFile, textBytes addr.text),
+   (identityKeyPairFile, RecordCodecs.IdentityKeyPairStructure.encode
+      ⟨djbKey (keyPairOf W.C st.me.idPriv).publicKey.bytes, st.me.idPriv.toList⟩),
+   (registrationIdFile, le32 st.me.regId)] ++
+  (match st.peerId with
+   | some k => [(identityFile (partyAddressName st.party.other), k.serialize)]
+   | none => []) ++
+  (match st.session with
+   | some (x, g) => [(sessionFile (partyAddress st.party.other), encodeRecordUnderExtras (fun _ => x) g)]
+   | none => []) ++
+  st.signed.map (fun (i, k) => (signedPreKeyFile i, signedRecordBytes W.C i k)) ++
+  st.oneTime.map (fun (i, k) =>
+    (oneTimePreKeyFile i, match k with | some sk => oneTimeRecordBytes W.C i sk | none => [])) ++
+  st.kyberOneTime.map (fun (i, k) =>
+    (oneTimeKyberPreKeyFile i, match k with | some k => kyberRecordBytes i k | none => [])) ++
+  (st.kyberLastResort.map fun (i, k, seen) =>
+    (lastResortKyberPreKeyFile i, kyberRecordBytes i k) ::
+      if seen.isEmpty then [] else [(baseKeysFile i, baseKeysBytes seen)]).flatten
+
+/-- `encodeDirNoEmptyBaseKeys` specialized to `partyAddress st.party`. -/
+def encodeDirNoEmptyBaseKeys (W : PEParams) (st : PqParty) : List (String × List (BitVec 8)) :=
+  encodeDirForNoEmptyBaseKeys W (partyAddress st.party) st
+
+/-- Pure functional model of `keygen <P> <n>` over clamped X25519 keys (`curve25519.rs:34`),
+XEdDSA `xeddsaSign`, and Round-3 Kyber-1024 `kyber1024KeyPair`, returning both the private
+`PqParty` state (with clamped `idPriv`, `spk.priv`, and `opk_i`) and `KeygenPublicDir`. -/
+noncomputable def pqKeygenModel (W : PEParams)
+    (xeddsaSign : List.Vector (BitVec 8) 32 → List (BitVec 8) → List.Vector (BitVec 8) 64 →
+      List.Vector (BitVec 8) 64)
+    (P : Party) (n : Nat) (t : List.Vector (BitVec 8) (keygenTapeLen n)) :
+    PqParty × KeygenPublicDir :=
+  let sliceVec (off len : Nat) : List.Vector (BitVec 8) len :=
+    CryptoGames.MLKEM.toByteVec len ((t.toList.drop off).take len)
+  let idPriv  := CryptoGames.Ratchet.clampScalar (sliceVec 0 32)
+  let idPub   := djbKey (keyPairOf W.C idPriv).publicKey.bytes
+  let regId   := le32Val ((t.toList.drop 32).take 4)
+  let spkPriv := CryptoGames.Ratchet.clampScalar (sliceVec 36 32)
+  let spkPub  := djbKey (keyPairOf W.C spkPriv).publicKey.bytes
+  let spkSig  := xeddsaSign idPriv spkPub (sliceVec 68 64)
+  let (klrPkRaw, klrSkRaw) :=
+    CryptoGames.MLKEM.kyber1024KeyPair (stride4Bytes64 t.toList 132).toList
+  let klrPub  := CryptoGames.MLKEM.toByteVec 1568 klrPkRaw
+  let klrSec  := CryptoGames.MLKEM.toByteVec 3168 klrSkRaw
+  let klrSig  := xeddsaSign idPriv (kyberKey klrPub) (sliceVec 388 64)
+  let iters := (List.range n).map fun k =>
+    let off     := 452 + 352 * k
+    let opkId   := BitVec.ofNat 32 (k + 1)
+    let opkPriv := CryptoGames.Ratchet.clampScalar (sliceVec off 32)
+    let opkPub  := djbKey (keyPairOf W.C opkPriv).publicKey.bytes
+    let kotId   := BitVec.ofNat 32 (k + 2)
+    let (kotPkRaw, kotSkRaw) :=
+      CryptoGames.MLKEM.kyber1024KeyPair (stride4Bytes64 t.toList (off + 32)).toList
+    let kotPub  := CryptoGames.MLKEM.toByteVec 1568 kotPkRaw
+    let kotSec  := CryptoGames.MLKEM.toByteVec 3168 kotSkRaw
+    let kotSig  := xeddsaSign idPriv (kyberKey kotPub) (sliceVec (off + 288) 64)
+    (opkId, opkPriv, opkPub, kotId, (⟨kotPub, kotSec, kotSig, 0#64⟩ : PqKyberKey))
+  let st : PqParty :=
+    { party           := P
+      me              := ⟨idPriv, regId⟩
+      peerId          := none
+      session         := none
+      signed          := [(1#32, ⟨spkPriv, spkSig, 0#64⟩)]
+      oneTime         := iters.map fun (id, sk, _, _, _) => (id, some sk)
+      kyberOneTime    := iters.map fun (_, _, _, kid, k) => (kid, some k)
+      kyberLastResort := [(1#32, ⟨klrPub, klrSec, klrSig, 0#64⟩, [])] }
+  let pub : KeygenPublicDir :=
+    { identityKey  := idPub
+      regId        := regId
+      signedPreKey := (1#32, spkPub, spkSig.toList)
+      lastResort   := (1#32, kyberKey klrPub, klrSig.toList)
+      oneTime      := iters.map fun (id, _, pk, _, _) => (id, pk)
+      kyberOneTime := iters.map fun (_, _, _, kid, k) => (kid, kyberKey k.pub, k.sig.toList) }
+  (st, pub)
+
+/-- Full post-`keygen` file list written by `libsignal-cli keygen <addr> <n>` alongside untouched
+`coins`. -/
+def encodeKeygenOutFor (W : PEParams) (addr : Address) (st : PqParty) (pub : KeygenPublicDir)
+    (coins : List (BitVec 8)) : List (String × List (BitVec 8)) :=
+  [(coinsFile, coins)] ++ encodeDirForNoEmptyBaseKeys W addr st ++ encodePublicDir pub
+
+/-- Full post-`keygen` file list specialized to `partyAddress st.party`. -/
+def encodeKeygenOut (W : PEParams) (st : PqParty) (pub : KeygenPublicDir)
+    (coins : List (BitVec 8)) : List (String × List (BitVec 8)) :=
+  encodeKeygenOutFor W (partyAddress st.party) st pub coins
+
+/-- Expected CLI outcome of `keygen <P> <n>` with coin tape `t` at concrete XEdDSA signing
+(`CryptoGames.XEdDSA.realXeddsaSignVec`): exit `0`, empty stdout, and `encodeKeygenOut`. -/
+noncomputable def pqKeygenExpectedOutcome (W : PEParams) (P : Party) (n : Nat)
+    (t : List.Vector (BitVec 8) (keygenTapeLen n)) : Outcome :=
+  let (st, pub) := pqKeygenModel W CryptoGames.XEdDSA.realXeddsaSignVec P n t
+  .exited 0 [] (filesOf (encodeKeygenOut W st pub t.toList))
+
+/-- Total functional specification for `libsignal-cli keygen <P> <n>` (`0 ≤ n ≤ 100`). -/
+def CliSpecPqxdhKeygen (run : CliRun) (W : PEParams) : Prop :=
+  ∀ (P : Party) (n : Nat), n ≤ 100 →
+    ∀ t : List.Vector (BitVec 8) (keygenTapeLen n),
+      run (pqKeygenInputs P n t) = some (pqKeygenExpectedOutcome W P n t)
 
 end CryptoVerification.SignalSession

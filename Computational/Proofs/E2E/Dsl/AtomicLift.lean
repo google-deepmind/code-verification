@@ -14,6 +14,7 @@ public import Computational.Proofs.E2E.Dsl.CliAdapterCosted -- proof-setup: allo
 public import Computational.Proofs.E2E.Dsl.CliAdapterTblByKind -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.E2E.Dsl.E2ETablesIoHonest
 
 /-!
 # Atomic Binary-Harness Adapter Lifted via `AtomicLiftDefs`
@@ -389,6 +390,10 @@ theorem gRedBounded_cliToModelAdapterProgTblAtomic_bhAdapterCostBudget
       (bhAdapterCostBudget S b qStart qDR ℓ) ?_ ?_ ?_
       (atomicAdapterOps_sizeHonest ℓ decT encT)
       (atomicBaseSamplers_sizeHonest ℓ Pt)
+      (_root_.ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+      (_root_.ReductionDsl.atomicAdapterOps_noTbl ℓ decT encT)
+      (Computational.Proofs.E2E.Dsl.E2ETablesIoHonest.e2eAdapterAtomic_ioHonest S ℓ decT encT
+        BHDRCtlQuery.startDR bhCtlUnStart)
     · rw [cliToModelAdapterProgTblAtomic_totalCost_eq]
       exact totalCost_cliToModelAdapterProgTblRo_le_bhAdapterCostBudget decT encT b qStart qDR
     · rw [cliToModelAdapterProgTblAtomic_size_eq]

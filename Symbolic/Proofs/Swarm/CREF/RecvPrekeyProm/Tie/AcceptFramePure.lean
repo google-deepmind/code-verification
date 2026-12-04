@@ -20,16 +20,17 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.PersistentLocalState
 import DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Other-Participant Record Preservation Across Promoted Prekey Receive
@@ -89,7 +90,7 @@ private theorem promRcvFrame_isCurrentSnapshot {p : Participant} {tr₀ tr : Exe
     have := DY.Trace.at?_eq_some_implies_length_le (EntryT := CompTrace.TRStEntry) tr₀ i
     rw [he] at this; exact this
   have hlen := DY.Trace.length_le tr₀ tr h.1
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
   rw [CompTrace.at?_le_some h.1 he]
   rw [he] at hcur
   dsimp only at hcur ⊢
@@ -112,7 +113,7 @@ private theorem promRcvFrame_isCurrentSnapshot {p : Participant} {tr₀ tr : Exe
 private theorem promRcvFrame_eventLoggedAt {p : Participant} {tr₀ tr : ExecTrace}
     (h : promRcvFrame p tr₀ tr) {ev : TREvent} {i : Nat} (hl : tr₀.EventLoggedAt ev i) :
     tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hl ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hl ⊢
   exact CompTrace.at?_le_some h.1 hl
 
 private theorem promRcvFrame_someEventOnTraceB {p : Participant} {tr₀ tr : ExecTrace}
@@ -152,7 +153,7 @@ private theorem promRcvFrame_skippedKeyUsedB {p : Participant} {tr₀ tr : ExecT
       subst heq
       have hlog' : (tr₀.at? k' : Option CompTrace.TREntry) =
           some ⟨.SkippedKeyStored (st_q.sessionInfo q) pk_q n_q seed_q rIdx_q srcIdx_q⟩ := by
-        rwa [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+        rwa [← DY.Trace.EventLoggedAt_eq_1]
       rw [hk'] at hlog'
       injection hlog' with hE
       injection hE with hEv
@@ -182,7 +183,7 @@ private theorem promRcvFrame_receiverKeyUsedB {p : Participant} {tr₀ tr : Exec
 private theorem promRcvFrame_getMessageSentAt {p : Participant} {tr₀ tr : ExecTrace}
     (h : promRcvFrame p tr₀ tr) {i : Nat} {x : DY.Bytes} (hi : tr₀.getMessageSentAt i = some x) :
     tr.getMessageSentAt i = some x := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hi ⊢
+  simp only [DY.Trace.getMessageSentAt_eq_1] at hi ⊢
   have hlt : i < tr₀.length := by
     by_contra hge
     rw [Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.at?_none_of_ge (EntryT := DY.Network.ExecEntryT) (by omega : tr₀.length ≤ i)] at hi

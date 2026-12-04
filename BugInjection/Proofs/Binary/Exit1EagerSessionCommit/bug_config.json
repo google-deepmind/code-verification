@@ -1,0 +1,107 @@
+{
+  "bug_id": "synthetic-exit1-eager-session-commit",
+  "impl_subdir": "Exit1EagerSessionCommit",
+  "spec_ident": "eescSpec",
+  "valid_thm": "eescSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticExit1EagerSessionCommit.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "eescRunK0",
+      "real_inp_expr": "eescFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf eescKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "eescFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "eescKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "eescFastKgInpA",
+        "eescKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "eescRunK1",
+      "real_inp_expr": "eescFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf eescKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "eescFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "eescKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "eescFastKgInpB",
+        "eescKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "eescRun0",
+      "real_inp_expr": "eescFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf eescFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "eescFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "eescFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "eescFastInp0",
+        "eescFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "eescRun1",
+      "real_inp_expr": "eescFastInp1",
+      "real_out_expr": ".exited 0 eescFastOut1 (filesOf eescFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "eescFastInp1",
+      "default_fast_stdout": "eescFastOut1",
+      "default_out_files": "eescFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "eescFastInp1",
+        "eescFastOut1",
+        "eescFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "eescRun2",
+      "real_inp_expr": "eescFastInp2",
+      "real_out_expr": ".exited 1 [] (filesOf eescFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "eescFastInp2",
+      "default_fast_stdout": "[]",
+      "default_out_files": "eescFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "eescFastInp2",
+        "eescFiles2"
+      ],
+      "exit_code": 1
+    },
+    "3": {
+      "run_thm": "eescRun3",
+      "real_inp_expr": "eescFastInp3",
+      "real_out_expr": ".exited 0 eescFastOut3 (filesOf eescFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "eescFastInp3",
+      "default_fast_stdout": "eescFastOut3",
+      "default_out_files": "eescFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "eescFastInp3",
+        "eescFastOut3",
+        "eescFiles3"
+      ],
+      "exit_code": 0
+    }
+  }
+}

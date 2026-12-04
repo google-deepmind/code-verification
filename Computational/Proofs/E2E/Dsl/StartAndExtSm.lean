@@ -79,8 +79,9 @@ open Computational.Proofs.E2E.Dsl.M3Interfaces (e2eMirrorPrinEntryTy
   drvSetStE eval_drvSetStE cost_drvSetStE
   prefixCtxEnc packSmRespEnc unpackSmRespDec
   smRenc_id_eq_packSmRespEnc smRdec_id_packSmRespEnc
-  e2eGameRT mkTestSessionE mkRevealSpkSkE defaultPrefixCtxE
-  eval_mkTestSessionE eval_mkRevealSpkSkE eval_defaultPrefixCtxE
+  e2eGameRT mkTestSessionE mkRevealSpkSkE defaultPrefixCtxE krIsDrKeyRespE
+  eval_mkTestSessionE eval_mkRevealSpkSkE eval_defaultPrefixCtxE eval_krIsDrKeyRespE
+  cost_krIsDrKeyRespE
   DrvMirrorBounded DrvMetaAligned drvMetaAligned_finishStartSpk
   DrvSessionsBounded KeyIndReachBounded
   bhPromoteSlotK promoteSlotKEnc bhFilterSmQuery bhExtSmStep
@@ -88,7 +89,7 @@ open Computational.Proofs.E2E.Dsl.M3Interfaces (e2eMirrorPrinEntryTy
 open Computational.Proofs.E2E.Dsl.StartAndExtSmAux (
   e2eDecodePreKeyMsg_eq e2eHdrOfPreKeyMsg_eq e2ePartneredInnerBytes_false_eq
   mbPrins imBobAccepted imIkACorr miSid miHdr miIdA miIdB miSpkCoins miSetGsE
-  drvBase drvCorrPrins drvRevSpks drvInsts drvInstMeta drvSt drvB
+  drvBase drvCorrPrins drvRevAndConsumed drvRevSpks drvInsts drvInstMeta drvSt drvB
   drvSetInstMetaE drvSetInstsAndPausedE
   eval_miSetGsE eval_drvSetInstMetaE eval_drvSetInstsAndPausedE
   listGetOptE eval_listGetOptE cost_listGetOptE
@@ -200,7 +201,7 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
 local notation "E2EExpr" => Expr (e2eOps ℓ P C K decT encT)
 
 @[expose] def finishStartSpkCost (qStart nPrins nBundles nOpks nSends : ℕ) : ℕ :=
-  180 * qStart + 96 * nSends + 3300 * nBundles + 100 * nPrins + 144 * nOpks + 94890
+  240 * qStart + 96 * nSends + 3300 * nBundles + 165 * nPrins + 144 * nOpks + 94990
 
 /-- Pure `Comp` wrapper around `finishStartSpkGenE` matching `bhE2EFinishStartSpk`. -/
 @[expose] def finishStartSpkC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
@@ -266,9 +267,10 @@ theorem finishStartSpkC_eval {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eS
   have hbnd0 : DrvMirrorBounded nPrins nBundles nOpks nSends 0 qStart σ ∨
       (σ.insts.length ≤ qStart ∧ σ.instMeta.length ≤ qStart ∧ σ.prins.length ≤ nPrins ∧
        σ.bundles.length ≤ nBundles ∧ σ.opks.length ≤ nOpks ∧ σ.sends.length ≤ nSends ∧
-       σ.corrPrins.length ≤ nPrins) :=
+       σ.corrPrins.length ≤ nPrins ∧ σ.consumedOpks.length ≤ nPrins) :=
     Or.inr ⟨hbnd.insts_le, hbnd.instMeta_le, hbnd.prins_le, hbnd.bundles_le,
-      hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le.trans hCorrN⟩
+      hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le.trans hCorrN,
+      hbnd.consumedOpks_le.trans hCorrN⟩
   unfold finishStartSpkC
   simp only [Comp.eval]
   rw [eval_finishStartSpkGenE qStart nPrins nBundles nOpks nSends
@@ -552,17 +554,19 @@ inside `ReductionDsl` using `sim : PqxdhSimIface ℓ S P C K decT encT`. -/
             (drvSt (.fst (.snd (v p))))
             (mkTestSessionE (.snd (.snd (v p)))))
           fun r1 =>
-            bindV
-              (sim.stepC I₀ (nAdv + 1)
-                (.snd (v r1))
-                (mkRevealSpkSkE (v uj)))
-              fun r2 =>
-                localStartGenC I₀ qStart nPrins nBundles nOpks nSends
-                  (.fst (v p))
-                  (drvSetStE (.fst (.snd (v p))) (.snd (v r2)))
-                  (.snd (.snd (v p)))
-                  (.fst (v r1))
-                  (.fst (v r2)))
+            .ite (krIsDrKeyRespE (.fst (v r1)))
+              (bindV
+                (sim.stepC I₀ (nAdv + 1)
+                  (.snd (v r1))
+                  (mkRevealSpkSkE (v uj)))
+                fun r2 =>
+                  localStartGenC I₀ qStart nPrins nBundles nOpks nSends
+                    (.fst (v p))
+                    (drvSetStE (.fst (.snd (v p))) (.snd (v r2)))
+                    (.snd (.snd (v p)))
+                    (.fst (v r1))
+                    (.fst (v r2)))
+              (.ret (.pair .none (drvSetStE (.fst (.snd (v p))) (.snd (v r1))))))
 
 theorem localStartSimC_cost (sim : PqxdhSimIface ℓ S P C K decT encT)
     {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
@@ -598,11 +602,17 @@ theorem localStartSimC_cost (sim : PqxdhSimIface ℓ S P C K decT encT)
     (Γ := τr :: τr :: τuj :: τp :: Γ)
     (.fst (.snd (.var (.succ (.succ (.succ .zero))))))
     (.snd (.var .zero))
-  dsimp only [τp, τuj, τr] at hp hs1 hs2 hlg hset
+  have hset1 := cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (S := S) (ℓ := ℓ)
+    (Γ := τr :: τuj :: τp :: Γ)
+    (.fst (.snd (.var (.succ (.succ .zero)))))
+    (.snd (.var .zero))
+  have hkr := cost_krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT)
+    (Γ := τr :: τuj :: τp :: Γ) (.fst (.var .zero))
+  dsimp only [τp, τuj, τr] at hp hs1 hs2 hlg hset hset1 hkr
   unfold localStartSimC
   dsimp only [letV, caseOptV, bindV, v, Ext.wk]
   simp only [drvSt, mkTestSessionE, mkRevealSpkSkE, finishStartSpkCost,
-    Comp.cost, Expr.cost] at hp hs1 hs2 hlg hset ⊢
+    Comp.cost, Expr.cost] at hp hs1 hs2 hlg hset hset1 hkr ⊢
   omega
 
 theorem localStartSimC_queries (sim : PqxdhSimIface ℓ S P C K decT encT)
@@ -641,8 +651,8 @@ theorem localStartSimC_eval (sim : PqxdhSimIface ℓ S P C K decT encT)
   simp only [letV, caseOptV, bindV, Comp.eval, Expr.eval, pure_bind]
   rw [eval_prepStartSpkE qStart nPrins nBundles nOpks nSends _ _ _
     (by simp only [v, Ext.wk, Expr.eval, Env.get, hσ])
-    hbnd.insts_le hbnd.prins_le hbnd.bundles_le hbnd.opks_le hbnd.sends_le
-    (hbnd.corrPrins_le.trans hCorrN)]
+    hbnd.insts_le hbnd.instMeta_le hbnd.prins_le hbnd.bundles_le hbnd.opks_le hbnd.sends_le
+    (hbnd.corrPrins_le.trans hCorrN) (hbnd.consumedOpks_le.trans hCorrN)]
   simp only [v, Ext.wk, Expr.eval, Env.get, hsid, sidOfV_sidV, compositionLocalStart]
   rcases hg : bhE2EGuard σ sid with _ | ⟨hdr, bnd, ⟨u, j⟩⟩
   · dsimp only [Option.map, Comp.eval, Expr.eval, Env.get]
@@ -659,29 +669,40 @@ theorem localStartSimC_eval (sim : PqxdhSimIface ℓ S P C K decT encT)
     have hout1' : out1 ∈ support ((SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P
         (.testSession sid)).run σ.st) :=
       support_liftP_subset (stepAIface ℓ I₀) _ hout1
-    have hst1 : KeyIndReachBounded S (nAdv + 1) out1.2 := hst.pqxdhStep (.testSession sid) hout1'
-    rw [sim.stepC_eval I₀ (nAdv + 1) _ _ _ out1.2 (.revealSpkSk u j) hP
-      (by simp only [Expr.eval, Env.get])
-      (by simp only [eval_mkRevealSpkSkE, Expr.eval, Env.get])
-      hst1.setup hst1.advKeys_le]
-    simp only [map_eq_bind_pure_comp, Function.comp_def, LawfulMonad.bind_assoc,
-      liftP_bind, liftP_pure, pure_bind]
-    apply OracleComp.bind_congr_of_forall_mem_support
-    intro out2 _
-    have hbnd2 : DrvMirrorBounded nPrins nBundles nOpks nSends nCorr qStart
-        { σ with st := out2.2 } :=
-      ⟨hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le,
-       hbnd.insts_le, hbnd.instMeta_le, hbnd.revSpks_le⟩
-    rw [localStartGenC_eval I₀ qStart nPrins nBundles nOpks nSends nCorr _ _ _ _ _ _
-      { σ with st := out2.2 } sid out1.1 out2.1
-      (by rw [eval_drvSetStE _ _ _ (σ := σ) (st' := out2.2)
-            (by simp only [Expr.eval, Env.get, hσ])
-            (by simp only [Expr.eval, Env.get])])
-      (by simp only [Expr.eval, Env.get])
-      (by simp only [Expr.eval, Env.get])
-      (by simp only [Expr.eval, Env.get])
-      hbnd2 hCorrN]
-    simp only [Expr.eval, Env.get, liftP_bind, liftP_pure]
+    rcases out1 with ⟨kr1, st1⟩
+    have hst1 : KeyIndReachBounded S (nAdv + 1) st1 := hst.pqxdhStep (.testSession sid) hout1'
+    simp only [eval_krIsDrKeyRespE, Expr.eval, Env.get, keyIndRdec_keyIndRenc]
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [↓reduceIte]
+      rw [sim.stepC_eval I₀ (nAdv + 1) _ _ _ st1 (.revealSpkSk u j) hP
+        (by simp only [Expr.eval, Env.get])
+        (by simp only [eval_mkRevealSpkSkE, Expr.eval, Env.get])
+        hst1.setup hst1.advKeys_le]
+      simp only [map_eq_bind_pure_comp, Function.comp_def, LawfulMonad.bind_assoc,
+        liftP_bind, liftP_pure, pure_bind]
+      apply OracleComp.bind_congr_of_forall_mem_support
+      intro out2 _
+      have hbnd2 : DrvMirrorBounded nPrins nBundles nOpks nSends nCorr qStart
+          { σ with st := out2.2 } :=
+        ⟨hbnd.prins_le, hbnd.bundles_le, hbnd.opks_le, hbnd.sends_le, hbnd.corrPrins_le,
+         hbnd.insts_le, hbnd.instMeta_le, hbnd.revSpks_le, hbnd.consumedOpks_le⟩
+      rw [localStartGenC_eval I₀ qStart nPrins nBundles nOpks nSends nCorr _ _ _ _ _ _
+        { σ with st := out2.2 } sid (.drKeyResp dk) out2.1
+        (by rw [eval_drvSetStE _ _ _ (σ := σ) (st' := out2.2)
+              (by simp only [Expr.eval, Env.get, hσ])
+              (by simp only [Expr.eval, Env.get])])
+        (by simp only [Expr.eval, Env.get])
+        (by simp only [Expr.eval, Env.get])
+        (by simp only [Expr.eval, Env.get])
+        hbnd2 hCorrN]
+      simp only [Expr.eval, Env.get, liftP_bind, liftP_pure]
+    | _ =>
+      simp only [Bool.false_eq_true, ↓reduceIte, liftP_pure]
+      congr 1
+      refine Prod.ext rfl ?_
+      exact eval_drvSetStE _ _ _ (σ := σ) (st' := st1)
+        (by simp only [Expr.eval, Env.get, hσ]) (by simp only [Expr.eval, Env.get])
 
 attribute [local irreducible] localStartSimC
 
@@ -708,31 +729,44 @@ theorem compositionLocalStart_preserves (bMode? : Option Bool)
     refine ⟨hMir.mono (le_refl _) (le_refl _) (le_refl _) (le_refl _) (le_refl _) (Nat.le_succ _),
       hMeta, hSess, hKi.mono (by omega), ?_⟩
     intro _ _ _ hnone; cases hnone
-  · simp only [hg, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-    rcases hout with ⟨⟨kr1, st1⟩, h1, ⟨kr2, st2⟩, h2, ac, -, hout⟩
+  · simp only [hg, mem_support_bind_iff] at hout
+    rcases hout with ⟨⟨kr1, st1⟩, h1, hout⟩
     have hKi1 : KeyIndReachBounded S (nAdv + 1) st1 := hKi.pqxdhStep (.testSession sid) h1
-    have hKi2 : KeyIndReachBounded S (nAdv + 2) st2 := hKi1.pqxdhStep (.revealSpkSk u j) h2
-    have hMir2 : DrvMirrorBounded nP nB nO nS nC qS { σ with st := st2 } :=
-      ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-       hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le⟩
-    have hMeta2 : DrvMetaAligned { σ with st := st2 } := hMeta
-    have hSess2 : DrvSessionsBounded C K qBound { σ with st := st2 } := hSess
-    have hstEq : (bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac).2.st = st2 := by
-      unfold bhE2EFinishStartSpk
-      split
-      · split_ifs <;> rfl
-      · rfl
-    subst hout
-    refine ⟨hMir2.finishStartSpk C K bMode? sid kr1 kr2 ac,
-      drvMetaAligned_finishStartSpk C K bMode? hMeta2 sid kr1 kr2 ac,
-      hSess2.finishStartSpk C K bMode? sid kr1 kr2 ac,
-      by rw [hstEq]; exact hKi2, ?_⟩
-    intro idx d gs₀ hidx hd hgs
-    have hpair : bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac =
-        (some idx, (bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac).2) :=
-      Prod.ext hidx rfl
-    exact (bhE2EFinishStartSpk_newInst_reach bMode? { σ with st := st2 } sid kr1 kr2 ac
-      hpair hd hgs).2
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨kr2, st2⟩, h2, ac, -, hout⟩
+      have hKi2 : KeyIndReachBounded S (nAdv + 2) st2 := hKi1.pqxdhStep (.revealSpkSk u j) h2
+      have hMir2 : DrvMirrorBounded nP nB nO nS nC qS { σ with st := st2 } :=
+        ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
+         hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le, hMir.consumedOpks_le⟩
+      have hMeta2 : DrvMetaAligned { σ with st := st2 } := hMeta
+      have hSess2 : DrvSessionsBounded C K qBound { σ with st := st2 } := hSess
+      have hstEq : (bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac).2.st = st2 := by
+        unfold bhE2EFinishStartSpk
+        split
+        · split_ifs <;> rfl
+        · rfl
+      subst hout
+      refine ⟨hMir2.finishStartSpk C K bMode? sid (.drKeyResp dk) kr2 ac,
+        drvMetaAligned_finishStartSpk C K bMode? hMeta2 sid (.drKeyResp dk) kr2 ac,
+        hSess2.finishStartSpk C K bMode? sid (.drKeyResp dk) kr2 ac,
+        by rw [hstEq]; exact hKi2, ?_⟩
+      intro idx d gs₀ hidx hd hgs
+      have hpair : bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac =
+          (some idx, (bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac).2) :=
+        Prod.ext hidx rfl
+      exact (bhE2EFinishStartSpk_newInst_reach bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac
+        hpair hd hgs).2
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hout
+      subst hout
+      have hMir1 : DrvMirrorBounded nP nB nO nS nC qS { σ with st := st1 } :=
+        ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
+         hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le, hMir.consumedOpks_le⟩
+      refine ⟨hMir1.mono (le_refl _) (le_refl _) (le_refl _) (le_refl _) (le_refl _) (Nat.le_succ _),
+        hMeta, hSess, hKi1.mono (by omega), ?_⟩
+      intro _ _ _ hnone; cases hnone
 
 /-- Pure expression implementing `bhPromoteSlotK k idx? σ'` when `σ'.insts.length ≤ nInsts`. -/
 @[expose] def promoteSlotKE (nInsts : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -822,7 +856,7 @@ theorem promoteSlotKC_cost {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig
   dsimp only [τp] at hget hset
   unfold promoteSlotKC promoteSlotKE promoteSlotKCost
   dsimp only [v, Ext.wk]
-  simp only [drvInsts, drvSetInstsAndPausedE, drvBase, drvCorrPrins, drvRevSpks,
+  simp only [drvInsts, drvSetInstsAndPausedE, drvBase, drvCorrPrins, drvRevAndConsumed,
     drvInstMeta, drvSt, drvB, miIdA, miIdB, miSpkCoins, miSetGsE, miSid, miHdr,
     defaultPrefixCtxE, eLet, eCaseOpt, Comp.cost, Expr.cost, cost_v,
     cost_e2ePureOp, E2EPureOp.cost, PNat.val_ofNat, List.length_nil] at hget hset ⊢
@@ -874,7 +908,7 @@ theorem bhPromoteSlotK_preserves (k : ℕ) (idx? : Option ℕ)
     have ⟨d, hd⟩ : ∃ d, σ'.insts[k]? = some d := ⟨σ'.insts[k], List.getElem?_eq_getElem hlt⟩
     rw [mapIdx_clearGs_eq_set σ'.insts k d hd]
     refine ⟨⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-             by simp [hMir.insts_le], hMir.instMeta_le, hMir.revSpks_le⟩,
+             by simp [hMir.insts_le], hMir.instMeta_le, hMir.revSpks_le, hMir.consumedOpks_le⟩,
             by simp [DrvMetaAligned] at hMeta ⊢; exact hMeta, ?_, trivial, trivial⟩
     intro d1 hd1 gs hgs
     rcases mem_set_iff_or σ'.insts k { d with gs := none } d1 hd1 with rfl | hmem
@@ -1532,7 +1566,7 @@ theorem cost_commitExtSmE (qStart nCorr nPrins : ℕ) {Γ : List (Ty (e2eSig ℓ
   dsimp only [τp] at hcl hg1 hg2 hcr hs1 hs2
   unfold commitExtSmE
   dsimp only [v, Ext.wk]
-  simp only [drvInsts, drvInstMeta, drvSetInstMetaE, drvBase, drvCorrPrins, drvRevSpks,
+  simp only [drvInsts, drvInstMeta, drvSetInstMetaE, drvBase, drvCorrPrins, drvRevAndConsumed,
     imBobAccepted, isBobRecvSmQE, isBobAcceptSmRE,
     eLet, eCaseOpt, eCaseSum, Expr.cost, cost_v] at hcl hg1 hg2 hcr hs1 hs2 ⊢
   omega
@@ -1699,7 +1733,7 @@ theorem extSmStepC_cost (qStart nCorr nPrins : ℕ) {Γ : List (Ty (e2eSig ℓ))
   dsimp only [τp] at hcl hg1 hg2 hcr1 hs1 hfl hfw hcr2 hs2
   unfold extSmStepC extSmStepCost
   dsimp only [letV, caseOptV, bindV, v, Ext.wk]
-  simp only [drvInsts, drvInstMeta, drvSetInstMetaE, drvBase, drvCorrPrins, drvRevSpks,
+  simp only [drvInsts, drvInstMeta, drvSetInstMetaE, drvBase, drvCorrPrins, drvRevAndConsumed,
     imBobAccepted, isBobRecvSmQE, isBobAcceptSmRE,
     eLet, eCaseOpt, eCaseSum, Comp.cost, Expr.cost, cost_v]
     at hcl hg1 hg2 hcr1 hs1 hfl hfw hcr2 hs2 ⊢
@@ -1843,7 +1877,8 @@ theorem bhExtSmStep_preserves (k : ℕ)
         · simp only [hcorr, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hout
           subst hout
           exact ⟨⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le,
-                  hMir.corrPrins_le, hMir.insts_le, by simp [hMir.instMeta_le], hMir.revSpks_le⟩,
+                  hMir.corrPrins_le, hMir.insts_le, by simp [hMir.instMeta_le], hMir.revSpks_le,
+                  hMir.consumedOpks_le⟩,
                  by simp [DrvMetaAligned] at hMeta ⊢; exact hMeta, hSess, rfl⟩
         · simp only [hcorr, Bool.false_eq_true, ↓reduceIte] at hout
           rcases hfl : bhFilterSmQuery d im sq with _ | sq'
@@ -1851,7 +1886,8 @@ theorem bhExtSmStep_preserves (k : ℕ)
           · simp only [hfl, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
             rcases hout with ⟨r, -, rfl⟩
             exact ⟨⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le,
-                    hMir.corrPrins_le, hMir.insts_le, by simp [hMir.instMeta_le], hMir.revSpks_le⟩,
+                    hMir.corrPrins_le, hMir.insts_le, by simp [hMir.instMeta_le], hMir.revSpks_le,
+                    hMir.consumedOpks_le⟩,
                    by simp [DrvMetaAligned] at hMeta ⊢; exact hMeta, hSess, rfl⟩
 
 end ExtSmRouting

@@ -1,0 +1,788 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib
+public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
+
+/-!
+# `libsignal-protocol` Subsystem Placement & Loaded Context (`Protocol.Placement`)
+
+Layout-generic symbol-to-atom placement invariants (`ProtocolPlacementCore`), directly-carved
+persistent code and `.rodata` sub-contexts (`ProtocolLoadedCtx`), and cross-unit `SHF_MERGE`
+constant pool hypotheses (`ProtocolMergedRoCtx`) for `GeneratedLean.ProtocolAtoms`.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LibsignalBinary.Proofs.Protocol.Placement
+
+open Carbon (
+  SepProp SepPersistent Entails CodeAtomLoaded RODataAtomLoaded
+  ptsTo sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
+)
+open Carbon.ObjLink (
+  LinkPlacement ObjDataAtom dataAtomRealizesBytes dataAtomRealizesSlice
+)
+open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement)
+open LibsignalBinary.Generated.Protocol (
+  cst16_off0Atom
+  cst16_off120Atom
+  cst16_off150Atom
+  cst16_off160Atom
+  cst16_off170Atom
+  cst16_off180Atom
+  cst16_off190Atom
+  cst16_off1a0Atom
+  cst16_off1b0Atom
+  cst16_off1c0Atom
+  cst16_off1d0Atom
+  cst16_off1e0Atom
+  cst16_off1f0Atom
+  cst16_off200Atom
+  cst16_off250Atom
+  cst16_off260Atom
+  cst16_off3a0Atom
+  cst16_off3b0Atom
+  cst16_off3c0Atom
+  cst16_off3d0Atom
+  cst16_off3e0Atom
+  cst16_off470Atom
+  cst16_off480Atom
+  cst16_off490Atom
+  cst16_off4a0Atom
+  cst16_off4d0Atom
+  cst16_off4e0Atom
+  cst16_off4f0Atom
+  cst16_off500Atom
+  cst16_off510Atom
+  cst16_off520Atom
+  cst16_off560Atom
+  cst16_off570Atom
+  cst16_off580Atom
+  cst16_off590Atom
+  cst16_off5a0Atom
+  cst32Atom
+  cst32_off100Atom
+  cst8_off0Atom
+  cst8_off20Atom
+  cst8_off28Atom
+  cst8_off30Atom
+  cst8_off38Atom
+  cst8_off40Atom
+  cst8_off90Atom
+  cst8_offa8Atom
+  cst8_offc8Atom
+  lanon_c518ed943afc4d1f65a73b0e5cb56628_175Atom
+  lanon_c518ed943afc4d1f65a73b0e5cb56628_180Atom
+  lanon_c518ed943afc4d1f65a73b0e5cb56628_292Atom
+  lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom
+  lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom
+  lanon_c518ed943afc4d1f65a73b0e5cb56628_572Atom
+  lanon_c518ed943afc4d1f65a73b0e5cb56628_573Atom
+  lanon_d16be24398b619b3a5fb8fd0d4ba14ff_2Atom
+  libsignal_core_cst16_off0Atom
+  libsignal_core_cst16_off10Atom
+  libsignal_core_cst16_off20Atom
+  libsignal_core_cst16_off30Atom
+  libsignal_core_cst16_off40Atom
+  libsignal_core_cst16_off50Atom
+  libsignal_core_cst8_off0Atom
+  libsignal_core_cst8_off10Atom
+  libsignal_core_cst8_off8Atom
+  libsignal_protocol_rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorEBEAtom
+  libsignal_protocol_rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBaAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc3vec3VecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainEEB1fAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc3vec3VecNtNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chain10MessageKeyEEB1hAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorEBEAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCslxaXlBbp2xk_5prost5error11DecodeErrorECsaH01afIOROt_18libsignal_protocolAtom
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage16SessionStructureEBGAtom
+  rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocolAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsaH01afIOROt_18libsignal_protocolAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding5int325mergeQRShECsaH01afIOROt_18libsignal_protocolAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding6uint645mergeQRShECsaH01afIOROt_18libsignal_protocolAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsaH01afIOROt_18libsignal_protocolAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainQRShEBVAtom
+  rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBWAtom
+  rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsaH01afIOROt_18libsignal_protocolAtom
+  rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message10encode_rawINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBaAtom
+  rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBaAtom
+  rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey15is_same_accountAtom
+  rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey6decodeAtom
+  rNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet18from_session_stateAtom
+  rNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet22apply_to_session_stateAtom
+  rNvMs0_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtNtNtB7_7ratchet4keys8ChainKey5to_pbAtom
+  rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_keyAtom
+  rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState23find_receiver_chain_keyAtom
+  rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState25find_receiver_chain_indexAtom
+  rNvMs1_NtCshlmZ2E5RoO1_5alloc5boxedINtB5_3BoxShE21try_clone_from_ref_inCsaH01afIOROt_18libsignal_protocolAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState17with_sender_chainAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState18local_identity_keyAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19remote_identity_keyAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19with_receiver_chainAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState20set_kyber_ciphertextAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState34set_unacknowledged_pre_key_messageAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState35set_unacknowledged_kyber_pre_key_idAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36clear_unacknowledged_pre_key_messageAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36unacknowledged_pre_key_message_itemsAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState3newAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey12message_keysAtom
+  rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey14next_chain_keyAtom
+  rNvMs2_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_7RootKey12create_chainAtom
+  rNvMs3_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessage3newAtom
+  rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserializeAtom
+  rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey12is_canonicalAtom
+  rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey16verify_signatureAtom
+  rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey38verify_signature_for_multipart_messageAtom
+  rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey9serializeAtom
+  rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorE8grow_oneBQAtom
+  rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainE8grow_oneBUAtom
+  rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsaH01afIOROt_18libsignal_protocolAtom
+  rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord11deserializeAtom
+  rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord13promote_stateAtom
+  rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord17set_session_stateAtom
+  rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord19promote_old_sessionAtom
+  rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord24promote_matching_sessionAtom
+  rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord27archive_current_state_innerAtom
+  rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord9serializeAtom
+  rNvMs7_NtCsam87zzszM7h_14libsignal_core7addressNtB5_9ServiceId28parse_from_service_id_stringAtom
+  rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey19calculate_agreementAtom
+  rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey9serializeAtom
+  rNvMs_CscZC1wktDlRY_4hkdfINtB4_11GenericHkdfINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256EE17expand_multi_infoCsaH01afIOROt_18libsignal_protocolAtom
+  rNvMs_CscZC1wktDlRY_4hkdfINtB4_11GenericHkdfINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256EE7extractCsaH01afIOROt_18libsignal_protocolAtom
+  rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet18from_session_stateAtom
+  rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet22apply_to_session_stateAtom
+  rNvMs_NtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB4_13HandshakeKeys6deriveAtom
+  rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage11compute_macAtom
+  rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage19serialize_addressesAtom
+  rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage25verify_mac_with_addressesAtom
+  rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage3newAtom
+  rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE15append_elementsCsaH01afIOROt_18libsignal_protocolAtom
+  rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE16into_boxed_sliceCsaH01afIOROt_18libsignal_protocolAtom
+  rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord11deserializeAtom
+  rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom
+  rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB4_19MessageKeyGenerator13generate_keysAtom
+  rNvMsa_NtCsam87zzszM7h_14libsignal_core5curveNtB5_7KeyPair23from_public_and_privateAtom
+  rNvMsi_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_7KeyPair23from_public_and_privateAtom
+  rNvMsj_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_10Ciphertext9serializeAtom
+  rNvNtCsaH01afIOROt_18libsignal_protocol6crypto11hmac_sha256Atom
+  rNvNtCsaH01afIOROt_18libsignal_protocol7ratchet17spqr_chain_paramsAtom
+  rNvNtCsaH01afIOROt_18libsignal_protocol7ratchet22initialize_bob_sessionAtom
+  rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_sliceAtom
+  rNvXNtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB2_5PqxdhNtNtB4_9handshake9Handshake6acceptAtom
+  rNvXNtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB2_16SessionStructureNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom
+  rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom
+  rNvXs0_NtNtNtCs2kXltWtc1W_4core4iter8adapters3mapINtB5_3MapINtNtNtBb_5slice4iter4IterINtNtCshlmZ2E5RoO1_5alloc3vec3VechEENCNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB23_13SessionRecord23previous_session_states0ENtNtNtB9_6traits8iterator8Iterator4nextB27Atom
+  rNvXs1_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPairINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom
+  rNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom
+  rNvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB5_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXs1_NtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB5_5ChainNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXs3_NtNtCsaH01afIOROt_18libsignal_protocol5proto4wireNtB5_13SignalMessageNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXs4_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_6PublicNtB5_7KeyKind10key_lengthAtom
+  rNvXs4_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom
+  rNvXs5_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom
+  rNvXs5_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtCsam87zzszM7h_14libsignal_core5curve7KeyPairNtB5_12KeyPairSerde23from_public_and_privateAtom
+  rNvXs6_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyNtNtCs2kXltWtc1W_4core3cmp9PartialEq2eqAtom
+  rNvXs6_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtB9_3kem7KeyPairNtB5_12KeyPairSerde23from_public_and_privateAtom
+  rNvXs8_Cs7kxhSvIOAtE_6subtleShNtB5_14ConstantTimeEq5ct_eqCsam87zzszM7h_14libsignal_coreAtom
+  rNvXs9_Cs4IFXlIJsW72_4hmacINtB5_4HmacNtCsdxtPBhYKizk_4sha26Sha256ENtCs32TCrVtTVzX_13crypto_common7KeyInit14new_from_sliceCsaH01afIOROt_18libsignal_protocolAtom
+  rNvXs_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB4_11IdentityKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom
+  rNvXsa_NtCshlmZ2E5RoO1_5alloc3vecINtB5_3VecIBw_hEENtNtCs2kXltWtc1W_4core5clone5Clone5cloneCsaH01afIOROt_18libsignal_protocolAtom
+  rNvXsb_NtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chainNtB5_10MessageKeyNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvXsc_NtNtCsaH01afIOROt_18libsignal_protocol5proto4wireNtB5_19PreKeySignalMessageNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
+  rNvYINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256ENtCsc8n3Qfw3Ax5_6digest11FixedOutput14finalize_fixedCsaH01afIOROt_18libsignal_protocolAtom
+)
+
+/-! ## 1. External Callee & Global Mangled Symbols -/
+
+@[expose] def maxLogLevelFilterSym : String :=
+  "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER"
+
+@[expose] def sha256CompressSym : String :=
+  "_RNvNtCsdxtPBhYKizk_4sha26sha25611compress256"
+
+@[expose] def sha512CompressSym : String :=
+  "_RNvNtCsdxtPBhYKizk_4sha26sha51211compress512"
+
+@[expose] def x25519DiffieHellmanSym : String :=
+  "_RNvMs6_NtCsgAQ1wLecjvz_12x25519_dalek6x25519NtB5_12StaticSecret14diffie_hellman"
+
+@[expose] def x25519SharedSecretDropSym : String :=
+  "_RNvXse_NtCsgAQ1wLecjvz_12x25519_dalek6x25519NtB5_12SharedSecretNtNtNtCs2kXltWtc1W_4core3ops4drop4Drop4drop"
+
+@[expose] def x25519StaticSecretDropSym : String :=
+  "_RNvXsa_NtCsgAQ1wLecjvz_12x25519_dalek6x25519NtB5_12StaticSecretNtNtNtCs2kXltWtc1W_4core3ops4drop4Drop4drop"
+
+@[expose] def montgomeryToEdwardsSym : String :=
+  "_RNvMs5_NtCsk1SDsd9Puwl_16curve25519_dalek10montgomeryNtB5_15MontgomeryPoint10to_edwards"
+
+@[expose] def edwardsIsTorsionFreeSym : String :=
+  "_RNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_free"
+
+@[expose] def edwardsNegSym : String :=
+  "_RNvXso_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtNtNtCs2kXltWtc1W_4core3ops5arith3Neg3neg"
+
+@[expose] def edwardsDoubleScalarMulSym : String :=
+  "_RNvMsw_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepoint"
+
+@[expose] def edwardsCompressSym : String :=
+  "_RNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compress"
+
+@[expose] def scalarFromBytesModOrderSym : String :=
+  "_RNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar20from_bytes_mod_order"
+
+@[expose] def scalarFromBytesModOrderWideSym : String :=
+  "_RNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wide"
+
+@[expose] def subtleBlackBoxDalekSym : String :=
+  "_RINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalek"
+
+@[expose] def subtleBlackBoxHpkeSym : String :=
+  "_RINvCs7kxhSvIOAtE_6subtle9black_boxhECspjb29bjjFu_7hpke_rs"
+
+@[expose] def kyber1024DecapsulateSym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11decapsulate"
+
+@[expose] def uuidTryParseSym : String :=
+  "_RNvMs1_NtCs5kWHGNG4FWL_4uuid6parserNtB7_4Uuid9try_parse"
+
+@[expose] def decodeVarintSlowSym : String :=
+  "_RINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr"
+
+@[expose] def decodeErrorFromKindSym : String :=
+  "_RNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from"
+
+@[expose] def decodeErrorPushSym : String :=
+  "_RNvMNtCslxaXlBbp2xk_5prost5errorNtB2_11DecodeError4push"
+
+@[expose] def bytesPanicAdvanceSym : String :=
+  "_RNvCs4UbzI4zCyis_5bytes13panic_advance"
+
+@[expose] def bytesFromVecSym : String :=
+  "_RNvXsE_NtCs4UbzI4zCyis_5bytes5bytesNtB5_5BytesINtNtCs2kXltWtc1W_4core7convert4FromINtNtCshlmZ2E5RoO1_5alloc3vec3VechEE4from"
+
+@[expose] def bytesMutReserveInnerSym : String :=
+  "_RNvMs_NtCs4UbzI4zCyis_5bytes9bytes_mutNtB4_8BytesMut13reserve_inner"
+
+@[expose] def bytesSharedVtableSym : String :=
+  "_RNvNtCs4UbzI4zCyis_5bytes9bytes_mut13SHARED_VTABLE"
+
+@[expose] def spqrInitialStateSym : String :=
+  "_RNvCs9vWyNfiRYgx_4spqr13initial_state"
+
+/-! ## 2. Intra-`Protocol` Placement & `SHF_MERGE` Invariants -/
+
+structure ProtocolPlacementCore (pl : LinkPlacement) : Prop where
+  runtime : RuntimePlacement pl := by exact {}
+  no_veneers : ∀ id off, pl.veneerAt id off = none := by intro _ _; rfl
+  -- <libsignal_protocol::identity_key::IdentityKey>::is_same_account
+  sym_00 : pl.symAddr "_RNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey15is_same_account" = pl.atomAddr rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey15is_same_accountAtom.id := by decide
+  -- <libsignal_protocol::identity_key::IdentityKey>::decode
+  sym_01 : pl.symAddr "_RNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey6decode" = pl.atomAddr rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey6decodeAtom.id := by decide
+  -- <libsignal_protocol::triple_ratchet::OutgoingTripleRatchet>::from_session_state
+  sym_02 : pl.symAddr "_RNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet18from_session_state" = pl.atomAddr rNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet18from_session_stateAtom.id := by decide
+  -- <libsignal_protocol::triple_ratchet::OutgoingTripleRatchet>::apply_to_session_state
+  sym_03 : pl.symAddr "_RNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet22apply_to_session_state" = pl.atomAddr rNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet22apply_to_session_stateAtom.id := by decide
+  -- <libsignal_protocol::ratchet::keys::ChainKey>::to_pb
+  sym_04 : pl.symAddr "_RNvMs0_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtNtNtB7_7ratchet4keys8ChainKey5to_pb" = pl.atomAddr rNvMs0_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtNtNtB7_7ratchet4keys8ChainKey5to_pbAtom.id := by decide
+  -- <libsignal_protocol::double_ratchet::RatchetState>::consume_message_key
+  sym_05 : pl.symAddr "_RNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_key" = pl.atomAddr rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_keyAtom.id := by decide
+  -- <libsignal_protocol::double_ratchet::RatchetState>::find_receiver_chain_key
+  sym_06 : pl.symAddr "_RNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState23find_receiver_chain_key" = pl.atomAddr rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState23find_receiver_chain_keyAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::with_sender_chain
+  sym_07 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState17with_sender_chain" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState17with_sender_chainAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::local_identity_key
+  sym_08 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState18local_identity_key" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState18local_identity_keyAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::remote_identity_key
+  sym_09 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19remote_identity_key" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19remote_identity_keyAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::with_receiver_chain
+  sym_10 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19with_receiver_chain" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19with_receiver_chainAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::set_kyber_ciphertext
+  sym_11 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState20set_kyber_ciphertext" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState20set_kyber_ciphertextAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::set_unacknowledged_pre_key_message
+  sym_12 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState34set_unacknowledged_pre_key_message" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState34set_unacknowledged_pre_key_messageAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::set_unacknowledged_kyber_pre_key_id
+  sym_13 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState35set_unacknowledged_kyber_pre_key_id" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState35set_unacknowledged_kyber_pre_key_idAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::clear_unacknowledged_pre_key_message
+  sym_14 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36clear_unacknowledged_pre_key_message" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36clear_unacknowledged_pre_key_messageAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::unacknowledged_pre_key_message_items
+  sym_15 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36unacknowledged_pre_key_message_items" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36unacknowledged_pre_key_message_itemsAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionState>::new
+  sym_16 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState3new" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState3newAtom.id := by decide
+  -- <libsignal_protocol::ratchet::keys::ChainKey>::message_keys
+  sym_17 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey12message_keys" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey12message_keysAtom.id := by decide
+  -- <libsignal_protocol::ratchet::keys::ChainKey>::next_chain_key
+  sym_18 : pl.symAddr "_RNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey14next_chain_key" = pl.atomAddr rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey14next_chain_keyAtom.id := by decide
+  -- <libsignal_protocol::ratchet::keys::RootKey>::create_chain
+  sym_19 : pl.symAddr "_RNvMs2_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_7RootKey12create_chain" = pl.atomAddr rNvMs2_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_7RootKey12create_chainAtom.id := by decide
+  -- <libsignal_protocol::protocol::PreKeySignalMessage>::new
+  sym_20 : pl.symAddr "_RNvMs3_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessage3new" = pl.atomAddr rNvMs3_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessage3newAtom.id := by decide
+  -- <libsignal_core::curve::PublicKey>::deserialize
+  sym_21 : pl.symAddr "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserialize" = pl.atomAddr rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserializeAtom.id := by decide
+  -- <libsignal_core::curve::PublicKey>::is_canonical
+  sym_22 : pl.symAddr "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey12is_canonical" = pl.atomAddr rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey12is_canonicalAtom.id := by decide
+  -- <libsignal_core::curve::PublicKey>::verify_signature
+  sym_23 : pl.symAddr "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey16verify_signature" = pl.atomAddr rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey16verify_signatureAtom.id := by decide
+  -- <libsignal_core::curve::PublicKey>::verify_signature_for_multipart_message
+  sym_24 : pl.symAddr "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey38verify_signature_for_multipart_message" = pl.atomAddr rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey38verify_signature_for_multipart_messageAtom.id := by decide
+  -- <libsignal_core::curve::PublicKey>::serialize
+  sym_25 : pl.symAddr "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey9serialize" = pl.atomAddr rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey9serializeAtom.id := by decide
+  -- <alloc::raw_vec::RawVec<libsignal_protocol::error::SignalProtocolError>>::grow_one
+  sym_26 : pl.symAddr "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorE8grow_oneBQ_" = pl.atomAddr rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorE8grow_oneBQAtom.id := by decide
+  -- <alloc::raw_vec::RawVec<libsignal_protocol::proto::storage::session_structure::Chain>>::grow_one
+  sym_27 : pl.symAddr "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainE8grow_oneBU_" = pl.atomAddr rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainE8grow_oneBUAtom.id := by decide
+  -- <alloc::raw_vec::RawVec<libsignal_protocol::proto::storage::session_structure::chain::MessageKey>>::grow_one
+  sym_28 : pl.symAddr "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chain10MessageKeyE8grow_oneBW_" = pl.atomAddr rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainE8grow_oneBUAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionRecord>::deserialize
+  sym_29 : pl.symAddr "_RNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord11deserialize" = pl.atomAddr rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord11deserializeAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionRecord>::promote_state
+  sym_30 : pl.symAddr "_RNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord13promote_state" = pl.atomAddr rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord13promote_stateAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionRecord>::set_session_state
+  sym_31 : pl.symAddr "_RNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord17set_session_state" = pl.atomAddr rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord17set_session_stateAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionRecord>::promote_old_session
+  sym_32 : pl.symAddr "_RNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord19promote_old_session" = pl.atomAddr rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord19promote_old_sessionAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionRecord>::promote_matching_session
+  sym_33 : pl.symAddr "_RNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord24promote_matching_session" = pl.atomAddr rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord24promote_matching_sessionAtom.id := by decide
+  -- <libsignal_protocol::state::session::SessionRecord>::serialize
+  sym_34 : pl.symAddr "_RNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord9serialize" = pl.atomAddr rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord9serializeAtom.id := by decide
+  -- <libsignal_core::address::ServiceId>::parse_from_service_id_string
+  sym_35 : pl.symAddr "_RNvMs7_NtCsam87zzszM7h_14libsignal_core7addressNtB5_9ServiceId28parse_from_service_id_string" = pl.atomAddr rNvMs7_NtCsam87zzszM7h_14libsignal_core7addressNtB5_9ServiceId28parse_from_service_id_stringAtom.id := by decide
+  -- <libsignal_core::curve::PrivateKey>::calculate_agreement
+  sym_36 : pl.symAddr "_RNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey19calculate_agreement" = pl.atomAddr rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey19calculate_agreementAtom.id := by decide
+  -- <libsignal_core::curve::PrivateKey>::serialize
+  sym_37 : pl.symAddr "_RNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey9serialize" = pl.atomAddr rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey9serializeAtom.id := by decide
+  -- <libsignal_protocol::triple_ratchet::TripleRatchet>::from_session_state
+  sym_38 : pl.symAddr "_RNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet18from_session_state" = pl.atomAddr rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet18from_session_stateAtom.id := by decide
+  -- <libsignal_protocol::triple_ratchet::TripleRatchet>::apply_to_session_state
+  sym_39 : pl.symAddr "_RNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet22apply_to_session_state" = pl.atomAddr rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet22apply_to_session_stateAtom.id := by decide
+  -- <libsignal_protocol::pqxdh::HandshakeKeys>::derive
+  sym_40 : pl.symAddr "_RNvMs_NtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB4_13HandshakeKeys6derive" = pl.atomAddr rNvMs_NtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB4_13HandshakeKeys6deriveAtom.id := by decide
+  -- <libsignal_protocol::protocol::SignalMessage>::verify_mac_with_addresses
+  sym_41 : pl.symAddr "_RNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage25verify_mac_with_addresses" = pl.atomAddr rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage25verify_mac_with_addressesAtom.id := by decide
+  -- <libsignal_protocol::protocol::SignalMessage>::new
+  sym_42 : pl.symAddr "_RNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage3new" = pl.atomAddr rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage3newAtom.id := by decide
+  -- <libsignal_protocol::state::prekey::PreKeyRecord>::deserialize
+  sym_43 : pl.symAddr "_RNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord11deserialize" = pl.atomAddr rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord11deserializeAtom.id := by decide
+  -- <libsignal_protocol::state::prekey::PreKeyRecord>::key_pair
+  sym_44 : pl.symAddr "_RNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pair" = pl.atomAddr rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom.id := by decide
+  -- <libsignal_protocol::ratchet::keys::MessageKeyGenerator>::generate_keys
+  sym_45 : pl.symAddr "_RNvMs_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB4_19MessageKeyGenerator13generate_keys" = pl.atomAddr rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB4_19MessageKeyGenerator13generate_keysAtom.id := by decide
+  -- <libsignal_core::curve::KeyPair>::from_public_and_private
+  sym_46 : pl.symAddr "_RNvMsa_NtCsam87zzszM7h_14libsignal_core5curveNtB5_7KeyPair23from_public_and_private" = pl.atomAddr rNvMsa_NtCsam87zzszM7h_14libsignal_core5curveNtB5_7KeyPair23from_public_and_privateAtom.id := by decide
+  -- <libsignal_protocol::kem::KeyPair>::from_public_and_private
+  sym_47 : pl.symAddr "_RNvMsi_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_7KeyPair23from_public_and_private" = pl.atomAddr rNvMsi_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_7KeyPair23from_public_and_privateAtom.id := by decide
+  -- <libsignal_protocol::kem::Ciphertext>::serialize
+  sym_48 : pl.symAddr "_RNvMsj_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_10Ciphertext9serialize" = pl.atomAddr rNvMsj_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_10Ciphertext9serializeAtom.id := by decide
+  -- libsignal_protocol::ratchet::spqr_chain_params
+  sym_49 : pl.symAddr "_RNvNtCsaH01afIOROt_18libsignal_protocol7ratchet17spqr_chain_params" = pl.atomAddr rNvNtCsaH01afIOROt_18libsignal_protocol7ratchet17spqr_chain_paramsAtom.id := by decide
+  -- libsignal_protocol::ratchet::initialize_bob_session
+  sym_50 : pl.symAddr "_RNvNtCsaH01afIOROt_18libsignal_protocol7ratchet22initialize_bob_session" = pl.atomAddr rNvNtCsaH01afIOROt_18libsignal_protocol7ratchet22initialize_bob_sessionAtom.id := by decide
+  -- <libsignal_protocol::pqxdh::Pqxdh as libsignal_protocol::handshake::Handshake>::accept
+  sym_51 : pl.symAddr "_RNvXNtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB2_5PqxdhNtNtB4_9handshake9Handshake6accept" = pl.atomAddr rNvXNtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB2_5PqxdhNtNtB4_9handshake9Handshake6acceptAtom.id := by decide
+  -- <libsignal_protocol::identity_key::IdentityKeyPair as core::convert::TryFrom<&[u8]>>::try_from
+  sym_52 : pl.symAddr "_RNvXs1_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPairINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from" = pl.atomAddr rNvXs1_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPairINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom.id := by decide
+  -- <libsignal_protocol::protocol::SignalMessage as core::convert::TryFrom<&[u8]>>::try_from
+  sym_53 : pl.symAddr "_RNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from" = pl.atomAddr rNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom.id := by decide
+  -- <libsignal_protocol::kem::Public as libsignal_protocol::kem::KeyKind>::key_length
+  sym_54 : pl.symAddr "_RNvXs4_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_6PublicNtB5_7KeyKind10key_length" = pl.atomAddr rNvXs4_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_6PublicNtB5_7KeyKind10key_lengthAtom.id := by decide
+  -- <libsignal_core::curve::PublicKey as core::convert::TryFrom<&[u8]>>::try_from
+  sym_55 : pl.symAddr "_RNvXs4_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from" = pl.atomAddr rNvXs4_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom.id := by decide
+  -- <libsignal_protocol::protocol::PreKeySignalMessage as core::convert::TryFrom<&[u8]>>::try_from
+  sym_56 : pl.symAddr "_RNvXs5_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from" = pl.atomAddr rNvXs5_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom.id := by decide
+  -- <libsignal_core::curve::KeyPair as libsignal_protocol::state::signed_prekey::KeyPairSerde>::from_public_and_private
+  sym_57 : pl.symAddr "_RNvXs5_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtCsam87zzszM7h_14libsignal_core5curve7KeyPairNtB5_12KeyPairSerde23from_public_and_private" = pl.atomAddr rNvXs5_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtCsam87zzszM7h_14libsignal_core5curve7KeyPairNtB5_12KeyPairSerde23from_public_and_privateAtom.id := by decide
+  -- <libsignal_core::curve::PublicKey as core::cmp::PartialEq>::eq
+  sym_58 : pl.symAddr "_RNvXs6_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyNtNtCs2kXltWtc1W_4core3cmp9PartialEq2eq" = pl.atomAddr rNvXs6_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyNtNtCs2kXltWtc1W_4core3cmp9PartialEq2eqAtom.id := by decide
+  -- <libsignal_protocol::kem::KeyPair as libsignal_protocol::state::signed_prekey::KeyPairSerde>::from_public_and_private
+  sym_59 : pl.symAddr "_RNvXs6_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtB9_3kem7KeyPairNtB5_12KeyPairSerde23from_public_and_private" = pl.atomAddr rNvXs6_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtB9_3kem7KeyPairNtB5_12KeyPairSerde23from_public_and_privateAtom.id := by decide
+  -- <libsignal_protocol::identity_key::IdentityKey as core::convert::TryFrom<&[u8]>>::try_from
+  sym_60 : pl.symAddr "_RNvXs_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB4_11IdentityKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from" = pl.atomAddr rNvXs_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB4_11IdentityKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom.id := by decide
+  ro_cst16_off1c0 : pl.atomAddr cst16_off1c0Atom.id = pl.atomAddr cst16_off170Atom.id := by decide
+  ro_cst16_off1d0 : pl.atomAddr cst16_off1d0Atom.id = pl.atomAddr cst16_off170Atom.id := by decide
+  ro_cst16_off3b0 : pl.atomAddr cst16_off3b0Atom.id = pl.atomAddr cst16_off170Atom.id := by decide
+  ro_cst16_off480 : pl.atomAddr cst16_off480Atom.id = pl.atomAddr cst16_off200Atom.id := by decide
+  ro_cst16_off4f0 : pl.atomAddr cst16_off4f0Atom.id = pl.atomAddr cst16_off3e0Atom.id := by decide
+  ro_cst16_off560 : pl.atomAddr cst16_off560Atom.id = pl.atomAddr cst16_off3e0Atom.id := by decide
+  ro_cst16_off580 : pl.atomAddr cst16_off580Atom.id = pl.atomAddr cst16_off500Atom.id := by decide
+  ro_cst16_off590 : pl.atomAddr cst16_off590Atom.id = pl.atomAddr cst16_off510Atom.id := by decide
+  ro_cst16_off5a0 : pl.atomAddr cst16_off5a0Atom.id = pl.atomAddr cst16_off520Atom.id := by decide
+  ro_libsignal_core_cst16_off20 : pl.atomAddr libsignal_core_cst16_off20Atom.id = pl.atomAddr libsignal_core_cst16_off0Atom.id := by decide
+  ro_libsignal_core_cst16_off40 : pl.atomAddr libsignal_core_cst16_off40Atom.id = pl.atomAddr libsignal_core_cst16_off0Atom.id := by decide
+  ro_libsignal_core_cst16_off30 : pl.atomAddr libsignal_core_cst16_off30Atom.id = pl.atomAddr libsignal_core_cst16_off10Atom.id := by decide
+  ro_libsignal_core_cst16_off50 : pl.atomAddr libsignal_core_cst16_off50Atom.id = pl.atomAddr libsignal_core_cst16_off10Atom.id := by decide
+  ro_libsignal_core_cst8_off8 : pl.atomAddr libsignal_core_cst8_off8Atom.id = pl.atomAddr libsignal_core_cst8_off0Atom.id := by decide
+  ro_libsignal_core_cst8_off10 : pl.atomAddr libsignal_core_cst8_off10Atom.id = pl.atomAddr libsignal_core_cst8_off0Atom.id := by decide
+  ro_cst16_off250 : pl.atomAddr cst16_off250Atom.id = pl.atomAddr cst16_off0Atom.id := by decide
+  ro_cst16_off4e0 : pl.atomAddr cst16_off4e0Atom.id = pl.atomAddr cst16_off0Atom.id := by decide
+  ro_cst16_off260 : pl.atomAddr cst16_off260Atom.id = pl.atomAddr cst16_off120Atom.id := by decide
+  ro_cst16_off3a0 : pl.atomAddr cst16_off3a0Atom.id = pl.atomAddr cst16_off120Atom.id := by decide
+  ro_cst16_off1a0 : pl.atomAddr cst16_off1a0Atom.id = pl.atomAddr cst16_off150Atom.id := by decide
+  ro_cst16_off1e0 : pl.atomAddr cst16_off1e0Atom.id = pl.atomAddr cst16_off150Atom.id := by decide
+  ro_cst8_offa8 : pl.atomAddr cst8_offa8Atom.id = pl.atomAddr cst8_off0Atom.id := by decide
+  ro_cst8_offc8 : pl.atomAddr cst8_offc8Atom.id = pl.atomAddr cst8_off0Atom.id := by decide
+
+/-! ## 3. Directly-Carved Sub-Contexts & `ProtocolLoadedCtx` -/
+
+@[expose] def ProtocolAllocDropCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc3vec3VecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainEEB1fAtom pl ∗
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc3vec3VecNtNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chain10MessageKeyEEB1hAtom pl ∗
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorEBEAtom pl ∗
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCslxaXlBbp2xk_5prost5error11DecodeErrorECsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage16SessionStructureEBGAtom pl ∗
+  CodeAtomLoaded rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorE8grow_oneBQAtom pl ∗
+  CodeAtomLoaded rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainE8grow_oneBUAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE15append_elementsCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE16into_boxed_sliceCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvXsa_NtCshlmZ2E5RoO1_5alloc3vecINtB5_3VecIBw_hEENtNtCs2kXltWtc1W_4core5clone5Clone5cloneCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  RODataAtomLoaded libsignal_protocol_rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorEBEAtom pl
+
+instance instSepPersistentProtocolAllocDropCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolAllocDropCtx pl) := by
+  unfold ProtocolAllocDropCtx; infer_instance
+
+@[expose] def ProtocolCoreCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey15is_same_accountAtom pl ∗
+  CodeAtomLoaded rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey6decodeAtom pl ∗
+  CodeAtomLoaded rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserializeAtom pl ∗
+  CodeAtomLoaded rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey12is_canonicalAtom pl ∗
+  CodeAtomLoaded rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey16verify_signatureAtom pl ∗
+  CodeAtomLoaded rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey38verify_signature_for_multipart_messageAtom pl ∗
+  CodeAtomLoaded rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey9serializeAtom pl ∗
+  CodeAtomLoaded rNvMs7_NtCsam87zzszM7h_14libsignal_core7addressNtB5_9ServiceId28parse_from_service_id_stringAtom pl ∗
+  CodeAtomLoaded rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey19calculate_agreementAtom pl ∗
+  CodeAtomLoaded rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey9serializeAtom pl ∗
+  CodeAtomLoaded rNvMsa_NtCsam87zzszM7h_14libsignal_core5curveNtB5_7KeyPair23from_public_and_privateAtom pl ∗
+  CodeAtomLoaded rNvMsi_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_7KeyPair23from_public_and_privateAtom pl ∗
+  CodeAtomLoaded rNvMsj_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_10Ciphertext9serializeAtom pl ∗
+  CodeAtomLoaded rNvXs1_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPairINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom pl ∗
+  CodeAtomLoaded rNvXs4_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_6PublicNtB5_7KeyKind10key_lengthAtom pl ∗
+  CodeAtomLoaded rNvXs4_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom pl ∗
+  CodeAtomLoaded rNvXs5_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtCsam87zzszM7h_14libsignal_core5curve7KeyPairNtB5_12KeyPairSerde23from_public_and_privateAtom pl ∗
+  CodeAtomLoaded rNvXs6_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyNtNtCs2kXltWtc1W_4core3cmp9PartialEq2eqAtom pl ∗
+  CodeAtomLoaded rNvXs6_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtB9_3kem7KeyPairNtB5_12KeyPairSerde23from_public_and_privateAtom pl ∗
+  CodeAtomLoaded rNvXs8_Cs7kxhSvIOAtE_6subtleShNtB5_14ConstantTimeEq5ct_eqCsam87zzszM7h_14libsignal_coreAtom pl ∗
+  CodeAtomLoaded rNvXs_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB4_11IdentityKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom pl ∗
+  RODataAtomLoaded lanon_d16be24398b619b3a5fb8fd0d4ba14ff_2Atom pl ∗
+  RODataAtomLoaded libsignal_core_cst16_off0Atom pl ∗
+  RODataAtomLoaded libsignal_core_cst16_off10Atom pl ∗
+  RODataAtomLoaded libsignal_core_cst8_off0Atom pl
+
+instance instSepPersistentProtocolCoreCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolCoreCtx pl) := by
+  unfold ProtocolCoreCtx; infer_instance
+
+@[expose] def ProtocolCryptoCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rNvMs_CscZC1wktDlRY_4hkdfINtB4_11GenericHkdfINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256EE17expand_multi_infoCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvMs_CscZC1wktDlRY_4hkdfINtB4_11GenericHkdfINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256EE7extractCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvNtCsaH01afIOROt_18libsignal_protocol6crypto11hmac_sha256Atom pl ∗
+  CodeAtomLoaded rNvXs9_Cs4IFXlIJsW72_4hmacINtB5_4HmacNtCsdxtPBhYKizk_4sha26Sha256ENtCs32TCrVtTVzX_13crypto_common7KeyInit14new_from_sliceCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvYINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256ENtCsc8n3Qfw3Ax5_6digest11FixedOutput14finalize_fixedCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  RODataAtomLoaded cst32_off100Atom pl
+
+instance instSepPersistentProtocolCryptoCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolCryptoCtx pl) := by
+  unfold ProtocolCryptoCtx; infer_instance
+
+@[expose] def ProtocolCodecsCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding5int325mergeQRShECsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding6uint645mergeQRShECsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainQRShEBVAtom pl ∗
+  CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBWAtom pl ∗
+  CodeAtomLoaded rNvMs3_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessage3newAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage11compute_macAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage19serialize_addressesAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage25verify_mac_with_addressesAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage3newAtom pl ∗
+  CodeAtomLoaded rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord11deserializeAtom pl ∗
+  CodeAtomLoaded rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom pl ∗
+  CodeAtomLoaded rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_sliceAtom pl ∗
+  CodeAtomLoaded rNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom pl ∗
+  CodeAtomLoaded rNvXs3_NtNtCsaH01afIOROt_18libsignal_protocol5proto4wireNtB5_13SignalMessageNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom pl ∗
+  CodeAtomLoaded rNvXs5_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom pl ∗
+  CodeAtomLoaded rNvXsc_NtNtCsaH01afIOROt_18libsignal_protocol5proto4wireNtB5_19PreKeySignalMessageNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom pl ∗
+  RODataAtomLoaded cst16_off3e0Atom pl ∗
+  RODataAtomLoaded cst16_off4d0Atom pl ∗
+  RODataAtomLoaded cst16_off500Atom pl ∗
+  RODataAtomLoaded cst16_off510Atom pl ∗
+  RODataAtomLoaded cst16_off520Atom pl ∗
+  RODataAtomLoaded cst16_off570Atom pl ∗
+  RODataAtomLoaded cst8_off90Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_572Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_573Atom pl
+
+instance instSepPersistentProtocolCodecsCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolCodecsCtx pl) := by
+  unfold ProtocolCodecsCtx; infer_instance
+
+@[expose] def ProtocolSessionCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message10encode_rawINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBaAtom pl ∗
+  CodeAtomLoaded rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBaAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState17with_sender_chainAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState18local_identity_keyAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19remote_identity_keyAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19with_receiver_chainAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState20set_kyber_ciphertextAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState34set_unacknowledged_pre_key_messageAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState35set_unacknowledged_kyber_pre_key_idAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36clear_unacknowledged_pre_key_messageAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36unacknowledged_pre_key_message_itemsAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState3newAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord11deserializeAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord13promote_stateAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord17set_session_stateAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord19promote_old_sessionAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord24promote_matching_sessionAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord27archive_current_state_innerAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord9serializeAtom pl ∗
+  CodeAtomLoaded rNvXNtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB2_16SessionStructureNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom pl ∗
+  CodeAtomLoaded rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom pl ∗
+  CodeAtomLoaded rNvXs0_NtNtNtCs2kXltWtc1W_4core4iter8adapters3mapINtB5_3MapINtNtNtBb_5slice4iter4IterINtNtCshlmZ2E5RoO1_5alloc3vec3VechEENCNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB23_13SessionRecord23previous_session_states0ENtNtNtB9_6traits8iterator8Iterator4nextB27Atom pl ∗
+  CodeAtomLoaded rNvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB5_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom pl ∗
+  CodeAtomLoaded rNvXs1_NtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB5_5ChainNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom pl ∗
+  CodeAtomLoaded rNvXsb_NtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chainNtB5_10MessageKeyNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom pl ∗
+  RODataAtomLoaded libsignal_protocol_rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBaAtom pl ∗
+  RODataAtomLoaded cst16_off170Atom pl ∗
+  RODataAtomLoaded cst16_off1f0Atom pl ∗
+  RODataAtomLoaded cst16_off200Atom pl ∗
+  RODataAtomLoaded cst8_off20Atom pl ∗
+  RODataAtomLoaded cst8_off28Atom pl ∗
+  RODataAtomLoaded cst8_off30Atom pl ∗
+  RODataAtomLoaded cst8_off38Atom pl ∗
+  RODataAtomLoaded cst8_off40Atom pl
+
+instance instSepPersistentProtocolSessionCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolSessionCtx pl) := by
+  unfold ProtocolSessionCtx; infer_instance
+
+@[expose] def ProtocolRatchetPqxdhCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet18from_session_stateAtom pl ∗
+  CodeAtomLoaded rNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet22apply_to_session_stateAtom pl ∗
+  CodeAtomLoaded rNvMs0_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtNtNtB7_7ratchet4keys8ChainKey5to_pbAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_keyAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState23find_receiver_chain_keyAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState25find_receiver_chain_indexAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtCshlmZ2E5RoO1_5alloc5boxedINtB5_3BoxShE21try_clone_from_ref_inCsaH01afIOROt_18libsignal_protocolAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey12message_keysAtom pl ∗
+  CodeAtomLoaded rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey14next_chain_keyAtom pl ∗
+  CodeAtomLoaded rNvMs2_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_7RootKey12create_chainAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet18from_session_stateAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet22apply_to_session_stateAtom pl ∗
+  CodeAtomLoaded rNvMs_NtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB4_13HandshakeKeys6deriveAtom pl ∗
+  CodeAtomLoaded rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB4_19MessageKeyGenerator13generate_keysAtom pl ∗
+  CodeAtomLoaded rNvNtCsaH01afIOROt_18libsignal_protocol7ratchet17spqr_chain_paramsAtom pl ∗
+  CodeAtomLoaded rNvNtCsaH01afIOROt_18libsignal_protocol7ratchet22initialize_bob_sessionAtom pl ∗
+  CodeAtomLoaded rNvXNtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB2_5PqxdhNtNtB4_9handshake9Handshake6acceptAtom pl ∗
+  RODataAtomLoaded cst16_off160Atom pl ∗
+  RODataAtomLoaded cst16_off190Atom pl ∗
+  RODataAtomLoaded cst16_off1b0Atom pl ∗
+  RODataAtomLoaded cst16_off3c0Atom pl ∗
+  RODataAtomLoaded cst16_off3d0Atom pl ∗
+  RODataAtomLoaded cst16_off470Atom pl ∗
+  RODataAtomLoaded cst16_off490Atom pl ∗
+  RODataAtomLoaded cst16_off4a0Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_175Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_180Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_292Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom pl
+
+instance instSepPersistentProtocolRatchetPqxdhCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolRatchetPqxdhCtx pl) := by
+  unfold ProtocolRatchetPqxdhCtx; infer_instance
+
+@[expose] def ProtocolCarvedCtx (pl : LinkPlacement) : SepProp :=
+  ProtocolAllocDropCtx pl ∗
+  ProtocolCoreCtx pl ∗
+  ProtocolCryptoCtx pl ∗
+  ProtocolCodecsCtx pl ∗
+  ProtocolSessionCtx pl ∗
+  ProtocolRatchetPqxdhCtx pl
+
+instance instSepPersistentProtocolCarvedCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolCarvedCtx pl) := by
+  unfold ProtocolCarvedCtx; infer_instance
+
+theorem ProtocolCarvedCtx.toAllocDrop {pl : LinkPlacement} :
+    ProtocolCarvedCtx pl ⊢ ProtocolAllocDropCtx pl := by
+  unfold ProtocolCarvedCtx; sep_cancel
+
+theorem ProtocolCarvedCtx.toCore {pl : LinkPlacement} :
+    ProtocolCarvedCtx pl ⊢ ProtocolCoreCtx pl := by
+  unfold ProtocolCarvedCtx; sep_cancel
+
+theorem ProtocolCarvedCtx.toCrypto {pl : LinkPlacement} :
+    ProtocolCarvedCtx pl ⊢ ProtocolCryptoCtx pl := by
+  unfold ProtocolCarvedCtx; sep_cancel
+
+theorem ProtocolCarvedCtx.toCodecs {pl : LinkPlacement} :
+    ProtocolCarvedCtx pl ⊢ ProtocolCodecsCtx pl := by
+  unfold ProtocolCarvedCtx; sep_cancel
+
+theorem ProtocolCarvedCtx.toSession {pl : LinkPlacement} :
+    ProtocolCarvedCtx pl ⊢ ProtocolSessionCtx pl := by
+  unfold ProtocolCarvedCtx; sep_cancel
+
+theorem ProtocolCarvedCtx.toRatchetPqxdh {pl : LinkPlacement} :
+    ProtocolCarvedCtx pl ⊢ ProtocolRatchetPqxdhCtx pl := by
+  unfold ProtocolCarvedCtx; sep_cancel
+
+/-! ## 4. Cross-Unit `SHF_MERGE` `.rodata` Context (`ProtocolMergedRoCtx`) -/
+
+@[expose] def ProtocolMergedRoCtx (pl : LinkPlacement) : SepProp :=
+  RODataAtomLoaded cst32Atom pl ∗
+  RODataAtomLoaded cst16_off0Atom pl ∗
+  RODataAtomLoaded cst16_off120Atom pl ∗
+  RODataAtomLoaded cst16_off150Atom pl ∗
+  RODataAtomLoaded cst16_off180Atom pl ∗
+  RODataAtomLoaded cst8_off0Atom pl
+
+instance instSepPersistentProtocolMergedRoCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolMergedRoCtx pl) := by
+  unfold ProtocolMergedRoCtx; infer_instance
+
+private theorem dataAtomRealizesBytes_congr {a1 a2 : ObjDataAtom} (pl : LinkPlacement)
+    (base : BitVec 64) (hsz : a2.size = a1.size) (hrel : a2.relocs = a1.relocs) :
+    ∀ fuel off ar sr,
+      dataAtomRealizesBytes a2 pl base fuel off ar sr =
+        dataAtomRealizesBytes a1 pl base fuel off ar sr
+  | 0, _, _, _ => by simp [dataAtomRealizesBytes, hsz]
+  | fuel + 1, off, ar, sr => by
+    simp only [dataAtomRealizesBytes, hsz, hrel]
+    split
+    · rfl
+    · split
+      · split <;> simp [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
+      · simp [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
+
+theorem roDataAtomLoaded_of_eq_addr {primary secondary : ObjDataAtom} {pl : LinkPlacement}
+    (haddr : pl.atomAddr secondary.id = pl.atomAddr primary.id)
+    (halign : secondary.align = primary.align := by decide)
+    (hsz : secondary.size = primary.size := by decide)
+    (hbs : secondary.bytes = primary.bytes := by decide)
+    (hr1 : primary.relocs = [] := by rfl)
+    (hr2 : secondary.relocs = [] := by rfl) :
+    RODataAtomLoaded primary pl ⊢ RODataAtomLoaded secondary pl := by
+  unfold RODataAtomLoaded
+  apply sepExists_elim
+  intro slice
+  apply pure_sepConj_elim_left
+  intro hreal
+  have hreal2 : dataAtomRealizesSlice secondary pl slice = true := by
+    unfold dataAtomRealizesSlice at hreal ⊢
+    rw [haddr, halign, hsz, hbs]
+    dsimp only at hreal ⊢
+    rw [dataAtomRealizesBytes_congr pl (pl.atomAddr primary.id) hsz (hr2.trans hr1.symm)]
+    exact hreal
+  rw [← haddr]
+  exact Entails.trans (pure_sepConj_intro_left hreal2 Entails.rfl)
+    (sepExists_intro (fun s => ⌜dataAtomRealizesSlice secondary pl s = true⌝ ∗
+      ptsTo (pl.atomAddr secondary.id) .discarded s) slice)
+
+theorem ro_alias_cst16_off1c0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off170Atom pl ⊢ RODataAtomLoaded cst16_off1c0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off1c0
+
+theorem ro_alias_cst16_off1d0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off170Atom pl ⊢ RODataAtomLoaded cst16_off1d0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off1d0
+
+theorem ro_alias_cst16_off3b0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off170Atom pl ⊢ RODataAtomLoaded cst16_off3b0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off3b0
+
+theorem ro_alias_cst16_off480 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off200Atom pl ⊢ RODataAtomLoaded cst16_off480Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off480
+
+theorem ro_alias_cst16_off4f0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off3e0Atom pl ⊢ RODataAtomLoaded cst16_off4f0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off4f0
+
+theorem ro_alias_cst16_off560 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off3e0Atom pl ⊢ RODataAtomLoaded cst16_off560Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off560
+
+theorem ro_alias_cst16_off580 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off500Atom pl ⊢ RODataAtomLoaded cst16_off580Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off580
+
+theorem ro_alias_cst16_off590 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off510Atom pl ⊢ RODataAtomLoaded cst16_off590Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off590
+
+theorem ro_alias_cst16_off5a0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off520Atom pl ⊢ RODataAtomLoaded cst16_off5a0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off5a0
+
+theorem ro_alias_libsignal_core_cst16_off20 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded libsignal_core_cst16_off0Atom pl ⊢ RODataAtomLoaded libsignal_core_cst16_off20Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_libsignal_core_cst16_off20
+
+theorem ro_alias_libsignal_core_cst16_off40 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded libsignal_core_cst16_off0Atom pl ⊢ RODataAtomLoaded libsignal_core_cst16_off40Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_libsignal_core_cst16_off40
+
+theorem ro_alias_libsignal_core_cst16_off30 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded libsignal_core_cst16_off10Atom pl ⊢ RODataAtomLoaded libsignal_core_cst16_off30Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_libsignal_core_cst16_off30
+
+theorem ro_alias_libsignal_core_cst16_off50 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded libsignal_core_cst16_off10Atom pl ⊢ RODataAtomLoaded libsignal_core_cst16_off50Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_libsignal_core_cst16_off50
+
+theorem ro_alias_libsignal_core_cst8_off8 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded libsignal_core_cst8_off0Atom pl ⊢ RODataAtomLoaded libsignal_core_cst8_off8Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_libsignal_core_cst8_off8
+
+theorem ro_alias_libsignal_core_cst8_off10 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded libsignal_core_cst8_off0Atom pl ⊢ RODataAtomLoaded libsignal_core_cst8_off10Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_libsignal_core_cst8_off10
+
+theorem ro_alias_cst16_off250 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off0Atom pl ⊢ RODataAtomLoaded cst16_off250Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off250
+
+theorem ro_alias_cst16_off4e0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off0Atom pl ⊢ RODataAtomLoaded cst16_off4e0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off4e0
+
+theorem ro_alias_cst16_off260 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off120Atom pl ⊢ RODataAtomLoaded cst16_off260Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off260
+
+theorem ro_alias_cst16_off3a0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off120Atom pl ⊢ RODataAtomLoaded cst16_off3a0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off3a0
+
+theorem ro_alias_cst16_off1a0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off150Atom pl ⊢ RODataAtomLoaded cst16_off1a0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off1a0
+
+theorem ro_alias_cst16_off1e0 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst16_off150Atom pl ⊢ RODataAtomLoaded cst16_off1e0Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst16_off1e0
+
+theorem ro_alias_cst8_offa8 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst8_off0Atom pl ⊢ RODataAtomLoaded cst8_offa8Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst8_offa8
+
+theorem ro_alias_cst8_offc8 {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) :
+    RODataAtomLoaded cst8_off0Atom pl ⊢ RODataAtomLoaded cst8_offc8Atom pl :=
+  roDataAtomLoaded_of_eq_addr hpl.ro_cst8_offc8
+
+end LibsignalBinary.Proofs.Protocol.Placement

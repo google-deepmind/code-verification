@@ -1,0 +1,74 @@
+{
+  "bug_id": "synthetic-addr-key-leak",
+  "impl_subdir": "AddrKeyLeak",
+  "spec_ident": "akSpec",
+  "valid_thm": "akSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticAddrKeyLeak.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "akRunK0",
+      "real_inp_expr": "akFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf akKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "akFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "akKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "akFastKgInpA",
+        "akKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "akRunK1",
+      "real_inp_expr": "akFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf akKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "akFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "akKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "akFastKgInpB",
+        "akKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "akRun0",
+      "real_inp_expr": "akFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf akFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "akFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "akFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "akFastInp0",
+        "akFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "akRun1",
+      "real_inp_expr": "akFastInp1",
+      "real_out_expr": ".exited 0 akFastOut1 (filesOf akFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "akFastInp1",
+      "default_fast_stdout": "akFastOut1",
+      "default_out_files": "akFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "akFastInp1",
+        "akFastOut1",
+        "akFiles1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

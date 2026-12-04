@@ -9,12 +9,12 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import DY.ALaCarte.Basic
 import DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.Network
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 
 /-!
@@ -128,28 +128,28 @@ unseal DY.Bytes in
 theorem view_litOf_kemPk_eq_none (v : HwBytes) :
     (litOf v).view? DY.PQKem.Pk.SubF = none := by
   unfold litOf
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Pk.SubF _
+  exact DY.BytesView.view?_pack_eq_none DY.PQKem.Pk.SubF _
 
 unseal DY.Bytes in
 @[simp]
 theorem view_litOf_kemEncap_eq_none (v : HwBytes) :
     (litOf v).view? DY.PQKem.Encap.SubF = none := by
   unfold litOf
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF _
+  exact DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF _
 
 unseal DY.Bytes in
 @[simp]
 theorem view_litOf_kemSS_eq_none (v : HwBytes) :
     (litOf v).view? DY.PQKem.SharedSecret.SubF = none := by
   unfold litOf
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF _
+  exact DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF _
 
 unseal DY.Bytes in
 @[simp]
 theorem view_litOf_random_eq_none (v : HwBytes) :
     (litOf v).view? DY.Random.Random = none := by
   unfold litOf
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _
+  exact DY.BytesView.view?_pack_eq_none DY.Random.Random _
 
 theorem litOf_ne_kemEncap_pack (v : HwBytes) (x : DY.PQKem.Encap.SubF DY.Bytes) :
     litOf v ≠ x.pack := by
@@ -190,7 +190,7 @@ unseal DY.Bytes in
 theorem view_litOf_kemRejKey_eq_none (v : HwBytes) :
     (litOf v).view? DY.PQKem.RejKey.SubF = none := by
   unfold litOf
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.RejKey.SubF _
+  exact DY.BytesView.view?_pack_eq_none DY.PQKem.RejKey.SubF _
 
 theorem litOf_ne_kemRejKey_pack (v : HwBytes) (x : DY.PQKem.RejKey.SubF DY.Bytes) :
     litOf v ≠ x.pack := by
@@ -202,7 +202,7 @@ unseal DY.Bytes in
 @[simp]
 theorem rejKey_length_eq_32 (sk ct : DY.Bytes) :
     (DY.PQKem.kemRejKey sk ct).length = 32 := by
-  rw [kemRejKey_eq_pack, Symbolic.DYBridge.DY.Bytes.length_eq_1,
+  rw [kemRejKey_eq_pack, DY.Bytes.length_eq_1,
       DY.Bytes.rec_eq DY.PQKem.RejKey.SubF.length DY.BytesLength.funs]
   rfl
 
@@ -223,18 +223,18 @@ theorem view?_kemRejKey_disjoint (sk ct : DY.Bytes) :
     (DY.PQKem.kemRejKey sk ct).view? DY.X25519.Variant.SubF = none ∧
     (DY.PQKem.kemRejKey sk ct).view? DY.TrWire.TrWireMsg.SubF = none := by
   rw [kemRejKey_eq_pack]
-  exact ⟨Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Pk.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.TrWire.TrWireMsg.SubF _⟩
+  exact ⟨DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.Random.Random _,
+         DY.BytesView.view?_pack_eq_none DY.PQKem.Pk.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.TrWire.TrWireMsg.SubF _⟩
 
 /-! ## `SubFunction` Instances and `gamma'` / `gamma` Unfold Lemmas -/
 
@@ -243,51 +243,51 @@ section SubFunctions
 variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 unseal DY.Bytes in
-private instance subRandom : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subRandom : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subLit : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subLit : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subConcat : DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subConcat : DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subDhPk : DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subDhPk : DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subDh : DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subDh : DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subKdf : DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subKdf : DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSym : DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSym : DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subTrunc : DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subTrunc : DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subVariant : DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subVariant : DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subKemPk : DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subKemPk : DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subKemEncap : DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subKemEncap : DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subKemSS : DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subKemSS : DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-instance subKemRej : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+instance subKemRej : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subVk : DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subVk : DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSign : DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSign : DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSpqrInit : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSpqrInit : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSpqrSendState : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSpqrSendState : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSpqrSendKey : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSpqrSendKey : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSpqrSendMsg : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSpqrSendMsg : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSpqrRecvState : DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSpqrRecvState : DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSpqrRecvKey : DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSpqrRecvKey : DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subSpqrChainKey : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subSpqrChainKey : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
-private instance subTrWire : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+private instance subTrWire : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma'_pack_kemEncap (x : DY.PQKem.Encap.SubF DY.Bytes) :
     gamma' i S g x.pack = concretizeKemEncap i x (fun y _ => gamma' i S g y) := by
@@ -344,16 +344,15 @@ theorem gamma'_kemSS_of_len32 {pk e : DY.Bytes} (h32 : (gamma i S g e).length = 
   change (if (gamma i S g e).length = 32 then _ else _) = _
   simp only [h32, ↓reduceIte]; rfl
 
-/-- `gamma'` on `SharedSecret` in the non-32-byte entropy branch: emits `opaqueNode` with
-`S.kemDecap`. -/
+/-- `gamma'` on `SharedSecret` in the non-32-byte entropy branch: emits `opaqueNode []`. -/
 theorem gamma'_kemSS_of_len_ne32 {pk e : DY.Bytes} (hne : (gamma i S g e).length ≠ 32) :
     gamma' i S g (DY.PQKem.kemEncap pk e).2 =
-      opaqueNode (S.kemDecap (gamma i S g pk) (gamma i S g e))
+      opaqueNode []
         [gamma' i S g pk, gamma' i S g e] := by
   rw [kemEncap_snd_eq_pack, gamma'_pack_kemSS]
   dsimp only [concretizeKemSS]
   change (if (gamma i S g e).length = 32 then _ else _) = _
-  simp only [hne, ↓reduceIte]; rfl
+  simp only [hne, ↓reduceIte]
 
 /-- Byte-level concretization `γ` on `(kemEncap pk e).1`. -/
 theorem gamma_kemEncap_fst (pk e : DY.Bytes) :
@@ -372,7 +371,7 @@ theorem gamma_kemEncap_snd (pk e : DY.Bytes) :
     gamma i S g (DY.PQKem.kemEncap pk e).2 =
       if (gamma i S g e).length = 32 then
         ((i kyberEncapsSymbol [gamma i S g pk, gamma i S g e]).getD []).drop 1568
-      else S.kemDecap (gamma i S g pk) (gamma i S g e) := by
+      else [] := by
   by_cases h32 : (gamma i S g e).length = 32
   · simp only [h32, ↓reduceIte]
     exact congrArg ConcretizedTerm.bytes (gamma'_kemSS_of_len32 i S g (pk := pk) h32)
@@ -430,7 +429,7 @@ theorem gamma_kemPk_eq (sk : DY.Bytes) :
 theorem gamma'_kemRejKey_eq (sk ct : DY.Bytes) :
     gamma' i S g (DY.PQKem.kemRejKey sk ct) =
       let s := gamma' i S g sk; let c := gamma' i S g ct
-      node (S.kemDecap (S.kemPk s.bytes) c.bytes) (DY.PQKem.kemRejKey sk ct)
+      node (S.kemDecap s.bytes c.bytes) (DY.PQKem.kemRejKey sk ct)
         (DY.PQKem.kemRejKey s.shape c.shape) [s, c] := by
   rw [kemRejKey_eq_pack, gamma'_pack_kemRej]
   rfl
@@ -438,7 +437,7 @@ theorem gamma'_kemRejKey_eq (sk ct : DY.Bytes) :
 /-- Byte-level concretization `γ` on `kemRejKey sk ct`. -/
 theorem gamma_kemRejKey_eq (sk ct : DY.Bytes) :
     gamma i S g (DY.PQKem.kemRejKey sk ct) =
-      S.kemDecap (S.kemPk (gamma i S g sk)) (gamma i S g ct) := by
+      S.kemDecap (gamma i S g sk) (gamma i S g ct) := by
   exact congrArg ConcretizedTerm.bytes (gamma'_kemRejKey_eq i S g sk ct)
 
 theorem mem_memo_kemRejKey_self (sk ct : DY.Bytes) :
@@ -458,14 +457,14 @@ theorem assumedInjective_kemPk_eq_false (sk : DY.Bytes) :
     assumedInjective (DY.PQKem.kemPk sk) = false := by
   change assumedInjective (({ sk := sk } : DY.PQKem.Pk.SubF DY.Bytes).pack) = false
   unfold assumedInjective
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF]
+  rw [DY.BytesView.view?_pack_eq_none DY.Random.Random,
+      DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
+      DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF,
+      DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF,
+      DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF,
+      DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF,
+      DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF,
+      DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF]
   rfl
 
 unseal DY.Bytes in
@@ -473,14 +472,14 @@ unseal DY.Bytes in
 theorem assumedInjective_litOf_eq_false (v : HwBytes) :
     assumedInjective (litOf v) = false := by
   unfold litOf assumedInjective
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF,
-      Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF]
+  rw [DY.BytesView.view?_pack_eq_none DY.Random.Random,
+      DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
+      DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF,
+      DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF,
+      DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF,
+      DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF,
+      DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF,
+      DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF]
   rfl
 
 /-- Eight-way inversion of `assumedInjective t = true`. -/
@@ -521,22 +520,22 @@ theorem shape_kemEncap_heads_none (pk e : DY.Bytes) :
   by_cases h32 : (gamma i S g e).length = 32
   · rw [gamma'_kemEncap_of_len32 i S g h32]
     dsimp only [node]
-    exact ⟨Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
+    exact ⟨DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
   · rw [gamma'_kemEncap_of_len_ne32 i S g h32]
     dsimp only [opaqueNode, litOf]
-    exact ⟨Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
+    exact ⟨DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
 
 unseal DY.Bytes in
 /-- Unconditional across both `= 32` and `≠ 32` branches: `(gamma' (kemEncap pk e).2).shape` never
@@ -552,22 +551,22 @@ theorem shape_kemSS_heads_none (pk e : DY.Bytes) :
   by_cases h32 : (gamma i S g e).length = 32
   · rw [gamma'_kemSS_of_len32 i S g h32]
     dsimp only [node]
-    exact ⟨Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
+    exact ⟨DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
   · rw [gamma'_kemSS_of_len_ne32 i S g h32]
     dsimp only [opaqueNode, litOf]
-    exact ⟨Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
-           Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
+    exact ⟨DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
+           DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
 
 private theorem shape_concat (a b : DY.Bytes) :
     (gamma' i S g (DY.Concat.concat a b)).shape =
@@ -598,13 +597,13 @@ theorem shape_kemRejKey_heads_none (sk ct : DY.Bytes) :
     ((gamma' i S g (DY.PQKem.kemRejKey sk ct)).shape).view? DY.Random.Random = none := by
   rw [gamma'_kemRejKey_eq i S g sk ct]
   dsimp only [node, kemRejKey_eq_pack]
-  exact ⟨Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
-         Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
+  exact ⟨DY.BytesView.view?_pack_eq_none DY.Concat.Concat.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
+         DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
 
 /-- `(gamma' i S g (kemRejKey sk ct)).shape` is never a `Concat` shape. -/
 theorem shape_kemRejKey_ne_concat (sk ct a b : DY.Bytes) :
@@ -625,7 +624,7 @@ private theorem partialFunDep_shape_cases_step
       M (DY.BytesView.pack x)) :
     DY.ALaCarte.Container.PartialFunDep F (g := DY.BytesF) M := by
   intro x _
-  refine (Symbolic.DYBridge.DY.BytesView.pack_eq_container_pack x) ▸ ?_
+  refine (DY.BytesView.pack_eq_container_pack x) ▸ ?_
   apply hstep x
   change ((DY.BytesView.pack x).rec (concretizeAll i S g)).shape = _
   rw [DY.Bytes.rec_eq pf (concretizeAll i S g) x]; rfl
@@ -672,7 +671,7 @@ theorem gamma'_shape_cases (u : DY.Bytes) : Gamma'ShapeClass i S g u := by
     intro SubF _ _ M v hm
     have hv : DY.ALaCarte.Container.view DY.BytesF (DY.ALaCarte.Container.pack SubF v) =
         some (DY.ALaCarte.SubFunctorTC.inj (g := DY.BytesF) v) := by
-      rw [Symbolic.DYBridge.DY.ALaCarte.Container.view_pack_cross]
+      rw [DY.ALaCarte.Container.view_pack_cross]
       rfl
     have hp := DY.ALaCarte.Container.pack_view (f := DY.BytesF) (DY.ALaCarte.Container.pack SubF v)
     rw [hv] at hp
@@ -798,7 +797,7 @@ theorem shape_eq_kemEncap_pack_iff (u : DY.Bytes) (sh_p sh_e : DY.Bytes) :
     · rw [h] at hsh; exact False.elim (litOf_ne_kemEncap_pack w _ hsh)
     all_goals try (
       rw [h] at hsh
-      exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hsh))
+      exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hsh))
     rw [h] at hsh
     have hinj := kemEncap_pack_inj hsh
     injection hinj with hp_eq he_eq
@@ -826,7 +825,7 @@ theorem shape_eq_kemSS_pack_iff (u : DY.Bytes) (sh_p sh_e : DY.Bytes) :
     · rw [h] at hsh; exact False.elim (litOf_ne_kemSS_pack w _ hsh)
     all_goals try (
       rw [h] at hsh
-      exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hsh))
+      exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hsh))
     rw [h] at hsh
     have hinj := kemSS_pack_inj hsh
     injection hinj with hp_eq he_eq
@@ -851,7 +850,7 @@ theorem shape_eq_randTerm_iff (u : DY.Bytes) {ts sz : Nat} (hsz : sz ≠ 0) :
       simp [DY.BytesView.view_pack] at hv2
     all_goals try (
       rw [h, hr0] at hsh
-      exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hsh))
+      exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hsh))
     rw [h] at hsh
     exact hsh
   · rintro rfl
@@ -881,7 +880,7 @@ theorem shape_eq_kemRejKey_pack_iff {interp : ExternInterpretation} {S : OpaqueS
     · rw [h] at hsh; exact False.elim (litOf_ne_kemRejKey_pack w _ hsh)
     all_goals try (
       rw [h] at hsh
-      exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hsh))
+      exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hsh))
     rw [h] at hsh
     have hinj := kemRejKey_pack_inj hsh
     injection hinj with hs_eq hc_eq
@@ -936,16 +935,16 @@ private theorem setupPublic_6_eq_kemPk (r : ProtocolSetup) (halice : r.alice ≠
   have hlen4 : (Symbolic.Swarm.CREF.TR.setupTr4 r.alice r.bob).length = 22 := by
     simp only [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
       Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+      DY.Trace.append_eq_1,
+      DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2]
   have hlen5 : (Symbolic.Swarm.CREF.TR.setupTr5 r.alice r.bob).length = 26 := by
     simp only [Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
       Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
       Symbolic.Swarm.CREF.TR.setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+      DY.Trace.append_eq_1,
+      DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2]
   have hr22 : List.range' 0 (22 - 0) =
       [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
   have hr26 : List.range' 0 (26 - 0) =
@@ -953,51 +952,103 @@ private theorem setupPublic_6_eq_kemPk (r : ProtocolSetup) (halice : r.alice ≠
   rw [setupPublic, setupSent, Symbolic.Swarm.CREF.TR.setupTrace_eq r halice]
   cases r.withOpk
   · simp only [Bool.false_eq_true, ↓reduceIte, newIndices,
-      Symbolic.DYBridge.DY.Trace.length_eq_1, hlen4, hr22,
+      DY.Trace.length_eq_1, hlen4, hr22,
       List.filterMap_cons, List.filterMap_nil]
-    simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+    simp [DY.Trace.getMessageSentAt_eq_1,
       Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
       Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      DY.Trace.at?, Symbolic.DYBridge.DY.Trace.at_eq_2,
-      Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+      DY.Trace.append_eq_1,
+      DY.Trace.at?, DY.Trace.at_eq_2,
+      DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2]
     rfl
   · simp only [↓reduceIte, newIndices,
-      Symbolic.DYBridge.DY.Trace.length_eq_1, hlen5, hr26,
+      DY.Trace.length_eq_1, hlen5, hr26,
       List.filterMap_cons, List.filterMap_nil]
-    simp [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+    simp [DY.Trace.getMessageSentAt_eq_1,
       Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
       Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
       Symbolic.Swarm.CREF.TR.setupTr1,
-      Symbolic.DYBridge.DY.Trace.append_eq_1,
-      DY.Trace.at?, Symbolic.DYBridge.DY.Trace.at_eq_2,
-      Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2]
+      DY.Trace.append_eq_1,
+      DY.Trace.at?, DY.Trace.at_eq_2,
+      DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2]
+    rfl
+
+private theorem setupRandomsAt_eq (r : ProtocolSetup) (halice : r.alice ≠ r.bob) :
+    setupRandomsAt r =
+      if r.withOpk then
+        [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64), (22, 32)]
+      else
+        [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] := by
+  have hlen4 : (Symbolic.Swarm.CREF.TR.setupTr4 r.alice r.bob).length = 22 := by
+    simp only [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
+      Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
+      DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]
+  have hlen5 : (Symbolic.Swarm.CREF.TR.setupTr5 r.alice r.bob).length = 26 := by
+    simp only [Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
+      Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
+      Symbolic.Swarm.CREF.TR.setupTr1,
+      DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]
+  have hr22 : List.range' 0 (22 - 0) =
+      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
+  have hr26 : List.range' 0 (26 - 0) =
+      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
+  rw [setupRandomsAt, Symbolic.Swarm.CREF.TR.setupTrace_eq r halice]
+  cases r.withOpk
+  · simp only [Bool.false_eq_true, ↓reduceIte, newIndices,
+      DY.Trace.length_eq_1, hlen4, hr22, List.filterMap_cons, List.filterMap_nil]
+    simp [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
+      Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
+      DY.Trace.append_eq_1, DY.Trace.at?, DY.Trace.at_eq_2,
+      DY.Trace.length_eq_1, DY.Trace.length_eq_2]
+    rfl
+  · simp only [↓reduceIte, newIndices,
+      DY.Trace.length_eq_1, hlen5, hr26, List.filterMap_cons, List.filterMap_nil]
+    simp [Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
+      Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
+      Symbolic.Swarm.CREF.TR.setupTr1,
+      DY.Trace.append_eq_1, DY.Trace.at?, DY.Trace.at_eq_2,
+      DY.Trace.length_eq_1, DY.Trace.length_eq_2]
     rfl
 
 /-- Unconditional concretization of Bob's KEM share (`SharedSecret` on valid `Encap` or `kemRejKey`
-on implicit rejection): both branches evaluate to `(kyberDecapsBytes interp r (gamma interp S g ct)).getD []`
-whenever `GhostAndSemMatchSetup`, `¬ KyberMismatch`, and `(gamma interp S g ct).length = 1568` hold. -/
+on implicit rejection): both branches evaluate to `(kyberDecapsBytes interp r (gamma interp S g x.ct)).getD []`
+whenever `GhostAndSemMatchSetup`, `¬ KyberMismatchOn`, and `(gamma interp S g x.ct).length = 1568` hold. -/
 theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {p : PreKeyFields} {ct : DY.Bytes}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {p : PreKeyFields} {x : PreKeyRep}
     (halice : r.alice ≠ r.bob) (hsetup : GhostAndSemMatchSetup interp r S g)
-    (hnkm : ¬ KyberMismatch interp r p)
-    (hct_p : p.kyberCiphertext = some (kyberKey (gamma interp S g ct)))
-    (hct_len : (gamma interp S g ct).length = 1568) :
-    gamma interp S g ((DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap (setupSecret r 4) ct)).getD
-        (DY.PQKem.kemRejKey (setupSecret r 4) ct)) =
-      (kyberDecapsBytes interp r (gamma interp S g ct)).getD [] := by
+    (hnkm : ¬ KyberMismatchOn interp r S g p x)
+    (hct_p : p.kyberCiphertext = some (kyberKey (gamma interp S g x.ct)))
+    (hct_len : (gamma interp S g x.ct).length = 1568) :
+    gamma interp S g ((DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct)).getD
+        (DY.PQKem.kemRejKey (setupSecret r 4) x.ct)) =
+      (kyberDecapsBytes interp r (gamma interp S g x.ct)).getD [] := by
   have hp6 : setupPublic r 6 = DY.PQKem.kemPk (setupSecret r 4) :=
     setupPublic_6_eq_kemPk r halice
   have hpk_gamma : gamma interp S g (DY.PQKem.kemPk (setupSecret r 4)) =
       r.opaqueBytes (setupPublic r 6) := by
     rw [← hp6]
     exact hsetup.2.1 r.pqpkPubTerm (by simp)
-  cases hdec : DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap (setupSecret r 4) ct) with
+  cases hdec : DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct) with
   | none =>
     dsimp only [Option.getD]
-    rw [gamma_kemRejKey_eq, ← gamma_kemPk_eq, hpk_gamma]
+    have hs4 : setupSecret r 4 = randTerm 16 64 := by
+      rw [setupSecret, Symbolic.Swarm.CREF.TR.setupRandoms_eq r halice]
+      cases r.withOpk <;> rfl
+    have hmem4 : (16, 64) ∈ setupRandomsAt r := by
+      rw [setupRandomsAt_eq r halice]
+      cases r.withOpk <;> simp
+    have hsec4 : secretBytes r 4 = r.fresh 16 64 := by
+      unfold secretBytes
+      rw [setupRandomsAt_eq r halice]
+      cases r.withOpk <;> rfl
+    have hg4 : gamma interp S g (setupSecret r 4) = secretBytes r 4 := by
+      rw [hs4, hsec4, ← hsetup.1 (16, 64) hmem4]
+      unfold gamma randTerm
+      rw [gamma'_pack_random]
+      rfl
+    rw [gamma_kemRejKey_eq, hg4]
     exact hsetup.2.2 _
   | some ss =>
     dsimp only [Option.getD]
@@ -1006,13 +1057,13 @@ theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
         (if (gamma interp S g eTerm).length = 32 then
           ((interp kyberEncapsSymbol
             [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm]).getD []).take 1568
-         else []) = gamma interp S g ct := by
+         else []) = gamma interp S g x.ct := by
       conv_rhs => rw [hct_eq, gamma_kemEncap_fst, hpk_gamma]
     have hss_gamma : gamma interp S g ss =
         if (gamma interp S g eTerm).length = 32 then
           ((interp kyberEncapsSymbol
             [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm]).getD []).drop 1568
-        else S.kemDecap (r.opaqueBytes (setupPublic r 6)) (gamma interp S g eTerm) := by
+        else [] := by
       rw [hss_eq, gamma_kemEncap_snd, hpk_gamma]
     have he_len : (gamma interp S g eTerm).length = 32 := by
       by_cases h32 : (gamma interp S g eTerm).length = 32
@@ -1022,7 +1073,7 @@ theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
         simp at hct_len
     simp only [he_len, ↓reduceIte] at hct_gamma hss_gamma
     have henc : kyberEncapsBytes interp r (gamma interp S g eTerm) =
-        some (gamma interp S g ct, gamma interp S g ss) := by
+        some (gamma interp S g x.ct, gamma interp S g ss) := by
       unfold kyberEncapsBytes
       rw [show r.pqpkPubTerm = setupPublic r 6 from rfl]
       cases hout : interp kyberEncapsSymbol
@@ -1037,11 +1088,20 @@ theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
         dsimp only [Option.getD] at hct_gamma hss_gamma
         rw [← hct_gamma, hss_gamma]
         rfl
-    have hdec_eq : kyberDecapsBytes interp r (gamma interp S g ct) =
+    have hdec_eq : kyberDecapsBytes interp r (gamma interp S g x.ct) =
         some (gamma interp S g ss) := by
       refine Classical.byContradiction fun hne => hnkm ?_
-      exact ⟨gamma interp S g eTerm, gamma interp S g ct, gamma interp S g ss,
-        he_len, hct_p, henc, hne⟩
+      have hx_ct : x.ct = (DY.PQKem.kemEncap r.pqpkPubTerm eTerm).1 := by
+        rw [hct_eq, ← hp6]; rfl
+      exact ⟨eTerm, gamma interp S g x.ct, gamma interp S g ss,
+        hx_ct, he_len, hct_p, henc, hne⟩
     rw [hdec_eq]
+
+theorem kyberMismatchOn_congr_ct {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {p : PreKeyFields} {x y : PreKeyRep}
+    (h : x.ct = y.ct) :
+    KyberMismatchOn interp r S g p x ↔ KyberMismatchOn interp r S g p y := by
+  unfold KyberMismatchOn
+  rw [h]
 
 end Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber

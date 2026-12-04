@@ -9,12 +9,13 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFSMulti -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Fig8Atomic -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs
+public import Computational.Proofs.E2E.MultiWireSessionBridge -- proof-setup: allow-public-import
 
-import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 import Computational.Specifications.Session.StatementIdsModel
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalShortDefs
 import Computational.Proofs.CryptoGames.SM.Engine
@@ -1176,5 +1177,304 @@ theorem localAuthDFShiftedDir2Paper_le_casePaperAtomic_sum_min
         stage la j (min (2 * q) (q + 2)) q (qep + 1) (some (t - 2)) t).eval (fun _ => challAdvDF) ()) hCompat hF_q hF_sh
   have hms25000 : maxForwardJumps = 25000 := rfl
   simpa only [hms25000, fsAuthCompBoundWith_eq_fsAeadAuthSlotSumBound] using hMain
+
+private theorem localAuthDFShiftedDir2Paper_mix_both
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {α : Type}
+    (ℓ : ℕ) (Z : Crypto) (Dh : DHFun (BitVec 256) Pt)
+    (hD : ∀ k x, Z.D k (Z.E k x) = x)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (oa : ProbComp α) (ida idb : α → IdentityKey) (lam : Pt)
+    (hℓ : ℓ < 10 ^ 6) (q qep t : ℕ)
+    (hq32 : 2 * q + 25002 < 2 ^ 32)
+    (ht : t ∈ Finset.Ico 2 ((qep + 1) + 2))
+    (challAdvDF : α → AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
+    (hq_ch : ∀ o, MakesAtMostQueriesDF (challAdvDF o) q)
+    (hsh_ch : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (challAdvDF o))
+    (hg_ch : ∀ o, GuardedSMDFShort (challAdvDF o)) :
+    (𝒟[oa >>= fun o =>
+        localAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) 25000) lam 0 (qep + 1) (t - 1)
+          (some ((t - 1) - 1)) t (challAdvDF o)] {true} ≤
+      (∑ j ∈ Finset.range q,
+        CryptoVerification.E2E.fsAeadAuthMixtureCompBound Z protoSignalCodec ℓ oa (min (2 * q) (q + 2))
+          (fun o => fsCostedRedsInst Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) (min (2 * q) (q + 2)))
+          (fun stage la o =>
+            (redFSAuthDFCasePaperMultiAtomicProg ℓ Pt Z Dh encPt encT (idsOf (ida o) (idb o)) lam
+              stage la j (min (2 * q) (q + 2)) q (qep + 1) (some (t - 2)) t).eval
+              (fun _ => challAdvDF o) ())) +
+      4 * macForgeryTerm Z q) ∧
+    (𝒟[oa >>= fun o =>
+        localAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) 25000) lam 0 (qep + 1) (t - 1)
+          (some ((t - 1) - 1)) t (challAdvDF o)] {true} ≤
+      (∑ j ∈ Finset.range q,
+        Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+          Z protoSignalCodec ℓ oa (min (2 * q) (q + 2))
+          (fun o => fsCostedRedsInst Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) (min (2 * q) (q + 2)))
+          (fun stage la o =>
+            (redFSAuthDFCasePaperMultiAtomicProg ℓ Pt Z Dh encPt encT (idsOf (ida o) (idb o)) lam
+              stage la j (min (2 * q) (q + 2)) q (qep + 1) (some (t - 2)) t).eval
+              (fun _ => challAdvDF o) ())) +
+      2 * macForgeryTerm Z q) := by
+  let _ : MeasurableSpace α := ⊤
+  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
+  have ht2 : 2 ≤ t := (Finset.mem_Ico.mp ht).1
+  have ht_lt : t < (qep + 1) + 2 := (Finset.mem_Ico.mp ht).2
+  have ht_le3 : t ≤ (qep + 1) + 3 := by omega
+  have hqR_le : min (2 * q) (q + 2) ≤ 2 * q + 2 := (Nat.min_le_left _ _).trans (by omega)
+  let qR := min (2 * q) (q + 2)
+  let idOf : α → Party → IdentityKey := fun o => idsOf (ida o) (idb o)
+  let B0 := (q + 1) * (maxForwardJumps + 1)
+  obtain ⟨R_sh, hR_sh⟩ : ∃ R_sh : Bool → (o : α) → CostedReduction
+        (fig8CkaOpsShallow ℓ Pt Z Dh encPt encT (idOf o) lam B0)
+        (fsaeadMultiHeaderAdIface (BitVec 256) (_root_.CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
+        (specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
+        (prngSMCodecDF (BitVec 256) (_root_.CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
+        .unit .unit .bool .bool,
+      ∀ la o, R_sh la o = redFSAuthDFShiftedDir2PaperMultiProg (q + 1) B0 (qep + 1) maxForwardJumps (t - 1) t la :=
+    ⟨_, fun _ _ => rfl⟩
+  have hActive : ∀ stage la j o,
+      redFSAuthDFCasePaperMultiAtomicProg ℓ Pt Z Dh encPt encT (idOf o) lam stage la j qR q (qep + 1) (some (t - 2)) t =
+      compileFsMultiDFAtomic ℓ Pt Z Dh encPt encT (idOf o) lam stage la j (qep + 1) qR B0 (R_sh la o) := by
+    intro stage la j o; rw [hR_sh la o]
+    unfold redFSAuthDFCasePaperMultiAtomicProg; rw [ite_eq_left_iff.mpr fun h => absurd ⟨ht2, rfl⟩ h]
+    unfold redFSAuthDFShiftedDir2PaperMultiAtomicProg; dsimp only [qR]
+    rw [ite_eq_left_iff.mpr fun h => absurd ⟨ht_le3, hqR_le⟩ h]
+  have hA_inr : ∀ o, (challAdvDF o).IsQueryBoundP (fun x => x.isRight = true) q :=
+    fun o => (hq_ch o).of_imp fun x hx => by cases x <;> [cases hx; rfl]
+  have hSessQ : ∀ la o s, ((R_sh la o).eval (fun _ => challAdvDF o) ()).IsQueryBoundP
+      (fun x => (match x with | .inl _ => false | .inr ⟨s', _⟩ => decide (s' = s)) = true) qR :=
+    fun la o s => (Computational.Proofs.HeadlineV1.DeliverForgePaperMultiPotOK.redFSAuthDFShiftedPaperMultiGenProg_sess_isQueryBoundP_of_eq_min
+      (q + 1) B0 0 (qep + 1) maxForwardJumps (t - 1) t false la s q (R_sh la o) (hR_sh la o) (challAdvDF o)
+      ((hA_inr o).of_imp fun x hx => by cases x <;> [cases hx; rfl])).of_imp fun x hx => by rcases x with _ | ⟨_, _⟩ <;> exact hx
+  have hEval : ∀ la o, (R_sh la o).eval (fun _ => challAdvDF o) () = redFSAuthDFShiftedDir2PaperMulti (dhScheme Dh) (rootPRNG Z.F encPt)
+        (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam (qep + 1) (t - 1) t la (challAdvDF o) := by
+    intro la o; rw [hR_sh la o]
+    have hB1 : q + 1 ≤ q + 1 := le_rfl
+    have hBB : q * q ≤ (q + 1) * (q + 1) := Nat.mul_le_mul (Nat.le_succ _) (Nat.le_succ _)
+    have hEv0 := redFSAuthDFShiftedPaperMultiGenProg_eval_clamp
+      (KR := BitVec 256) (RSt := BitVec 256) (K := BitVec 256) (lam := lam) (eqT := (· == ·)) (eqI := (· == ·))
+      (eqM := @BEq.beq (LibsignalMsgPublicPart × Plain ℓ) instBEqOfDecidableEq)
+      (eqE := @BEq.beq (ℕ × LibsignalCiphertextWithSalt32) instBEqOfDecidableEq)
+      (dhSchemeFb Dh) (rootPRNG Z.F encPt) (fsAtomicB Z ℓ encT (idOf o) B0) (q + 1) B0 q 0 (qep + 1) (t - 1) t false la
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hB1 hBB (challAdvDF o) q (hq_ch o) le_rfl
+    have hms : (fsAtomicB Z ℓ encT (idOf o) B0).maxSkip = maxForwardJumps := rfl; rw [hms] at hEv0
+    have hStep1 := redFSAuthDFShiftedPaperMultiGen_dhSchemeFb_eq Dh (rootPRNG Z.F encPt)
+      (fsClamp B0 (fsAtomicB Z ℓ encT (idOf o) B0)) lam 0 (qep + 1) (t - 1) t false la (challAdvDF o)
+    have hStep2 := redFSAuthDFShiftedPaperMultiGen_fsClamp_fsAtomicB_eq_lFS (dhScheme Dh) Z ℓ B0 (q + 1) q q
+      0 (qep + 1) (t - 1) t encPt encT (idOf o) lam false la le_rfl hB1 hBB (challAdvDF o) (hq_ch o) le_rfl (hsh_ch o)
+    have hStep3 := redFSAuthDFShiftedPaperMultiGen_fsClamp_fromAEADPRG (dhScheme Dh) (rootPRNG Z.F encPt)
+      ((lAead Z protoSignalCodec ℓ encT (idOf o)).movePubPartToAD (lPubOf protoSignalCodec))
+      (lChainPRG Z.F) maxForwardJumps (q + 1) B0 q 0 (qep + 1) (t - 1) t lam false la le_rfl hB1 hBB (challAdvDF o) q (hq_ch o) le_rfl
+    have hlFS : ∀ ms, _root_.CryptoGames.FSAEAD.fromAEADPRG
+        ((lAead Z protoSignalCodec ℓ encT (idOf o)).movePubPartToAD (lPubOf protoSignalCodec))
+        (lChainPRG Z.F) ms = lFS Z protoSignalCodec ℓ encT (idOf o) ms := fun _ => rfl
+    rw [hlFS] at hStep3; exact hEv0.trans (hStep1.trans (hStep2.trans hStep3))
+  have hNoCr : ∀ la o, ((R_sh la o).eval (fun _ => challAdvDF o) ()).IsQueryBoundP
+      (fun x => (match x with | .inr ⟨_, .inl (.inl (.inr _))⟩ => true | _ => false) = true) 0 := fun la o => by
+    rw [hEval la o]; exact (redFSAuthDFShiftedPaperMultiGen_noCr (dhScheme Dh) (rootPRNG Z.F encPt)
+      (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 0 (qep + 1) (t - 1) t false la (challAdvDF o)).of_imp
+      fun x hx => by rcases x with _ | ⟨_, ((_ | _) | _) | _⟩ <;> exact hx
+  have hShort : ∀ la o s, ((R_sh la o).eval (fun _ => challAdvDF o) ()).IsQueryBoundP (fun x => (match x with
+        | .inl _ => false
+        | .inr ⟨s', qv⟩ => decide (s' = s) &&
+            encBadMsg (SS := RatchetSenderState (BitVec 256)) (RS := RatchetReceiverState (BitVec 256) (BitVec 256))
+              (AD := Header Pt) (C := ℕ × LibsignalCiphertextWithSalt32)
+              (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortB m.1) (.inr qv)) = true) 0 := fun la o s => by
+    rw [hEval la o]; exact (redFSAuthDFShiftedPaperMultiGen_encBadMsg Z Dh encPt encT (idOf o) lam ℓ 0 (qep + 1) (t - 1) t false la s
+      (challAdvDF o) (hsh_ch o)).of_imp fun x hx => by rcases x with _ | ⟨_, _⟩ <;> exact hx
+  have hMB0 : q ≤ ((qep + 1) + 2) * B0 + B0 * B0 + 1 := by
+    have hqB0 : q ≤ B0 := by dsimp only [B0]; unfold maxForwardJumps; omega
+    have h1 : q ≤ ((qep + 1) + 2) * B0 := le_trans hqB0 (Nat.le_mul_of_pos_left B0 (by omega))
+    omega
+  have hqR_B0 : qR ≤ B0 :=
+    (Nat.min_le_left _ _).trans (by dsimp only [B0]; unfold maxForwardJumps; omega)
+  have hqR_sim : qR ≤ 2 * qR + 4 := by
+    have h1 : qR ≤ 2 * qR := Nat.le_mul_of_pos_left qR (by omega)
+    exact le_trans h1 (Nat.le_add_right _ 4)
+  let Adv : Bool → α → Computational.Proofs.E2E.SessionAuthBridge.MultiSessFsAdv Pt ℓ :=
+    fun la o => multiSessPubToAD protoSignalCodec
+      (redFSAuthDFShiftedDir2PaperMulti (dhScheme Dh) (rootPRNG Z.F encPt)
+        (lFS Z protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam (qep + 1) (t - 1) t la (challAdvDF o))
+  let F : Bool → Bool → ℕ → α → CryptoVerification.LibsignalSession.FsAdv Pt ℓ :=
+    fun stage la j o => (redFSAuthDFCasePaperMultiAtomicProg ℓ Pt Z Dh encPt encT (idOf o) lam
+      stage la j qR q (qep + 1) (some (t - 2)) t).eval (fun _ => challAdvDF o) ()
+  have hCompat0 := compileFsMultiDFAtomic_routerAdvCompat ℓ Pt Z Dh encPt encT
+    oa idOf (fun _ => lam) hℓ hinj (qep + 1) qR q B0 hMB0 hqR_B0 (fun la _ o => R_sh la o) challAdvDF
+    (fun la o _ s => ((hSessQ la o s).mono hqR_sim).of_imp fun x hx => by rcases x with _ | ⟨_, _⟩ <;> exact hx)
+    (fun la o _ => (hNoCr la o).of_imp fun x hx => by rcases x with _ | ⟨_, ((_ | _) | _) | _⟩ <;> exact hx)
+    (fun la o _ s => (hShort la o s).of_imp fun x hx => by rcases x with _ | ⟨_, _⟩ <;> exact hx)
+  have hCompat : RouterAdvCompat Z protoSignalCodec ℓ encT oa idOf 25000 qR q Adv F := by
+    have hms25000 : maxForwardJumps = 25000 := rfl
+    simpa only [Adv, F, hms25000, hEval, ← hActive] using hCompat0
+  have hF_q : ∀ j < q, ∀ stage la o, MakesAtMostQueries (F stage la j o) qR := by
+    intro j _ stage la o; dsimp only [F]; rw [hActive stage la j o]
+    have hQ := compileFsMultiDFAtomic_isQueryBoundP ℓ Pt Z Dh encPt encT (idOf o) lam
+      stage la j (qep + 1) qR B0 (R_sh la o) (challAdvDF o) (fun _ => true) qR
+      ((hSessQ la o j).of_imp fun x hx => by rcases x with _ | ⟨_, _⟩ <;> simp only [Bool.and_true] at hx <;> exact hx)
+    exact hQ.of_imp fun x hx => by cases x <;> exact hx
+  have hF_sh : ∀ j < q, ∀ stage la o, EncMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortB m.1)
+      (F stage la j o) := by
+    intro j _ stage la o; dsimp only [F]; rw [hActive stage la j o]
+    exact compileFsMultiDFAtomic_encMsgsOk ℓ Pt Z Dh encPt encT (idOf o) lam
+      stage la j (qep + 1) qR B0 (R_sh la o) (challAdvDF o) (fun m => atomicShortB m.1)
+      ((hShort la o j).of_imp fun x hx => by rcases x with _ | ⟨_, _⟩ <;> exact hx)
+  have hbds0 := fun o =>
+    Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFSMulti.redFSAuthDFShiftedPaperMultiGen_twoModeMultiSessBounds
+      ℓ Pt Z Dh encPt encT (idOf o) lam hℓ q 0 (qep + 1) (t - 1) t (by omega) false
+      (challAdvDF o) (hq_ch o) (hsh_ch o) (hg_ch o)
+  have hbds : Computational.Proofs.E2E.SessionAuthBridge.TwoModeMultiSessBounds 25000 qR q q Adv :=
+    ⟨fun la o => (hbds0 o).offRange la (),
+     fun la o => (hbds0 o).decBound la (),
+     fun la o => (hbds0 o).shortAD la (),
+     fun la o => (hbds0 o).guardedShort la (),
+     fun la j o => (hbds0 o).oneADClass la j ()⟩
+  have hcut : qR + (25000 + 1) ≤ 2 ^ 32 := by dsimp only [qR]; omega
+  have hend : ∀ la : Bool,
+      𝒟[oa >>= fun o => Prod.fst <$>
+        (simulateQ (_root_.CryptoVerification.E2E.Signed.SessionRouter.sessLift
+          (_root_.CryptoVerification.E2E.Signed.SessionRouter.lazyInit
+            _root_.CryptoVerification.E2E.Signed.SessionFS.fsInit
+            (_root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
+              (_root_.CryptoGames.Ratchet.LibsignalInst.lIdeal Z protoSignalCodec ℓ encT)
+              (_root_.CryptoGames.Ratchet.LibsignalInst.lAeadR Z protoSignalCodec ℓ encT (idOf o))
+              (lChainPRG Z.F) 25000
+              (_root_.CryptoGames.FSAEAD.Thm5.hp
+                (Computational.Proofs.E2E.SessionAuthBridge.authHopCutoff 25000 qR la)
+                (Computational.Proofs.E2E.SessionAuthBridge.authHopCutoff 25000 qR la) la))))
+          (Adv la o)).run (fun _ => none)] {true} = 0 := by
+    intro la
+    rw [evalDist_bind_of_discrete,
+      MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
+    have h0 : ∀ o,
+        𝒟[Prod.fst <$>
+          (simulateQ (_root_.CryptoVerification.E2E.Signed.SessionRouter.sessLift
+            (_root_.CryptoVerification.E2E.Signed.SessionRouter.lazyInit
+              _root_.CryptoVerification.E2E.Signed.SessionFS.fsInit
+              (_root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
+                (_root_.CryptoGames.Ratchet.LibsignalInst.lIdeal Z protoSignalCodec ℓ encT)
+                (_root_.CryptoGames.Ratchet.LibsignalInst.lAeadR Z protoSignalCodec ℓ encT (idOf o))
+                (lChainPRG Z.F) 25000
+                (_root_.CryptoGames.FSAEAD.Thm5.hp
+                  (Computational.Proofs.E2E.SessionAuthBridge.authHopCutoff 25000 qR la)
+                  (Computational.Proofs.E2E.SessionAuthBridge.authHopCutoff 25000 qR la) la))))
+            (Adv la o)).run (fun _ => none)] {true} = 0 :=
+      fun o => Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFSMulti.multiSessEndWinProb_redFSAuthDFShiftedPaperMultiGen_eq_zero_min
+        ℓ Pt Z Dh encPt encT (idOf o) lam q qR 0 (qep + 1) (t - 1) t false la (challAdvDF o) (hq_ch o) le_rfl
+    simp [h0]
+  have hReal :
+      𝒟[oa >>= fun o =>
+          localAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+            (lFS Z protoSignalCodec ℓ encT (idOf o) 25000) lam 0 (qep + 1) (t - 1)
+            (some ((t - 1) - 1)) t (challAdvDF o)] {true} ≤
+        𝒟[oa >>= fun o => Prod.fst <$>
+          (simulateQ (_root_.CryptoVerification.E2E.Signed.SessionRouter.sessLift
+            (_root_.CryptoVerification.E2E.Signed.SessionRouter.lazyInit
+              _root_.CryptoVerification.E2E.Signed.SessionFS.fsInit
+              (_root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
+                (_root_.CryptoGames.Ratchet.LibsignalInst.lIdeal Z protoSignalCodec ℓ encT)
+                (_root_.CryptoGames.Ratchet.LibsignalInst.lAeadR Z protoSignalCodec ℓ encT (idOf o))
+                (lChainPRG Z.F) 25000 (_root_.CryptoGames.FSAEAD.Thm5.hp 0 0 false))))
+            (Adv false o)).run (fun _ => none)] {true} +
+        𝒟[oa >>= fun o => Prod.fst <$>
+          (simulateQ (_root_.CryptoVerification.E2E.Signed.SessionRouter.sessLift
+            (_root_.CryptoVerification.E2E.Signed.SessionRouter.lazyInit
+              _root_.CryptoVerification.E2E.Signed.SessionFS.fsInit
+              (_root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
+                (_root_.CryptoGames.Ratchet.LibsignalInst.lIdeal Z protoSignalCodec ℓ encT)
+                (_root_.CryptoGames.Ratchet.LibsignalInst.lAeadR Z protoSignalCodec ℓ encT (idOf o))
+                (lChainPRG Z.F) 25000 (_root_.CryptoGames.FSAEAD.Thm5.hp 0 0 true))))
+            (Adv true o)).run (fun _ => none)] {true} := by
+    rw [evalDist_bind_of_discrete, evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+      MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+      MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+      MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+      ← MeasureTheory.lintegral_add_left Measurable.of_discrete]
+    exact MeasureTheory.lintegral_mono fun o =>
+      Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFSMulti.localAuthDFShiftedDir2Paper_le_multiSessRealWinProb
+        ℓ Pt Z Dh hD encPt encT hinj hdum (idOf o) lam hℓ q (qep + 1) (t - 1) t ht2 rfl
+        (challAdvDF o) (hq_ch o) (hsh_ch o)
+  have hTwo : ∀ x : ℝ≥0∞, x ≤ 2 * x := fun x => by
+    calc x = 1 * x := (one_mul x).symm
+      _ ≤ 2 * x := by gcongr; norm_num
+  exact ⟨(hReal.trans (hTwo _)).trans
+      (Computational.Proofs.E2E.SessionAuthBridge.sessionHybrid_two_modes_le_sum_fsAeadAuthMixtureCompBound
+        Z ℓ encT oa idOf qR q q Adv F hℓ hinj hdum hcut hbds hCompat hF_q hF_sh
+        (hend false) (hend true)),
+    hReal.trans
+      (Computational.Proofs.E2E.MultiWireSessionBridge.sessionHybrid_two_modes_le_sum_fsAeadAuthMixtureCompBoundMW
+        Z ℓ encT oa idOf qR q q Adv F hℓ hinj hdum hcut hbds hCompat hF_q hF_sh
+        (hend false) (hend true))⟩
+
+/-- Mixture (`oa : ProbComp α`) counterpart of `localAuthDFShiftedDir2Paper_le_casePaperAtomic_sum_min`
+landing in `CryptoVerification.E2E.fsAeadAuthMixtureCompBound`. -/
+theorem localAuthDFShiftedDir2Paper_mix_le_casePaperAtomic_sum_min
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {α : Type}
+    (ℓ : ℕ) (Z : Crypto) (Dh : DHFun (BitVec 256) Pt)
+    (hD : ∀ k x, Z.D k (Z.E k x) = x)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (oa : ProbComp α) (ida idb : α → IdentityKey) (lam : Pt)
+    (hℓ : ℓ < 10 ^ 6) (q qep t : ℕ)
+    (hq32 : 2 * q + 25002 < 2 ^ 32)
+    (ht : t ∈ Finset.Ico 2 ((qep + 1) + 2))
+    (challAdvDF : α → AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
+    (hq_ch : ∀ o, MakesAtMostQueriesDF (challAdvDF o) q)
+    (hsh_ch : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (challAdvDF o))
+    (hg_ch : ∀ o, GuardedSMDFShort (challAdvDF o)) :
+    𝒟[oa >>= fun o =>
+        localAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) 25000) lam 0 (qep + 1) (t - 1)
+          (some ((t - 1) - 1)) t (challAdvDF o)] {true} ≤
+      (∑ j ∈ Finset.range q,
+        CryptoVerification.E2E.fsAeadAuthMixtureCompBound Z protoSignalCodec ℓ oa (min (2 * q) (q + 2))
+          (fun o => fsCostedRedsInst Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) (min (2 * q) (q + 2)))
+          (fun stage la o =>
+            (redFSAuthDFCasePaperMultiAtomicProg ℓ Pt Z Dh encPt encT (idsOf (ida o) (idb o)) lam
+              stage la j (min (2 * q) (q + 2)) q (qep + 1) (some (t - 2)) t).eval
+              (fun _ => challAdvDF o) ())) +
+      4 * macForgeryTerm Z q :=
+  (localAuthDFShiftedDir2Paper_mix_both ℓ Z Dh hD encPt encT hinj hdum oa ida idb lam hℓ q qep t
+    hq32 ht challAdvDF hq_ch hsh_ch hg_ch).1
+
+/-- Multi-wire counterpart of `localAuthDFShiftedDir2Paper_mix_le_casePaperAtomic_sum_min`
+landing in `fsAeadAuthMixtureCompBoundMW + 2 * macForgeryTerm`. -/
+theorem localAuthDFShiftedDir2Paper_mix_le_casePaperAtomic_sum_min_mw
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {α : Type}
+    (ℓ : ℕ) (Z : Crypto) (Dh : DHFun (BitVec 256) Pt)
+    (hD : ∀ k x, Z.D k (Z.E k x) = x)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (oa : ProbComp α) (ida idb : α → IdentityKey) (lam : Pt)
+    (hℓ : ℓ < 10 ^ 6) (q qep t : ℕ)
+    (hq32 : 2 * q + 25002 < 2 ^ 32)
+    (ht : t ∈ Finset.Ico 2 ((qep + 1) + 2))
+    (challAdvDF : α → AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
+    (hq_ch : ∀ o, MakesAtMostQueriesDF (challAdvDF o) q)
+    (hsh_ch : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (challAdvDF o))
+    (hg_ch : ∀ o, GuardedSMDFShort (challAdvDF o)) :
+    𝒟[oa >>= fun o =>
+        localAuthDFShiftedDir2Paper (dhScheme Dh) (rootPRNG Z.F encPt)
+          (lFS Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) 25000) lam 0 (qep + 1) (t - 1)
+          (some ((t - 1) - 1)) t (challAdvDF o)] {true} ≤
+      (∑ j ∈ Finset.range q,
+        Computational.Proofs.E2E.MultiWireSessionBridge.fsAeadAuthMixtureCompBoundMW
+          Z protoSignalCodec ℓ oa (min (2 * q) (q + 2))
+          (fun o => fsCostedRedsInst Z protoSignalCodec ℓ encT (idsOf (ida o) (idb o)) (min (2 * q) (q + 2)))
+          (fun stage la o =>
+            (redFSAuthDFCasePaperMultiAtomicProg ℓ Pt Z Dh encPt encT (idsOf (ida o) (idb o)) lam
+              stage la j (min (2 * q) (q + 2)) q (qep + 1) (some (t - 2)) t).eval
+              (fun _ => challAdvDF o) ())) +
+      2 * macForgeryTerm Z q :=
+  (localAuthDFShiftedDir2Paper_mix_both ℓ Z Dh hD encPt encT hinj hdum oa ida idb lam hℓ q qep t
+    hq32 ht challAdvDF hq_ch hsh_ch hg_ch).2
 end
 end Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNERedsHop3B1

@@ -1,17 +1,22 @@
 # ReductionDsl tutorial
 
-ReductionDsl is the small, deeply embedded language in which every reduction named by a headline
-statement is written. This page explains what the language can express, how its costs are
-counted, how a program is connected to a cryptographic argument, and how to write and prove
-things about your own programs. The examples are checked by Lean: they live in
+ReductionDsl is the small, deeply embedded language used internally by the computational proof
+pipeline (and by the legacy DSL-form security statements under `Computational/Proofs/LegacySpec/`).
+The promoted headline theorems in `Computational/Theorems/` use clean modular, reduction-free
+abstract word-RAM statements (`HeadlineClean.lean`, `HeadlineKeygenClean.lean`,
+`ConcreteProfiles.lean`) whose trusted closures contain nothing from `ReductionDsl`, so
+`ReductionDsl` is not part of the headline trusted base (`0` lines in headline closures; compiled
+to word-RAM adversaries inside `Computational/Proofs/`). This page explains what the language can
+express, how its costs are counted, how a program is connected to a cryptographic argument, and how
+to write and prove things about your own programs. The examples are checked by Lean: they live in
 [`Computational/Tests/Docs/Tutorial.lean`](../Tests/Docs/Tutorial.lean), which the default
 `lake build` compiles.
 
-| File | Role | Trusted? |
+| File | Role | In headline TCB? |
 |---|---|---|
-| [`Computational/Specifications/Reductions/ReductionDsl/Core.lean`](../Specifications/Reductions/ReductionDsl/Core.lean) | syntax, semantics (`eval`), cost, query count, `CostedReduction`/`TwoStageCostedReduction` | yes |
-| [`Computational/Specifications/Reductions/ReductionDsl/Samplers.lean`](../Specifications/Reductions/ReductionDsl/Samplers.lean) | shared uniform samplers | yes |
-| `…/CostedTables.lean` (one per primitive or protocol) | op tables, oracle interfaces, game codecs | yes |
+| [`Computational/Proofs/IntermediateSpecs/ReductionDsl/Core.lean`](../Proofs/IntermediateSpecs/ReductionDsl/Core.lean) | syntax, semantics (`eval`), cost, query count, `CostedReduction`/`TwoStageCostedReduction` | no (proof-side IR / legacy DSL only) |
+| [`Computational/Proofs/IntermediateSpecs/ReductionDsl/Samplers.lean`](../Proofs/IntermediateSpecs/ReductionDsl/Samplers.lean) | shared uniform samplers | no (proof-side IR / legacy DSL only) |
+| [`Computational/Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean`](../Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean), [`TargetCodecs.lean`](../Proofs/IntermediateSpecs/ReductionDsl/TargetCodecs.lean) | shared op tables, oracle interfaces, game codecs | no (proof-side IR / legacy DSL only) |
 | [`Computational/Proofs/ReductionDsl/Soundness.lean`](../Proofs/ReductionDsl/Soundness.lean) | `queries` really bounds the oracle calls | no |
 | [`Computational/Proofs/ReductionDsl/Size.lean`](../Proofs/ReductionDsl/Size.lean) | every value's size is bounded by the cost | no |
 | [`Computational/Proofs/ReductionDsl/Bridge.lean`](../Proofs/ReductionDsl/Bridge.lean) | relating `CostedReduction.eval` to a hand-written `simulateQ` reduction | no |
@@ -35,8 +40,12 @@ ReductionDsl replaces that reading obligation with a syntactic one:
   reduction is a closed-form number you can compute with `simp`;
 * `CostedReduction.eval` runs the adversary **exactly once**, with no rewinding.
 
-Only `Core.lean`, `Samplers.lean` and the shared tables are trusted (about 6.7k lines in total).
-The reductions themselves (tens of thousands of lines) and their proofs live under `Computational/Proofs/`.
+In the legacy DSL-form statements, only `Core.lean`, `Samplers.lean` and the shared tables entered
+the statement closure; the reductions themselves (tens of thousands of lines) and their proofs live
+under `Computational/Proofs/`. In the promoted abstract word-RAM headlines (`HeadlineClean.lean`,
+`HeadlineKeygenClean.lean`), even `Core.lean`, `Samplers.lean`, and the tables are outside the
+trusted base (quarantined under `Computational/Proofs/IntermediateSpecs/ReductionDsl/`) because
+Lean compiles each DSL reduction to a native word-RAM adversary.
 
 ## 2. The language in one page
 
@@ -54,7 +63,7 @@ inductive Ty (S : Sig) where
   | tbl (t : Ty S)              -- total map ℕ → t (counters, party indices)
 ```
 
-For PQXDH (`Computational/Specifications/Reductions/ReductionDsl/AtomicOps.lean`) the sorts include `pbytes w` / `bytes w`
+For PQXDH (`Computational/Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean`) the sorts include `pbytes w` / `bytes w`
 (byte strings of nominal width `w`, measured in blocks of `w` bytes) and `pu32` / `u32`.
 
 ### Expressions (`Expr O Γ t`): pure
@@ -94,7 +103,7 @@ program. Several primitives are combined with `Ops.sum` and `Iface.withSamp`.
 
 **The headline fixes the tables in its type.** A headline does not quantify over tables: its
 reduction bundle names them. For example, `KeyIndCostedReductionFamily` in
-`Computational/Specifications/Pqxdh/Security/Headline.lean` has fields such as
+`Computational/Proofs/LegacySpec/Pqxdh/Security/Headline.lean` has fields such as
 `sig : QueryBudget → CostedReduction pqxdhOps pqSigAndDdhIface (keyIndSpec S) (keyIndCodec S) …`. A program written
 over any other table, such as one with a cheaper or more powerful op, has a different type and
 cannot be the witness, so the proof of the headline would not typecheck. Its cost is
@@ -155,6 +164,15 @@ is at most `totalCost × max blocks`. The size theorem `Comp.fits_eval` (`Comput
 bounds `max blocks` by the input sizes plus `totalCost` plus the headline's answer-size bound
 `ℓ`. Together these give a polynomial running-time bound without trusting any invariant of the
 reduction.
+
+**Op count versus honest time.** `totalCost` is an *op count*: a table entry costs `O.cost o`
+however wide its arguments are, so it is not a running time on its own. The headline predicates
+therefore also bound `totalCost q + ioTotal q W ≤ timeBudget c W = c · 2^12 · (W + 1)^4` at
+the run-local value width `W`. Here `Expr.ioCharge W` / `Comp.ioCharge W` charge each operator,
+arithmetic, `len`/`take`, sampler, and query site the static word caps (`Ty.ioCap W`) of its input
+and output types, and `ioTotal` adds the codec's query and answer caps per handled query. You never
+compute `ioTotal` by hand: section 8 shows how three table-level facts discharge the conjunct for
+every reduction over the same tables.
 
 ## 4. Example 1: a forwarding reduction
 
@@ -304,6 +322,56 @@ The PQXDH headline reductions follow the same pattern at a larger scale: the wit
 4. Prove **cost** and **queries** with `simp [CostedReduction.totalCost, …, Comp.cost, Expr.cost]` plus
    `omega`, and lift the query count with `CostedReduction.queryBound_eval` / `TwoStageCostedReduction.queryBound_eval`.
 5. Prove **size honesty** of any new table entry (`OpsSizeHonest`, `SampSizeHonest`).
+6. Discharge the **honest-time hypotheses** `hSig`, `hNoTbl`, `hIo` of `gRedBounded_of_bounds` (or
+   `gTwoStageBounded_of_bounds` in `MacroLift.lean`, `gRed2Bounded_of_bounds` in
+   `E2E/Dsl/M4ReductionsIface.lean`); see below.
+
+### Discharging `hSig`, `hNoTbl`, `hIo`
+
+`gRedBounded_of_bounds R wTag wSamp q qOut costBudget hCost hSize hQueries hO hS hSig hNoTbl hIo`
+(`Computational/Proofs/ReductionDsl/GRedBoundedOfBounds.lean`) derives the honest-time conjunct
+`totalCost q + ioTotal q W ≤ timeBudget costBudget W` at every width `W` from your op-count bound
+`hCost` and three facts about the *tables*, not the program:
+
+| Hypothesis | Statement | How to discharge it |
+|---|---|---|
+| `hSig : SigIoCapSound S` | leaf caps are sound: `sz b x ≤ W → io b x ≤ ioCap b W` | `atomicSig_ioCapSound ℓ Pt` (`IoCapTables.lean`); `e2eSig_ioCapSound ℓ` for the E2E signature (`E2E/Dsl/E2ETablesIoHonest.lean`) |
+| `hNoTbl : OpsNoTbl O` | no operator takes or returns a `.tbl` | the per-table `*_noTbl` facts (`AtomicSessionIoFacts.lean`, e.g. `atomicAdapterOps_noTbl`; `e2eOps_noTbl`), combined with `OpsNoTbl.sum` (`IoCapTables.lean`) |
+| `hIo : IoHonest O I C` | at every `W` the operator, interface, and codec word caps fit `ioM W = 682 · (W + 1)^4` | an existing `*_ioHonest` lemma for your `(Ops, Iface, Codec)` triple, the `session_io` tactic, or `IoHonest.of_poly` |
+
+`IoHonest.of_poly (sig_ioPoly) (ops_ioPoly) (iface_ioPoly) (codec_ioPoly)` (`IoCapTables.lean`)
+builds `hIo` from width-free certificates: `SigIoPoly` for the signature (`atomicSig_ioPoly ℓ Pt`),
+and `OpsIoPoly` / `IfaceIoPoly` / `CodecIoPoly` at coefficient `682` for the tables (degree at most
+`4` in `W + 1`, with each site's I/O coefficient at most `682` times its step cost). Use
+`OpsIoPoly.sum` and `OpsIoPoly.mono` to combine and weaken them. The per-table certificates already
+exist for the shared tables, in `IoCapTables.lean`, `AtomicSessionIoFacts.lean`, `SessionIoFacts.lean`,
+`PqxdhIoFacts.lean`, `SimIoFacts.lean`, `CkaIoFacts.lean`, `FsSpkIoFacts.lean`, `SpkLeakIoFacts.lean`, and
+`E2ETablesIoHonest.lean`. The `session_io` tactic (`SessionIoFacts.lean`) closes `IoHonest` goals for
+the session, Fig. 8, CKA, PRNG, FS-AEAD header, and point-PRF triples by trying the matching lemma.
+
+A typical call (`Computational/Proofs/E2E/Dsl/AtomicLift.lean`):
+
+```lean
+refine gRedBounded_of_bounds R (fun _ => 1) (fun _ => 0) q q budget ?_ ?_ ?_
+  (atomicAdapterOps_sizeHonest ℓ decT encT)          -- hO
+  (atomicBaseSamplers_sizeHonest ℓ Pt)                -- hS
+  (atomicSig_ioCapSound ℓ Pt)                         -- hSig
+  (atomicAdapterOps_noTbl ℓ decT encT)                -- hNoTbl
+  (e2eAdapterAtomic_ioHonest S ℓ decT encT tag unStart) -- hIo
+```
+
+If you add a table entry, you also owe its `_noTbl` and `_ioPoly` facts next to its size-honesty
+proof. A new entry whose input or output contains a `.tbl` cannot satisfy `OpsNoTbl`; keep tables
+in the reduction state instead, where `tget`/`tset` are charged only for their `nat` key. Codecs
+may carry tables (the Fig. 8 SM codecs and the CKA SM codecs `ckaSMCodec` / `ckaSMCodecDF` return
+a `.tbl` in their `.cr` response and have no `CodecNoTbl` fact; see `CkaSmTblFacts.lean`). Their
+`IoHonest` lemmas still hold because `Ty.ioCap` charges a `.tbl` `0` words, so that response is paid
+only through the interface's per-query `qCost`.
+
+`IoHonest` gives the time conjunct at every width. That is what lets the budget-monotonicity
+lemmas move it to a larger `costBudget`, whose run width also grows. The time conjunct counts I/O
+only for values that fit `W`; Lean does not prove that a run's values fit the predicate's width
+`W` as part of this conjunct (see `TRUSTED_BASE.md`, section 4, item 1).
 
 ## 9. Proof engineering tips
 
@@ -324,7 +392,7 @@ The PQXDH headline reductions follow the same pattern at a larger scale: the wit
 ## 10. Where the costs enter the headlines
 
 Lemma 1 (`PqxdhCorrectAndSecureδ` and `PqxdhKeyIndSecureδ` in
-`Computational/Specifications/Pqxdh/Security/HeadlineDelta.lean` and `Headline.lean`) covers
+`Computational/Proofs/LegacySpec/Pqxdh/Security/HeadlineDelta.lean` and `Headline.lean`) covers
 one-key `KeyInd` and one-key first-message `Auth`: it asks for `ReductionDsl` programs
 (`KeyIndCostedReductionFamily`, and `Auth1KeyCostedReductionFamily` in `Auth/Headline.lean`) whose
 evaluations satisfy the shallow security and semantic query-compliance bounds
@@ -334,8 +402,8 @@ evaluations satisfy the shallow security and semantic query-compliance bounds
 `Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`. Lemma 1 also asks that each
 program's `totalCost` be at most `stepCostBudget S b`, its `totalQueries` at most the assumption
 query budgets, and its value sizes at most `outputSizeBudget S b ℓ`
-(`Computational/Specifications/Pqxdh/Security/CostedBudgets.lean`). The libsignal end-to-end
-headlines use the atomic operation tables in `Computational/Specifications/Reductions/ReductionDsl/AtomicOps.lean` (with proof-side
+(`Computational/Proofs/LegacySpec/Pqxdh/Security/CostedBudgets.lean`). The libsignal end-to-end
+headlines use the atomic operation tables in `Computational/Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean` (with proof-side
 per-game and E2E tables in `Computational/Proofs/SpecLemmas/{Reductions/E2E,Reductions/Primitives,Session/ACD19}/*`).
 
 ## 11. FAQ for cryptographers

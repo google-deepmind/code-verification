@@ -17,10 +17,14 @@ repository; any other module (Mathlib, VCVio, the engine, Lean core, `GeneratedL
 to an external package. "The umbrella" is `Computational.lean` (module `Computational`).
 
 1. No module outside `Computational/` imports `Computational.*`, except the umbrella (files under
-   `scripts/`, standalone CI tools run with `lean` and built by no library, are exempt). The
-   comparator challenge (`comparator/ComparatorChallenge/`) may import `Computational.Specifications.*`
-   and the comparator solution (`comparator/ComparatorSolution/`) `Computational.Theorems.*`, and
-   nothing else of `Computational` (`comparator/README.md`).
+   `scripts/`, standalone CI tools run with `lean` and built by no library, are exempt), the
+   comparator challenge/solution (`comparator/ComparatorChallenge/` may import
+   `Computational.Specifications.*` and `comparator/ComparatorSolution/` `Computational.Theorems.*`,
+   `comparator/README.md`), and computational bug-injection modules under `BugInjection/`
+   (`BugInjection/Framework/Computational*.lean` and `BugInjection/**/DisproofComputational.lean`
+   may import `Computational.Specifications.*`, and `BugInjection/Proofs/Computational/**` may
+   import `Computational.Specifications.*` and `Computational.Proofs.*`; none may import
+   `Computational.Theorems.*` or `Computational.Tests.*`).
 2. A `Computational.Specifications.*` module imports only `Computational.Specifications.*`,
    `LibsignalBinary.Specifications.*`, `GeneratedLean.*Obj` (a `*Guards` module may also import
    `GeneratedLean.*Code`) and external packages. So the statements never import a proof, a
@@ -49,14 +53,22 @@ to an external package. "The umbrella" is `Computational.lean` (module `Computat
    `ComputationalTests` as default targets with exactly these roots (`LIB_ROOTS`), and
    `ComputationalKat` as a library that is not one.
 7. No module imports `scripts.*`, so the scripts are in no import closure.
-8. No declaration outside the canonical CLI security definitions (`CliPqxdhSecurityFor` in
-   `Computational/Specifications/LibsignalCli/StatementPqElf.lean`, its KEM-generic counterpart
-   `CliPqxdhSecurityForAnyKem` in
-   `Computational/Specifications/LibsignalCli/StatementPqElfAnyKem.lean`, and
-   `SignalSessionSecureFor` in `Symbolic/Specifications/Security/Binary.lean`) restates their body
-   (detected via their signature identifiers `(CliAdapterCostBounded, bhPrefixFullBoundMixV1With)`
-   and `AllSecurityQueriesHoldOnHwTrace` paired with `CollisionAfterExplainedPrefix` or
-   `NextEventCollides`).
+8. No declaration outside the canonical CLI security definitions (`CliScenario.cliRunnerSecure` in
+   `Computational/Specifications/LibsignalCli/HeadlineClean.lean`,
+   `KeygenCliScenario.cliKeygenRunnerSecure` in
+   `Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean`, the quarantined legacy
+   shims `CliPqxdhSecurityForAbstractAt` / `CliPqxdhSecurityForAnyKemAbstractAt` in
+   `Computational/Proofs/IntermediateSpecs/LegacyHeadlines/LibsignalCli.lean`,
+   `CliPqxdhSecurityWithKeygenForAbstractAt` in
+   `Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineKeygenAbstract.lean`,
+   `CliPqxdhSecurityForRAM` / `CliPqxdhSecurityForAnyKemRAM` in
+   `Computational/Proofs/IntermediateSpecs/LibsignalCli/HeadlineRAM.lean`, and
+   `SignalSessionSecureFor` / `SignalSessionSecureKeygenFor` in
+   `Symbolic/Specifications/Security/{Binary,BinaryKeygen}.lean`) restates their
+   body (detected via their signature identifiers `(TwoClauseSecurity, cliGameAdversaryReassoc)`,
+   `(sampleKemKeyGen, CliAbstractConclusion)`, `(sampleKemKeyGen, CliAbstractKeygenConclusion)`,
+   `(CliRAMRedsOK, CliRAMConclusion)`, and `AllSecurityQueriesHoldOnHwTrace*` paired with
+   `CollisionAfterExplainedPrefix` or `NextEventCollides*`).
 
 Every rule also reports imports of `Computational.*` modules that have no source file. Prints every
 violation and a summary, and exits with 1 if there is a violation. Needs only Python 3 (and `git`
@@ -282,23 +294,78 @@ _WHERE_KW = re.compile(r"where\b")
 _HEADLINE_SIGS = (
     (
         (
-            ("Computational/Specifications/LibsignalCli/StatementPqElf.lean", "CliPqxdhSecurityFor"),
             (
-                "Computational/Specifications/LibsignalCli/StatementPqElfAnyKem.lean",
-                "CliPqxdhSecurityForAnyKem",
+                "Computational/Specifications/LibsignalCli/HeadlineClean.lean",
+                "cliRunnerSecure",
+            ),
+            (
+                "Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean",
+                "cliKeygenRunnerSecure",
             ),
         ),
-        "Computational/Specifications/LibsignalCli/StatementPqElf.lean",
-        "CliPqxdhSecurityFor",
-        re.compile(r"\bCliAdapterCostBounded\b"),
-        re.compile(r"\bbhPrefixFullBoundMixV1With\b"),
+        "Computational/Specifications/LibsignalCli/HeadlineClean.lean",
+        "CliScenario.cliRunnerSecure / KeygenCliScenario.cliKeygenRunnerSecure",
+        re.compile(r"\bTwoClauseSecurity\b"),
+        re.compile(r"\bcliGameAdversaryReassoc\b"),
     ),
     (
-        (("Symbolic/Specifications/Security/Binary.lean", "SignalSessionSecureFor"),),
-        "Symbolic/Specifications/Security/Binary.lean",
-        "SignalSessionSecureFor",
+        (
+            (
+                "Computational/Proofs/IntermediateSpecs/LegacyHeadlines/LibsignalCli.lean",
+                "CliPqxdhSecurityForAbstractAt",
+            ),
+            (
+                "Computational/Proofs/IntermediateSpecs/LegacyHeadlines/LibsignalCli.lean",
+                "CliPqxdhSecurityForAnyKemAbstractAt",
+            ),
+        ),
+        "Computational/Proofs/IntermediateSpecs/LegacyHeadlines/LibsignalCli.lean",
+        "CliPqxdhSecurityForAbstractAt",
+        re.compile(r"\bsampleKemKeyGen\b"),
+        re.compile(r"\bCliAbstractConclusion\b"),
+    ),
+    (
+        (
+            ("Computational/Proofs/IntermediateSpecs/LibsignalCli/HeadlineRAM.lean", "CliPqxdhSecurityForRAM"),
+            (
+                "Computational/Proofs/IntermediateSpecs/LibsignalCli/HeadlineRAM.lean",
+                "CliPqxdhSecurityForAnyKemRAM",
+            ),
+        ),
+        "Computational/Proofs/IntermediateSpecs/LibsignalCli/HeadlineRAM.lean",
+        "CliPqxdhSecurityForRAM",
+        re.compile(r"\bCliRAMRedsOK\b"),
+        re.compile(r"\bCliRAMConclusion\b"),
+    ),
+    (
+        (
+            (
+                "Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineKeygenAbstract.lean",
+                "CliPqxdhSecurityWithKeygenForAbstractAt",
+            ),
+        ),
+        "Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineKeygenAbstract.lean",
+        "CliPqxdhSecurityWithKeygenForAbstractAt",
+        re.compile(r"\bsampleKemKeyGen\b"),
+        re.compile(r"\bCliAbstractKeygenConclusion\b"),
+    ),
+    (
+        (
+            ("Symbolic/Proofs/LegacyFromInit/Binary.lean", "SignalSessionSecureForLegacy"),
+        ),
+        "Symbolic/Proofs/LegacyFromInit/Binary.lean",
+        "SignalSessionSecureForLegacy",
         re.compile(r"\bAllSecurityQueriesHoldOnHwTrace\b"),
         re.compile(r"\b(?:CollisionAfterExplainedPrefix|NextEventCollides)\b"),
+    ),
+    (
+        (
+            ("Symbolic/Specifications/Security/Binary.lean", "SignalSessionSecureFor"),
+        ),
+        "Symbolic/Specifications/Security/Binary.lean",
+        "SignalSessionSecureFor",
+        re.compile(r"\bAllSecurityQueriesHoldOnHwTraceKeygen\b"),
+        re.compile(r"\b(?:CollisionAfterExplainedPrefixKeygen|NextEventCollidesKeygen)\b"),
     ),
 )
 
@@ -503,8 +570,15 @@ def main(argv=None):
             # Rule 1
             comparator_ok = ((f.startswith(COMPARATOR_CHALLENGE_DIR) and under(imp, SPECS))
                              or (f.startswith(COMPARATOR_SOLUTION_DIR) and under(imp, THEOREMS)))
+            buginj_comp_ok = (
+                ((f.startswith("BugInjection/Framework/Computational")
+                  or (f.startswith("BugInjection/") and f.endswith("/DisproofComputational.lean")))
+                 and under(imp, SPECS))
+                or (f.startswith("BugInjection/Proofs/Computational/")
+                    and (under(imp, SPECS) or under(imp, PROOFS)))
+            )
             if (is_comp(imp) and not is_comp(mod) and not f.startswith("scripts/")
-                    and not comparator_ok):
+                    and not comparator_ok and not buginj_comp_ok):
                 violations[1].append(f"{f}: imports {imp}")
             # Rule 2
             if under(mod, SPECS):

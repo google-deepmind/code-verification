@@ -13,7 +13,7 @@ public import Symbolic.Specifications.Security.Model
 import DY.Bytes.Basic
 import Init.Data.String
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 
 /-!
 # Composed Post-Compromise Security Genealogy and Dual-Closure Engine
@@ -85,13 +85,13 @@ private theorem hkdfBlock1_ne_hkdfBlock2 (p₁ i₁ p₂ i₂ : Bytes) :
     hkdfBlock1 p₁ i₁ ≠ hkdfBlock2 p₂ i₂ := fun h => by
   have hr := (concat_inj (hmac_inj h).2).2
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hr
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hr
+  exact DY.BytesView.pack_ne_pack_of_proj_none hr
 
 private theorem hkdfBlock1_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
     hkdfBlock1 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := fun h => by
   have hr := (concat_inj (hmac_inj h).2).2
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hr
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hr
+  exact DY.BytesView.pack_ne_pack_of_proj_none hr
 
 private theorem hkdfBlock2_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
     hkdfBlock2 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := fun h => by
@@ -101,7 +101,7 @@ private theorem hkdfBlock2_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
 private theorem litByte_ne_concat (x : UInt8) (a b : Bytes) :
     litByte x ≠ Concat.concat a b := fun h => by
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 private theorem hkdfBlock1_ne_kdfCk_fst (p i ck : Bytes) :
     hkdfBlock1 p i ≠ (kdfCk ck).1 := fun h => litByte_ne_concat 0x02 _ _ (hmac_inj h).2.symm
@@ -140,23 +140,23 @@ private theorem createChain_snd_inj {r₁ p₁ s₁ r₂ p₂ s₂ : Bytes}
 private theorem mkRand_ne_kdfExtract (ts sz : Nat) (s m : Bytes) :
     mkRand ts sz ≠ kdfExtract s m := fun h => by
   dsimp only [mkRand, KdfExtract.kdfExtract, KdfExtract.CanKdfExtract.kdfExtract] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 private theorem dh_ne_concat (p s a b : Bytes) : DiffieHellman.dh p s ≠ Concat.concat a b := by
   intro h
   have hv := congrArg (fun x : Bytes => x.view? Concat.Concat.SubF) h
   dsimp [DiffieHellman.dh, DiffieHellman.CanDH.dh, Concat.concat, Concat.CanConcat.concat] at hv
   split at hv
-  · split at hv <;> (rw [BytesView.view_pack, Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Concat.Concat.SubF] at hv; cases hv)
-  · rw [BytesView.view_pack, Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Concat.Concat.SubF] at hv; cases hv
+  · split at hv <;> (rw [BytesView.view_pack, DY.BytesView.view?_pack_eq_none Concat.Concat.SubF] at hv; cases hv)
+  · rw [BytesView.view_pack, DY.BytesView.view?_pack_eq_none Concat.Concat.SubF] at hv; cases hv
 
 private theorem dh_ne_litByte (p s : Bytes) (x : UInt8) : DiffieHellman.dh p s ≠ litByte x := by
   intro h
   have hv := congrArg (fun y : Bytes => y.view? Literal.Literal.SubF) h
   dsimp [DiffieHellman.dh, DiffieHellman.CanDH.dh, litByte, Literal.literalToBytes] at hv
   split at hv
-  · split at hv <;> (rw [BytesView.view_pack, Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Literal.Literal.SubF] at hv; cases hv)
-  · rw [BytesView.view_pack, Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Literal.Literal.SubF] at hv; cases hv
+  · split at hv <;> (rw [BytesView.view_pack, DY.BytesView.view?_pack_eq_none Literal.Literal.SubF] at hv; cases hv)
+  · rw [BytesView.view_pack, DY.BytesView.view?_pack_eq_none Literal.Literal.SubF] at hv; cases hv
 
 private theorem whisperRatchet_ne_whisperMessageKeys :
     lit "WhisperRatchet" ≠ lit "WhisperMessageKeys" := by
@@ -177,7 +177,7 @@ private theorem whisperRatchet_ne_pqxdhLabel : lit "WhisperRatchet" ≠ pqxdhLab
 @[simp] theorem x25519Key_dhPk (sk : Bytes) :
     X25519.normalizeX25519Key (DiffieHellman.dhPk sk) = DiffieHellman.dhPk sk := by
   dsimp only [X25519.normalizeX25519Key, DiffieHellman.dhPk, DiffieHellman.instCanDHBytes]
-  rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none X25519.Variant.SubF]
+  rw [DY.BytesView.view?_pack_eq_none X25519.Variant.SubF]
 
 theorem pqxdhKdf_rk_ne_createChain_fst (ikm rk pk sk : Bytes) :
     (pqxdhKdf ikm).rk ≠ (createChain rk pk sk).1 :=
@@ -486,28 +486,28 @@ theorem not_compStructuredExposure_hmac_kdfCk_snd (MsgEncRand : Bytes → Prop)
       have hm := (hmac_inj h).2
       dsimp only [kdfCk, hmac, pqxdhKdf, hkdfBlock3, KdfExtract.kdfExtract,
         KdfExtract.CanKdfExtract.kdfExtract, Concat.concat, Concat.CanConcat.concat] at hm
-      exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm) ?_
+      exact DY.BytesView.pack_ne_pack_of_proj_none hm) ?_
   rintro (⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩)
   · have hm := (hmac_inj h).2
     dsimp only [kdfCk, hmac, createChain, kdfRk, hkdfBlock1, KdfExtract.kdfExtract,
       KdfExtract.CanKdfExtract.kdfExtract, Concat.concat, Concat.CanConcat.concat] at hm
-    exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm
+    exact DY.BytesView.pack_ne_pack_of_proj_none hm
   · have hm := (hmac_inj h).2
     dsimp only [kdfCk, hmac, createChain, kdfRk, hkdfBlock2, KdfExtract.kdfExtract,
       KdfExtract.CanKdfExtract.kdfExtract, Concat.concat, Concat.CanConcat.concat] at hm
-    exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm
+    exact DY.BytesView.pack_ne_pack_of_proj_none hm
   · have hm := (hmac_inj h).2
     dsimp only [kdfCk, hmac, pqxdhKdf, hkdfBlock2, KdfExtract.kdfExtract,
       KdfExtract.CanKdfExtract.kdfExtract, Concat.concat, Concat.CanConcat.concat] at hm
-    exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm
+    exact DY.BytesView.pack_ne_pack_of_proj_none hm
   · have hm := (hmac_inj h).2
     dsimp only [kdfCk, hmac, KdfExtract.kdfExtract, KdfExtract.CanKdfExtract.kdfExtract,
       litByte, literalToBytes] at hm
-    exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm
+    exact DY.BytesView.pack_ne_pack_of_proj_none hm
   · have hm := (hmac_inj h).2
     dsimp only [kdfCk, hmac, KdfExtract.kdfExtract, KdfExtract.CanKdfExtract.kdfExtract,
       litByte, literalToBytes] at hm
-    exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hm
+    exact DY.BytesView.pack_ne_pack_of_proj_none hm
 
 theorem not_compStructuredExposure_kdfExtract_dh (MsgEncRand : Bytes → Prop)
     (tr : ExecTrace) (r p s : Bytes) :

@@ -13,8 +13,8 @@ public import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhModelLink -- s
 import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model -- shake: keep
 public import LibsignalBinary.Proofs.SpqrV1.InitFacts -- shake: keep -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto -- shake: keep
-public import Computational.Specifications.Session.StatementComposed -- shake: keep
-public import Computational.Specifications.Game.StatementBinaryHarnessCore -- shake: keep
+public import Computational.Proofs.LegacySpec.Session.StatementComposed -- shake: keep
+public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore -- shake: keep
 public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore -- shake: keep -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Session.StatementComposed -- shake: keep
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect -- shake: keep
@@ -576,27 +576,53 @@ theorem modelPrims_ddh_symm (X : UnreachedPqxdhPrimitives) (W : PEParams)
   rw [Bool.eq_iff_iff, hisValid, hisValid]
   exact ⟨fun ⟨h1, h2, h⟩ => ⟨h2, h1, h.symm⟩, fun ⟨h2, h1, h⟩ => ⟨h1, h2, h.symm⟩⟩
 
-theorem modelPrims_ddh_consistent (X : UnreachedPqxdhPrimitives) (W : PEParams)
-    (hisValid : ∀ A B Z : List UInt8,
-      X.isValidDhTriple A B Z = true ↔ SignalPqxdh.isValidDhTripleRef (modelPrims X W) A B Z)
-    (hcomm : ∀ a b : List UInt8,
-      (modelPrims X W).x25519 a ((modelPrims X W).x25519Base b) =
-        (modelPrims X W).x25519 b ((modelPrims X W).x25519Base a))
-    (a b z : List UInt8) :
-    (modelPrims X W).isValidDhTriple
-        ((modelPrims X W).x25519Base a) ((modelPrims X W).x25519Base b) z = true ↔
-      (modelPrims X W).pow8 z =
-        (modelPrims X W).pow8 ((modelPrims X W).x25519 a ((modelPrims X W).x25519Base b)) := by
-  change X.isValidDhTriple
-    ((modelPrims X W).x25519Base a) ((modelPrims X W).x25519Base b) z = true ↔ _
-  rw [hisValid]
-  constructor
-  · rintro ⟨_, _, ⟨a', hbase, hpow⟩ | ⟨b', hbase, hpow⟩⟩
-    · rw [hpow, hcomm a' b, ← hbase, ← hcomm a b]
-    · rw [hpow, hcomm b' a, ← hbase]
-  · intro hpow
-    exact ⟨modelPrims_onCurveKey_x25519Base X W a, modelPrims_onCurveKey_x25519Base X W b,
-      Or.inl ⟨a, rfl, hpow⟩⟩
+theorem modelPrims_x25519_dh_assoc_onCurve (X : UnreachedPqxdhPrimitives) (W : PEParams)
+    (hassoc : ∀ a b a0 pk : List UInt8, a.length = 32 → b.length = 32 → a0.length = 32 →
+      (modelPrims X W).isCanonical pk = true →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519Base a0) = (modelPrims X W).x25519Base b →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519 a0 pk) = (modelPrims X W).x25519 b pk)
+    (hcanon_base : ∀ e : List UInt8, (modelPrims X W).isCanonical ((modelPrims X W).x25519Base e) = true)
+    (hpow8_congr : ∀ a pk1 pk2 : List UInt8, pk1.length = 32 → pk2.length = 32 →
+      X.pow8 pk1 = X.pow8 pk2 →
+      (modelPrims X W).x25519 a pk1 = (modelPrims X W).x25519 a pk2)
+    (hpow8_len : ∀ p e : List UInt8,
+      X.pow8 p = X.pow8 ((modelPrims X W).x25519Base e) → p.length = 32)
+    (a b a0 pk : List UInt8) (ha : a.length = 32) (hb : b.length = 32) (ha0 : a0.length = 32)
+    (hon : SignalPqxdh.onCurveKey (modelPrims X W) pk)
+    (h1 : (modelPrims X W).x25519 a ((modelPrims X W).x25519Base a0) = (modelPrims X W).x25519Base b) :
+    (modelPrims X W).x25519 a ((modelPrims X W).x25519 a0 pk) = (modelPrims X W).x25519 b pk := by
+  rcases hon with hcan | ⟨e, _he, hpow⟩
+  · exact hassoc a b a0 pk ha hb ha0 hcan h1
+  · have hpk_len : pk.length = 32 := hpow8_len pk e hpow
+    have hbase_len : ((modelPrims X W).x25519Base e).length = 32 :=
+      modelPrims_x25519Base_len X W e
+    rw [hpow8_congr a0 pk ((modelPrims X W).x25519Base e) hpk_len hbase_len hpow,
+      hpow8_congr b pk ((modelPrims X W).x25519Base e) hpk_len hbase_len hpow]
+    exact hassoc a b a0 ((modelPrims X W).x25519Base e) ha hb ha0 (hcanon_base e) h1
+
+theorem modelPrims_x25519_action_comm_onCurve (X : UnreachedPqxdhPrimitives) (W : PEParams)
+    (hact : ∀ a b pk : List UInt8, a.length = 32 → b.length = 32 →
+      (modelPrims X W).isCanonical pk = true →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519 b pk) =
+        (modelPrims X W).x25519 b ((modelPrims X W).x25519 a pk))
+    (hcanon_base : ∀ e : List UInt8, (modelPrims X W).isCanonical ((modelPrims X W).x25519Base e) = true)
+    (hpow8_congr : ∀ a pk1 pk2 : List UInt8, pk1.length = 32 → pk2.length = 32 →
+      X.pow8 pk1 = X.pow8 pk2 →
+      (modelPrims X W).x25519 a pk1 = (modelPrims X W).x25519 a pk2)
+    (hpow8_len : ∀ p e : List UInt8,
+      X.pow8 p = X.pow8 ((modelPrims X W).x25519Base e) → p.length = 32)
+    (a b pk : List UInt8) (ha : a.length = 32) (hb : b.length = 32)
+    (hon : SignalPqxdh.onCurveKey (modelPrims X W) pk) :
+    (modelPrims X W).x25519 a ((modelPrims X W).x25519 b pk) =
+      (modelPrims X W).x25519 b ((modelPrims X W).x25519 a pk) := by
+  rcases hon with hcan | ⟨e, _he, hpow⟩
+  · exact hact a b pk ha hb hcan
+  · have hpk_len : pk.length = 32 := hpow8_len pk e hpow
+    have hbase_len : ((modelPrims X W).x25519Base e).length = 32 :=
+      modelPrims_x25519Base_len X W e
+    rw [hpow8_congr b pk ((modelPrims X W).x25519Base e) hpk_len hbase_len hpow,
+      hpow8_congr a pk ((modelPrims X W).x25519Base e) hpk_len hbase_len hpow]
+    exact hact a b ((modelPrims X W).x25519Base e) ha hb (hcanon_base e)
 
 theorem modelPrims_ddh_consistent_left (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (hisValid : ∀ A B Z : List UInt8,
@@ -608,13 +634,26 @@ theorem modelPrims_ddh_consistent_left (X : UnreachedPqxdhPrimitives) (W : PEPar
     (hcomm : ∀ a b : List UInt8,
       (modelPrims X W).x25519 a ((modelPrims X W).x25519Base b) =
         (modelPrims X W).x25519 b ((modelPrims X W).x25519Base a))
+    (hassoc : ∀ a b a0 pk : List UInt8, a.length = 32 → b.length = 32 → a0.length = 32 →
+      SignalPqxdh.onCurveKey (modelPrims X W) pk →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519Base a0) = (modelPrims X W).x25519Base b →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519 a0 pk) = (modelPrims X W).x25519 b pk)
+    (hact : ∀ a b pk : List UInt8, a.length = 32 → b.length = 32 →
+      SignalPqxdh.onCurveKey (modelPrims X W) pk →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519 b pk) =
+        (modelPrims X W).x25519 b ((modelPrims X W).x25519 a pk))
+    (hinj : ∀ a pk1 pk2 : List UInt8, a.length = 32 → pk1.length = 32 → pk2.length = 32 →
+      (modelPrims X W).x25519 a pk1 = (modelPrims X W).x25519 a pk2 → X.pow8 pk1 = X.pow8 pk2)
+    (hidemp : ∀ p : List UInt8, X.pow8 (X.pow8 p) = X.pow8 p)
+    (hpow8Len : ∀ p : List UInt8, (X.pow8 p).length = 32)
     (a pk z : List UInt8) (honCurve : SignalPqxdh.onCurveKey (modelPrims X W) pk) :
     (modelPrims X W).isValidDhTriple ((modelPrims X W).x25519Base a) pk z = true ↔
       (modelPrims X W).pow8 z = (modelPrims X W).pow8 ((modelPrims X W).x25519 a pk) := by
   change X.isValidDhTriple ((modelPrims X W).x25519Base a) pk z = true ↔ _
   rw [hisValid]
   constructor
-  · rintro ⟨_, _, ⟨a', hbase, hpow⟩ | ⟨b, rfl, hpow⟩⟩
+  · rintro ⟨_, _, (⟨a', hbase, hpow⟩ | ⟨c, d, hc, hd, h1, h2⟩) |
+        (⟨b, rfl, hpow⟩ | ⟨c, d, hc, hd, h1, h2⟩)⟩
     · have hbase' :
           (modelPrims X W).x25519Base (SignalPqxdh.clampScalar25519 a) =
             (modelPrims X W).x25519Base (SignalPqxdh.clampScalar25519 a') := by
@@ -624,9 +663,64 @@ theorem modelPrims_ddh_consistent_left (X : UnreachedPqxdhPrimitives) (W : PEPar
         honCurve hbase'
       rw [modelPrims_x25519_clamp, modelPrims_x25519_clamp] at hx
       rw [hpow, ← hx]
+    · have h1' : (modelPrims X W).x25519 c ((modelPrims X W).x25519Base (SignalPqxdh.clampScalar25519 a)) =
+          (modelPrims X W).x25519Base d := by
+        rwa [modelPrims_x25519Base_clamp]
+      have hd_eq : (modelPrims X W).x25519 d pk =
+          (modelPrims X W).x25519 c ((modelPrims X W).x25519 a pk) := by
+        rw [← modelPrims_x25519_clamp X W a pk]
+        exact (hassoc c d (SignalPqxdh.clampScalar25519 a) pk hc hd
+          (SignalPqxdh.clampScalar25519_length a) honCurve h1').symm
+      rw [hd_eq] at h2
+      have hp := hinj c ((modelPrims X W).pow8 z) ((modelPrims X W).x25519 a pk)
+        hc (hpow8Len z) (modelPrims_x25519_len X W a pk) h2
+      change X.pow8 (X.pow8 z) = X.pow8 ((modelPrims X W).x25519 a pk) at hp
+      rwa [hidemp z] at hp
     · rw [hpow, ← hcomm a b]
+    · have hd_eq : (modelPrims X W).x25519 d ((modelPrims X W).x25519Base a) =
+          (modelPrims X W).x25519 c ((modelPrims X W).x25519 a pk) := by
+        rw [hcomm d a, ← h1, ← modelPrims_x25519_clamp X W a ((modelPrims X W).x25519 c pk),
+            hact (SignalPqxdh.clampScalar25519 a) c pk (SignalPqxdh.clampScalar25519_length a) hc
+              honCurve,
+            modelPrims_x25519_clamp]
+      rw [hd_eq] at h2
+      have hp := hinj c ((modelPrims X W).pow8 z) ((modelPrims X W).x25519 a pk)
+        hc (hpow8Len z) (modelPrims_x25519_len X W a pk) h2
+      change X.pow8 (X.pow8 z) = X.pow8 ((modelPrims X W).x25519 a pk) at hp
+      rwa [hidemp z] at hp
   · intro hpow
-    exact ⟨modelPrims_onCurveKey_x25519Base X W a, honCurve, Or.inl ⟨a, rfl, hpow⟩⟩
+    exact ⟨Or.inl (modelPrims_onCurveKey_x25519Base X W a), Or.inl honCurve,
+      Or.inl (Or.inl ⟨a, rfl, hpow⟩)⟩
+
+theorem modelPrims_ddh_consistent (X : UnreachedPqxdhPrimitives) (W : PEParams)
+    (hisValid : ∀ A B Z : List UInt8,
+      X.isValidDhTriple A B Z = true ↔ SignalPqxdh.isValidDhTripleRef (modelPrims X W) A B Z)
+    (hcongr : ∀ a1 a2 pk : List UInt8, a1.length = 32 → a2.length = 32 →
+      SignalPqxdh.onCurveKey (modelPrims X W) pk →
+      (modelPrims X W).x25519Base a1 = (modelPrims X W).x25519Base a2 →
+      (modelPrims X W).x25519 a1 pk = (modelPrims X W).x25519 a2 pk)
+    (hcomm : ∀ a b : List UInt8,
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519Base b) =
+        (modelPrims X W).x25519 b ((modelPrims X W).x25519Base a))
+    (hassoc : ∀ a b a0 pk : List UInt8, a.length = 32 → b.length = 32 → a0.length = 32 →
+      SignalPqxdh.onCurveKey (modelPrims X W) pk →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519Base a0) = (modelPrims X W).x25519Base b →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519 a0 pk) = (modelPrims X W).x25519 b pk)
+    (hact : ∀ a b pk : List UInt8, a.length = 32 → b.length = 32 →
+      SignalPqxdh.onCurveKey (modelPrims X W) pk →
+      (modelPrims X W).x25519 a ((modelPrims X W).x25519 b pk) =
+        (modelPrims X W).x25519 b ((modelPrims X W).x25519 a pk))
+    (hinj : ∀ a pk1 pk2 : List UInt8, a.length = 32 → pk1.length = 32 → pk2.length = 32 →
+      (modelPrims X W).x25519 a pk1 = (modelPrims X W).x25519 a pk2 → X.pow8 pk1 = X.pow8 pk2)
+    (hidemp : ∀ p : List UInt8, X.pow8 (X.pow8 p) = X.pow8 p)
+    (hpow8Len : ∀ p : List UInt8, (X.pow8 p).length = 32)
+    (a b z : List UInt8) :
+    (modelPrims X W).isValidDhTriple
+        ((modelPrims X W).x25519Base a) ((modelPrims X W).x25519Base b) z = true ↔
+      (modelPrims X W).pow8 z =
+        (modelPrims X W).pow8 ((modelPrims X W).x25519 a ((modelPrims X W).x25519Base b)) :=
+  modelPrims_ddh_consistent_left X W hisValid hcongr hcomm hassoc hact hinj hidemp hpow8Len
+    a ((modelPrims X W).x25519Base b) z (modelPrims_onCurveKey_x25519Base X W b)
 
 theorem modelPrims_x25519_congr_of_base_eq_of_canon (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (hcanon : ∀ a1 a2 pk : List UInt8, a1.length = 32 → a2.length = 32 →
@@ -690,7 +784,20 @@ theorem wellFormedPrimitivesδ_modelPrims
   pow8_x25519_comm := modelPrims_pow8_x25519_comm_of_libX25519Rel X W hDh hX
   ddh_consistent :=
     modelPrims_ddh_consistent X W hAssump.isValidDhTriple_eq_ref
+      (modelPrims_x25519_congr_of_base_eq_of_canon X W hAssump.x25519_congr_of_base_eq
+        (modelPrims_x25519_pow8_congr_of_len32 X W hAssump.x25519_pow8_congr)
+        (modelPrims_pow8_base_len_of_len32 X W hAssump.pow8_base_len)
+        (modelPrims_x25519_comm_of_libX25519Rel X W hDh hX))
       (modelPrims_x25519_comm_of_libX25519Rel X W hDh hX)
+      (modelPrims_x25519_dh_assoc_onCurve X W hAssump.x25519_dh_assoc
+        (modelPrims_canon_base_of_len32 X W hAssump.canon_base)
+        (modelPrims_x25519_pow8_congr_of_len32 X W hAssump.x25519_pow8_congr)
+        (modelPrims_pow8_base_len_of_len32 X W hAssump.pow8_base_len))
+      (modelPrims_x25519_action_comm_onCurve X W hAssump.x25519_action_comm
+        (modelPrims_canon_base_of_len32 X W hAssump.canon_base)
+        (modelPrims_x25519_pow8_congr_of_len32 X W hAssump.x25519_pow8_congr)
+        (modelPrims_pow8_base_len_of_len32 X W hAssump.pow8_base_len))
+      hAssump.x25519_inj_pow8 hAssump.pow8_idemp hAssump.pow8_len
   ddh_consistent_left :=
     modelPrims_ddh_consistent_left X W hAssump.isValidDhTriple_eq_ref
       (modelPrims_x25519_congr_of_base_eq_of_canon X W hAssump.x25519_congr_of_base_eq
@@ -698,6 +805,15 @@ theorem wellFormedPrimitivesδ_modelPrims
         (modelPrims_pow8_base_len_of_len32 X W hAssump.pow8_base_len)
         (modelPrims_x25519_comm_of_libX25519Rel X W hDh hX))
       (modelPrims_x25519_comm_of_libX25519Rel X W hDh hX)
+      (modelPrims_x25519_dh_assoc_onCurve X W hAssump.x25519_dh_assoc
+        (modelPrims_canon_base_of_len32 X W hAssump.canon_base)
+        (modelPrims_x25519_pow8_congr_of_len32 X W hAssump.x25519_pow8_congr)
+        (modelPrims_pow8_base_len_of_len32 X W hAssump.pow8_base_len))
+      (modelPrims_x25519_action_comm_onCurve X W hAssump.x25519_action_comm
+        (modelPrims_canon_base_of_len32 X W hAssump.canon_base)
+        (modelPrims_x25519_pow8_congr_of_len32 X W hAssump.x25519_pow8_congr)
+        (modelPrims_pow8_base_len_of_len32 X W hAssump.pow8_base_len))
+      hAssump.x25519_inj_pow8 hAssump.pow8_idemp hAssump.pow8_len
   ddh_symm := modelPrims_ddh_symm X W hAssump.isValidDhTriple_eq_ref
   isValidDhTriple_eq_ref := hAssump.isValidDhTriple_eq_ref
   x25519_pow8_congr := modelPrims_x25519_pow8_congr_of_len32 X W hAssump.x25519_pow8_congr

@@ -15,6 +15,8 @@ public import Symbolic.Proofs.Hooks2.BridgeXPure -- proof-setup: allow-public-im
 public import Symbolic.Proofs.Refinement.RecordBytesBridge -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhCorrectModelProofDefs
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Session-Record Canonicality and Primitive Bridges
@@ -118,58 +120,32 @@ theorem sessionToRecordRecPending_eq_sessionToRecordRec (s : Session HwBytes)
     Swarm.Phase0WholeFunctionBridge.sessionToSessionRec, hppk, hpkp]
 
 private theorem lenField_payload_le (tag : Nat) (b : HwBytes) :
-    b.length ≤ (CryptoVerification.E2E.Record.lenField tag b).length := by
-  unfold CryptoVerification.E2E.Record.lenField
-  simp only [List.length_append]
-  omega
+    b.length ≤ (CryptoVerification.E2E.Record.lenField tag b).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.lenField_payload_le tag b
 
 private theorem record_bytesField_payload_le (tag : Nat) (b : HwBytes) :
-    b.length ≤ (CryptoVerification.E2E.Record.bytesField tag b).length := by
-  unfold CryptoVerification.E2E.Record.bytesField
-  split_ifs with hb
-  · simp [hb]
-  · exact lenField_payload_le tag b
+    b.length ≤ (CryptoVerification.E2E.Record.bytesField tag b).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.record_bytesField_payload_le tag b
 
 private theorem record_msgField_some_payload_le (tag : Nat) (b : HwBytes) :
     b.length ≤ (CryptoVerification.E2E.Record.msgField tag (some b)).length :=
   lenField_payload_le tag b
 
-private theorem flatten_map_lenField_ge {α : Type} (tag : Nat) (f : α → HwBytes)
-    (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length := by
-  induction l with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.map_cons, List.flatten_cons, List.length_append]
-    rcases List.mem_cons.mp hx with rfl | hmem
-    · have := lenField_payload_le tag (f x); omega
-    · have := ih hmem; omega
-
 private theorem encReceiverChain_le_encSession (s : Session HwBytes)
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
     (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
-  have h1 := flatten_map_lenField_ge 7 CryptoVerification.E2E.Record.encReceiverChain
-    s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession; simp only [List.length_append]; omega
+      (CryptoVerification.E2E.Record.encSession s).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.encReceiverChain_le_encSession s rc hrc
 
 private theorem seed_le_encReceiverChain (rc : ReceiverChain)
     (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
-    mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length := by
-  have h1 := flatten_map_lenField_ge 4 CryptoVerification.E2E.Record.encMessageKey
-    rc.messageKeys mk hmk
-  have h2 := record_bytesField_payload_le 5 mk.seed
-  have h3 : (CryptoVerification.E2E.Record.bytesField 5 mk.seed).length ≤
-      (CryptoVerification.E2E.Record.encMessageKey mk).length := by
-    unfold CryptoVerification.E2E.Record.encMessageKey; simp only [List.length_append]; omega
-  unfold CryptoVerification.E2E.Record.encReceiverChain; simp only [List.length_append]; omega
+    mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.seed_le_encReceiverChain rc mk hmk
 
 private theorem encSession_le_encodeRecord (s : Session HwBytes) :
     (CryptoVerification.E2E.Record.encSession s).length ≤
-      (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
-  unfold CryptoVerification.E2E.Record.encodeRecord CryptoVerification.E2E.Record.msgField
-  dsimp only [Option.map_some]
-  exact lenField_payload_le 1 (CryptoVerification.E2E.Record.encSession s)
+      (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.encSession_le_encodeRecord s
 
 theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
     (s : Session HwBytes)

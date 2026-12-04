@@ -27,7 +27,7 @@ import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopSend
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecvEqual
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecv
 public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Defs
-public import LibsignalBinary.Specifications.AsmConstants
+public import LibsignalBinary.Proofs.AsmConstants -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
@@ -48,10 +48,7 @@ public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessio
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.RootKdfDefs
 public import LibsignalBinary.Specifications.HkdfSalt
 public import LibsignalBinary.Specifications.LibsignalAesCbc
-public import LibsignalBinary.Specifications.LibsignalHmac
 public import LibsignalBinary.Proofs.ProtoCodecKat
-public import LibsignalBinary.Specifications.LibsignalSession
-public import LibsignalBinary.Specifications.LibsignalSessionRepr
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.LibsignalSpqr
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
@@ -60,7 +57,6 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Chain
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Core
 public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Encaps1Total
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.GF16
-public import LibsignalBinary.Specifications.LibsignalSpqrV1.Hooks
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Init
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Interface
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Kdf
@@ -76,9 +72,6 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
 public import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst
 public import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
-public import LibsignalBinary.Specifications.RustHeap.Alloc
-public import LibsignalBinary.Specifications.RustHeap.Vec
-public import ProofLib
 
 set_option autoImplicit false
 

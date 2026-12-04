@@ -1352,3 +1352,126 @@ fn fresh_process_sigaltstack_early_return_and_sa_flags_mask_match_linux_kernel()
     assert_eq!(run(0), vec![0, 0, 0, uapi_sa_flags], "inherited raw sas_ss_flags = 0");
     assert_eq!(run(SS_DISABLE), vec![-ENOMEM, 0, 0, uapi_sa_flags], "inherited SS_DISABLE");
 }
+
+/// Validates `madvise` (`do_madvise` in `mm/madvise.c:1993-2019`) upfront `!madvise_behavior_valid`
+/// `-EINVAL` ordering (preceding alignment, `len == 0`, and unmapped-VMA `-ENOMEM` checks, plus
+/// 32-bit `W2` truncation), `MADV_WIPEONFORK` (`18`, `0` on anonymous `MAP_PRIVATE` pages and
+/// `-EINVAL` on file-backed or mixed file+anon ranges), and `MADV_KEEPONFORK` (`19`, `0` on both
+/// anonymous and file-backed `MAP_PRIVATE` pages) between the live host Linux kernel and Lean's
+/// `execSyscall` (`diff_eval --madvise-diff-trace`).
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn madvise_wipeonfork_and_einval_trace_matches_linux_kernel() {
+    const PAGE: usize = 0x1000;
+    const PROT_RW: i32 = 3;
+    const MAP_PRIVATE: i32 = 0x02;
+    const MAP_PRIVATE_ANON: i32 = 0x22;
+    const MAP_FIXED: i32 = 0x10;
+    const SC_PAGESIZE: i32 = 30;
+    const MADV_NORMAL: u64 = 0;
+    const MADV_WIPEONFORK: u64 = 18;
+    const MADV_KEEPONFORK: u64 = 19;
+    #[cfg(target_arch = "x86_64")]
+    const NR_MADVISE: i64 = 28;
+    #[cfg(target_arch = "aarch64")]
+    const NR_MADVISE: i64 = 233;
+
+    if unsafe { sysconf(SC_PAGESIZE) } != PAGE as i64 {
+        eprintln!(
+            "skipping madvise_wipeonfork_and_einval_trace_matches_linux_kernel: host page size is not 4 KiB"
+        );
+        return;
+    }
+
+    let tmp = tempfile::tempdir().expect("create tempdir");
+    let backing_path = tmp.path().join("data_seg.bin");
+    let mut file_init = vec![0u8; PAGE];
+    file_init[0] = 0x42;
+    fs::write(&backing_path, &file_init).expect("write backing file");
+    let backing_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&backing_path)
+        .expect("open backing file");
+
+    let kernel_vals: Vec<i128> = unsafe {
+        // Reserve 3 contiguous pages:
+        //   [base + 0*PAGE, base + 1*PAGE): MAP_PRIVATE file-backed RW (`isAnon == false`)
+        //   [base + 1*PAGE, base + 2*PAGE): MAP_PRIVATE | MAP_ANONYMOUS RW (`isAnon == true`)
+        //   [base + 2*PAGE, base + 3*PAGE): unmapped (`munmap`ped hole)
+        let base = mmap(null_mut(), 3 * PAGE, PROT_RW, MAP_PRIVATE_ANON, -1, 0);
+        assert_ne!(base as isize, -1, "mmap of 3-page arena failed");
+        let b = base as *mut u8;
+        let file_page = b.cast::<c_void>();
+        let anon_page = b.add(PAGE).cast::<c_void>();
+        let unmap_page = b.add(2 * PAGE).cast::<c_void>();
+
+        let mapped_file = mmap(
+            file_page,
+            PAGE,
+            PROT_RW,
+            MAP_PRIVATE | MAP_FIXED,
+            backing_file.as_raw_fd(),
+            0,
+        );
+        assert_eq!(mapped_file, file_page, "MAP_FIXED file page failed");
+        write_volatile(b.add(PAGE), 0x55);
+        assert_eq!(munmap(unmap_page, PAGE), 0, "munmap hole page failed");
+
+        let madv = |addr: *mut c_void, len: usize, x2: u64| -> i128 {
+            let r = syscall(NR_MADVISE, addr, len, x2);
+            if r < 0 { -host_errno() } else { r as i128 }
+        };
+
+        let neg1 = madv(anon_page, PAGE, u64::MAX);
+        let neg1_upper = madv(anon_page, PAGE, 0x1234_5678_ffff_ffff);
+        let neg1_unalign = madv(b.add(PAGE + 1).cast(), PAGE, u64::MAX);
+        let neg1_len0 = madv(anon_page, 0, u64::MAX);
+        let neg1_unmap = madv(unmap_page, PAGE, u64::MAX);
+        let adv5 = madv(anon_page, PAGE, 5);
+        let adv99 = madv(anon_page, PAGE, 99);
+        let adv104 = madv(anon_page, PAGE, 104);
+
+        let norm_len0 = madv(anon_page, 0, MADV_NORMAL);
+        let norm_unmap = madv(unmap_page, PAGE, MADV_NORMAL);
+
+        let anon_wipe = madv(anon_page, PAGE, MADV_WIPEONFORK);
+        let anon_wipe_w2 = madv(anon_page, PAGE, 0xdead_beef_0000_0012);
+        let anon_keep = madv(anon_page, PAGE, MADV_KEEPONFORK);
+        let anon_byte = read_volatile(b.add(PAGE)) as i128;
+
+        let file_wipe = madv(file_page, PAGE, MADV_WIPEONFORK);
+        let mixed_wipe = madv(file_page, 2 * PAGE, MADV_WIPEONFORK);
+        let file_keep = madv(file_page, PAGE, MADV_KEEPONFORK);
+        let file_byte = read_volatile(b) as i128;
+
+        let _ = munmap(base, 2 * PAGE);
+
+        vec![
+            neg1,
+            neg1_upper,
+            neg1_unalign,
+            neg1_len0,
+            neg1_unmap,
+            adv5,
+            adv99,
+            adv104,
+            norm_len0,
+            norm_unmap,
+            anon_wipe,
+            anon_wipe_w2,
+            anon_keep,
+            anon_byte,
+            file_wipe,
+            mixed_wipe,
+            file_keep,
+            file_byte,
+        ]
+    };
+
+    assert_eq!(
+        kernel_vals,
+        lean_trace("--madvise-diff-trace"),
+        "host Linux kernel madvise (invalid advice -EINVAL order + MADV_WIPEONFORK/KEEPONFORK) trace diverged from Lean execSyscall"
+    );
+}

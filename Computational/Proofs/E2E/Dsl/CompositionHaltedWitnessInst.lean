@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf  -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackEpochClamp -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.CompositionHaltedWitness -- proof-setup: allow-public-import
@@ -424,7 +424,7 @@ theorem HaltedKindSimInvInst.setBit {τ : Type} {S : SignalPqxdh.Setup} {ℓ : �
   subsetSends := h.subsetSends.of_sids_sends_eq rfl rfl
   mirror := ⟨h.mirror.prins_le, h.mirror.bundles_le, h.mirror.opks_le,
     h.mirror.sends_le, h.mirror.corrPrins_le, h.mirror.insts_le,
-    h.mirror.instMeta_le, h.mirror.revSpks_le⟩
+    h.mirror.instMeta_le, h.mirror.revSpks_le, h.mirror.consumedOpks_le⟩
   metaAligned := h.metaAligned
   kiReach := h.kiReach
   tracks_len := h.tracks_len
@@ -490,7 +490,7 @@ theorem HaltedKindSimInvInst.kiMirror_preserves {τ : Type} {S : SignalPqxdh.Set
       { σ with st := st' } :=
     ⟨h.mirror.prins_le, h.mirror.bundles_le, h.mirror.opks_le,
      h.mirror.sends_le, h.mirror.corrPrins_le, h.mirror.insts_le,
-     h.mirror.instMeta_le, h.mirror.revSpks_le⟩
+     h.mirror.instMeta_le, h.mirror.revSpks_le, h.mirror.consumedOpks_le⟩
   have hMir' := Computational.Proofs.E2E.Dsl.M3Interfaces.DrvMirrorBounded.mirror hMirSt kq kr
   have hInstsEq : (bhE2EMirror { σ with st := st' } kq kr).insts = σ.insts := by
     cases kq <;> cases kr <;> rfl
@@ -719,7 +719,7 @@ theorem HaltedKindSimInvInst.stepLocalSmSessionTracked_preserves
             subsetSends := h.subsetSends.of_sids_sends_eq rfl rfl
             mirror := ⟨h.mirror.prins_le, h.mirror.bundles_le, h.mirror.opks_le,
               h.mirror.sends_le, h.mirror.corrPrins_le, h.mirror.insts_le,
-              by simp [h.mirror.instMeta_le], h.mirror.revSpks_le⟩
+              by simp [h.mirror.instMeta_le], h.mirror.revSpks_le, h.mirror.consumedOpks_le⟩
             metaAligned := by
               have hm := h.metaAligned
               simp [Computational.Proofs.E2E.Dsl.M3Interfaces.DrvMetaAligned] at hm ⊢; exact hm
@@ -787,7 +787,7 @@ theorem HaltedKindSimInvInst.stepLocalSmSessionTracked_preserves
                 mirror := ⟨h.mirror.prins_le, h.mirror.bundles_le, h.mirror.opks_le,
                   h.mirror.sends_le, h.mirror.corrPrins_le,
                   by simp [h.mirror.insts_le], by simp [h.mirror.instMeta_le],
-                  h.mirror.revSpks_le⟩
+                  h.mirror.revSpks_le, h.mirror.consumedOpks_le⟩
                 metaAligned := by
                   have hm := h.metaAligned
                   simp [Computational.Proofs.E2E.Dsl.M3Interfaces.DrvMetaAligned] at hm ⊢
@@ -905,7 +905,8 @@ theorem HaltedKindSimInvInst.promoteSlotK_paused_preserves
     subsetSends := h.subsetSends.of_sids_sends_eq (map_sid_mapIdx_paused σ'.insts k) rfl
     mirror := ⟨h.mirror.prins_le, h.mirror.bundles_le, h.mirror.opks_le,
       h.mirror.sends_le, h.mirror.corrPrins_le,
-      by simp [insts', h.mirror.insts_le], h.mirror.instMeta_le, h.mirror.revSpks_le⟩
+      by simp [insts', h.mirror.insts_le], h.mirror.instMeta_le, h.mirror.revSpks_le,
+      h.mirror.consumedOpks_le⟩
     metaAligned := by
       have hm := h.metaAligned
       simp [Computational.Proofs.E2E.Dsl.M3Interfaces.DrvMetaAligned, insts'] at hm ⊢
@@ -950,18 +951,19 @@ theorem HaltedKindSimInvInst.commitExtSm_preserves {τ : Type} {S : SignalPqxdh.
   set σ1 := (CryptoVerification.E2E.bhShallowCommitExtSm k σ sq' sr).2
   have hFields :
       σ1.prins = σ.prins ∧ σ1.bundles = σ.bundles ∧ σ1.opks = σ.opks ∧
-      σ1.sends = σ.sends ∧ σ1.corrPrins = σ.corrPrins ∧ σ1.revealedSpks = σ.revealedSpks ∧
+      σ1.sends = σ.sends ∧ σ1.corrPrins = σ.corrPrins ∧ σ1.consumedOpks = σ.consumedOpks ∧
+      σ1.revealedSpks = σ.revealedSpks ∧
       σ1.insts = σ.insts ∧ σ1.instMeta.length = σ.instMeta.length ∧ σ1.st = σ.st := by
     dsimp only [σ1, CryptoVerification.E2E.bhShallowCommitExtSm]
     split_ifs
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · cases σ.insts[k]? <;> cases σ.instMeta[k]?
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · dsimp only
-        split_ifs <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp, rfl⟩
-  rcases hFields with ⟨hP, hB, hO, hS, hCp, hRv, hInsts, hMetaL, hSt⟩
+        split_ifs <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp, rfl⟩
+  rcases hFields with ⟨hP, hB, hO, hS, hCp, hCo, hRv, hInsts, hMetaL, hSt⟩
   have hSessMono : ∀ idx, qSessDone idx ≤ nextSessDone qStart qSessDone k idx := by
     intro idx
     dsimp only [nextSessDone]
@@ -988,7 +990,8 @@ theorem HaltedKindSimInvInst.commitExtSm_preserves {τ : Type} {S : SignalPqxdh.
       by rw [hCp]; exact h.mirror.corrPrins_le,
       by rw [hInsts]; exact h.mirror.insts_le,
       by rw [hMetaL]; exact h.mirror.instMeta_le,
-      by rw [hRv]; exact h.mirror.revSpks_le⟩
+      by rw [hRv]; exact h.mirror.revSpks_le,
+      by rw [hCo]; exact h.mirror.consumedOpks_le⟩
     metaAligned := by
       unfold Computational.Proofs.E2E.Dsl.M3Interfaces.DrvMetaAligned
       rw [hMetaL, hInsts]; exact h.metaAligned

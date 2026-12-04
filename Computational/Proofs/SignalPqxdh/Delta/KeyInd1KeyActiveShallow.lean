@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeySigKem
 import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeyGapDh
@@ -95,27 +95,31 @@ structure Sig1KeyActiveSimState (S : Setup) where
     (bundle : PreKeyBundleInput)
     (prevForgery : Option (Bytes × Bytes)) :
     OracleComp PrimBaseSpec (Option (Bytes × Bytes)) := do
-  let peer? ← isHonestUncorruptedPeerPrim S principals bundle.ikB
-  let v1 ← primQ (.sigVerify targetPk (encodeEC bundle.spkB) bundle.spkSig)
-  let v2 ← primQ (.sigVerify targetPk (encodeKEM bundle.pqspkB) bundle.pqspkSig)
-  return match prevForgery with
-    | some fg => some fg
-    | none =>
-      match peer? with
-      | none => none
-      | some k =>
-        if optNatMatches resolvedPrin? k then
-          let spkMinted := spkBundles.any (fun ((u, _), b) => u == k && b.spkPk == bundle.spkB)
-          let pqspkMinted :=
-            spkBundles.any (fun ((u, _), b) => u == k && b.pqspkPk == bundle.pqspkB)
-          if v1 && !spkMinted then
-            some (encodeEC bundle.spkB, bundle.spkSig)
-          else if v2 && !pqspkMinted then
-            some (encodeKEM bundle.pqspkB, bundle.pqspkSig)
+  if bundle.ikB.length == 32 && bundle.spkB.length == 32 && bundle.pqspkB.length == 1568 &&
+      bundle.spkSig.length == 64 && bundle.pqspkSig.length == 64 then
+    let peer? ← isHonestUncorruptedPeerPrim S principals bundle.ikB
+    let v1 ← primQ (.sigVerify targetPk (encodeEC bundle.spkB) bundle.spkSig)
+    let v2 ← primQ (.sigVerify targetPk (encodeKEM bundle.pqspkB) bundle.pqspkSig)
+    return match prevForgery with
+      | some fg => some fg
+      | none =>
+        match peer? with
+        | none => none
+        | some k =>
+          if optNatMatches resolvedPrin? k then
+            let spkMinted := spkBundles.any (fun ((u, _), b) => u == k && b.spkPk == bundle.spkB)
+            let pqspkMinted :=
+              spkBundles.any (fun ((u, _), b) => u == k && b.pqspkPk == bundle.pqspkB)
+            if v1 && !spkMinted then
+              some (encodeEC bundle.spkB, bundle.spkSig)
+            else if v2 && !pqspkMinted then
+              some (encodeKEM bundle.pqspkB, bundle.pqspkSig)
+            else
+              none
           else
             none
-        else
-          none
+  else
+    return prevForgery
 
 @[expose] def sig1KeyTargetGenSpk (S : Setup) (u : Fin S.N_id) (j : Fin S.N_recv)
     (st : Sig1KeySimState S) : OracleComp SigDdhSimSpec (KeyIndResponse × Sig1KeySimState S) := do

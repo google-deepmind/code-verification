@@ -529,6 +529,14 @@ def extendedFpSimdAtomicsAndBoundaryCases : Array IsaTestCase := #[
     (memWatchU64 := [dataBase + 64#64, dataBase + 120#64, dataBase + 128#64])) with
     skipSail := some "Sail config has DCZID_EL0.DZP=1 and traps DC ZVA (Linux EL0 has DZP=0)" },
 
+  -- Bundled Unicorn 2.1.3 (QEMU 5.0 TCG) lacks Armv8.4 `FEAT_DIT`; Sail Armv9.4-A executes
+  -- `MRS`/`MSR DIT` (`0x5a15`, bit 24) and `MSR DIT, #imm` (`CRm<0>`) in lockstep.
+  { (makeAsmTestCase
+    "System/Dit_Mrs_Msr_Imm"
+    "mrs x1, dit\nmsr dit, x0\nadds x4, x4, #1\nmrs x2, dit\nmsr dit, #0\nmrs x3, dit\nmsr dit, #1\nmrs x5, dit"
+    (regs := [(0, 0xffffffffffffffff#64), (4, 41#64)])) with
+    skipUnicorn := some "Unicorn 2.1.3 (QEMU 5.0 TCG) lacks Armv8.4 FEAT_DIT; verified against Sail Armv9.4-A" },
+
   makeAsmTestCase
     "IntExtra/Crc32_Crc32c_AllWidths"
     "mov w2, #0xffffffff\ncrc32b w3, w2, w0\ncrc32h w4, w2, w0\ncrc32w w5, w2, w0\ncrc32x w6, w2, x1\ncrc32cb w7, w2, w0\ncrc32ch w8, w2, w0\ncrc32cw w9, w2, w0\ncrc32cx w11, w2, x1\ncrc32x w12, wzr, x1"
@@ -771,6 +779,105 @@ def extendedFpSimdAtomicsAndBoundaryCases : Array IsaTestCase := #[
       (3, 0x01020304_05060708_11223344_55667788#128),
       (26, 0x00000001_00000002_00000003_00000004#128),
       (27, 0x00000010_00000020_00000030_00000040#128)
+    ]),
+
+  -- AdvSIMD LD4R (all 8 arrangements 8B/16B/4H/8H/2S/4S/1D/2D, no-offset, post-index #imm & Xm,
+  -- V30..V1 wrap-around) and scalar SHL Dd, Dn, #shift (#0, #1, #7, #31, #63, upper-half zeroing)
+  makeAsmTestCase
+    "SimdFpBoundary/Ld4r_AllArrangements_Wrap_PostIdx_ScalarShl"
+    "ld4r {v0.8b, v1.8b, v2.8b, v3.8b}, [x1], #4\nld4r {v4.16b, v5.16b, v6.16b, v7.16b}, [x1], x2\nld4r {v8.4h, v9.4h, v10.4h, v11.4h}, [x1], #8\nld4r {v12.8h, v13.8h, v14.8h, v15.8h}, [x1]\nld4r {v16.2s, v17.2s, v18.2s, v19.2s}, [x3], #16\nld4r {v30.4s, v31.4s, v0.4s, v1.4s}, [x3], x2\nld4r {v20.1d, v21.1d, v22.1d, v23.1d}, [x4], #32\nld4r {v24.2d, v25.2d, v26.2d, v27.2d}, [x4]\nshl d28, d12, #0\nshl d29, d13, #1\nshl d14, d14, #7\nshl d15, d15, #31\nshl d18, d30, #63"
+    (regs := [
+      (1, dataBase),
+      (2, 8#64),
+      (3, dataBase + 16#64),
+      (4, dataBase)
+    ])
+    (vregs := [
+      (14, 0xffffffffffffffff_ffffffffffffffff#128),
+      (15, 0xffffffffffffffff_ffffffffffffffff#128),
+      (18, 0xffffffffffffffff_ffffffffffffffff#128),
+      (20, 0xffffffffffffffff_ffffffffffffffff#128),
+      (21, 0xffffffffffffffff_ffffffffffffffff#128),
+      (28, 0xffffffffffffffff_ffffffffffffffff#128),
+      (29, 0xffffffffffffffff_ffffffffffffffff#128)
+    ])
+    (memInitU64 := [
+      (dataBase, 0x0807060504030201#64),
+      (dataBase + 8#64, 0x100f0e0d0c0b0a09#64),
+      (dataBase + 16#64, 0x1817161514131211#64),
+      (dataBase + 24#64, 0x201f1e1d1c1b1a19#64),
+      (dataBase + 32#64, 0x2827262524232221#64),
+      (dataBase + 40#64, 0x302f2e2d2c2b2a29#64),
+      (dataBase + 48#64, 0x3837363534333231#64),
+      (dataBase + 56#64, 0x403f3e3d3c3b3a39#64)
+    ]),
+
+  -- AdvSIMD scalar FABD, SCVTF/UCVTF, FCVTZS/FCVTZU, FMUL Vd.2S by element, and scalar FADDP:
+  -- normal values, Rd == Rn / Rd == Rm aliasing, high V16..V31 indexed element, and upper-lane clearing
+  makeAsmTestCase
+    "SimdFpBoundary/AdvSimdScalarFp_Fabd_Cvtf_Fcvtz_Fmul2s_Faddp_Aliasing"
+    "fabd s0, s1, s0\nfabd s5, s6, s5\nfabd d7, d8, d9\nscvtf s1, s1\nucvtf s2, s2\nscvtf d10, d10\nucvtf d11, d11\nfcvtzs s12, s12\nfcvtzu s13, s13\nfcvtzs d14, d14\nfcvtzu d15, d15\nfmul v3.2s, v4.2s, v3.s[0]\nfaddp s3, v3.2s\nfmul v16.2s, v17.2s, v20.s[3]\nfaddp d18, v18.2d"
+    (vregs := [
+      (0,  0xffffffffffffffff_ffffffff40a00000#128), -- 5.0f, dirty upper bits
+      (1,  0xffffffffffffffff_ffffffffc0400000#128), -- -3.0f / signed i32
+      (2,  0xffffffffffffffff_ffffffff80000001#128), -- u32 > 2^31
+      (3,  0xffffffffffffffff_3fc0000040000000#128), -- [2.0f, 1.5f], dirty upper 64b
+      (4,  0xdeadbeefcafebabe_bf00000040400000#128), -- [3.0f, -0.5f]
+      (5,  0xffffffffffffffff_ffffffff3f800000#128), -- 1.0f
+      (6,  0xffffffffffffffff_ffffffffbf800000#128), -- -1.0f
+      (7,  0xffffffffffffffff_ffffffffffffffff#128),
+      (8,  0xdeadbeefcafebabe_bff8000000000000#128), -- -1.5
+      (9,  0xdeadbeefcafebabe_4004000000000000#128), -- +2.5
+      (10, 0xffffffffffffffff_8000000000000000#128), -- INT64_MIN
+      (11, 0xffffffffffffffff_ffffffffffffffff#128), -- UINT64_MAX
+      (12, 0xffffffffffffffff_ffffffffc22a0000#128), -- -42.5f
+      (13, 0xffffffffffffffff_ffffffff42fe0000#128), -- +127.0f
+      (14, 0xffffffffffffffff_c059300000000000#128), -- -100.75
+      (15, 0xffffffffffffffff_43e0000000000000#128), -- +2^63 (exact in u64)
+      (16, 0xffffffffffffffff_ffffffffffffffff#128),
+      (17, 0xdeadbeefcafebabe_40800000c0200000#128), -- [-2.5f, 4.0f]
+      (18, 0x4008000000000000_bff0000000000000#128), -- [-1.0, +3.0]
+      (20, 0x40200000_3f000000_bf800000_3f800000#128) -- lane 3 = 2.5f
+    ]),
+
+  -- AdvSIMD scalar/2S FP IEEE-754 edge cases: ±0.0, subnormals, ±Inf, quiet/signaling NaNs,
+  -- RNE tie-to-even in SCVTF/UCVTF, and out-of-range saturation in FCVTZS/FCVTZU
+  makeAsmTestCase
+    "SimdFpBoundary/AdvSimdScalarFp_Zero_Subnormal_Inf_NaN_Saturation"
+    "fabd s0, s1, s2\nfabd s3, s4, s5\nfabd s6, s7, s8\nfabd d9, d10, d11\nscvtf s12, s12\nscvtf s13, s13\nucvtf s14, s14\nfcvtzs s15, s16\nfcvtzu s17, s16\nfcvtzs s18, s19\nfcvtzu s20, s21\nfcvtzs s22, s7\nfcvtzu d23, d24\nfcvtzs d25, d26\nfmul v27.2s, v28.2s, v29.s[2]\nfaddp s30, v31.2s\nfaddp d2, v27.2d"
+    (vregs := [
+      (0,  0xffffffffffffffff_ffffffffffffffff#128),
+      (1,  0x0000000000000000_0000000080000000#128), -- -0.0f
+      (2,  0x0000000000000000_0000000000000000#128), -- +0.0f
+      (3,  0xffffffffffffffff_ffffffffffffffff#128),
+      (4,  0x0000000000000000_000000007f800000#128), -- +Inf
+      (5,  0x0000000000000000_000000007f800000#128), -- +Inf (+Inf - +Inf -> defaultNaN + IOC)
+      (6,  0xffffffffffffffff_ffffffffffffffff#128),
+      (7,  0x0000000000000000_00000000ff800005#128), -- negative signaling NaN
+      (8,  0x0000000000000000_0000000000000001#128), -- smallest positive f32 subnormal
+      (9,  0xffffffffffffffff_ffffffffffffffff#128),
+      (10, 0x0000000000000000_fff8000000000009#128), -- negative quiet NaN f64
+      (11, 0x0000000000000000_0000000000000001#128), -- smallest positive f64 subnormal
+      (12, 0xffffffffffffffff_ffffffff01000001#128), -- 2^24 + 1 (tie to even 2^24)
+      (13, 0xffffffffffffffff_ffffffff01000003#128), -- 2^24 + 3 (tie to even 2^24 + 4)
+      (14, 0xffffffffffffffff_ffffffff80000000#128), -- 2^31 unsigned / INT32_MIN bit pattern
+      (15, 0xffffffffffffffff_ffffffffffffffff#128),
+      (16, 0x0000000000000000_000000004f000000#128), -- +2^31f (saturates i32, exact u32)
+      (17, 0xffffffffffffffff_ffffffffffffffff#128),
+      (18, 0xffffffffffffffff_ffffffffffffffff#128),
+      (19, 0x0000000000000000_00000000ff800000#128), -- -Inf -> INT32_MIN
+      (20, 0xffffffffffffffff_ffffffffffffffff#128),
+      (21, 0x0000000000000000_00000000bf800000#128), -- -1.0f -> u32 saturates to 0 + IOC
+      (22, 0xffffffffffffffff_ffffffffffffffff#128),
+      (23, 0xffffffffffffffff_ffffffffffffffff#128),
+      (24, 0x0000000000000000_43f0000000000000#128), -- +2^64 -> u64 saturates to UINT64_MAX
+      (25, 0xffffffffffffffff_ffffffffffffffff#128),
+      (26, 0x0000000000000000_c3e0000000000000#128), -- -2^63 -> exact INT64_MIN
+      (27, 0xffffffffffffffff_ffffffffffffffff#128),
+      (28, 0x0000000000000000_0000000180000000#128), -- [-0.0f, min subnormal]
+      (29, 0x3f800000_7f800000_00000000_00000000#128), -- lane 2 = +Inf (-0.0 * +Inf -> defaultNaN + IOC)
+      (30, 0xffffffffffffffff_ffffffffffffffff#128),
+      (31, 0x0000000000000000_8000000080000000#128)  -- [-0.0f, -0.0f] -> -0.0f
     ])
 ]
 

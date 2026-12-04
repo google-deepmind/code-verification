@@ -727,6 +727,10 @@ def decode (w : BitVec 32) : Option Instr :=
     else
       none
 
+  -- 28a. Move immediate to `PSTATE.DIT` (`MSR DIT, #imm4`, `0xd503405f | (imm4 << 8)`).
+  else if (w &&& 0xfffff0ff#32) == 0xd503405f#32 then
+    some (.msrDitImm (w.extractLsb' 8 4))
+
   -- 28b. SIMD/FP Load/Store No-Allocate Pair (`LDNP`, `STNP` S/D/Q, `opc:101:1:000:L:imm7:Rt2:Rn:Rt`).
   -- Sequentially identical to signed-offset `LDP`/`STP`; `LDNP` with `Vt1 == Vt2` is rejected.
   else if (w &&& 0x3f800000#32) == 0x2c000000#32 then
@@ -862,6 +866,12 @@ def decode (w : BitVec 32) : Option Instr :=
     some (.simdLd1r (w.getLsbD 30) (w.extractLsb' 10 2) (Reg.fromSPBits (w.extractLsb' 5 5))
       (w.getLsbD 23) (w.extractLsb' 16 5) (w.extractLsb' 0 5))
 
+  -- 31d. SIMD `LD4R { Vt.<T>..Vt4.<T> }, [Xn|SP]{, post}` (`0:Q:0011010:1:1:00000:111:0:size:Rn:Rt` /
+  -- post-index `0:Q:0011011:1:1:Rm:111:0:size:Rn:Rt`).
+  else if (w &&& 0xbffff000#32) == 0x0d60e000#32 || (w &&& 0xbfe0f000#32) == 0x0de0e000#32 then
+    some (.simdLd4r (w.getLsbD 30) (w.extractLsb' 10 2) (Reg.fromSPBits (w.extractLsb' 5 5))
+      (w.getLsbD 23) (w.extractLsb' 16 5) (w.extractLsb' 0 5))
+
   -- 32. SIMD `ST1` Single Structure (Post-Index)
   else if (w &&& 0xbfe00000#32) == 0x0d800000#32 then
     let q := w.getLsbD 30
@@ -932,6 +942,36 @@ def decode (w : BitVec 32) : Option Instr :=
     if imm5.extractLsb' 0 4 != 0#4 then
       some (.simdDupScalar imm5 (w.extractLsb' 5 5) (w.extractLsb' 0 5))
     else none
+
+  -- 35e. SIMD scalar shift left by immediate `SHL Dd, Dn, #shift` (`01:0:111110:1:shift[5:0]:01010:1:Rn:Rd`).
+  else if (w &&& 0xffc0fc00#32) == 0x5f405400#32 then
+    some (.simdShlScalar (w.extractLsb' 16 6) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
+
+  -- 35f. SIMD scalar floating-point absolute difference `FABD <V><d>, <V><n>, <V><m>`
+  -- (`01:1:11110:1:sz:1:Rm:11010:1:Rn:Rd`).
+  else if (w &&& 0xffa0fc00#32) == 0x7ea0d400#32 then
+    some (.simdFabdScalar (w.getLsbD 22) (w.extractLsb' 16 5) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
+
+  -- 35g. SIMD scalar integer-to-FP conversion `SCVTF`/`UCVTF <V><d>, <V><n>`
+  -- (`01:U:11110:0:sz:10000:11101:10:Rn:Rd`).
+  else if (w &&& 0xdfbffc00#32) == 0x5e21d800#32 then
+    some (.simdIntToFpScalar (w.getLsbD 29) (w.getLsbD 22) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
+
+  -- 35h. SIMD scalar FP-to-integer conversion toward zero `FCVTZS`/`FCVTZU <V><d>, <V><n>`
+  -- (`01:U:11110:1:sz:10000:11011:10:Rn:Rd`).
+  else if (w &&& 0xdfbffc00#32) == 0x5ea1b800#32 then
+    some (.simdFpToIntScalar (w.getLsbD 29) (w.getLsbD 22) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
+
+  -- 35i. SIMD 2S floating-point multiply by indexed element `FMUL <Vd>.2S, <Vn>.2S, <Vm>.S[<idx>]`
+  -- (`0:0:0:01111:10:L:M:Rm:1001:H:0:Rn:Rd`, where `Vm` is 5-bit `M:Rm` and `<idx>` is 2-bit `H:L`).
+  else if (w &&& 0xffc0f400#32) == 0x0f809000#32 then
+    some (.simdFmulElem2s (w.extractLsb' 11 1 ++ w.extractLsb' 21 1)
+      (w.extractLsb' 16 5) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
+
+  -- 35j. SIMD scalar floating-point pairwise add `FADDP <V><d>, <Vn>.<2S|2D>`
+  -- (`01:1:11110:0:sz:11000:01101:10:Rn:Rd`).
+  else if (w &&& 0xffbffc00#32) == 0x7e30d800#32 then
+    some (.simdFaddpScalar (w.getLsbD 22) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
 
   -- 36. SIMD Copy / Duplicate / Insert / Extract (`DUP`, `INS`, `UMOV`, `MOV`)
   else if (w &&& 0x9fe08400#32) == 0x0e000400#32 then

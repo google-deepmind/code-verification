@@ -53,18 +53,17 @@ collision under every collision-free explanation of `τ₁`. -/
         ((∃ t ∈ reps, accepts t) ∧
           ∀ t ∈ reps, accepts t → RecvCollision interpretation r S g' ms' t)
 
-/-- States that a pre-key message `p` received as `b` after prefix `τ₁` either has a
-`KyberMismatch` or triggers a session-start collision or implicit rejection under every
-collision-free explanation of `τ₁`. -/
+/-- States that a pre-key message `p` received as `b` after prefix `τ₁` triggers a session-start
+collision, Kyber decapsulation mismatch, or implicit rejection under every collision-free
+explanation of `τ₁`. -/
 @[expose] def PreKeyExcused (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
     (τ₁ : List MachineEvent) (b : HwBytes) (p : PreKeyFields) : Prop :=
   (∃ x, x ∈ preKeyRepresentations interpretation r S g ms b) ∧
-    (KyberMismatch interpretation r p ∨
-      ∀ g' ms', ExplainsMoves interpretation r S who ok g' ms' τ₁ →
-        ¬ ReadCollision interpretation r S g' ms' τ₁ →
-        ∀ x ∈ preKeyRepresentations interpretation r S g' ms' b,
-          BobSessionStartCollidesOrImplicitRejects interpretation r S g' ms' p x)
+    ∀ g' ms', ExplainsMoves interpretation r S who ok g' ms' τ₁ →
+      ¬ ReadCollision interpretation r S g' ms' τ₁ →
+      ∀ x ∈ preKeyRepresentations interpretation r S g' ms' b,
+        BobSessionStartCollidesOrImplicitRejects interpretation r S g' ms' p x
 
 /-- Hardware trace `τ` splits at an explained prefix `τ₁` followed by a `recv` or `pt` event
 that forces a cryptographic collision. -/

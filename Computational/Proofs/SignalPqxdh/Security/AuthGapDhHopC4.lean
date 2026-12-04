@@ -513,11 +513,19 @@ theorem simulateQ_gapDhFullImpl_fgRunSendAuthGdh (P : Primitives) (ddh : Bytes �
   | .recvOPK k j o msg =>
     let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk :=
         msg.hdr.ekAPk }
-    fgRunRecvOPKAuthPure S P ddh maxLen k j o msg { st with respRecs := rRec :: st.respRecs }
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: st.respRecs
+      else st.respRecs
+    fgRunRecvOPKAuthPure S P ddh maxLen k j o msg { st with respRecs := respRecs' }
   | .recvNoOPK k j l msg =>
     let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk :=
         msg.hdr.ekAPk }
-    fgRunRecvNoOPKAuthPure S P ddh maxLen k j l msg { st with respRecs := rRec :: st.respRecs }
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: st.respRecs
+      else st.respRecs
+    fgRunRecvNoOPKAuthPure S P ddh maxLen k j l msg { st with respRecs := respRecs' }
   | .roQuery secrets => fgRoQueryAuthPure P ddh maxLen secrets st
   | .roRootQuery rk dh => fgRoRootQueryAuthPure P ddh maxLen rk dh st
   | .revealDhSecrets => return (.noneResp, st)
@@ -724,6 +732,23 @@ theorem fgAuthStepCoupling_dh3_unchanged_resp (S : Setup) (b : QueryBudget) (P :
   rcases hInv with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
   exact hCont r _ _ hDead ⟨h1, by dsimp; rw [h2], h3, h4, h5, by dsimp; omega, by dsimp; omega,
     by dsimp; omega, h9, h10, h11, h12, h13, h14⟩
+theorem fgAuthStepCoupling_dh3_unchanged_resp_cond (S : Setup) (b : QueryBudget) (P : Primitives)
+  (hP : CryptoWellFormedPrimitivesδ P) (sIdx bIdx : ℕ) (uSk vSk : Bytes) (huSk : uSk.length = 32)
+  (hvSk : vSk.length = 32) (rem : ℕ) (hst : AuthFgCutoffState S) (st : FgAuthSimState S)
+  (cond : Bool) (rRec : AuthRespRecord) (hDead : deadAuthDh3 P sIdx bIdx (P.x25519Base vSk) hst =
+  false) (hInv : FgAuthSimInvDh3 S b P hP sIdx bIdx uSk vSk huSk hvSk (rem + 1) hst st)
+  (r : AuthResponse) (k1 : AuthResponse × AuthFgCutoffState S → ProbComp Bool)
+  (k2 : AuthResponse × FgAuthSimState S → ProbComp Bool) (hCont : ∀ r hst' st',
+  deadAuthDh3 P sIdx bIdx (P.x25519Base vSk) hst' = false →
+  FgAuthSimInvDh3 S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst' st' →
+  𝒟[k1 (r, hst')] {true} ≤ 𝒟[k2 (r, st')] {true}) :
+    𝒟[k1 (r, { hst with respRecs := if cond then rRec :: hst.respRecs else hst.respRecs })] {true} ≤
+      𝒟[k2 (r, { st with respRecs := if cond then rRec :: st.respRecs else st.respRecs })] {true} := by
+  cases cond
+  · exact fgAuthStepCoupling_dh3_unchanged S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st
+      hDead hInv r k1 k2 hCont
+  · exact fgAuthStepCoupling_dh3_unchanged_resp S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st
+      rRec hDead hInv r k1 k2 hCont
 theorem couple_fgPatch_and_fgRootPatch (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (R :
   FgSlotReps P) {vSk : Bytes} (hvSk : vSk.length = 32) {maxLen : ℕ} {fgL : List FgPatchEntry}
   {rawRoCache : List (Bytes × DRKey)} {roCache : List (Bytes × DRKey)} {fgRootL : List FgRootEntry}
@@ -1134,10 +1159,12 @@ theorem fgAuthStepCoupling_dh3_recvNoOPK (S : Setup) (b : QueryBudget) (P : Prim
     msg.hdr.opkId? == none && msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 &&
     msg.ephAPk.length == 32)) = true
   · simp only [hHdr, ↓reduceIte, StateT.run_pure, pure_bind]
-    exact fgAuthStepCoupling_dh3_unchanged_resp S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st rRec
+    exact fgAuthStepCoupling_dh3_unchanged_resp_cond S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st
+      (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) rRec
       hDead hInv0 .noneResp k1 k2 hCont
   · rcases hdr_lengths_of_guard_false (Bool.eq_false_iff.mpr hHdr) with ⟨hIkLen, hEkLen, hEphLen⟩
     simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
+    simp only [hIkLen, hEkLen, beq_self_eq_true, Bool.and_self, ↓reduceIte]
     by_cases hUsed : hst.base.usedRecvNoOPK.contains (k.val, j.val, l.val) = true
     · simp only [hUsed, ↓reduceIte, StateT.run_pure, pure_bind]
       exact fgAuthStepCoupling_dh3_unchanged_resp S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st
@@ -1304,10 +1331,12 @@ theorem fgAuthStepCoupling_dh3_recvOPK (S : Setup) (b : QueryBudget) (P : Primit
     msg.hdr.opkId? == some (UInt32.ofNat o.val) && msg.hdr.ikAPk.length == 32 &&
     msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)) = true
   · simp only [hHdr, ↓reduceIte, StateT.run_pure, pure_bind]
-    exact fgAuthStepCoupling_dh3_unchanged_resp S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st rRec
+    exact fgAuthStepCoupling_dh3_unchanged_resp_cond S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st
+      (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) rRec
       hDead hInv0 .noneResp k1 k2 hCont
   · rcases hdr_lengths_of_guard_false (Bool.eq_false_iff.mpr hHdr) with ⟨hIkLen, hEkLen, hEphLen⟩
     simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
+    simp only [hIkLen, hEkLen, beq_self_eq_true, Bool.and_self, ↓reduceIte]
     by_cases hUsed : hst.base.usedRecvOPK.contains (k.val, j.val, o.val) = true
     · simp only [hUsed, ↓reduceIte, StateT.run_pure, pure_bind]
       exact fgAuthStepCoupling_dh3_unchanged_resp S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st

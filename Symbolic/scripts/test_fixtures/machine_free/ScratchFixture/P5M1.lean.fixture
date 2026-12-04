@@ -1,4 +1,4 @@
-import Arm64.Trusted.ISA.State
+import Arm64.Trusted.Linux.State
 
 namespace ScratchFixture.P5M1
 

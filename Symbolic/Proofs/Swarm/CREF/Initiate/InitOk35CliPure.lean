@@ -16,8 +16,8 @@ import DY.ALaCarte.Ordering
 import DY.EquationalTheory.Literal
 import DY.EquationalTheory.DiffieHellman
 import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
 
 /-!
 # One-Time Prekey Choice for `session_initiate`
@@ -80,9 +80,9 @@ theorem ini_opkChoice (interpretation : ExternInterpretation) (hext : PureExtern
           exact at?_of_setupTrace (setupTrace_at?_25 r hNe hWith)
         · simp only [Option.all, setupPublic_8 r hNe hWith]
           have hv1 : (DY.DiffieHellman.dhPk (randTerm 22 32)).view? DY.X25519.Variant.SubF = none :=
-            Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+            DY.BytesView.view?_pack_eq_none _ _
           have hv2 : (DY.DiffieHellman.dhPk (randTerm 22 32)).view? DY.Literal.Literal.SubF = none :=
-            Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+            DY.BytesView.view?_pack_eq_none _ _
           simp only [x25519LowOrder, DY.X25519.normalizeX25519Key, hv1,
             DY.Literal.bytesToLiteral, DY.Literal.CanMkLiteral.bytesToLiteral, hv2]
           rfl

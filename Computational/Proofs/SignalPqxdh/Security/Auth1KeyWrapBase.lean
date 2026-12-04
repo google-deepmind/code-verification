@@ -12,6 +12,7 @@ module
 import Computational.Proofs.SignalPqxdh.Auth1KeyStatements
 public import Computational.Specifications.Pqxdh.Game
 public import Computational.Specifications.Pqxdh.Security.Auth.Game
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline
 
 /-!
 # One-key `Auth` oracle in the two-key match shape

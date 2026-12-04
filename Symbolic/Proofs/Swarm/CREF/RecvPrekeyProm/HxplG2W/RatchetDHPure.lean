@@ -37,10 +37,11 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvCol -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.HxplG2W.IfacePure -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.HxplG2AdapterPure -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
 import Symbolic.Proofs.Swarm.CREF.OpkRelC
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # `RawDecryptMatched` Witness for Promote `RatchetDH`
@@ -100,23 +101,14 @@ private theorem promDH_tag_ne_wireWhisperTag_of_parsePreKeyWire
   simp at hpf
 
 private theorem promDH_tryFrom_serialized_eq {body : HwBytes} {m : SignalMessage}
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body := by
-  simp only [SignalMessage.tryFrom, bind, Except.bind, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  rfl
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.tryFrom_serialized_eq htry
 
 private theorem promDH_gamma_randTerm32_eq
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (idx : Nat) :
     gamma interpretation S g (randTerm idx 32) = g.σ idx 32 := by
   unfold gamma gamma' randTerm
-  rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll interpretation S g)]; rfl
+  rw [_root_.DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll interpretation S g)]; rfl
 
 private theorem promDH_visOf_decrypt_ratchet_true {me : Participant}
     {stateIdx msgIdx pqIdx : Nat} {spqrMsgIdx : UInt32} {tr : ExecTrace} {st : TRState}
@@ -224,20 +216,20 @@ private theorem promDH_rawDecryptMatched_decrypt_ratchet_two_attackerSend_preKey
   have htr_a1 : runTraceMoves r₀ ms_a1 = tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc]
     unfold Move.next Move.act
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
       DY.Traceful.run_pure]
     rfl
   have htr_a2 : runTraceMoves r₀ ms_a2 =
       (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc, htr_a1]
     unfold Move.next Move.act
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
       DY.Traceful.run_pure]
   have hlen_a2 : (runTraceMoves r₀ ms_a2).length = tr₀.length + 2 := by
     rw [htr_a2]
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hmp1 := matchedPrefix_attackerSend hmp hpq_kn
   have ht_kn1 : t.AttackerKnows (runTraceMoves r₀ ms_a1) := by
     rw [htr_a1]; exact DY.Bytes.AttackerKnows_le t tr₀ _ (Trace.append_le tr₀ _) ht_kn
@@ -253,15 +245,15 @@ private theorem promDH_rawDecryptMatched_decrypt_ratchet_two_attackerSend_preKey
     exact hst
   have hmsg2 : (runTraceMoves r₀ ms_a2).getMessageSentAt (tr₀.length + 1) = some t := by
     have hlen1 : (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length = tr₀.length + 1 := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     rw [runTrace_snoc, htr_a1, ← hlen1]
     exact getMessageSentAt_attackerSend _ t
   have hpqSalt2 : ((((runTraceMoves r₀ ms_a2).append (⟨32⟩ : DY.Random.ExecEntryT)).append
       (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr_a2,
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-        RecvDec.at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)]
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hcons2 : consumeMessageKey (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms_a2).length).2 msg.counter = some (seed, c') := by
     rw [hlen_a2]; exact hcons

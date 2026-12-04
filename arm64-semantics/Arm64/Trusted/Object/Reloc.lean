@@ -9,6 +9,9 @@ limitations under the License.
 
 module
 
+public import Arm64.Trusted.Pure.Align
+public import Arm64.Trusted.Pure.Bytes
+
 /-!
 # AArch64 ELF Relocations and Immediate Range Helpers
 
@@ -20,47 +23,6 @@ byte/word helpers, and instruction-word patchers with immediate range and alignm
 @[expose] public section
 
 namespace Arm64.Obj
-
-/-! ## Little-endian byte, page, and association-list helpers -/
-
-/-- Page size (4096 bytes on AArch64). -/
-def pageSize : Nat := 4096
-
-/-- Little-endian bytes of a 64-bit value. -/
-def bytesLE (n : Nat) (v : BitVec 64) : List (BitVec 8) :=
-  (List.range n).map fun i => v.extractLsb' (8 * i) 8
-
-/-- Page address (`x & ~0xfff`), clearing the low 12 bits. -/
-def pageOf (x : BitVec 64) : BitVec 64 := x &&& 0xfffffffffffff000#64
-
-/-- Intra-page 12-bit offset (`x & 0xfff`). -/
-def lo12Of (x : BitVec 64) : BitVec 64 := x &&& 0xfff#64
-
-/-- Read a 32-bit little-endian word from `xs` at byte offset `off` (0-padded if out of bounds). -/
-def wordOfBytesLE (xs : List (BitVec 8)) (off : Nat) : BitVec 32 :=
-  let b0 := (xs.getD off 0#8).zeroExtend 32
-  let b1 := (xs.getD (off + 1) 0#8).zeroExtend 32 <<< 8
-  let b2 := (xs.getD (off + 2) 0#8).zeroExtend 32 <<< 16
-  let b3 := (xs.getD (off + 3) 0#8).zeroExtend 32 <<< 24
-  b0 ||| b1 ||| b2 ||| b3
-
-/-- 4-byte little-endian encoding of a 32-bit word `w`. -/
-def bytesOfWordLE (w : BitVec 32) : List (BitVec 8) :=
-  bytesLE 4 (w.zeroExtend 64)
-
-/-- Look up `name` in an association list (first occurrence). -/
-def lookup {α} (name : String) (xs : List (String × α)) : Option α :=
-  (xs.find? (·.1 == name)).map (·.2)
-
-/-- Unique-occurrence lookup (`some v` iff `name` appears in `xs` exactly once). -/
-def lookupUnique {α} (name : String) (xs : List (String × α)) : Option α :=
-  match xs.filter (·.1 == name) with
-  | [(_, v)] => some v
-  | _ => none
-
-/-- `bs` occurs in `xs` at offset `off`. -/
-def bytesAt (xs : List (BitVec 8)) (off : Nat) (bs : List (BitVec 8)) : Bool :=
-  off + bs.length ≤ xs.length && (xs.drop off).take bs.length == bs
 
 /-! ## Relocation classes and symbol records -/
 

@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.Statement
-public import ProofLib.Lemmas
+public import Symbolic.Proofs.LegacyFromInit.Statement
 import LibsignalBinary.Proofs.SpecLemmas.FsFold
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import VCVio.Prelude.Core

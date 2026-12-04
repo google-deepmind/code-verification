@@ -11,7 +11,7 @@ module
 
 import all Init.Data.Repr
 public import LibsignalBinary.Specifications.SignalSession.PqDir
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 
 /-!
 # `RegularFileList` and `filesOf` Lookup Algebra

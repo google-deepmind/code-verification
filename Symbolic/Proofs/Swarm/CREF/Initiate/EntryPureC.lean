@@ -23,14 +23,15 @@ import Symbolic.Proofs.Swarm.CREF.Initiate.PostTrace
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `session_initiate` Randomness Bounds and Setup Handle Pinning
@@ -109,38 +110,38 @@ private theorem ini_xfix_monadLift {α : Type} (x : DY.Err α) :
 
 private theorem ini_xfix_getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
     XplSteps.XFix (DY.getEntry i : Traceful E) :=
-  fun _ => by rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+  fun _ => by rw [DY.getEntry_eq_1, Traceful.run_mk]
 
 private theorem NoRandOp.sendMessage (m : DY.Bytes) : NoRandOp (Network.sendMessage m) :=
   fun tr i => by
-    rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
     exact at?_append_non_entry tr (⟨m⟩ : Network.ExecEntryT) rfl i
 
 private theorem NoRandOp.storeLocalState (p : Participant) (st : TRState) :
     NoRandOp (PersistentLocalState.storeLocalState p st) :=
   fun tr i => by
-    rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    rw [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, Traceful.run_mk]
     exact at?_append_non_entry tr (⟨⟨p, st⟩⟩ : StEntryP) rfl i
 
 private theorem NoRandOp.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) :
     NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact at?_append_non_entry tr (⟨ev⟩ : PQEvEntryP) rfl i
 
 private theorem NoRandOp.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
     NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact at?_append_non_entry tr (⟨ev⟩ : CEvEntryP) rfl i
 
 private theorem NoRandOp.logEventTR (ev : TREvent) :
     NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact at?_append_non_entry tr (⟨ev⟩ : TREntryP) rfl i
@@ -180,18 +181,18 @@ private theorem atMost1Rand_bind_noRandOp {α β : Type} {tr : ExecTrace}
 
 private theorem atMost1Rand_ensureReceiverChain (st : TRState) (pk : DY.Bytes) (tr : ExecTrace) :
     AtMost1Rand tr ((TripleRatchet.ensureReceiverChain st pk).run tr).2.val := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · rw [Traceful.run_pure]; exact atMost1Rand_refl tr
   · refine atMost1Rand_bind_noRandOp ?_ (fun ⟨st', c'⟩ => NoRandOp.of_id (ini_xfix_pure (st', c', true)))
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+    sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
     refine XplSteps.xbind_fix (AtMost1Rand tr) (XplSteps.xfix_guard _ tr) (atMost1Rand_refl tr) fun _ => ?_
     refine atMost1Rand_bind_noRandOp ?_ (fun _ => NoRandOp.of_id (ini_xfix_pure _))
-    rw [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
     exact fun _ hi => at?_eq_none_of_le (tr.append (⟨32⟩ : Random.ExecEntryT))
-      (by rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; exact hi)
+      (by rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact hi)
   · rw [Traceful.run_failure]; exact atMost1Rand_refl tr
 
 private theorem xfix_lookupIdentity (p : Participant) (h : Nat) :
@@ -282,7 +283,7 @@ private theorem atMost1Rand_bobStart (b a : Participant) (kh : DY.Libsignal.PQXD
     AtMost1Rand tr ((Move.bobStart b a kh regA mh pq sp shown).next tr) := by
   unfold Move.next Move.act
   refine atMost1Rand_bind_noRandOp ?_ (fun _ => NoRandOp.of_id (ini_xfix_pure ()))
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine XplSteps.xbind_fix (AtMost1Rand tr) (xfix_bobHandshake b a kh regA mh.ek mh.ct tr) (atMost1Rand_refl tr) fun o => ?_
   refine XplSteps.xbind_fix (AtMost1Rand tr) (xfix_receiveSignalMsg mh.msg tr) (atMost1Rand_refl tr) fun msg => ?_
   refine atMost1Rand_bind_noRandOp (atMost1Rand_ensureReceiverChain _ _ tr) fun x => ?_
@@ -293,7 +294,7 @@ private theorem atMost1Rand_decrypt (me : Participant) (si mi pq : Nat) (sp : UI
     (w : Bool) (tr : ExecTrace) : AtMost1Rand tr ((Move.decrypt me si mi pq sp w).next tr) := by
   unfold Move.next Move.act
   refine atMost1Rand_bind_noRandOp ?_ (fun _ => NoRandOp.of_id (ini_xfix_pure ()))
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine XplSteps.xbind_fix (AtMost1Rand tr) (XplSteps.xfix_getLocalState me si tr) (atMost1Rand_refl tr) fun st => ?_
   refine XplSteps.xbind_fix (AtMost1Rand tr) (xfix_receiveSignalMsg mi tr) (atMost1Rand_refl tr) fun msg => ?_
   refine atMost1Rand_bind_noRandOp (atMost1Rand_ensureReceiverChain _ _ tr) fun x => ?_
@@ -389,7 +390,7 @@ private theorem IniFrame.append_pq (tr : ExecTrace) (ev : DY.Libsignal.PQXDH.PQX
     · rw [TR.at?_append_eq_of_proj tr (⟨ev⟩ : PQEvEntryP) heq _ rfl] at h
       injection h with h; injection h with h; subst h; cases hne
     · rw [at?_eq_none_of_le (tr.append (⟨ev⟩ : PQEvEntryP))
-        (by rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at h
+        (by rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at h
       cases h
 
 private def NoIni {α : Type} (x : Traceful α) : Prop :=
@@ -407,35 +408,35 @@ private theorem NoIni.bind {α β : Type} {x : Traceful α} {f : α → Traceful
 
 private theorem NoIni.genRand (n : Nat) : NoIni (Random.genRand n : Traceful DY.Bytes) :=
   fun tr => by
-    rw [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
     exact IniFrame.append_non_pq tr (⟨n⟩ : Random.ExecEntryT) rfl rfl
 private theorem NoIni.sendMessage (m : DY.Bytes) : NoIni (Network.sendMessage m) :=
   fun tr => by
-    rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
     exact IniFrame.append_non_pq tr (⟨m⟩ : Network.ExecEntryT) rfl rfl
 private theorem NoIni.storeLocalState (p : Participant) (st : TRState) :
     NoIni (PersistentLocalState.storeLocalState p st) :=
   fun tr => by
-    rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    rw [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, Traceful.run_mk]
     exact IniFrame.append_non_pq tr (⟨⟨p, st⟩⟩ : StEntryP) rfl rfl
 private theorem NoIni.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) (hne : isIdEv ev = false) :
     NoIni (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact IniFrame.append_pq tr ev hne
 private theorem NoIni.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
     NoIni (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact IniFrame.append_non_pq tr (⟨ev⟩ : CEvEntryP) rfl rfl
 private theorem NoIni.logEventTR (ev : TREvent) : NoIni (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact IniFrame.append_non_pq tr (⟨ev⟩ : TREntryP) rfl rfl
@@ -459,11 +460,11 @@ private theorem NoIni.logMessageKeyAndStore (me : Participant) (s : SessionInfo)
 
 private theorem NoIni.ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     NoIni (TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact NoIni.of_id (ini_xfix_pure _)
   · refine NoIni.bind ?_ (fun ⟨st', c'⟩ => NoIni.of_id (ini_xfix_pure (st', c', true)))
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+    sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
     exact NoIni.bind (NoIni.of_id (XplSteps.xfix_guard _)) fun _ =>
       NoIni.bind (NoIni.genRand 32) fun _ => NoIni.of_id (ini_xfix_pure _)
   · exact NoIni.of_id ini_xfix_failure
@@ -509,7 +510,7 @@ private theorem iniFrame_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.B
     IniFrame tr ((Move.bobStart b a kh regA mh pq sp shown).next tr) := by
   unfold Move.next Move.act
   refine NoIni.bind ?_ (fun _ => NoIni.of_id (ini_xfix_pure ())) tr
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine NoIni.bind (NoIni.of_id (xfix_bobHandshake b a kh regA mh.ek mh.ct)) fun o => ?_
   refine NoIni.bind (NoIni.of_id (xfix_receiveSignalMsg mh.msg)) fun msg => ?_
   refine NoIni.bind (NoIni.ensureReceiverChain _ _) fun x => ?_
@@ -519,7 +520,7 @@ private theorem iniFrame_decrypt (me : Participant) (si mi pq : Nat) (sp : UInt3
     (w : Bool) (tr : ExecTrace) : IniFrame tr ((Move.decrypt me si mi pq sp w).next tr) := by
   unfold Move.next Move.act
   refine NoIni.bind ?_ (fun _ => NoIni.of_id (ini_xfix_pure ())) tr
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine NoIni.bind (NoIni.of_id (XplSteps.xfix_getLocalState me si)) fun st => ?_
   refine NoIni.bind (NoIni.of_id (xfix_receiveSignalMsg mi)) fun msg => ?_
   refine NoIni.bind (NoIni.ensureReceiverChain _ _) fun x => ?_
@@ -609,8 +610,8 @@ private def SetupIni (a b : Participant) (tr : ExecTrace) : Prop :=
     p = a ∨ (p = b ∧ i = 6))
 
 private theorem SetupIni.nil (a b : Participant) : SetupIni a b DY.Trace.nil :=
-  ⟨fun i _ _ h => by simp [Trace.at?, Symbolic.DYBridge.DY.Trace.length_eq_1] at h,
-   fun i _ _ _ _ h => by simp [Trace.at?, Symbolic.DYBridge.DY.Trace.length_eq_1] at h⟩
+  ⟨fun i _ _ h => by simp [Trace.at?, DY.Trace.length_eq_1] at h,
+   fun i _ _ _ _ h => by simp [Trace.at?, DY.Trace.length_eq_1] at h⟩
 
 private theorem SetupIni.append {E : Type} [ExecTraceTypes.Has E] {a b : Participant}
     {tr : ExecTrace} {e : E} (h : SetupIni a b tr)
@@ -627,7 +628,7 @@ private theorem SetupIni.append {E : Type} [ExecTraceTypes.Has E] {a b : Partici
       · rw [TR.at?_append_eq_of_proj tr e heq _ rfl] at hs
         exact (hst p st hs).elim (fun ⟨hp, hl⟩ => Or.inl ⟨hp, heq.trans hl⟩) Or.inr
       · rw [at?_eq_none_of_le (tr.append e)
-          (by rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at hs
+          (by rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at hs
         cases hs
   · by_cases hlt : i < tr.length
     · rw [at?_append_of_lt tr e hlt] at hr; exact h.2 i p pk vk hh hr
@@ -635,7 +636,7 @@ private theorem SetupIni.append {E : Type} [ExecTraceTypes.Has E] {a b : Partici
       · rw [TR.at?_append_eq_of_proj tr e heq _ rfl] at hr
         exact (hev p pk vk hh hr).elim Or.inl (fun ⟨hp, hl⟩ => Or.inr ⟨hp, heq.trans hl⟩)
       · rw [at?_eq_none_of_le (tr.append e)
-          (by rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at hr
+          (by rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at hr
         cases hr
 
 local macro "iniP_setup_step" : tactic => `(tactic|
@@ -646,14 +647,14 @@ local macro "iniP_setup_step" : tactic => `(tactic|
            | (cases h; done) | (cases h; exact Or.inr rfl)
            | (cases h; exact Or.inl ⟨rfl, by
                (try unfold TR.setupTr1)
-               simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-                 Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1]⟩))
+               simp only [DY.Trace.append_eq_1,
+                 DY.Trace.length_eq_2, DY.Trace.length_eq_1]⟩))
          (fun p pk vk hh h => by first
            | (cases h; done) | (cases h; exact Or.inl rfl)
            | (cases h; exact Or.inr ⟨rfl, by
                (try unfold TR.setupTr1)
-               simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-                 Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.length_eq_1]⟩))
+               simp only [DY.Trace.append_eq_1,
+                 DY.Trace.length_eq_2, DY.Trace.length_eq_1]⟩))
      | exact SetupIni.nil _ _)))
 
 private theorem iniP_setupIni_tr1 (a b : Participant) : SetupIni a b (TR.setupTr1 a) := by

@@ -12,10 +12,11 @@ module
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.CanonRep -- proof-setup: allow-public-import
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Proofs.Refinement.X25519Covered
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Stage1Wire
+import Symbolic.Proofs.Swarm.CREF.TR.G1.LitKeyKnown
 
 /-!
 # Skipped-Key Fresh-Chain Distinct-Base Disjointness
@@ -50,27 +51,27 @@ unseal DY.Bytes in
 private instance subLit0SVL (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhPkSVL (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhSVL (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKdf0SVL (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0SVL (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 namespace RecvDecStep.SkippedVarLit
 
@@ -225,7 +226,7 @@ private theorem dh_not_mem_ptAtoms_svl (r₀ : ProtocolSetup) (ms : List Move) (
   rw [List.append_nil] at h
   exact Symbolic.Swarm.CREF.TR.G1.not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (by intro _ h; cases h)
     (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack)
-    (by rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random]; rfl)
+    (by rw [DY.BytesView.view?_pack_eq_none DY.Random.Random]; rfl)
     (by rwa [List.append_nil])
 
 private theorem mem_memo_kdfExtract_left_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
@@ -424,15 +425,8 @@ private theorem dh_pack_inj_svl {p s p' s' : DY.Bytes}
   exact ⟨h1, h2⟩
 
 private theorem dhPk_inj_svl {x y : DY.Bytes}
-    (h : DY.DiffieHellman.dhPk x = DY.DiffieHellman.dhPk y) : x = y := by
-  have hv := congrArg (fun b : DY.Bytes => b.view? DY.DiffieHellman.DhPk.SubF) h
-  rw [show DY.DiffieHellman.dhPk x =
-      ({ sk := x } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack from rfl,
-    show DY.DiffieHellman.dhPk y =
-      ({ sk := y } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack from rfl,
-    DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF),
-    DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF)] at hv
-  injection hv with hmk; injection hmk
+    (h : DY.DiffieHellman.dhPk x = DY.DiffieHellman.dhPk y) : x = y :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.lkk_dhPk_inj h
 
 /-- Equal `dh` shapes against a `dhPk a` partner force equal shapes of the public keys. -/
 theorem shape_eq_of_shape_dh_eq (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)

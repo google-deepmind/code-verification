@@ -25,17 +25,18 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Composed Triple Ratchet Invariant Preservation
@@ -263,7 +264,7 @@ theorem bind_getEntry_at {Inv : ExecTrace → Prop} {E α : Type} [ExecTraceType
     (idx : Nat) {f : E → Traceful α} (tr : ExecTrace) (hInv : Inv tr)
     (hf : ∀ e : E, (tr.at? idx : Option E) = some e → Inv ((f e).run tr).2.val) :
     Inv ((((DY.getEntry idx : Traceful E) >>= f).run tr).2.val) := by
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.getEntry_eq_1]
   rw [CompTrace.run_bind_snd, Traceful.run_mk]
   dsimp only
   rcases he : (tr.at? idx : Option E) with _ | e
@@ -315,21 +316,21 @@ theorem run_logEvent_bind_snd {Ev α : Type}
     (ev : Ev) (f : Unit → Traceful α) (tr : ExecTrace) :
     ((ProtocolEvent.logEvent ev >>= f).run tr).2.val =
       ((f ()).run (tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT Ev))).2.val := by
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, CompTrace.run_bind_assoc_snd,
-    CompTrace.run_bind_snd, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.ProtocolEvent.logEvent_eq_1, CompTrace.run_bind_assoc_snd,
+    CompTrace.run_bind_snd, DY.appendEntry_eq_1, Traceful.run_mk]
   dsimp only
   exact CompTrace.run_pure_bind_snd () f _
 
 theorem run_sendMessage_snd (msg : Bytes) (tr : ExecTrace) :
     ((Network.sendMessage msg).run tr).2.val = tr.append (NetE msg) := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_mk]
 
 theorem run_sendMessage_bind_snd {α : Type} (msg : Bytes) (f : Nat → Traceful α) (tr : ExecTrace) :
     ((Network.sendMessage msg >>= f).run tr).2.val =
       ((f tr.length).run (tr.append (NetE msg))).2.val := by
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, CompTrace.run_bind_snd,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1, CompTrace.run_bind_snd,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 theorem run_logMessageKeyAndStore_snd (me : Participant) (s : SessionInfo) (dir : KeyDir)
     (seed pqSalt : Bytes) (n : UInt32) (rIdx parIdx : Nat) (st : TRState)
@@ -340,9 +341,9 @@ theorem run_logMessageKeyAndStore_snd (me : Participant) (s : SessionInfo) (dir 
         (TRStE me st) := by
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   rw [run_logEvent_bind_snd (Ev := TREvent),
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 theorem run_logMessageKeyAndStore_bind_snd {α : Type}
     (me : Participant) (s : SessionInfo) (dir : KeyDir)
@@ -355,15 +356,15 @@ theorem run_logMessageKeyAndStore_bind_snd {α : Type}
           (TRStE me st))).2.val := by
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   rw [CompTrace.run_bind_assoc_snd, run_logEvent_bind_snd (Ev := TREvent),
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    CompTrace.run_bind_snd, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    CompTrace.run_bind_snd, DY.appendEntry_eq_1, Traceful.run_mk]
   dsimp
   have hlen :
       (tr.append
         (TREvE (TREvent.MessageKey s dir seed pqSalt n rIdx parIdx))).length =
       tr.length + 1 := by
-    rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   rw [hlen]
 
 theorem append_logMessageKeyAndStore {tr : ExecTrace} (hinv : SpqrInv tr)
@@ -654,7 +655,7 @@ theorem preserves_exposeSkipped (skippedKeyEventIdx : Nat) :
     dsimp only
     have hsk : SkippedKeyOK tr seed :=
       hinv.skipOK s pk n seed rIdx src skippedKeyEventIdx
-        (by rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact he)
+        (by rw [DY.Trace.EventLoggedAt_eq_1]; exact he)
     obtain ⟨j, keys, hj, hkeys, hseed⟩ := hsk
     apply bind_guardTrace_at _ tr hinv
     intro _
@@ -719,11 +720,11 @@ theorem preserves_messageEncrypt (me : Participant) (stateIdx coinsLen pqIdx : N
   have hle14 : tr1 ≤ tr4 := Trace.le_trans tr1 tr3 tr4 hle13 hle34
   have hle04 : tr ≤ tr4 := Trace.le_trans tr tr3 tr4 hle03 hle34
   have hlen1 : tr1.length = tr.length + 1 := by
-    dsimp only [tr1]; rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    dsimp only [tr1]; rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlen2 : tr2.length = tr.length + 2 := by
-    dsimp only [tr2]; rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, hlen1]
+    dsimp only [tr2]; rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2, hlen1]
   have hlen3 : tr3.length = tr.length + 3 := by
-    dsimp only [tr3]; rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2, hlen2]
+    dsimp only [tr3]; rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2, hlen2]
   have hr_m : RandAt tr4 tr.length 32 := RandAt.mono hle14 (CompTrace.randAt_here tr 32)
   have hr_c : RandAt tr4 (tr.length + 1) coinsLen :=
     hlen1 ▸ RandAt.mono hle24 (CompTrace.randAt_here tr1 coinsLen)
@@ -842,13 +843,13 @@ theorem preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat
     Preserves SpqrInv
       (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
   intro tr hinv
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   apply CompTrace.bind_getLocalState_tr_at me stateIdx tr hinv
   intro st hst
   obtain ⟨j, keys, hj, hkeys, hhs, hdhs, hspqr, hrk, hcks, hrecv⟩ := hinv.trStOK me st stateIdx hst
   apply bind_receiveSignalMsg_at msgIdx tr hinv
   intro msg hpq_pub
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor
   rcases hfind : findRecvChain st.recv msg.ratchetKey with _ | c
   ·
     dsimp only
@@ -887,7 +888,7 @@ theorem preserves_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat
           have hle12 : tr1 ≤ tr2 := Trace.append_le tr1 _
           have hle02 : tr ≤ tr2 := Trace.le_trans tr tr1 tr2 hle01 hle12
           have hlen1 : tr1.length = tr.length + 1 := by
-            dsimp only [tr1]; rw [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+            dsimp only [tr1]; rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
           have hdhs'_tr : TRRatchetAt tr2 dhs' :=
             ⟨tr.length, key, rfl, RandAt.mono hle12 (CompTrace.randAt_here tr 32),
               hlen1 ▸ CompTrace.at?_append_here tr1 (NetE key)⟩

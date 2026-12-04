@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.Samplers
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
 import Computational.Proofs.SpecLemmas.Reductions.Primitives.FSAEAD.CostedTables
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRG.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables -- proof-setup: allow-public-import

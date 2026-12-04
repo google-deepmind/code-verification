@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
@@ -263,7 +263,7 @@ private theorem shcrSendArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
       (syncShcrShadowRespC F.K_cap .v0 (.snd .v2)) :
       Comp pqAtomicOps pqAuthPrimIface _
         (.prod (authCodec S).R (.prod (embedTy shcrStTy) roBothAvlTy))).cost ≤
-      18700 + 5355 * F.K_on + 1545 * min F.K_on S.N_dh + 797 * F.K_ro +
+      135900 + 5355 * F.K_on + 1545 * min F.K_on S.N_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 1975) := by
   have hl := liftAuthPrim1_cost_two_mul_le
     (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.fst (.var .zero)) fun s =>
@@ -298,7 +298,7 @@ private theorem shcrRecvArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
       (syncShcrShadowRespC F.K_cap .v0 (.snd .v2)) :
       Comp pqAtomicOps pqAuthPrimIface _
         (.prod (authCodec S).R (.prod (embedTy shcrStTy) roBothAvlTy))).cost ≤
-      24200 + 555 * F.K_on + 618 * min F.K_on S.N_dh + 797 * F.K_ro +
+      120600 + 555 * F.K_on + 618 * min F.K_on S.N_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 1975) := by
   have hl := liftAuthPrim1_cost_two_mul_le
     (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.fst (.var .zero)) fun s =>
@@ -324,11 +324,11 @@ private theorem shcrRecvArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
 
 private theorem shcrKindHandlePostC_cost_le_aux (S : Setup) (F : AuthKindFuels) :
     (shcrKindHandlePostC S F).cost ≤
-      45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+      162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 2080) := by
   dsimp only [shcrKindHandlePostC]
   refine le_trans (dispatchAuthQ_cost_le _ _ _ _ _ _ _ _ _ _ _ _ _
-    (B := 44978 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+    (B := 162178 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
       (8500 * bits F.K_cap + 2080))
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) ?_
   · have h := shcrBaseArmC_cost_two_mul_le S (fun st u => initPrin1KeyKB F st u)
@@ -376,19 +376,19 @@ theorem shcrKindHandlePostC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (embedTy shcrStTy) roBothAvlTy).denote) (q : AuthQuery S)
     (hk : authQueryKind q = 0) :
     (shcrKindHandlePostC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
-      45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+      162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 2080) :=
   le_trans (_root_.ReductionDsl.Comp.costAt_le_cost _ _) (shcrKindHandlePostC_cost_le_aux S F)
 
 theorem shcrKindHandlePostC_cost_le (S : Setup) (F : AuthKindFuels) :
     (shcrKindHandlePostC S F).cost ≤
-      45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+      162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 2080) :=
   shcrKindHandlePostC_cost_le_aux S F
 
 theorem shcrKindResumeC_cost_le (S : Setup) (F : AuthKindFuels) :
     (shcrKindResumeC S F).cost ≤
-      15200 + 6000 * F.K_on1 + 797 * F.K_ro + (8500 * bits F.K_cap + 2100) := by
+      112500 + 6000 * F.K_on1 + 797 * F.K_ro + (8500 * bits F.K_cap + 2100) := by
   have hl := liftAuthPrim1_cost_two_mul_le
     (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.fst (.var .zero)) fun s =>
      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.fst (.snd (.var (.succ .zero)))) fun d =>

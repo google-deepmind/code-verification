@@ -10,10 +10,10 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Game.StatementPq
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 public import Computational.Specifications.Assumptions.KeyInd1KeyRo
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore -- proof-setup: allow-public-import
 
 /-!

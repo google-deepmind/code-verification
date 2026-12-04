@@ -1,0 +1,141 @@
+{
+  "bug_id": "synthetic-recv-chain-priv-retained",
+  "impl_subdir": "RecvChainPrivRetained",
+  "spec_ident": "rcprSpec",
+  "valid_thm": "rcprSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "rcprRunK0",
+      "real_inp_expr": "rcprFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf rcprKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "rcprKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastKgInpA",
+        "rcprKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "rcprRunK1",
+      "real_inp_expr": "rcprFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf rcprKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "rcprKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastKgInpB",
+        "rcprKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "rcprRun0",
+      "real_inp_expr": "rcprFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf rcprFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "rcprFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastInp0",
+        "rcprFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "rcprRun1",
+      "real_inp_expr": "rcprFastInp1",
+      "real_out_expr": ".exited 0 rcprFastOut1 (filesOf rcprFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastInp1",
+      "default_fast_stdout": "rcprFastOut1",
+      "default_out_files": "rcprFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastInp1",
+        "rcprFastOut1",
+        "rcprFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "rcprRun2",
+      "real_inp_expr": "rcprFastInp2",
+      "real_out_expr": ".exited 0 rcprFastOut2 (filesOf rcprFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastInp2",
+      "default_fast_stdout": "rcprFastOut2",
+      "default_out_files": "rcprFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastInp2",
+        "rcprFastOut2",
+        "rcprFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "rcprRun3",
+      "real_inp_expr": "rcprFastInp3",
+      "real_out_expr": ".exited 0 rcprFastOut3 (filesOf rcprFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastInp3",
+      "default_fast_stdout": "rcprFastOut3",
+      "default_out_files": "rcprFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastInp3",
+        "rcprFastOut3",
+        "rcprFiles3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "rcprRun4",
+      "real_inp_expr": "rcprFastInp4",
+      "real_out_expr": ".exited 0 rcprFastOut4 (filesOf rcprFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastInp4",
+      "default_fast_stdout": "rcprFastOut4",
+      "default_out_files": "rcprFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastInp4",
+        "rcprFastOut4",
+        "rcprFiles4"
+      ],
+      "exit_code": 0
+    },
+    "5": {
+      "run_thm": "rcprRun5",
+      "real_inp_expr": "rcprFastInp5",
+      "real_out_expr": ".exited 1 [] (filesOf rcprFiles5)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "rcprFastInp5",
+      "default_fast_stdout": "[]",
+      "default_out_files": "rcprFiles5",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "rcprFastInp5",
+        "rcprFiles5"
+      ],
+      "exit_code": 1
+    }
+  }
+}

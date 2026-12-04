@@ -17,8 +17,9 @@ import VCVio.Prelude.Core
 /-!
 # SPQR V1: receive-model interface (`SpqrRecvModel`)
 
-**Checked by Lean.** No theorem of `Computational/Theorems/` uses `SpqrRecvModel` (see
-`Computational/docs/TRUSTED_BASE.md`).
+**Trusted: definitions used by the statement.** Unfolded by the real-primitive headlines of
+`Symbolic/Theorems/` via `RealSpqrMatch` (no theorem of `Computational/Theorems/` uses
+`SpqrRecvModel`; see `Computational/docs/TRUSTED_BASE.md`).
 
 Defines `SpqrRecvModel`, the receive half of an SPQR model retaining the binary's exact key type
 `Option (List (BitVec 8))` (`some []` is reachable under DEV-SPQR2, which `SpqrModel`'s 32-byte

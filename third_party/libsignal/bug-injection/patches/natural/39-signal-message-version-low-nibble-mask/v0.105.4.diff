@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs
+index 28c7ac0..52e80b5 100644
+--- a/rust/protocol/src/protocol.rs
++++ b/rust/protocol/src/protocol.rs
+@@ -265,7 +265,7 @@ impl TryFrom<&[u8]> for SignalMessage {
+         if value.len() < SignalMessage::MAC_LENGTH + 1 {
+             return Err(SignalProtocolError::CiphertextMessageTooShort(value.len()));
+         }
+-        let message_version = value[0] >> 4;
++        let message_version = value[0] & 0x0F;
+         if message_version < CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION {
+             return Err(SignalProtocolError::LegacyCiphertextVersion(
+                 message_version,

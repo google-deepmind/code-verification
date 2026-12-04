@@ -62,15 +62,15 @@ open Computational.Proofs.ReductionDsl.PureAuxMacroLift (exprCostW compCostW com
 
 section CoinBranchCombinator
 
-@[reducible] private def renWk1 {S : Sig} {a b : Ty S} : ∀ ⦃u⦄, Var [a] u → Var [b, a] u
+@[expose, reducible] def renWk1 {S : Sig} {a b : Ty S} : ∀ ⦃u⦄, Var [a] u → Var [b, a] u
   | _, .zero => .succ .zero
 
-@[reducible] private def renSkip1 {S : Sig} {a mid b : Ty S} : ∀ ⦃u⦄, Var [a, b] u → Var [a, mid, b] u
+@[expose, reducible] def renSkip1 {S : Sig} {a mid b : Ty S} : ∀ ⦃u⦄, Var [a, b] u → Var [a, mid, b] u
   | _, .zero => .zero
   | _, .succ .zero => .succ (.succ .zero)
 
 /-- Generic 1-bit coin-branching combinator on `CostedReduction`s with disjoint branch state `.sum R₁.σ R₂.σ`. -/
-def coinBranchRed {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
+@[expose] def coinBranchRed {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
     {I : Iface S T} {G : OracleSpec κ} {C : GameCodec S G}
     {rIn aIn aOut out : Ty S}
     (cCoin : Comp O I [rIn] .bool)

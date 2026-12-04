@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeSig -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthCoreSim -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.SigHopC -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthCoreSimRecv
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthCoreSimSend
 import VCVio.EvalDist.Monad.Basic
@@ -107,6 +108,26 @@ theorem extractC_eval (S : Setup) (K : Nat) {Γa Γb Γc Γd Δ : List (Ty pqSig
       simp [SignalPqxdh.encodeEC, SignalPqxdh.encodeKEM, List.any_map, Function.comp_def,
         principalEntryToVal, hc]
     all_goals erw [h1, h2]
+
+theorem extractB5C_eval (S : Setup) (K : Nat) {Γa Γb Γc Γd Δ : List (Ty pqSig)}
+    [ha : Ext Γa Δ] [hb : Ext Γb Δ] [hc : Ext Γc Δ] [hd : Ext Γd Δ] (env : Env Δ)
+    (s : AuthState S) (tp : Var Γa .nat) (tpk : Var Γb (B 32)) (st : Var Γc authStateTy)
+    (bu : Var Γd preKeyBundleTy) (tpv : Nat) (tpkv : Bytes) (b : PreKeyBundleInput)
+    (htp : Env.get env (ha.wk tp) = tpv) (htpk : Env.get env (hb.wk tpk) = tpkv)
+    (hst : Env.get env (hc.wk st) = authStateToVal s)
+    (hbu : Env.get env (hd.wk bu) = preKeyBundleToVal b) (hK : s.spkBundles.length ≤ K)
+    (hPrin : s.principals.length ≤ K) :
+    (extractB5C S K tp tpk st bu).eval env =
+      extractBundleForgeryPrimB5 S tpv tpkv s.principals s.spkBundles b none := by
+  unfold extractB5C extractBundleForgeryPrimB5
+  have hCond : (bundleLenOkE (v bu)).eval env = bundleLengthsOk b := by
+    simp [bundleLenOkE, bundleLengthsOk, natEq, Expr.boolAnd, Expr.bytesLen, Expr.litNat,
+      buIkB, buSpkB, buPqspkB, buSpkSig, buPqspkSig, v, Expr.eval, hbu, preKeyBundleToVal,
+      bundleV, pqxdhOps, Ops.sum, Sum.elim_inl, pqBytesOps]
+  simp only [Comp.eval, hCond]
+  split_ifs
+  · exact extractC_eval S K env s tp tpk st bu tpv tpkv b htp htpk hst hbu hK hPrin
+  · rfl
 
 def targetInitPrin {S : Setup} (s : SigReductionState (AuthState S)) (u : Nat)
     (p : Bytes × Bytes) :

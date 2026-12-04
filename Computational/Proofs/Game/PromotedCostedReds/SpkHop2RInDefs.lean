@@ -13,7 +13,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon -- 
 public import Computational.Proofs.Game.PromotedCostedReds.SessionCostExactDefs -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.DrSessionSim
 public import Computational.Proofs.E2E.SpkHop2Red -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel  -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedPrefixHelpers
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.Game.PromotedCostedReds.DrSessionSimSize
@@ -26,6 +26,7 @@ public import Computational.Proofs.E2E.Dsl.StartAndExtSmAux -- proof-setup: allo
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 
 /-!
@@ -4855,6 +4856,9 @@ theorem hop2PrgRedK_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
     (Nat.le_of_eq (hop2PrgRedK_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem hop2PrgRedK_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
@@ -4866,6 +4870,9 @@ theorem hop2PrgRedK_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (Nat.le_of_eq (hop2PrgRedK_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 /-- `GRedBounded` for `hop2PrgRedK` at `ratchetCostBudget q qep` under `qep ≤ q + 10`. -/
 theorem hop2PrgRedK_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
@@ -5039,6 +5046,9 @@ theorem hop2PrgRedK_gRedBounded_tier1 (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10
     (Nat.le_of_eq (hop2PrgRedK_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 
 @[expose] def hop2PrfRedKReal (ℓ q qep k : ℕ) :
@@ -5196,6 +5206,9 @@ theorem hop2PrfRedK_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
     (hop2PrfRedK_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem hop2PrfRedK_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
@@ -5207,6 +5220,9 @@ theorem hop2PrfRedK_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hop2PrfRedK_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 /-- `GRedBounded` for `hop2PrfRedK` at `ratchetCostBudget q qep` under `qep ≤ q + 10`. -/
 theorem hop2PrfRedK_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
@@ -5297,6 +5313,9 @@ theorem hop2PrfRedK_gRedBounded_tier1 (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10
     (hop2PrfRedK_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 end Hop2Reductions
 end Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs

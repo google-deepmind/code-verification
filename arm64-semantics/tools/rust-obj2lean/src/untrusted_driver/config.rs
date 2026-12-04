@@ -10,12 +10,13 @@
 //!
 //! # Purpose & Trust Role
 //! - **Trust Role:** `[OUTSIDE TCB]` (parses CLI flags and `translation.toml` files to configure
-//!   which Rust crates or C translation units the build driver compiles and where generated files
+//!   which Rust crates or C/C++ translation units the build driver compiles and where generated files
 //!   are written; does not parse ELF bytes, link sections, or emit trusted Lean definitions).
 //! - **Purpose:** Defines the [`Cli`] / [`CommandName`] command-line interface, the
 //!   [`TranslationConfig`] / [`ExportConfig`] / [`ExportTarget`] schema and loader
 //!   ([`load_config`], [`load_configs`], [`select_configs`], [`apply_overrides`]), and the
-//!   deterministic compiler flag sets ([`DETERMINISTIC_CODEGEN_FLAGS`], [`NATIVE_CFLAGS`]).
+//!   deterministic compiler flag sets ([`DETERMINISTIC_CODEGEN_FLAGS`], [`NATIVE_CFLAGS`],
+//!   [`NATIVE_CXX_EXTRA_FLAGS`]).
 //!
 //! # Key Types & Functions
 //! - [`Cli`], [`CommandName`]: `clap` CLI definition for `rust-obj2lean`.
@@ -24,7 +25,8 @@
 //! - [`load_config`], [`load_configs`], [`select_configs`], [`apply_overrides`],
 //!   [`default_config_paths`]: Configuration loading, filtering, and CLI flag overrides.
 //! - [`DEFAULT_TARGET`], [`DETERMINISTIC_CODEGEN_FLAGS`], [`NATIVE_CFLAGS`],
-//!   [`native_cflags_string`]: Deterministic Rust and C compilation flags.
+//!   [`NATIVE_CXX_EXTRA_FLAGS`], [`native_cflags_string`], [`native_cxxflags_string`]:
+//!   Deterministic Rust, C, and C++ compilation flags.
 //!
 //! # When to Read This File
 //! - Read this file when adding fields to `translation.toml`, adding CLI options, or changing path
@@ -105,8 +107,8 @@ pub fn resolve_perturb_layout_bytes(
 
 #[derive(Parser, Debug)]
 #[command(
-    about = "Extract AArch64 objects (`.o`) of Rust crates and C sources and export them to Lean 4 as `Arm64.Obj.PlacedLib` / `Arm64.Obj.MultiPlacedLib` (and optional `Arm64.Obj.ExtractedObj`), or generate fetch-decode lemmas.",
-    after_help = "Additional subcommands (dispatched directly):\n  symexec         Fast untrusted ARM64 symbolic execution advisor (`rust-obj2lean symexec --help`)\n  layout          Print DWARF struct/union layouts (`rust-obj2lean layout --help`)\n\nEnvironment variables:\n  RUST_OBJ2LEAN_PERTURB_BYTES=<BYTES>  Fallback for `--perturb-layout <BYTES>` when not set on the CLI.\n\nExamples:\n  tools/target/release/rust-obj2lean --config CaseStudies/<Campaign>/Implementation/translation.toml\n  tools/target/release/rust-obj2lean --config CaseStudies/<Campaign>/Implementation/translation.toml --perturb-layout 64\n  RUST_OBJ2LEAN_PERTURB_BYTES=4096 tools/target/release/rust-obj2lean --config CaseStudies/<Campaign>/Implementation/translation.toml\n  tools/target/release/rust-obj2lean --check --only MyTarget\n  tools/target/release/rust-obj2lean fetch-decode-lemmas --prog myProg --base 0x1000 0x91000400 0xd65f03c0\n  tools/target/release/rust-obj2lean symexec MyLib my_func --to 0x40"
+    about = "Extract fine-grained relocatable AArch64 section atoms (`Carbon.ObjLink`) and ELF64 placement witnesses to Lean 4.",
+    after_help = "Additional subcommands (dispatched directly):\n  layout          Print DWARF struct/union layouts (`rust-obj2lean layout --help`)\n\nEnvironment variables:\n  RUST_OBJ2LEAN_PERTURB_BYTES=<BYTES>  Fallback for `--perturb-layout <BYTES>` when not set on the CLI.\n\nExamples:\n  tools/target/release/rust-obj2lean --config CaseStudies/<Campaign>/Implementation/translation.toml\n  tools/target/release/rust-obj2lean --check --only MyTarget\n  tools/target/release/rust-obj2lean print-cflags\n  tools/target/release/rust-obj2lean layout path/to/file.o MyStruct"
 )]
 pub struct Cli {
     /// Path(s) to per-crate TOML translation configuration file(s).
@@ -118,13 +120,11 @@ pub struct Cli {
     #[arg(long = "out-dir", visible_alias = "out-root", value_name = "DIR", global = true)]
     pub out_dir: Option<PathBuf>,
 
-    /// Explicit output `.lean` file path when exporting a single target (the `Obj`/`Code`
-    /// modules are written next to it).
+    /// Explicit output `.lean` file path when exporting a single target.
     #[arg(short = 'o', long = "output", value_name = "FILE", global = true)]
     pub output: Option<PathBuf>,
 
-    /// Override the Lean module prefix for generated `Obj`/`Code`/target modules
-    /// (e.g. `CaseStudies.<Lib>.Generated`).
+    /// Override the Lean module prefix for generated modules (e.g. `CaseStudies.<Lib>.Generated`).
     #[arg(long = "module-prefix", value_name = "PREFIX", global = true)]
     pub module_prefix: Option<String>,
 
@@ -146,44 +146,20 @@ pub struct Cli {
     )]
     pub perturb_layout: Option<u64>,
 
-    /// Emit pre-encoded `<c>_symEnc` / `<c>_stubEnc` tables, correspondence lemmas, and
-    /// `<c>_lookup_0x<off>` / `<c>_unique_0x<off>` lemmas in `<ObjName>Code.lean`.
-    #[arg(long = "emit-symbol-unique-lemmas", global = true)]
-    pub emit_symbol_unique_lemmas: bool,
-
-    /// Emit multi-block placed libraries (`Obj.MultiPlacedLib`) with one `CodeBlock` per
-    /// `.text.<fn>` section and per-symbol `SymDataInfo` entries.
-    #[arg(long = "multi-placed", global = true)]
-    pub multi_placed: bool,
-
-    /// Emit `[placed]` outputs (and `<ObjName>ExtractedObj.*` when enabled).
-    #[arg(long = "placed-only", global = true)]
-    pub placed_only: bool,
-
     /// Emit pre-link `<ObjName>ExtractedObj.lean` (`List Obj.ExtractedObj`) and its `.bin`
-    /// sidecar directly from `trusted_extractor` without invoking a static linker.
+    /// sidecar directly from `trusted_extractor`.
     #[arg(long = "extracted-obj", global = true)]
     pub extracted_obj: bool,
 
-    /// Emit an ELF-free interned placement witness (`<ObjName>PlacedWitness.lean`) proving
-    /// `<obj>Lib_placeable : ∃ pl, <obj>Lib.Placeable pl ∧ (<obj>Lib.text.externs.map pl.ρ).Nodup`
-    /// when `[placed]` has no stock-linked `elf`.
-    #[arg(
-        long = "placed-witness",
-        visible_alias = "placeable-witness",
-        global = true
-    )]
-    pub placed_witness: bool,
+    /// Emit advisory LLVM/MIR/Clang compiler-oracle sidecars (`.ll`, `.mir`, `.opt.yaml`,
+    /// `.layouts.txt`) into `<atoms_dir>/.oracle/` for `arm64-decompile` (outside TCB).
+    #[arg(long = "emit-oracle", global = true)]
+    pub emit_oracle: bool,
 
-    /// Explicit output `.lean` file path for the placed witness (`<ObjName>PlacedWitness.lean`).
-    /// Also enables ELF-free witness emission when `[placed]` has no `elf`.
-    #[arg(
-        long = "placed-witness-out",
-        visible_alias = "placeable-witness-out",
-        value_name = "FILE",
-        global = true
-    )]
-    pub placed_witness_out: Option<PathBuf>,
+    /// Linked static AArch64 ELF64 binary to emit `<ObjName>Placement.lean` (`LinkPlacement` +
+    /// `PT_LOAD` slice theorems) against.
+    #[arg(long = "elf", value_name = "ELF_FILE", global = true)]
+    pub elf: Option<PathBuf>,
 
     /// Do not write: fail if a generated file differs from what the compiler produces now.
     #[arg(long)]
@@ -192,6 +168,10 @@ pub struct Cli {
     /// Print the verification-friendly C compiler flags (`NATIVE_CFLAGS`) and exit.
     #[arg(long = "print-cflags")]
     pub print_cflags: bool,
+
+    /// Print the verification-friendly C++ compiler flags (`NATIVE_CFLAGS` + `NATIVE_CXX_EXTRA_FLAGS`) and exit.
+    #[arg(long = "print-cxxflags")]
+    pub print_cxxflags: bool,
 
     /// Only export the named target(s) from the translation config(s).
     #[arg(long = "only", value_name = "NAME")]
@@ -203,7 +183,7 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum CommandName {
-    /// Export crate objects (`Obj` modules), the laid-out `Code` modules and lemma files to Lean 4 (default).
+    /// Export fine-grained `Carbon.ObjLink` atoms (and optional ELF64 placement witnesses) to Lean 4 (default).
     #[command(
         after_help = "Examples:\n  tools/target/release/rust-obj2lean export --config CaseStudies/<Campaign>/Implementation/translation.toml\n  tools/target/release/rust-obj2lean export --check --only MyTarget"
     )]
@@ -216,6 +196,42 @@ pub enum CommandName {
         #[arg(long = "only", value_name = "NAME")]
         only: Vec<String>,
     },
+    /// Emit a single unified ELF64 `LinkPlacement` + `PT_LOAD` slice witness across one or more
+    /// separately compiled atom bundles (`VerifiedLibraries/*`, `CaseStudies/*`, `main.c`).
+    #[command(name = "place-elf")]
+    PlaceElf {
+        /// Linked static AArch64 ELF64 binary to match.
+        #[arg(long = "elf", value_name = "ELF_FILE")]
+        elf_file: PathBuf,
+
+        /// Optional expected lowercase hex SHA-256 of `--elf`.
+        #[arg(long = "elf-sha256", value_name = "HEX")]
+        elf_sha256: Option<String>,
+
+        /// Output `.lean` file path for the combined placement witness.
+        #[arg(long = "placement-out", value_name = "LEAN_FILE")]
+        placement_out: PathBuf,
+
+        /// Identifier prefix `<p>` for `<p>HdrBytes`, `<p>Pl`, `<p><Atom>Slice`, `<p>_<atom>_slice_ok`.
+        #[arg(long = "prefix", value_name = "IDENT")]
+        prefix: String,
+
+        /// Optional Lean namespace wrapping the emitted module.
+        #[arg(long = "placement-namespace", value_name = "NAMESPACE")]
+        placement_namespace: Option<String>,
+
+        /// Atom bundle unit specification `<config.toml>=<AtomsLeanModule>[:<AtomsLeanNamespace>]`.
+        #[arg(long = "unit", value_name = "SPEC", required = true)]
+        units: Vec<String>,
+
+        /// Additional required exported symbol names to verify in `--elf`.
+        #[arg(long = "require-export", value_name = "SYM")]
+        require_exports: Vec<String>,
+
+        /// Do not write: fail if `--placement-out` differs from disk.
+        #[arg(long)]
+        check: bool,
+    },
     /// Print the verification-friendly C compiler flags (`NATIVE_CFLAGS`), space-separated.
     #[command(
         name = "print-cflags",
@@ -223,28 +239,13 @@ pub enum CommandName {
         after_help = "Examples:\n  tools/target/release/rust-obj2lean print-cflags"
     )]
     PrintCflags,
-    /// Generate or check `@[simp, arm64_norm]` fetch-decode lemmas for `Program.ofWords` / `Program.ofBytes` definitions in Lean files (or CLI hex words).
+    /// Print the verification-friendly C++ compiler flags (`NATIVE_CFLAGS` + `NATIVE_CXX_EXTRA_FLAGS`), space-separated.
     #[command(
-        visible_alias = "gen-fetch-decode-lemmas",
-        after_help = "Examples:\n  tools/target/release/rust-obj2lean fetch-decode-lemmas --prog myProg --base 0x1000 0x91000400 0xd65f03c0\n  tools/target/release/rust-obj2lean fetch-decode-lemmas --check CaseStudies/<Campaign>/Spec/Top.lean"
+        name = "print-cxxflags",
+        visible_alias = "cxxflags",
+        after_help = "Examples:\n  tools/target/release/rust-obj2lean print-cxxflags"
     )]
-    FetchDecodeLemmas {
-        /// Verify that auto-generated fetch-decode lemma blocks in Lean files are up to date without modifying them.
-        #[arg(long)]
-        check: bool,
-
-        /// Program name for standalone CLI hex-word mode.
-        #[arg(long)]
-        prog: Option<String>,
-
-        /// Base address (e.g. `0x1000`) for standalone CLI hex-word mode.
-        #[arg(long, default_value = "0x1000")]
-        base: String,
-
-        /// Lean files (`Examples/*.lean`) to update/check, or 32-bit hex words when `--prog` is set.
-        #[arg(value_name = "FILES_OR_WORDS", required = true)]
-        inputs: Vec<String>,
-    },
+    PrintCxxflags,
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +279,7 @@ pub struct TranslationConfig {
     pub registry_facts: bool,
     /// Optional explicit output path for `<ObjName>RegistryFacts.lean`.
     pub registry_facts_file: Option<PathBuf>,
-    /// Accepted in `translation.toml` for configuration compatibility.
+    /// Whether to emit `relocFns` and `dataSyms` on `ObjectInfo` in `<ObjName>Obj.lean`.
     #[serde(default)]
     pub layout_generic_relocs: bool,
     /// Whether to emit `<c>_lookup_0x<off>` and `<c>_unique_0x<off>` lemmas for all symbols in `<ObjName>Code.lean`.
@@ -289,11 +290,11 @@ pub struct TranslationConfig {
     #[serde(default)]
     pub slice_stubs_in_code: bool,
     /// Whether to place non-empty `.rodata`, writable `.data`/`.bss`/extern-data, and the GOT on
-    /// separate 4 KiB pages (`false` by default).
+    /// separate 4 KiB pages (`DataLayout::PageSeparated`; default `false` = `DataLayout::Interleaved`).
     #[serde(default)]
     pub page_separate_data: bool,
-    /// Accepted when `false` in `translation.toml` for configuration compatibility; setting
-    /// `true` is rejected.
+    /// Opt in to deprecated legacy `Arm64.Obj.LinkedImage` (`<ObjName>Obj.lean`) emission when
+    /// `[placed] placed_only = true` is not set.
     #[serde(default)]
     pub legacy_linked_image: bool,
     pub namespace_prefix: Option<String>,
@@ -311,16 +312,20 @@ pub struct TranslationConfig {
     /// the crates' or native objects, in this order).
     #[serde(default)]
     pub sysroot_objects: Vec<SysrootObjectConfig>,
-    /// The pinned C compiler for `[[native_objects]]` / `c_sources` / `build_script`.
+    /// The C/C++ compiler configuration for `[[native_objects]]` / `c_sources` / `cxx_sources` / `build_script`.
     pub native_compiler: Option<NativeCompilerConfig>,
-    /// C translation units compiled to AArch64 and extracted in full (pure-C configurations
-    /// only, in this order).
+    /// C/C++ translation units compiled to AArch64 and extracted in full (in this order).
     #[serde(default)]
     pub native_objects: Vec<NativeObjectConfig>,
-    /// C source files (`.c`, relative to the config directory) compiled with `zig cc` using
-    /// `NATIVE_CFLAGS` + `c_flags` and extracted in full.
+    /// C source files (`.c`, relative to the config directory) compiled with the configured
+    /// native compiler using `NATIVE_CFLAGS` + `c_flags` and extracted in full.
     #[serde(default)]
     pub c_sources: Vec<PathBuf>,
+    /// C++ source files (`.cc` / `.cpp` / `.cxx`, relative to the config directory) compiled
+    /// with the configured native compiler using `native_cxxflags()` + `c_flags` + `cxx_flags`
+    /// and extracted in full.
+    #[serde(default)]
+    pub cxx_sources: Vec<PathBuf>,
     /// Pre-compiled relocatable AArch64 ELF `.o` object files (or `.a` archives), relative
     /// to the config directory, loaded directly without recompiling.
     #[serde(default)]
@@ -330,9 +335,15 @@ pub struct TranslationConfig {
     #[serde(default)]
     pub c_archives: Vec<PathBuf>,
     /// Extra compiler flags appended to `NATIVE_CFLAGS` when compiling `c_sources` /
-    /// `[[native_objects]]` and passed in `CFLAGS` to `build_script` / `build_command`.
+    /// `cxx_sources` / `[[native_objects]]` and passed in `CFLAGS` / `CXXFLAGS` to
+    /// `build_script` / `build_command`.
     #[serde(default)]
     pub c_flags: Vec<String>,
+    /// Extra C++ compiler flags appended after `NATIVE_CXX_EXTRA_FLAGS` and `c_flags` when
+    /// compiling C++ `cxx_sources` / `[[native_objects]]` and passed in `CXXFLAGS` to
+    /// `build_script` / `build_command`.
+    #[serde(default)]
+    pub cxx_flags: Vec<String>,
     /// Optional build script (relative to the config directory) executed via `sh` before
     /// loading `c_archives`, `c_objects`, `c_sources`, and `[[native_objects]]`.
     pub build_script: Option<PathBuf>,
@@ -345,13 +356,93 @@ pub struct TranslationConfig {
     pub externs: Vec<ExternConfig>,
     #[serde(default)]
     pub targets: Vec<TargetConfig>,
-    /// `[placed]`: also emit the layout-generic placed library (`<ObjName>PlacedObj.lean`) and,
-    /// with `elf`, the pinned ELF bytes (`<ObjName>ElfObj.lean`) and the library's placement in
-    /// that stock-linked ELF (`<ObjName>PlacedWitness.lean`).
+    /// `[atoms]`: fine-grained `Carbon.ObjLink` atom and ELF64 placement witness outputs.
+    pub atoms: Option<AtomsTomlConfig>,
+    /// `[placed]`: optional placement configuration table kept deserializable for `snapshot-link`
+    /// and existing `translation.toml` manifests.
     pub placed: Option<PlacedTomlConfig>,
 }
 
-/// `[placed]`: the placed-library outputs (`untrusted_placed`).
+fn default_true() -> bool {
+    true
+}
+
+/// `[atoms]`: fine-grained `Carbon.ObjLink` atom and ELF64 placement witness outputs.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AtomsTomlConfig {
+    /// Output `.lean` file path for standalone per-atom definitions (default: `<ObjName>Atoms.lean`).
+    pub atoms_file: Option<PathBuf>,
+    /// Static AArch64 ELF64 executable (relative to the config directory) for placement witness emission.
+    pub elf: Option<PathBuf>,
+    /// Expected lowercase hex SHA-256 of `elf` (checked fail-closed when set).
+    pub elf_sha256: Option<String>,
+    /// Output `.lean` file path for the `LinkPlacement` + `PT_LOAD` slice witness (default: `<ObjName>Placement.lean`).
+    pub placement_file: Option<PathBuf>,
+    /// Identifier prefix `<p>` for `<p>HdrBytes`, `<p>Pl`, `<p><Atom>Slice`, `<p>_<atom>_slice_ok`.
+    pub prefix: Option<String>,
+    /// Exported symbol names (required in ELF when `elf` is set, and roots when `cone_only = true`).
+    #[serde(default)]
+    pub exports: Vec<String>,
+    /// Defined function/object names treated as external symbol boundaries.
+    #[serde(default)]
+    pub extern_boundary: Vec<String>,
+    /// Rewrite non-weak `TargetRef::Sym` references matching strong exports directly to `TargetRef::Atom`.
+    #[serde(default = "default_true")]
+    pub bind_strong_exports: bool,
+    /// Restrict emitted atoms to the transitive reachability cone of `exports`.
+    #[serde(default)]
+    pub cone_only: bool,
+    /// Also emit pre-link `<ObjName>ExtractedObj.lean` + `.bin` from `trusted_extractor`.
+    #[serde(default)]
+    pub emit_extracted_obj: bool,
+    /// Emit advisory compiler-oracle sidecars (`.ll`, `.mir`, `.opt.yaml`, `.layouts.txt`)
+    /// into `oracle_dir` (default: `<atoms_dir>/.oracle/`) for `arm64-decompile` (outside TCB).
+    #[serde(default)]
+    pub emit_oracle: bool,
+    /// Optional output directory for compiler-oracle sidecars (defaults to `<atoms_dir>/.oracle/`).
+    pub oracle_dir: Option<PathBuf>,
+    /// Byte threshold above which atom contents use a companion `.bin` sidecar + `include_bytes%`.
+    pub inline_bytes_threshold: Option<usize>,
+}
+
+/// Resolved `[atoms]` configuration on [`ExportConfig`].
+#[derive(Clone, Debug)]
+pub struct AtomsConfig {
+    pub atoms_file: PathBuf,
+    pub atoms_module: String,
+    pub elf: Option<PathBuf>,
+    pub elf_sha256: Option<String>,
+    pub placement_file: PathBuf,
+    pub placement_module: String,
+    pub prefix: String,
+    pub exports: Vec<String>,
+    pub extern_boundary: Vec<String>,
+    pub bind_strong_exports: bool,
+    pub cone_only: bool,
+    pub emit_extracted_obj: bool,
+    pub emit_oracle: bool,
+    pub oracle_dir: Option<PathBuf>,
+    pub inline_bytes_threshold: usize,
+}
+
+impl AtomsConfig {
+    /// Effective output directory for compiler-oracle sidecars: the explicit `oracle_dir` when
+    /// configured, otherwise `<atoms_dir>/.oracle` derived from the current `atoms_file` (so
+    /// `--output` overrides redirect the default `.oracle` directory alongside `*Atoms.lean`).
+    pub fn resolved_oracle_dir(&self) -> PathBuf {
+        self.oracle_dir.clone().unwrap_or_else(|| {
+            let parent = self.atoms_file.parent().unwrap_or_else(|| Path::new(""));
+            if parent.as_os_str().is_empty() {
+                PathBuf::from(".oracle")
+            } else {
+                parent.join(".oracle")
+            }
+        })
+    }
+}
+
+/// `[placed]`: placement metadata table in `translation.toml`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacedTomlConfig {
@@ -403,8 +494,7 @@ pub struct PlacedTomlConfig {
     /// a contract for each boundary function, typically another config's export.
     #[serde(default)]
     pub extern_boundary: Vec<String>,
-    /// Emit the placed-library artifacts (`<ObjName>PlacedObj.lean`, `<ObjName>ElfObj.lean`,
-    /// `<ObjName>PlacedWitness.lean`); accepted in `[placed]` for configuration compatibility.
+    /// Emit only the placement artifacts without emitting `<ObjName>Obj.lean`.
     #[serde(default)]
     pub placed_only: bool,
     /// Emit `<ObjName>ExtractedObj.lean` and `<ObjName>ExtractedObj.bin` directly from the
@@ -528,7 +618,7 @@ pub struct PlacedConfig {
     pub placed_shards: usize,
     /// `[placed] extern_boundary`: functions at which the reachability cone stops (`multi` only).
     pub extern_boundary: Vec<String>,
-    /// Emit the placed-library artifacts (`[placed] placed_only`).
+    /// Emit only the placement artifacts without emitting `<ObjName>Obj.lean`.
     pub placed_only: bool,
     /// Emit `<ObjName>ExtractedObj.lean` and `<ObjName>ExtractedObj.bin` from `trusted_extractor`.
     pub emit_extracted_obj: bool,
@@ -607,18 +697,69 @@ impl SysrootObjectConfig {
     }
 }
 
-/// `[native_compiler]`: the C compiler used for `[[native_objects]]`. Only `zig cc` is
-/// supported; the binary is `$ZIG`, `zig` on `PATH`, or `~/.local/bin/zig`, and must
-/// report `zig_version`.
+/// Compiler driver for native C/C++ translation units (`[native_compiler].driver`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NativeDriver {
+    Llvm,
+    Zig,
+}
+
+/// `[native_compiler]`: the C/C++ compiler driver used for `[[native_objects]]`, `c_sources`,
+/// `cxx_sources`, and `build_script` / `build_command`. Supports standard LLVM (`clang` /
+/// `clang++` / `ld.lld` / `llvm-ar`) and `zig` (`zig cc` / `zig c++`).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeCompilerConfig {
-    pub zig_version: String,
+    pub driver: Option<NativeDriver>,
+    pub llvm_version: Option<String>,
+    pub sysroot: Option<PathBuf>,
+    pub zig_version: Option<String>,
 }
 
-/// `[[native_objects]]`: compile one C translation unit (`source`, relative to the config
-/// directory) to a relocatable AArch64 object with `zig cc` (`NATIVE_CFLAGS`, plus the given
-/// include directories, defines, and `c_flags`) and extract the entire `.o` file.
+impl NativeCompilerConfig {
+    /// Resolve the configured compiler driver and reject contradictory driver/version combinations.
+    pub fn resolved_driver(&self) -> Result<NativeDriver> {
+        if self.llvm_version.as_deref().is_some_and(|v| v.trim().is_empty()) {
+            bail!("`[native_compiler]` `llvm_version` must not be empty");
+        }
+        if self.zig_version.as_deref().is_some_and(|v| v.trim().is_empty()) {
+            bail!("`[native_compiler]` `zig_version` must not be empty");
+        }
+        if self.llvm_version.is_some() && self.zig_version.is_some() {
+            bail!("`[native_compiler]` cannot specify both `llvm_version` and `zig_version`");
+        }
+        match self.driver {
+            Some(NativeDriver::Llvm) => {
+                if self.zig_version.is_some() {
+                    bail!(
+                        "`[native_compiler]` sets `driver = \"llvm\"` and cannot also specify `zig_version`"
+                    );
+                }
+                Ok(NativeDriver::Llvm)
+            }
+            Some(NativeDriver::Zig) => {
+                if self.llvm_version.is_some() {
+                    bail!(
+                        "`[native_compiler]` sets `driver = \"zig\"` and cannot also specify `llvm_version`"
+                    );
+                }
+                Ok(NativeDriver::Zig)
+            }
+            None => {
+                if self.zig_version.is_some() {
+                    Ok(NativeDriver::Zig)
+                } else {
+                    Ok(NativeDriver::Llvm)
+                }
+            }
+        }
+    }
+}
+
+/// `[[native_objects]]`: compile one C or C++ translation unit (`source`, relative to the config
+/// directory) to a relocatable AArch64 object (`NATIVE_CFLAGS`, plus `NATIVE_CXX_EXTRA_FLAGS` for
+/// C++, include directories, defines, `c_flags`, and `cxx_flags`) and extract the entire `.o` file.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeObjectConfig {
@@ -633,6 +774,26 @@ pub struct NativeObjectConfig {
     /// Additional per-object compiler flags appended after `NATIVE_CFLAGS`.
     #[serde(default)]
     pub c_flags: Vec<String>,
+    /// Additional per-object C++ compiler flags appended after `NATIVE_CXX_EXTRA_FLAGS` and `c_flags`.
+    #[serde(default)]
+    pub cxx_flags: Vec<String>,
+    /// Explicitly mark this translation unit as C++ (`true`) or C (`false`); when omitted,
+    /// inferred from the extension of `source`.
+    #[serde(default)]
+    pub is_cxx: Option<bool>,
+}
+
+impl NativeObjectConfig {
+    /// Return `true` if this translation unit should be compiled as C++.
+    pub fn is_cpp(&self) -> bool {
+        if let Some(explicit) = self.is_cxx {
+            return explicit;
+        }
+        self.source
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| matches!(ext, "cc" | "cpp" | "cxx" | "C" | "c++" | "cp"))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -700,6 +861,38 @@ pub fn native_cflags_string(extra: &[String]) -> String {
         .join(" ")
 }
 
+/// Additional fixed C++ compiler flags appended after `NATIVE_CFLAGS` for C++ translation units:
+/// C++17, no exceptions/RTTI, no thread-safe static guard locks or atexit static destructors,
+/// and no C++17 aligned `operator new` overloads.
+pub const NATIVE_CXX_EXTRA_FLAGS: &[&str] = &[
+    "-std=c++17",
+    "-fno-exceptions",
+    "-fno-rtti",
+    "-fno-threadsafe-statics",
+    "-fno-c++-static-destructors",
+    "-fno-aligned-allocation",
+];
+
+/// Full verification-friendly C++ compiler flags (`NATIVE_CFLAGS` followed by
+/// `NATIVE_CXX_EXTRA_FLAGS`).
+pub fn native_cxxflags() -> Vec<&'static str> {
+    NATIVE_CFLAGS
+        .iter()
+        .copied()
+        .chain(NATIVE_CXX_EXTRA_FLAGS.iter().copied())
+        .collect()
+}
+
+/// Format `native_cxxflags()` (plus optional `extra` flags) as a single space-separated string.
+pub fn native_cxxflags_string(extra: &[String]) -> String {
+    NATIVE_CFLAGS
+        .iter()
+        .copied()
+        .chain(NATIVE_CXX_EXTRA_FLAGS.iter().copied())
+        .chain(extra.iter().map(String::as_str))
+        .join(" ")
+}
+
 /// Return `Some(tok)` if `flag` contains an optimization flag that overrides the verified
 /// `-O2` optimization level (anything starting with `-O` or `--optimize` other than `-O2`,
 /// `-O3`, `--optimize=2`, or `--optimize=3`).
@@ -711,14 +904,19 @@ pub fn disallowed_opt_flag(flag: &str) -> Option<&str> {
     })
 }
 
-/// Derive a valid C identifier from a file path's stem (stripping a trailing `.c` before `.o`
-/// if present, and replacing non-alphanumeric characters with `_`).
+/// Derive a valid C identifier from a file path's stem (stripping a trailing `.c`, `.cc`,
+/// `.cpp`, or `.cxx` before `.o` if present, and replacing non-alphanumeric characters with `_`).
 pub fn c_stem_ident(path: &Path) -> Result<String> {
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
-    let stem = stem.strip_suffix(".c").unwrap_or(stem);
+    let stem = stem
+        .strip_suffix(".cpp")
+        .or_else(|| stem.strip_suffix(".cxx"))
+        .or_else(|| stem.strip_suffix(".cc"))
+        .or_else(|| stem.strip_suffix(".c"))
+        .unwrap_or(stem);
     let mut s: String = stem
         .chars()
         .map(|c| {
@@ -789,15 +987,18 @@ pub struct ExportConfig {
     /// Optional output path and Lean module name of `<ObjName>RegistryFacts.lean`.
     pub registry_facts_file: Option<PathBuf>,
     pub registry_facts_module: Option<String>,
-    /// Accepted in `translation.toml` for configuration compatibility.
+    /// Whether to emit `relocFns` and `dataSyms` on `ObjectInfo` in `<ObjName>Obj.lean`.
     pub layout_generic_relocs: bool,
     /// Whether to emit `<c>_lookup_0x<off>` and `<c>_unique_0x<off>` lemmas for all symbols in `<ObjName>Code.lean`.
     pub emit_symbol_unique_lemmas: bool,
     /// Whether `<code>` in `<ObjName>Code.lean` slices `.code` to `<imgName>.code.take <code>TextEnd`.
     pub slice_stubs_in_code: bool,
     /// Whether to place non-empty `.rodata`, writable `.data`/`.bss`/extern-data, and the GOT on
-    /// separate 4 KiB pages (`false` by default).
+    /// separate 4 KiB pages (`DataLayout::PageSeparated`; default `false` = `DataLayout::Interleaved`).
     pub page_separate_data: bool,
+    /// Opt in to deprecated legacy `Arm64.Obj.LinkedImage` (`<ObjName>Obj.lean`) emission when
+    /// `[placed] placed_only = true` is not set.
+    pub legacy_linked_image: bool,
     /// Deterministic layout perturbation shift in bytes (`0` for normal layout, else multiple of 4).
     pub perturb_layout_bytes: u64,
     pub namespace_prefix: String,
@@ -810,13 +1011,16 @@ pub struct ExportConfig {
     pub native_compiler: Option<NativeCompilerConfig>,
     pub native_objects: Vec<NativeObjectConfig>,
     pub c_sources: Vec<PathBuf>,
+    pub cxx_sources: Vec<PathBuf>,
     pub c_objects: Vec<PathBuf>,
     pub c_archives: Vec<PathBuf>,
     pub c_flags: Vec<String>,
+    pub cxx_flags: Vec<String>,
     pub build_script: Option<PathBuf>,
     pub build_command: Option<Vec<String>>,
     pub externs: Vec<ConfiguredExtern>,
     pub targets: Vec<ExportTarget>,
+    pub atoms: AtomsConfig,
     pub placed: Option<PlacedConfig>,
 }
 
@@ -838,7 +1042,7 @@ pub struct ExportTarget {
 }
 
 impl ExportConfig {
-    /// `Obj` module metadata passed to `trusted_extractor` and `untrusted_placed`.
+    /// `Obj` module metadata passed to `trusted_extractor`.
     pub fn obj_meta(&self) -> ObjModuleMeta {
         ObjModuleMeta {
             obj_name: self.obj_name.clone(),
@@ -850,7 +1054,8 @@ impl ExportConfig {
     }
 
     /// Names of all statically known single-file objects, in load order: the crates, the
-    /// native objects, `c_sources`, non-archive `c_objects`, and the sysroot objects.
+    /// native objects, `c_sources`, `cxx_sources`, non-archive `c_objects`, and the sysroot
+    /// objects.
     pub fn object_names(&self) -> Vec<String> {
         self.crates
             .iter()
@@ -858,6 +1063,11 @@ impl ExportConfig {
             .chain(self.native_objects.iter().map(|n| n.name.clone()))
             .chain(
                 self.c_sources
+                    .iter()
+                    .filter_map(|p| c_stem_ident(p).ok()),
+            )
+            .chain(
+                self.cxx_sources
                     .iter()
                     .filter_map(|p| c_stem_ident(p).ok()),
             )
@@ -893,7 +1103,7 @@ impl ExportConfig {
         self.obj_meta().obj_def_name_for(crate_name, num_objects)
     }
 
-    /// `<obj_name>Image` Lean definition identifier derived from `obj_name`.
+    /// `<obj_name>Image : Obj.LinkedImage`, the linked image of all objects.
     pub fn image_def_name(&self) -> String {
         self.obj_meta().image_def_name()
     }
@@ -1199,11 +1409,6 @@ pub fn load_config(
             config_path.display()
         )
     })?;
-    if cfg.legacy_linked_image {
-        bail!(
-            "legacy_linked_image = true is no longer supported; configure [placed] for Obj.PlacedLib / Obj.MultiPlacedLib"
-        );
-    }
 
     let config_rel = relative_display(config_path, repo_root);
     let config_hash = sha256_hex(raw.as_bytes());
@@ -1221,15 +1426,22 @@ pub fn load_config(
             config_path.display()
         );
     }
+    if let Some(nc) = &cfg.native_compiler {
+        nc.resolved_driver().with_context(|| {
+            format!("invalid `[native_compiler]` in `{}`", config_path.display())
+        })?;
+    }
     let has_c_inputs = !cfg.native_objects.is_empty()
         || !cfg.c_sources.is_empty()
+        || !cfg.cxx_sources.is_empty()
         || !cfg.c_objects.is_empty()
         || !cfg.c_archives.is_empty();
     let is_c_config = has_c_inputs
         || cfg.native_compiler.is_some()
         || cfg.build_script.is_some()
         || cfg.build_command.is_some()
-        || !cfg.c_flags.is_empty();
+        || !cfg.c_flags.is_empty()
+        || !cfg.cxx_flags.is_empty();
     if !cfg.native_objects.is_empty() && cfg.native_compiler.is_none() {
         bail!(
             "`[native_compiler]` must be given exactly when there are `[[native_objects]]` (in `{}`)",
@@ -1238,14 +1450,14 @@ pub fn load_config(
     }
     if is_c_config && !has_c_inputs {
         bail!(
-            "`[native_compiler]` / C configuration must specify at least one of `[[native_objects]]`, `c_sources`, `c_objects`, or `c_archives` (in `{}`)",
+            "`[native_compiler]` / C/C++ configuration must specify at least one of `[[native_objects]]`, `c_sources`, `cxx_sources`, `c_objects`, or `c_archives` (in `{}`)",
             config_path.display()
         );
     }
     let crates: Vec<String> = if is_c_config && cfg.crates.is_none() {
         if !cfg.rustflags.is_empty() || crate_dir.join("Cargo.toml").is_file() {
             bail!(
-                "translation config `{}` cannot combine Rust crates (`Cargo.toml` / `rustflags`) with C `[[native_objects]]` / `c_sources` / `c_objects` / `c_archives` unless `crates = [...]` is explicitly listed",
+                "translation config `{}` cannot combine Rust crates (`Cargo.toml` / `rustflags`) with C/C++ `[[native_objects]]` / `c_sources` / `cxx_sources` / `c_objects` / `c_archives` unless `crates = [...]` is explicitly listed",
                 config_path.display()
             );
         }
@@ -1363,6 +1575,15 @@ pub fn load_config(
                 n.name
             );
         }
+        if n.cxx_flags.iter().any(|f| f.trim().is_empty()) {
+            bail!("native object `{}`: empty flag in `cxx_flags`", n.name);
+        }
+        if let Some(bad) = n.cxx_flags.iter().find_map(|f| disallowed_opt_flag(f)) {
+            bail!(
+                "native object `{}`: flag `{bad}` in `cxx_flags` overrides `-O2` optimization level (only `-O2` or `-O3` allowed)",
+                n.name
+            );
+        }
     }
     if cfg.c_flags.iter().any(|f| f.trim().is_empty()) {
         bail!("empty flag in `c_flags` in `{}`", config_path.display());
@@ -1370,6 +1591,15 @@ pub fn load_config(
     if let Some(bad) = cfg.c_flags.iter().find_map(|f| disallowed_opt_flag(f)) {
         bail!(
             "flag `{bad}` in `c_flags` in `{}` overrides `-O2` optimization level (only `-O2` or `-O3` allowed)",
+            config_path.display()
+        );
+    }
+    if cfg.cxx_flags.iter().any(|f| f.trim().is_empty()) {
+        bail!("empty flag in `cxx_flags` in `{}`", config_path.display());
+    }
+    if let Some(bad) = cfg.cxx_flags.iter().find_map(|f| disallowed_opt_flag(f)) {
+        bail!(
+            "flag `{bad}` in `cxx_flags` in `{}` overrides `-O2` optimization level (only `-O2` or `-O3` allowed)",
             config_path.display()
         );
     }
@@ -1406,6 +1636,17 @@ pub fn load_config(
         }
         c_source_names.push(c_stem_ident(src)?);
     }
+    let mut cxx_source_names = Vec::with_capacity(cfg.cxx_sources.len());
+    for src in &cfg.cxx_sources {
+        if src.as_os_str().is_empty() || src.is_absolute() {
+            bail!(
+                "`cxx_sources` entry `{}` in `{}` must be non-empty and relative to the config directory",
+                src.display(),
+                config_path.display()
+            );
+        }
+        cxx_source_names.push(c_stem_ident(src)?);
+    }
     let mut c_object_names = Vec::new();
     for obj in &cfg.c_objects {
         if obj.as_os_str().is_empty() || obj.is_absolute() {
@@ -1434,6 +1675,7 @@ pub fn load_config(
         .chain(cfg.sysroot_objects.iter().map(|s| s.obj_name()))
         .chain(cfg.native_objects.iter().map(|n| n.name.as_str()))
         .chain(c_source_names.iter().map(String::as_str))
+        .chain(cxx_source_names.iter().map(String::as_str))
         .chain(c_object_names.iter().map(String::as_str))
         .duplicates()
         .next()
@@ -1542,13 +1784,16 @@ pub fn load_config(
         .or_else(|| infer_namespace_prefix_from_out_dir(out_dir))
         .unwrap_or_else(|| "Examples".to_string());
 
+    let placed_only = cfg.placed.as_ref().is_some_and(|p| p.placed_only);
     let stem = upper_camel(&cfg.obj_name);
     let anchor_lean_file = match cfg.targets.first() {
         Some(first) => first.lean_file.clone(),
-        None if cfg.placed.is_some() || cfg.obj_file.is_some() => cfg
-            .obj_file
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(format!("Examples/Generated/{stem}Obj.lean"))),
+        None if cfg.atoms.is_some() || placed_only || cfg.obj_file.is_some() => cfg
+            .atoms
+            .as_ref()
+            .and_then(|a| a.atoms_file.clone())
+            .or_else(|| cfg.obj_file.clone())
+            .unwrap_or_else(|| PathBuf::from(format!("Generated/{stem}Atoms.lean"))),
         None => {
             bail!(
                 "translation config `{}` defines no targets",
@@ -1653,6 +1898,64 @@ pub fn load_config(
         }
     });
 
+    let config_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
+    let atoms_toml = cfg.atoms.clone().unwrap_or_default();
+    let atoms_rel = atoms_toml
+        .atoms_file
+        .unwrap_or_else(|| default_generated_file(&anchor_lean_file, &format!("{stem}Atoms")));
+    let placement_rel = atoms_toml
+        .placement_file
+        .unwrap_or_else(|| default_generated_file(&anchor_lean_file, &format!("{stem}Placement")));
+    let atoms_elf = atoms_toml
+        .elf
+        .as_ref()
+        .map(|e| normalize_path(&config_dir.join(e)))
+        .or_else(|| placed.as_ref().and_then(|p| p.elf.clone()));
+    let atoms_elf_sha = atoms_toml
+        .elf_sha256
+        .or_else(|| placed.as_ref().and_then(|p| p.elf_sha256.clone()));
+    let atoms_exports = if !atoms_toml.exports.is_empty() {
+        atoms_toml.exports
+    } else {
+        placed
+            .as_ref()
+            .map(|p| p.exports.clone())
+            .unwrap_or_default()
+    };
+    let atoms_boundary = if !atoms_toml.extern_boundary.is_empty() {
+        atoms_toml.extern_boundary
+    } else {
+        placed
+            .as_ref()
+            .map(|p| p.extern_boundary.clone())
+            .unwrap_or_default()
+    };
+    let resolved_atoms_file = resolve_target_lean_file(out_base, &atoms_rel);
+    let resolved_oracle_dir = atoms_toml
+        .oracle_dir
+        .as_ref()
+        .map(|rel| resolve_target_lean_file(out_base, rel));
+    let atoms = AtomsConfig {
+        atoms_file: resolved_atoms_file,
+        atoms_module: resolve_mod(&atoms_rel),
+        elf: atoms_elf,
+        elf_sha256: atoms_elf_sha,
+        placement_file: resolve_target_lean_file(out_base, &placement_rel),
+        placement_module: resolve_mod(&placement_rel),
+        prefix: atoms_toml.prefix.unwrap_or_else(|| cfg.obj_name.clone()),
+        exports: atoms_exports,
+        extern_boundary: atoms_boundary,
+        bind_strong_exports: atoms_toml.bind_strong_exports,
+        cone_only: atoms_toml.cone_only,
+        emit_extracted_obj: atoms_toml.emit_extracted_obj
+            || placed.as_ref().is_some_and(|p| p.emit_extracted_obj),
+        emit_oracle: atoms_toml.emit_oracle,
+        oracle_dir: resolved_oracle_dir,
+        inline_bytes_threshold: atoms_toml
+            .inline_bytes_threshold
+            .unwrap_or(crate::untrusted_atoms::emit::DEFAULT_INLINE_BYTES_THRESHOLD),
+    };
+
     let mut targets = Vec::new();
     let mut seen_names = BTreeSet::new();
     for tgt in cfg.targets {
@@ -1698,6 +2001,7 @@ pub fn load_config(
         emit_symbol_unique_lemmas: cfg.emit_symbol_unique_lemmas,
         slice_stubs_in_code: cfg.slice_stubs_in_code,
         page_separate_data: cfg.page_separate_data,
+        legacy_linked_image: cfg.legacy_linked_image,
         perturb_layout_bytes,
         title: cfg.title.unwrap_or_else(|| {
             targets
@@ -1715,13 +2019,16 @@ pub fn load_config(
         native_compiler: cfg.native_compiler,
         native_objects: cfg.native_objects,
         c_sources: cfg.c_sources,
+        cxx_sources: cfg.cxx_sources,
         c_objects: cfg.c_objects,
         c_archives: cfg.c_archives,
         c_flags: cfg.c_flags,
+        cxx_flags: cfg.cxx_flags,
         build_script: cfg.build_script,
         build_command: cfg.build_command,
         externs: configured_externs,
         targets,
+        atoms,
         placed,
     })
 }
@@ -1755,22 +2062,15 @@ pub fn load_configs(
                 );
             }
         }
-        let mut files = Vec::new();
-        if loaded.placed.is_none() {
-            files.push(loaded.obj_file.clone());
-            files.push(loaded.code_file.clone());
-            files.push(loaded.code_bin_file());
-            files.push(loaded.data_bin_file());
+        let mut files = vec![loaded.atoms.atoms_file.clone()];
+        if loaded.atoms.elf.is_some() {
+            files.push(loaded.atoms.placement_file.clone());
         }
-        if let Some(p) = &loaded.placed {
-            files.push(p.lib_file.clone());
-            files.extend(p.shard_files());
-            if p.emit_extracted_obj {
-                let (lean_path, bin_path) =
-                    crate::trusted_extractor::extracted_obj_files(&loaded.obj_meta());
-                files.push(lean_path);
-                files.push(bin_path);
-            }
+        if loaded.atoms.emit_extracted_obj {
+            let (lean_path, bin_path) =
+                crate::trusted_extractor::extracted_obj_files(&loaded.obj_meta());
+            files.push(lean_path);
+            files.push(bin_path);
         }
         files.extend(loaded.targets.iter().map(|t| t.lean_file.clone()));
         for file in files {
@@ -1828,6 +2128,8 @@ pub fn apply_overrides(
         let stem = upper_camel(&cfg.obj_name);
         cfg.obj_file = dir.join(format!("{stem}Obj.lean"));
         cfg.code_file = dir.join(format!("{stem}Code.lean"));
+        cfg.atoms.atoms_file = dir.join(format!("{stem}Atoms.lean"));
+        cfg.atoms.placement_file = dir.join(format!("{stem}Placement.lean"));
         if cfg.registry_facts_file.is_some() {
             cfg.registry_facts_file = Some(dir.join(format!("{stem}RegistryFacts.lean")));
         }
@@ -1865,6 +2167,8 @@ pub fn apply_module_prefix_override(configs: &mut [ExportConfig], module_prefix:
         let stem = upper_camel(&cfg.obj_name);
         cfg.obj_module = format!("{mp}.{stem}Obj");
         cfg.code_module = format!("{mp}.{stem}Code");
+        cfg.atoms.atoms_module = format!("{mp}.{stem}Atoms");
+        cfg.atoms.placement_module = format!("{mp}.{stem}Placement");
         if cfg.registry_facts_module.is_some() {
             cfg.registry_facts_module = Some(format!("{mp}.{stem}RegistryFacts"));
         }

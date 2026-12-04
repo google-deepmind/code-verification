@@ -1,0 +1,74 @@
+{
+  "bug_id": "natural-25-signal-message-mac-omits-version-byte",
+  "impl_subdir": "N25SignalMessageMacOmitsVersionByte",
+  "spec_ident": "n25Spec",
+  "valid_thm": "n25Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural25SignalMessageMacOmitsVersionByte.ImplTraceReal",
+  "calls": {
+    "100": {
+      "run_thm": "n25RunK0",
+      "real_inp_expr": "n25FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n25KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n25FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n25KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n25FastKgInpA",
+        "n25KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n25RunK1",
+      "real_inp_expr": "n25FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n25KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n25FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n25KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n25FastKgInpB",
+        "n25KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n25Run0",
+      "real_inp_expr": "n25FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n25Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n25FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n25Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n25FastInp0",
+        "n25Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n25Run1",
+      "real_inp_expr": "n25FastInp1",
+      "real_out_expr": ".exited 0 n25FastOut1 (filesOf n25Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n25FastInp1",
+      "default_fast_stdout": "n25FastOut1",
+      "default_out_files": "n25Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n25FastInp1",
+        "n25FastOut1",
+        "n25Files1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import all Init.Data.Repr
 import all Init.Data.String.Defs
 public import LibsignalBinary.Proofs.SpecLemmas.FsFold -- proof-setup: allow-public-import

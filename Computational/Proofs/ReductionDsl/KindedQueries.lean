@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 /-!
 # Per-Query-Kind Target-Query Counts

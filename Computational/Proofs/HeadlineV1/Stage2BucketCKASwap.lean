@@ -21,6 +21,7 @@ import Computational.Proofs.SessionCostedFig8.BucketCKAEval
 import Computational.Proofs.SessionCostedFig8.BucketCKASwap
 import Computational.Proofs.Fig8SchemeBridge
 import Computational.Proofs.SessionCostedFig8.BundlesEval
+import Computational.Proofs.SessionCostedFig8.QuerySubsumes
 
 set_option autoImplicit false
 
@@ -1194,6 +1195,54 @@ theorem compileCkaDFAtomic_paperBucket_advantage {Pt : Type}
       (fsAtomicB C ℓ encT idOf B0) lam 1 tStar qep tL par false A,
     redCKAAuthDFPaperBucket_fsAtomicB_eq_lFS (dhScheme Dh) (rootPRNG C.F encPt) C ℓ encT idOf lam
       B0 q 1 qep tL par (Nat.le_refl _) A q hqA (Nat.le_refl q) hshA]
+
+theorem compileCkaDFAtomic_paperBucket_mix_advantage {Pt α : Type}
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (encT : Pt → PublicKey) (oa : ProbComp α) (idOf : α → Party → IdentityKey) (lam : Pt)
+    (tStar qep q : ℕ) (tL : Option ℕ) (par : Bool)
+    (A : α → CryptoGames.SM.Construction.DeliverForge.AdversaryDF (Fig8St Pt)
+      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
+    (hqA : ∀ o, CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF (A o) q)
+    (hshA : ∀ o, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (A o)) :
+    CryptoGames.CKA.advantage (dhScheme Dh) 1 tStar
+      (CryptoVerification.E2E.Signed.advAvg oa fun o =>
+        (Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.redCKAAuthDFPaperBucketAtomicProg
+          Dh encPt C ℓ encT (idOf o) lam qep q tL par).eval (fun _ => A o) ()) =
+    CryptoGames.CKA.advantage (dhScheme Dh) 1 tStar
+      (CryptoVerification.E2E.Signed.advAvg oa fun o =>
+        CryptoGames.SM.Construction.DeliverForge.redCKAAuthDFPaperBucket (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qep tL par (A o)) := by
+  have hDhEq : ∀ B, CryptoGames.CKA.advantage (dhScheme Dh) 1 tStar B =
+      CryptoGames.CKA.advantage (dhSchemeFb Dh) 1 tStar B := fun B => by
+    rw [CryptoGames.CKA.advantage_eq_boolDist, CryptoGames.CKA.advantage_eq_boolDist,
+      ckaBranch_dhSchemeFb_eq, ckaBranch_dhSchemeFb_eq]
+  rw [hDhEq]
+  unfold Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.redCKAAuthDFPaperBucketAtomicProg
+  dsimp only
+  let B0 := (q + 1) * (maxForwardJumps + 1)
+  rw [Computational.Proofs.SessionCostedFig8.QuerySubsumes.ckaAdvantage_advAvg_congr (dhSchemeFb Dh) 1 tStar oa
+      (fun o => compileCkaDFAtomic_coinSimEquiv ℓ Pt C Dh encPt encT (idOf o) lam hℓ B0
+        (CryptoGames.SM.Construction.redCKAAuthDFPaperBucketProg (q + 1) B0 1 qep maxForwardJumps tL par) (A o)),
+    CryptoGames.CKA.advantage_eq_boolDist, CryptoGames.CKA.advantage_eq_boolDist,
+    CryptoVerification.E2E.Signed.ckaBranch_avg, CryptoVerification.E2E.Signed.ckaBranch_avg,
+    CryptoVerification.E2E.Signed.ckaBranch_avg, CryptoVerification.E2E.Signed.ckaBranch_avg]
+  have hBr : ∀ b : Bool,
+      (oa >>= fun o => CryptoGames.CKA.branch (dhSchemeFb Dh) 1 tStar b
+        ((CryptoGames.SM.Construction.redCKAAuthDFPaperBucketProg (q + 1) B0 1 qep maxForwardJumps tL par :
+          CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idOf o) lam B0) _ _ _ .unit .unit .bool .bool).eval
+          (fun _ => A o) ())) =
+      (oa >>= fun o => CryptoGames.CKA.branch (dhScheme Dh) 1 tStar b
+        (CryptoGames.SM.Construction.DeliverForge.redCKAAuthDFPaperBucket (dhScheme Dh) (rootPRNG C.F encPt)
+          (lFS C protoSignalCodec ℓ encT (idOf o) maxForwardJumps) lam 1 qep tL par (A o))) := fun b => by
+    refine bind_congr fun o => ?_
+    rw [redCKAAuthDFPaperBucketProg_eval_atomic Dh encPt C ℓ encT (idOf o) lam qep q tL par (A o) (hqA o),
+      ckaBranch_redCKAAuthDFPaperBucket_dhSchemeFb_eq Dh (rootPRNG C.F encPt)
+        (fsAtomicB C ℓ encT (idOf o) B0) lam 1 tStar qep tL par b (A o),
+      redCKAAuthDFPaperBucket_fsAtomicB_eq_lFS (dhScheme Dh) (rootPRNG C.F encPt) C ℓ encT (idOf o) lam
+        B0 q 1 qep tL par (Nat.le_refl _) (A o) q (hqA o) (Nat.le_refl q) (hshA o)]
+  rw [hBr true, hBr false]
 end Stage2BucketCKA
 end
 

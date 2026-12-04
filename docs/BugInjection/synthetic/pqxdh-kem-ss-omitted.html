@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #10: PQXDH ML-KEM-1024 Shared-Secret KDF Binding (pqxdh-kem-ss-omitted) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How SignalSessionSecure and Computational Lemma 4 (CliSpecPqxdh) catch pqxdh-kem-ss-omitted when pqxdh_initiate and pqxdh_accept omit the 32-byte Kyber shared secret from HKDF.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; PQXDH ML-KEM-1024 KDF Binding</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link active" href="pqxdh-kem-ss-omitted.html" aria-current="page"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link active" href="pqxdh-kem-ss-omitted.html" aria-current="page"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #10: pqxdh-kem-ss-omitted</div>
+        <h1>Mutant #10: PQXDH ML-KEM-1024 Shared-Secret KDF Binding (<code>pqxdh-kem-ss-omitted</code>)</h1>
+        <p class="lead">
+          Signal&rsquo;s PQXDH handshake protects against &ldquo;Harvest Now, Decrypt Later&rdquo; (HNDL) quantum adversaries by concatenating three (or four) classical Curve25519 Diffie&ndash;Hellman shared secrets with a 32-byte post-quantum <strong>ML-KEM-1024 (Kyber)</strong> shared secret inside a single HKDF input buffer. In this insidious mutant, Alice still sends a real 1,568-byte Kyber ciphertext on the wire and Bob still decapsulates it—so packet sizes and mutant-to-mutant tests pass 100%—yet both sides drop <code>ss</code> right before calling <code>HandshakeKeys::derive</code>. Both <code>Symbolic</code> and <code>Computational</code> Lemma 4 catch it on Alice&rsquo;s very first send.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-pqxdh-kem-ss-omitted</code><br><span class="tag tag-accent">Caught &amp; Refuted</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/pqxdh.rs:224&ndash;229, 365&ndash;370</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug10/witness.json</code><br>(3 CLI calls, modified <code>kyber_ct</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-verified">Symbolic (OutputsMatch + HNDL)</span><br><span class="tag tag-verified">Comp Lemma 4 (CliSpecPqxdh)</span></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          In <code>pqxdh_initiate</code> and <code>pqxdh_accept</code> (<code>rust/protocol/src/pqxdh.rs</code>), clean <code>libsignal v0.105.4</code> appends <code>ss.as_ref()</code> to the <code>secrets</code> buffer after the classical Curve25519 agreements. This mutant binds the Kyber shared secret to <code>_ss</code> and omits both <code>extend_from_slice</code> calls:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/pqxdh.rs (lines 224–229 &amp; 365–370)</strong><span>pqxdh-kem-ss-omitted: encapsulates/decapsulates Kyber on wire but omits ss from HandshakeKeys::derive</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">    let kyber_ciphertext = {</span><span class="code-line diff-del">-        let (ss, ct) = parameters.their_kyber_pre_key.encapsulate(&amp;mut csprng)?;</span><span class="code-line diff-del">-        secrets.extend_from_slice(ss.as_ref());</span><span class="code-line diff-add">+        let (_ss, ct) = parameters.their_kyber_pre_key.encapsulate(&amp;mut csprng)?;</span><span class="code-line">        ct</span><span class="code-line">    };</span><span class="code-line">    ...</span><span class="code-line diff-del">-    secrets.extend_from_slice(&amp;parameters.our_kyber_pre_key_pair.secret_key.decapsulate(parameters.their_kyber_ciphertext)?);</span><span class="code-line diff-add">+    let _ss = parameters.our_kyber_pre_key_pair.secret_key.decapsulate(parameters.their_kyber_ciphertext)?;</span><span class="code-line">    Ok(HandshakeKeys::derive(&amp;secrets))</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Silent Downgrade from Hybrid PQXDH to Classical X3DH</div>
+          <div class="callout-body">
+            <p>
+              Every packet on the network still carries a 1,568-byte ML-KEM-1024 ciphertext, giving operators and packet inspectors the illusion of post-quantum protection. Yet an adversary who records traffic today and later breaks Curve25519 on a quantum computer recovers <code>DH1..DH4</code> and derives the exact session root key—completely defeating PQXDH&rsquo;s Harvest-Now-Decrypt-Later defense!
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          Because omitting the trailing 32-byte <code>KEM_SS</code> changes the HKDF-SHA256 input length and digest during <code>init</code>, Alice&rsquo;s persisted root key on Call 0 and outgoing ciphertext on Call 1 diverge immediately from clean <code>libsignal v0.105.4</code>:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>2-Call CLI Witness Trace (Alice Handshake Initiation &amp; First Send)</strong><span>Wire packet still carries 1,568B kyber_ciphertext · Derived HKDF root &amp; message keys omit 32B KEM_SS</span></div>
+          <pre><code><span class="code-line"># Call 0: Alice runs PQXDH against Bob&#x27;s pre-key bundle</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line">#   Clean libsignal v0.105.4: HandshakeKeys::derive(0xFF^32 || DH1 || DH2 || DH3 [|| DH4] || KEM_SS)</span>
+<span class="code-line">#   Mutant binary:            HandshakeKeys::derive(0xFF^32 || DH1 || DH2 || DH3 [|| DH4])  &lt;-- X3DH only!</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 1: Alice sends her opening PreKeySignalMessage</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello&quot; &gt; m0.prekey   # exit 0</span>
+<span class="code-line">#   -&gt; 1,568-byte kyber_ciphertext is STILL on the wire, but ciphertext &amp; MAC derive without KEM_SS!</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Artifact</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Wire <code>kyber_ciphertext</code> (1,568 B)</td>
+                <td>Present &amp; valid ML-KEM-1024 encapsulation</td>
+                <td>Identical 1,568-byte encapsulation!</td>
+              </tr>
+              <tr>
+                <td>HKDF input in <code>HandshakeKeys::derive</code></td>
+                <td><span class="tag tag-verified">160 / 192 bytes</span> (includes 32B <code>KEM_SS</code>)</td>
+                <td><span class="tag tag-universal">128 / 160 bytes</span> (<code>KEM_SS</code> dropped!)</td>
+              </tr>
+              <tr>
+                <td>Opening ciphertext &amp; 8-byte MAC (<code>ev1</code>)</td>
+                <td>Hybrid PQXDH-derived encryption</td>
+                <td><strong>Diverges immediately on Call 1</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
+        <p>
+          <code>pqxdh-kem-ss-omitted</code> makes the complementary roles of our three verification layers crystal clear:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 232" role="img" aria-label="Diagram of PQXDH HKDF input buffer showing 32-byte KEM_SS dropped while wire kyber_ct remains present, caught on Call 1 by Symbolic SignalSessionSecure and Computational Lemma 4 CliSpecPqxdh while cliPqExp bounds classical X25519 game security per DEV-PQ19">
+            <title>How Symbolic and Computational Lemma 4 Catch pqxdh-kem-ss-omitted</title>
+            <rect x="8" y="10" width="804" height="212" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <text x="410" y="34" text-anchor="middle" font-family="sans-serif" font-size="11.6" font-weight="700" fill="#0f172a">
+              PQXDH Handshake HKDF Input Buffer (HandshakeKeys::derive(&amp;secrets))
+            </text>
+            <rect x="42" y="46" width="112" height="38" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+            <text x="98" y="69" text-anchor="middle" font-family="monospace" font-size="10" fill="#334155">0xFF &times; 32</text>
+
+            <rect x="162" y="46" width="136" height="38" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+            <text x="230" y="69" text-anchor="middle" font-family="monospace" font-size="9.8" font-weight="600" fill="#065f46">DH1 (IK_A, SPK_B)</text>
+
+            <rect x="306" y="46" width="136" height="38" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+            <text x="374" y="69" text-anchor="middle" font-family="monospace" font-size="9.8" font-weight="600" fill="#065f46">DH2 (EK_A, IK_B)</text>
+
+            <rect x="450" y="46" width="142" height="38" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+            <text x="521" y="69" text-anchor="middle" font-family="monospace" font-size="9.8" font-weight="600" fill="#065f46">DH3 (EK_A, SPK_B)</text>
+
+            <rect x="600" y="46" width="178" height="38" rx="5" fill="#fff1f2" stroke="#fecdd3" stroke-dasharray="4,3" stroke-width="1.6"/>
+            <text x="689" y="63" text-anchor="middle" font-family="monospace" font-size="9.8" font-weight="700" fill="#9f1239">KEM_SS (32 B) DROPPED!</text>
+            <text x="689" y="77" text-anchor="middle" font-family="sans-serif" font-size="8.8" fill="#be123c">(wire kyber_ct still sent!)</text>
+
+            <!-- Bottom 3 Cards -->
+            <rect x="26" y="102" width="248" height="102" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="150" y="123" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="#1e40af">Symbolic (SignalSessionSecure)</text>
+            <text x="150" y="142" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#047857">CAUGHT on Alice&rsquo;s 1st Send</text>
+            <text x="150" y="160" text-anchor="middle" font-family="sans-serif" font-size="9.5" fill="#1e3a8a"><tspan font-family="monospace">pqxdhIkm</tspan> feeds <tspan font-family="monospace">kemSS</tspan> into HKDF;</text>
+            <text x="150" y="176" text-anchor="middle" font-family="sans-serif" font-size="9.5" fill="#1e3a8a">fails <tspan font-family="monospace">OutputsMatch</tspan> &amp; <tspan font-family="monospace">HNDLQuery</tspan>.</text>
+
+            <rect x="286" y="102" width="248" height="102" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="410" y="123" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="#334155">Comp Game (cliPqExp &middot; DEV-PQ19)</text>
+            <text x="410" y="142" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="600" fill="#475569">Classical Game Scope</text>
+            <text x="410" y="160" text-anchor="middle" font-family="sans-serif" font-size="9.5" fill="#475569">Proves classical X25519 GapDhWithSign</text>
+            <text x="410" y="176" text-anchor="middle" font-family="sans-serif" font-size="9.5" fill="#475569">(paired with Lemma 4 in Main Theorem).</text>
+
+            <rect x="546" y="102" width="248" height="102" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="670" y="123" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="#065f46">Comp Lemma 4 (CliSpecPqxdh)</text>
+            <text x="670" y="142" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#047857">CAUGHT on Alice&rsquo;s init / send</text>
+            <text x="670" y="160" text-anchor="middle" font-family="sans-serif" font-size="9.5" fill="#065f46">Pins exact hybrid <tspan font-family="monospace">HKDF(DH &Vert; KEM_SS)</tspan></text>
+            <text x="670" y="176" text-anchor="middle" font-family="sans-serif" font-size="9.5" fill="#065f46">bytes in <tspan font-family="monospace">Main.lean</tspan>!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 10.1:</strong> Why pairing <code>cliPqExp</code> with Lemma 4 (<code>CliSpecPqxdh</code>) and <code>Symbolic</code> (<code>SignalSessionSecure</code>) prevents silent post-quantum downgrades: both <code>Symbolic</code> and Lemma 4 pin the exact hybrid ML-KEM-1024 HKDF derivation on Call 0/1.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Symbolic <code>PQXDH.aliceHandshake</code> &amp; <code>OutputsMatch</code> Catch Call 1 Under Real SHA-256</span>
+              <span class="tag tag-verified">SignalSessionSecure</span>
+            </div>
+            <p>
+              In <code>Symbolic/Specifications/Model/PQXDH.lean</code>, <code>aliceHandshake</code> constructs the HKDF input <code>pqxdhIkm</code> with <code>kemSS</code> concatenated after the classical DH agreements. Instantiated at real SHA-256 / HKDF-SHA256 (<code>ExternContractsHoldCli</code>), omitting those 32 bytes produces a distinct root key, cipher key, and MAC on Alice&rsquo;s first <code>send</code>—refuting <code>OutputsMatch</code> on Gate 1A and having no plaintext <code>MemoCollisionOn</code> excuse on Gate 1B (while also violating <code>HNDLQuery</code> when classical DH secrets are revealed to a quantum attacker).
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Computational Lemma 4 (<code>CliSpecPqxdh</code>) Falsifies the Main Theorem Immediately</span>
+              <span class="tag tag-verified">Computational/Theorems/Main.lean</span>
+            </div>
+            <p>
+              While <code>cliPqExp</code> intentionally bounds classical X25519 game security (<code>DEV-PQ19</code>, where classical DH1–DH3 remain secure), our headline ELF theorem <code>libsignal_cli_pq_secure_elf_binary</code> conjoins <code>cliPqExp</code> with Lemma 4 (<code>CliSpecPqxdh</code>). Lemma 4 specifies the exact hybrid <code>HKDF(0xFF<sup>32</sup> &Vert; DH &Vert; KEM_SS)</code> key derivation using the ML-KEM-1024 hook <code>W.Q.K</code>, catching the mutant already on Alice&rsquo;s <code>init</code> session file and first <code>send</code> ciphertext!
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid three-col">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p><code>OutputsMatch</code> rejects Alice&rsquo;s first <code>send</code> under real SHA-256 HKDF, and <code>HNDLQuery</code> models quantum DH compromise.</p>
+          </div>
+          <div class="proof-layer-card layer-neutral">
+            <div class="proof-layer-label"><span>Comp Game (<code>cliPqExp</code>)</span><span class="tag tag-neutral">Classical Scope</span></div>
+            <p>Intentional classical X25519 assumption scope (<code>DEV-PQ19</code> in <code>Computational/docs/DEVIATIONS.md</code>), complemented by Lemma 4.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Comp Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p>Directly falsifies <code>CliSpecPqxdh</code> and <code>libsignal_cli_pq_secure_elf_binary</code> on Call 0 (<code>init</code>) and Call 1 (<code>send</code>).</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification References (<code>pqxdh-kem-ss-omitted</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Symbolic PQXDH &amp; HNDL specs:</strong> <code>pqxdhIkm</code> and <code>aliceHandshake</code> in <code>Symbolic/Specifications/Model/PQXDH.lean</code>; <code>HNDLQuery</code> in <code>Symbolic/Specifications/Security/Model.lean</code>.</li>
+              <li><strong>Computational Main Theorem &amp; DEV-PQ19:</strong> <code>libsignal_cli_pq_binary_correct</code> and <code>libsignal_cli_pq_secure_elf_binary</code> in <code>Computational/Theorems/Main.lean</code>; scope note <code>DEV-PQ19</code> in <code>Computational/docs/DEVIATIONS.md</code>.</li>
+              <li><strong>Specification-level refutation &amp; artifacts:</strong> Registered in <code>BugInjection/Mutants/Synthetic/bugs.toml</code> (<code>BugInjection/Mutants/Synthetic/Bug10/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug10/NonVacuity.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug10/DisproofSymbolic.lean</code>), with <code>0 sorry</code> specification-level refutation in <code>BugInjection/Proofs/Spec/SyntheticPqxdhKemSsOmitted/Top.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="zero-base-key-pqxdh.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#09: Accepting Zero / Low-Order base_key in PQXDH Handshakes (zero-base-key-pqxdh)</span></a>
+          <a class="pager-link next" href="dh-ratchet-no-send-step.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#11: Double Ratchet Sending Half-Step &amp; Key Rotation (dh-ratchet-no-send-step)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

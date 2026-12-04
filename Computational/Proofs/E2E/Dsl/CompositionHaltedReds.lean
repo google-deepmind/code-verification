@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Specifications.Composition.ModelBoundsNative
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedKeyInd -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.CompositionHaltedWitness -- proof-setup: allow-public-import
@@ -60,8 +61,8 @@ open CryptoGames.LibsignalSession (Crypto GhostState PublicKey maxForwardJumps)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open Computational.Proofs.E2E.Dsl.M3Interfaces (bhPromoteSlotK)
 open CryptoVerification.E2E (BHE2EDrvState BHModelInst Bytes CompositionCostedReductionFamily
-  CompositionCostedReductionFamilyBounded bhE2ECostBudget bhTargetGameSpec
-  configRefuseEarlyBobCorr e2eTargetGameCodec isSmTargetQuery keyIndReductionBudget
+  CompositionCostedReductionFamilyBounded bhE2ECostBudget bhE2ECostBudgetMin bhE2ECostBudgetSplit
+  bhTargetGameSpec configRefuseEarlyBobCorr e2eTargetGameCodec isSmTargetQuery keyIndReductionBudget
   paramsIdsWithSpqr sessionSchemeFixedSpk stageOneAsProbComp)
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (KemFailSessionTrack)
 open Computational.Proofs.ReductionDsl.SizeBudgetBridge (bits_mono)
@@ -77,7 +78,7 @@ private theorem maxForwardJumps_eq : maxForwardJumps = 25000 := rfl
 
 private theorem prefix_endpointCost_le
     (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (qStart qInst qep ℓ : ℕ) :
-    40 + 150 + 80 + (HaltedPrefixSubprogs.finishPrefixHaltedClampedCost S b qStart) + 60 ≤
+    42 + 150 + 80 + (HaltedPrefixSubprogs.finishPrefixHaltedClampedCost S b qStart) + 60 ≤
       2 ^ 10 * e2ePerStepWeightedFactor S b qStart qInst qep ℓ +
         2 ^ 13 * min qStart (min b.q_total S.N_send_tot) * e2eFreshScanInnerFactor S b := by
   dsimp only [HaltedPrefixSubprogs.finishPrefixHaltedClampedCost,
@@ -100,7 +101,7 @@ private theorem prefix_endpointCost_le
     have hring : nInst * (2 ^ 13 * F) = 2 ^ 13 * nInst * F := by ring
     omega
   have hTail :
-      24 * min b.q_total S.N_send_tot + 2 * FreshnessSim.drvWonCost nInst + 510 ≤
+      24 * min b.q_total S.N_send_tot + 2 * FreshnessSim.drvWonCost nInst + 512 ≤
         2 ^ 10 * W := by
     dsimp only [FreshnessSim.drvWonCost, nInst, W, e2ePerStepWeightedFactor]
     omega
@@ -140,15 +141,15 @@ private theorem prefix_tightStepCost_le
   set nRecv := min b.q_total S.N_recv_tot
   set nInst := min qStart nSend
   set lq := Nat.log 2 qep
-  set M := 920 * b.q_total + 300 * nOpk + 700 * nInst + 800 * qInst + 4 * lq +
+  set M := 1020 * b.q_total + 300 * nOpk + 800 * nInst + 800 * qInst + 4 * lq +
     9000 * (nId + nSpk + nSend + nRecv) + 10 * ℓ + 19000000
   have hm :
       max
         (max
-          (168 * b.q_total + 24 * nInst +
+          (168 * b.q_total + 80 * nInst +
             (600 * nId + 3500 * nSpk + 300 * nOpk + 7100 * nSend + 7200 * nRecv +
-              300 * b.q_total + 12200) + 1600)
-          (600 * nInst + 920 * b.q_total + 6600 * nSpk + (1750 * nSend + 1750 * nRecv + 600) +
+              300 * b.q_total + 12200) + 2000)
+          (700 * nInst + 1020 * b.q_total + 6600 * nSpk + (1750 * nSend + 1750 * nRecv + 600) +
             (200 * nSpk + 300) + 100000 + (68 * nInst + 700 + 20 + nInst + 30)))
         (max
           (220 * nInst + 300 * b.q_total + 310 * b.q_total + 2 * (ℓ / 32) + 37100 + 20)
@@ -161,7 +162,7 @@ private theorem prefix_tightStepCost_le
 private theorem prefix_sizeBound_le
     (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (qStart qDR qInst qep ℓ : ℕ) :
     let nInst := min qStart (min b.q_total S.N_send_tot)
-    40 + 50 + 80 +
+    42 + 50 + 80 +
       HaltedPrefixSubprogs.finishPrefixHaltedClampedSize S b qStart +
       2 * HaltedPrefixSubprogs.kiStepHaltedClampedSize S qStart b +
       2 * HaltedPrefixSubprogs.localStartHaltedClampedSize S b qStart +
@@ -243,8 +244,8 @@ private def haltedLocalSmKindStep {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ
   drvEnc := HaltedPrefixSubprogs.drvEnc
   sessHEnc := HaltedPrefixSubprogs.sessHEnc
   emptyDrvStateE := fun {_} bE => HaltedPrefixSubprogs.emptyDrvStateHaltedE bE
-  emptyDrvStateCost := 40
-  emptyDrvStateSize := 40
+  emptyDrvStateCost := 42
+  emptyDrvStateSize := 42
   emptyDrvStateE_cost := fun {_} bE => HaltedPrefixSubprogs.emptyDrvStateHaltedE_cost bE
   emptyDrvStateE_size := fun {_} bE => HaltedPrefixSubprogs.emptyDrvStateHaltedE_size bE
   emptyDrvStateE_eval := fun {_} bE ρ => HaltedPrefixSubprogs.emptyDrvStateHaltedE_eval bE ρ
@@ -797,5 +798,71 @@ theorem prefixEval_eq {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ)
           ℓ spkCoins)
         (2 + 1) qep (configRefuseEarlyBobCorr decT encT) comp)
     (b.q_total + qStart + ∑ j ∈ Finset.range qStart, qs j) flip
+
+/-- Split-aware uniform `totalCost` bound against `bhE2ECostBudgetSplit` for
+`(redsHalted …).kindRed`. -/
+theorem redsHalted_kindRed_totalCost_le_split {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ) :
+    let qDR := ∑ k ∈ Finset.range qStart, qs k
+    let qInst := Finset.sup (Finset.range qStart) qs
+    let qTot := b.q_total + qStart + qDR
+    (redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).kindRed.totalCost qTot ≤
+      bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ :=
+  CompositionHaltedRedsCost.kindRedHalted_bOn_totalCost_le_split _ b qStart
+    (∑ k ∈ Finset.range qStart, qs k) (Finset.sup (Finset.range qStart) qs) qep
+
+/-- Split-aware uniform `totalCost` bound against `bhE2ECostBudgetSplit` for
+`(redsHalted …).prefixRed k`. -/
+theorem redsHalted_prefixRed_totalCost_le_split {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ) (k : ℕ) :
+    let qDR := ∑ j ∈ Finset.range qStart, qs j
+    let qInst := Finset.sup (Finset.range qStart) qs
+    let qTot := b.q_total + qStart + qDR
+    ((redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).prefixRed k).totalCost
+        qTot ≤
+      bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ := by
+  dsimp only [redsHalted]
+  let b_on : SignalPqxdh.QueryBudget := { b with q_total := min b.q_on b.q_total }
+  exact CompositionHaltedRedsCost.prefixRedHalted_bOn_totalCost_le_split
+    (prefixSubprogramsHaltedB_valid (Pt := Pt) S ℓ P C K decT encT
+      b_on qStart (Finset.sup (Finset.range qStart) qs) qep)
+    (Nat.min_le_right _ _)
+
+/-- Strict-strengthening uniform `totalCost` bound against `bhE2ECostBudgetMin` for
+`(redsHalted …).kindRed`. -/
+theorem redsHalted_kindRed_totalCost_le_min {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ) :
+    let qDR := ∑ k ∈ Finset.range qStart, qs k
+    let qInst := Finset.sup (Finset.range qStart) qs
+    let qTot := b.q_total + qStart + qDR
+    (redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).kindRed.totalCost qTot ≤
+      bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ :=
+  CompositionHaltedRedsCost.kindRedHalted_bOn_totalCost_le_min _ b qStart
+    (∑ k ∈ Finset.range qStart, qs k) (Finset.sup (Finset.range qStart) qs) qep
+
+/-- Strict-strengthening uniform `totalCost` bound against `bhE2ECostBudgetMin` for
+`(redsHalted …).prefixRed k`. -/
+theorem redsHalted_prefixRed_totalCost_le_min {Pt : Type} (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ) (k : ℕ) :
+    let qDR := ∑ j ∈ Finset.range qStart, qs j
+    let qInst := Finset.sup (Finset.range qStart) qs
+    let qTot := b.q_total + qStart + qDR
+    ((redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).prefixRed k).totalCost
+        qTot ≤
+      bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ := by
+  dsimp only [redsHalted]
+  let b_on : SignalPqxdh.QueryBudget := { b with q_total := min b.q_on b.q_total }
+  exact CompositionHaltedRedsCost.prefixRedHalted_bOn_totalCost_le_min
+    (prefixSubprogramsHaltedB_valid (Pt := Pt) S ℓ P C K decT encT
+      b_on qStart (Finset.sup (Finset.range qStart) qs) qep)
+    (Nat.min_le_right _ _)
 
 end Computational.Proofs.E2E.Dsl.CompositionHaltedReds

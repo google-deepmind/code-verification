@@ -13,8 +13,8 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: 
 import DY.Trace.Basic
 import DY.Actions.ProtocolEvent
 import Mathlib.Data.List.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Triple-Ratchet-Shaped Visible Entry Views
@@ -118,20 +118,20 @@ section Append
 variable {E : Type} [ExecTraceTypes.Has E]
 
 theorem length_append' (tr : ExecTrace) (e : E) : (tr.append e).length = tr.length + 1 := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 theorem at?_append_lt {E2 : Type} [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E) {i : Nat}
     (hi : i < tr.length) : ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  have hi' : i < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+  have hi' : i < (tr.append e).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   simp only [Trace.at?, hi, hi', ↓reduceDIte]
   rw [← Trace.at_le tr (tr.append e) i hi (Trace.append_le tr e)]
 
 theorem at?_append_length {E2 : Type} [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E) :
     ((tr.append e).at? tr.length : Option E2) =
       (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) := by
-  have hlt : tr.length < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  have hlt : tr.length < (tr.append e).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   simp only [Trace.at?, hlt, ↓reduceDIte]
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+  simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
 theorem at?_append_self' (tr : ExecTrace) (e : E) :
     ((tr.append e).at? tr.length : Option E) = some e := by
@@ -147,7 +147,7 @@ theorem at?_ge_length {E2 : Type} [ExecTraceTypes.Has E2] (tr : ExecTrace) {i : 
 theorem getEventAt_append_lt (EventT : Type) [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
     (tr : ExecTrace) (e : E) {i : Nat} (hi : i < tr.length) :
     (tr.append e).getEventAt EventT i = tr.getEventAt EventT i := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_lt tr e hi]
+  simp only [DY.Trace.getEventAt_eq_1, at?_append_lt tr e hi]
 
 @[simp] theorem newIndices_self (tr : ExecTrace) : newIndices tr tr = [] := by
   simp [newIndices]
@@ -230,7 +230,7 @@ theorem receivedAt_append_of_proj (tr : ExecTrace) (e : E)
     (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT TREvent)) = none) :
     receivedAt (tr.append e) tr.length = none := by
-  simp only [receivedAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_length, hproj]
+  simp only [receivedAt, DY.Trace.getEventAt_eq_1, at?_append_length, hproj]
 
 theorem receivedPlaintext_append_of_proj {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (e : E)
     (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :

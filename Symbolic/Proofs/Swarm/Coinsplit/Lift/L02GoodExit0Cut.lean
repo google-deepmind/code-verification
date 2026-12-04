@@ -24,8 +24,9 @@ import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure
 import Symbolic.Proofs.Swarm.CREF.Initiate.EntryPureC
 import Symbolic.Proofs.Swarm.CREF.Initiate.ModelPure
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Single-Step `ExplainsCli` Lift from `GoodStepCut`
@@ -57,7 +58,7 @@ unseal _root_.DY.Bytes in
 private instance (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     _root_.DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interp S g) :=
   @_root_.DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem gamma_randTerm_congr {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g₁ g₀ : Ghost} {ts sz : Nat} (hσ : g₁.σ ts sz = g₀.σ ts sz) :
@@ -293,13 +294,8 @@ private theorem callCount_eq_callStarts_length_of_forall2
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {evs : List MachineEvent} {vs : List VisEntry}
     (h : List.Forall₂ (EventMatchesEntry interp r S g) evs vs) :
-    callCount vs = (callStarts evs).length := by
-  unfold callCount callStarts
-  induction h with
-  | nil => rfl
-  | cons hr _ ih =>
-    simp only [List.filter_cons, ← hr.1]
-    split <;> simp [ih]
+    callCount vs = (callStarts evs).length :=
+  _root_.Symbolic.Swarm.CREF.callCount_eq_callStarts_length h
 
 private theorem gamma_length_of_rng_single_match {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {coins : HwBytes} {v : VisEntry} {t : _root_.DY.Bytes}
@@ -588,7 +584,7 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
         ∃ o, t = Symbolic.Swarm.CREF.iniAliceStartTr tr a b o
     have hInv : Inv ((Move.aliceStart a b idIdx regIdx bh shown).next tr) := by
       change Inv (((aliceStart a b idIdx regIdx bh >>= fun _ => Pure.pure ()).run tr).2.val)
-      simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+      sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
       rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd]
       apply Symbolic.Swarm.COMPOSED.CompTrace.bind_aliceHandshake_at a b idIdx regIdx bh tr
         (Or.inl rfl) (Or.inr (Or.inl rfl))
@@ -598,14 +594,14 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
         (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)
       have hg := Symbolic.Swarm.CREF.Runs.genRand tr2 32
       have hlen2 : tr2.length = tr.length + 2 := by
-        simp only [tr2, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [tr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       rw [hlen2] at hg
       let tr5 := (((((tr.append (Symbolic.Swarm.CREF.ini_RndE 32)).append
         (Symbolic.Swarm.CREF.ini_RndE 32)).append (Symbolic.Swarm.CREF.ini_RndE 32)).append
         (Symbolic.Swarm.CREF.ini_NetE o.ek)).append (Symbolic.Swarm.CREF.ini_NetE o.ct))
       have ht := Symbolic.Swarm.CREF.Runs.ini_traceLength tr5
       have hlen5 : tr5.length = tr.length + 5 := by
-        simp only [tr5, Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [tr5, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       rw [hlen5] at ht
       refine Or.inr (Or.inr ⟨o, ?_⟩)
       refine (Symbolic.Swarm.CREF.Runs.bind (a := ?_) (f := fun _ => Pure.pure ()) ?_
@@ -632,7 +628,7 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
       rw [hexp, List.append_nil, h1] at hlen_vis
       have hlen1 : (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).length =
           tr.length + 1 := by
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       have hnr_le : (newRandoms tr
           (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32))).length ≤ 1 := by
         unfold newRandoms newIndices

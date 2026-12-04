@@ -33,7 +33,7 @@ namespace SignalPqxdh.Security.ReductionDsl.KeyInd
 
 /-- Polynomial step-cost budget for `KeyInd` and `Auth` reductions. -/
 @[expose] def stepCostBudget (S : Setup) (b : QueryBudget) : Nat :=
-  2 ^ 16 * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) +
+  _root_.SignalPqxdh.Security.stepCostLead * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) +
     2 ^ 11 * S.N_dh ^ 2 + 2 ^ 8 * S.N_dh * S.N_sess_tot
 
 attribute [local simp] Expr.cost Comp.cost
@@ -79,7 +79,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
   simp [widenEC, widenB, pqxdhOps, Ops.sum, pqBytesOps]
 
 @[simp] theorem cost_lenB {w : ℕ+} {Γ : List PT} (x : Expr pqxdhOps Γ (B w)) :
-    (lenB x).cost = x.cost + bits w.val := by
+    (lenB x).cost = x.cost + ((w.val + 31) / 32 + bits w.val + 1) := by
   simp [lenB, pqxdhOps, Ops.sum, pqBytesOps]
 
 @[simp] theorem cost_eqB {m n : ℕ+} {Γ : List PT}
@@ -291,7 +291,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
     cost_v, Comp.cost, Expr.cost, PNat.val_ofNat, Bool.false_eq_true, ↓reduceIte]
 
 @[simp] theorem acceptKeysC_cost {Δ : List PT} (inp : Expr pqxdhOps Δ accInpTy) :
-    (acceptKeysC inp).cost = inp.cost + 6988 := by
+    (acceptKeysC inp).cost = inp.cost + 6992 := by
   simp only [acceptKeysC, letV, bindV, eCaseOpt, getDBytes, guardE, natEq,
     aiIkSk, aiSpkSk, aiOpkSk, aiPqSk, aiReplay, aiHdr, hdIkAPk, hdEkAPk, hdOpkId, hdKemCt,
     buildSecretsE_cost, nonZero32_cost, dhOptNZ_cost, cost_qIsCanonical, cost_qX25519,
@@ -471,7 +471,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
 @[simp] theorem acceptOpkB_true_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (x : Var Γ₂ accQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (acceptOpkB (Δ := Δ) true S K st x).cost =
-      13884 + (min K S.N_dh) * 7980 + K * 764 := by
+      13892 + (min K S.N_dh) * 7980 + K * 764 := by
   simp only [acceptOpkB, letV, bindV, caseOptV, eAny, eFind, eMap, eCaseOpt,
     natEq, nat2Eq, nat3Eq, optU32Eq_cost, kyberCheckE_cost,
     koskSenderOkC_cost, acceptKeysC_cost, hkdfOrRoC_true_cost, buildSecretsE_cost,
@@ -489,7 +489,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
 @[simp] theorem acceptOpkB_false_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (x : Var Γ₂ accQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (acceptOpkB (Δ := Δ) false S K st x).cost =
-      14059 + (min K S.N_dh) * 7980 + K * 375 := by
+      14067 + (min K S.N_dh) * 7980 + K * 375 := by
   simp only [acceptOpkB, letV, bindV, caseOptV, eAny, eFind, eMap, eCaseOpt,
     natEq, nat2Eq, nat3Eq, optU32Eq_cost, kyberCheckE_cost,
     koskSenderOkC_cost, acceptKeysC_cost, hkdfOrRoC_false_cost, buildSecretsE_cost,
@@ -507,7 +507,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
 @[simp] theorem acceptNoOpkB_true_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (x : Var Γ₂ accQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (acceptNoOpkB (Δ := Δ) true S K st x).cost =
-      13751 + (min K S.N_dh) * 7980 + K * 640 := by
+      13759 + (min K S.N_dh) * 7980 + K * 640 := by
   simp only [acceptNoOpkB, letV, bindV, caseOptV, eAny, eFind, eCaseOpt,
     natEq, nat2Eq, nat3Eq, optU32Eq_cost, kyberCheckE_cost,
     koskSenderOkC_cost, acceptKeysC_cost, hkdfOrRoC_true_cost, buildSecretsE_cost,
@@ -524,7 +524,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
 @[simp] theorem acceptNoOpkB_false_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (x : Var Γ₂ accQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (acceptNoOpkB (Δ := Δ) false S K st x).cost =
-      13926 + (min K S.N_dh) * 7980 + K * 251 := by
+      13934 + (min K S.N_dh) * 7980 + K * 251 := by
   simp only [acceptNoOpkB, letV, bindV, caseOptV, eAny, eFind, eCaseOpt,
     natEq, nat2Eq, nat3Eq, optU32Eq_cost, kyberCheckE_cost,
     koskSenderOkC_cost, acceptKeysC_cost, hkdfOrRoC_false_cost, buildSecretsE_cost,
@@ -591,7 +591,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
 
 @[simp] theorem registerB_cost {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (sk : Var Γ₂ (B 32)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (registerB (Δ := Δ) st sk).cost = 246 := by
+    (registerB (Δ := Δ) st sk).cost = 248 := by
   simp only [registerB, bindV, natEq, rs, rNone, rPk, stUpd, stMk,
     stSecb, stPrin, stSpks, stOpks, stSess, stResps, stUsedO, stUsedN, stKyb, stRo, stAdv,
     cost_lenB, cost_qX25519Base, cost_qPow8,
@@ -736,7 +736,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
 @[simp] theorem shcrAcceptB_true_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ accQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrAcceptB (Δ := Δ) S K true s x).cost =
-      18866 + (min K S.N_dh) * 7980 + K * 788 := by
+      18874 + (min K S.N_dh) * 7980 + K * 788 := by
   simp only [shcrAcceptB, bindV, caseOptV, onBase_cost, acceptOpkB_true_cost,
     isNoneRespE, eCaseSum, eFind, nat2Eq, natEq, bits_0,
     qK, qJ, qHdr, hdKemCt, sbPqspkPk, sbPqspkSk, stSpks,
@@ -748,7 +748,7 @@ theorem Expr.cost_pos {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : E
 @[simp] theorem shcrAcceptB_false_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ accQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrAcceptB (Δ := Δ) S K false s x).cost =
-      18733 + (min K S.N_dh) * 7980 + K * 664 := by
+      18741 + (min K S.N_dh) * 7980 + K * 664 := by
   simp only [shcrAcceptB, bindV, caseOptV, onBase_cost, acceptNoOpkB_true_cost,
     isNoneRespE, eCaseSum, eFind, nat2Eq, natEq, bits_0,
     qK, qJ, qHdr, hdKemCt, sbPqspkPk, sbPqspkSk, stSpks,
@@ -876,6 +876,8 @@ theorem security_stepCostBudget_le (S : Setup) (b : QueryBudget) :
     _root_.SignalPqxdh.Security.stepCostBudget S b ≤ stepCostBudget S b := by
   unfold _root_.SignalPqxdh.Security.stepCostBudget stepCostBudget
   dsimp only
+  have hL := _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead
+  generalize _root_.SignalPqxdh.Security.stepCostLead = L at hL ⊢
   have hmd : min b.q_total S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
   have hms : min b.q_total S.N_sess_tot ≤ S.N_sess_tot := Nat.min_le_right _ _
   have hld : Nat.log 2 S.N_dh ≤ S.N_dh := Nat.log_le_self 2 S.N_dh
@@ -885,20 +887,24 @@ theorem security_stepCostBudget_le (S : Setup) (b : QueryBudget) :
       2 ^ 8 * S.N_dh * S.N_sess_tot :=
     Nat.mul_le_mul (Nat.mul_le_mul_left (2 ^ 8) hmd) hms
   have hlin : (b.q_total + 1) *
-      (2 ^ 16 * (b.q_total + 1) +
+      (L * (b.q_total + 1) +
         2 ^ 15 * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
         2 ^ 10 * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot)) ≤
-      (b.q_total + 1) * (2 ^ 16 * (b.q_total + S.N_dh + S.N_sess_tot + 1)) :=
-    Nat.mul_le_mul_left _ (by omega)
-  have hring1 : 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) +
+      (b.q_total + 1) * (L * (b.q_total + S.N_dh + S.N_sess_tot + 1)) :=
+    Nat.mul_le_mul_left _ (by
+      have h1 : L * (b.q_total + S.N_dh + S.N_sess_tot + 1) =
+          L * (b.q_total + 1) + L * (S.N_dh + S.N_sess_tot) := by ring
+      have h2 := Nat.mul_le_mul_right (S.N_dh + S.N_sess_tot) hL
+      omega)
+  have hring1 : L * (b.q_total + 1) * (b.q_total + 1) +
       2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
       2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) =
       (b.q_total + 1) *
-        (2 ^ 16 * (b.q_total + 1) +
+        (L * (b.q_total + 1) +
           2 ^ 15 * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
           2 ^ 10 * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot)) := by ring
-  have hring2 : 2 ^ 16 * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) =
-      (b.q_total + 1) * (2 ^ 16 * (b.q_total + S.N_dh + S.N_sess_tot + 1)) := by ring
+  have hring2 : L * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) =
+      (b.q_total + 1) * (L * (b.q_total + S.N_dh + S.N_sess_tot + 1)) := by ring
   omega
 
 theorem shcrPostC_cost_tight_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
@@ -1692,8 +1698,9 @@ theorem shcrKeyIndProg_size_le_tight (S : Setup) (Q K : Nat) :
 
 theorem keyIndLoopBound_le_security_stepCostBudget (S : Setup) (b : QueryBudget) :
     keyIndLoopBound b ≤ _root_.SignalPqxdh.Security.stepCostBudget S b := by
-  unfold keyIndLoopBound _root_.SignalPqxdh.Security.stepCostBudget
-  dsimp only
+  unfold keyIndLoopBound
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   have : 2 * b.q_total + 1 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) := by
     have : 1 ≤ b.q_total + 1 := by omega
     have hmul := Nat.mul_le_mul_left (2 ^ 16 * (b.q_total + 1)) this

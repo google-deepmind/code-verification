@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs
+index 4950715..40f789f 100644
+--- a/rust/protocol/src/ratchet/keys.rs
++++ b/rust/protocol/src/ratchet/keys.rs
+@@ -203,7 +203,7 @@ impl RootKey {
+     ) -> Result<(RootKey, ChainKey)> {
+         let shared_secret = our_ratchet_key.calculate_agreement(their_ratchet_key)?;
+         let (root_key, chain_key, []) = derive_arrays(|bytes| {
+-            hkdf::Hkdf::<sha2::Sha256>::new(Some(&self.key), &shared_secret)
++            hkdf::Hkdf::<sha2::Sha256>::new(None, &shared_secret)
+                 .expand(b"WhisperRatchet", bytes)
+                 .expect("valid output length")
+         });

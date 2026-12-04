@@ -9,37 +9,31 @@ limitations under the License.
 
 module
 
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
-public import LibsignalBinary.Proofs.Placed.CliBinaryPqPlaced -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.SpecLemmas.SignalSession.CliBinaryPqProofDefs
-public import VerifiedLibraries.Mallocng.Proofs.BridgeHelpers
 
 /-!
-# CLI PQXDH Allocation and Excused-Abort Premise Guards
+# CLI PQXDH `Program.pureMem` and Excused-Abort Premise Guards
 
-**Checked by Lean.** Compile-time guards in `ComputationalTests` (`Computational/Tests.lean`, built
-by default `lake build`) verifying:
-* `svc` / `overrides` agreement on `Placed.cliProgPlacedSig mpl` (`Syscall.standard`,
-  `overrides = fun _ => none`), giving `MallocngSvcValid (Placed.cliProgPlacedSig mpl).svc`.
-* Empty `cliHookTablePlaced` (`0` rows; `cliHookTablePlaced_keys_guard` fails closed if any row is
-  re-added) and absence of all `55` directly linked symbol names in `cliDehookedSymsPlaced` from
-  both `isCliPanicSymbolPlaced` and `cliHookTablePlaced` (`cliExternsPlacedSig sym = none`).
-* `cliRunPlacedSig_eq_none_of_reachesOOM_guard`: reaching `.OutOfMemory` (`CliReachesOOMPlaced`)
-  forces `Placed.cliRunPlacedSig mpl elf i = none`.
+**Checked by Lean.** Compile-time guard in `ComputationalTests` (`Computational/Tests.lean`, built
+by default `lake build`) pinning:
+* `Program.pureMem` configuration (`svc = Syscall.standard`, `overrides = fun _ => none`,
+  `externs = fun _ => none`, `stubs = []`, `code = []`).
 * `outcomeOrExcusedAbort_ok_branch_nonvacuous_guard`,
-  `outcomeOrExcusedAbort_oom_branch_nonvacuous_guard`,
-  `outcomeOrExcusedAbort_placed_oom_disjunct_guard`, and
-  `not_outcomeOrExcusedAbort_placed_of_unexcused_none_guard`: both disjuncts of
-  `OutcomeOrExcusedAbort` are non-vacuous, and an unexcused `none` (`¬ CliReachesOOMPlaced`) fails
-  closed.
+  `outcomeOrExcusedAbort_exc_branch_nonvacuous_guard`,
+  `outcomeOrExcusedAbort_stuck_disjunct_guard`, and
+  `not_outcomeOrExcusedAbort_of_unexcused_none_guard`: both disjuncts of `OutcomeOrExcusedAbort`
+  are non-vacuous, and an unexcused `none` (`¬ CliReachesSampleNttStuck elf i`) fails closed.
 * `cliSpecPqxdhOrExcusedAbort_false_iff_guard` and
   `cliSpecPqxdhNoMatchOrExcusedAbort_false_iff_guard`: at `exc := fun _ => False`, the excused
-  predicates recover `CliSpecPqxdh` and `CliSpecPqxdhNoMatch`.
-* `cliSpecPqxdh_and_noMatch_of_elfCorrectPlaced_and_noOOM_guard`: combining
-  `CliPqxdhElfCorrectPlaced` with `hNoOOM` and `hNoStuck` recovers total `CliSpecPqxdh` and
-  `CliSpecPqxdhNoMatch`; for `cliElfBytes`, `hNoOOM` is proved by
-  `ElfNoOomPlacedInstK.cliElf_noOOM_of_parseK` (discharged via
-  `ElfSlicesPqOomH2KM1.h2k_ghostArms_closed`).
+  predicates recover total `CliSpecPqxdh` and `CliSpecPqxdhNoMatch`.
+* `cliSpecPqxdh_and_noMatch_of_elfCorrect_and_noStuck_guard`: `CliPqxdhElfCorrect elf` combined
+  with absence of `CliReachesSampleNttStuck elf` on `CliPqxdhInputs realPEParams` recovers total
+  `CliSpecPqxdh (cliRun elf) X realPEParams` and `CliSpecPqxdhNoMatch (cliRun elf) X realPEParams`
+  with no `.OutOfMemory` premise.
+* `cliPqxdhBinaryCorrect_of_binaryCorrectAndSecure_guard`: `CliPqxdhBinaryCorrectAndSecure bytes`
+  projects directly to `CliPqxdhBinaryCorrect bytes` (`libsignal_cli_pq_secure_elf_binary` →
+  `libsignal_cli_pq_binary_correct`).
 -/
 
 @[expose] public section
@@ -48,69 +42,30 @@ set_option autoImplicit false
 
 namespace Computational.Tests.Guards.CliPqAllocPremiseGuard
 
-open Arm64 Arm64.Process ProofLib
-open CryptoVerification
-open CryptoVerification.E2E (PEParams UnreachedPqxdhPrimitives)
+open Arm64 Arm64.Process
+open CryptoVerification.E2E (PEParams UnreachedPqxdhPrimitives wirePrekey)
+open CryptoVerification.LibsignalCli (CliPqxdhBinaryCorrectAndSecure)
 open CryptoVerification.SignalSession
 
-theorem cliProgPlacedSig_svc_eq_standard_guard
-    (mpl : Obj.MultiPlacement) :
-    (Placed.cliProgPlacedSig mpl).svc = Syscall.standard :=
+theorem pureMem_svc_eq_standard_guard :
+    Program.pureMem.svc = Syscall.standard :=
   rfl
 
-theorem cliProgPlacedSig_overrides_eq_none_guard
-    (mpl : Obj.MultiPlacement) :
-    (Placed.cliProgPlacedSig mpl).overrides = (fun _ => none) :=
+theorem pureMem_overrides_eq_none_guard :
+    Program.pureMem.overrides = (fun _ => none) :=
   rfl
 
-theorem cliProgPlacedSig_mallocngSvcValid_guard
-    (mpl : Obj.MultiPlacement) :
-    VerifiedLibraries.Mallocng.MallocngSvcValid (Placed.cliProgPlacedSig mpl).svc :=
-  VerifiedLibraries.Mallocng.Proofs.mallocngSvcValid_standard
-
-/-- Expected (empty) key list of `cliHookTablePlaced`. -/
-def cliHookTableKeysExpected : List String := []
-
-/-- Guard: `cliHookTablePlaced` has the exact expected (empty) symbol key list. -/
-theorem cliHookTablePlaced_keys_guard :
-    cliHookTablePlaced.map Prod.fst = cliHookTableKeysExpected :=
+theorem pureMem_externs_eq_none_guard :
+    Program.pureMem.externs = (fun _ => none) :=
   rfl
 
-/-- Guard: `cliHookTablePlaced` has `0` rows. -/
-theorem cliHookTablePlaced_length_guard :
-    cliHookTablePlaced.length = 0 :=
+theorem pureMem_stubs_eq_nil_guard :
+    Program.pureMem.stubs = [] :=
   rfl
 
-/-- Guard: none of the `55` directly linked symbol names in `cliDehookedSymsPlaced` is a panic symbol (`isCliPanicSymbolPlaced`). -/
-theorem cliDehookedSymsPlaced_not_panic_guard :
-    (cliDehookedSymsPlaced.all fun s => !isCliPanicSymbolPlaced s) = true := by
-  simp [cliDehookedSymsPlaced, isCliPanicSymbolPlaced, cliPanicSymbolsPlaced,
-    Rust.isPanicSymbol, lsRustNoAllocShimSymCli, lsRustAllocSymCli, lsRustDeallocSymCli,
-    lsRustReallocSymCli, lsRustAllocZeroedSymCli, lsReadFileSym, lsReadStdinSym,
-    lsWriteFileSym, lsWriteStdoutSym, lsFmtWriteSym, lsFormatInnerSym,
-    lsMemrchrSym, lsFromUtf8Sym, lsDurationSinceSym, lsTimeAddSym,
-    lsBlackBoxSym, lsStaticSecretDropSym, lsSharedSecretDropSym,
-    lsCompress256Sym, lsLibcruxHmacSym, lsAesEncSym, lsAesDecSym, lsGetauxvalHwcapSym,
-    lsPubFromSecretSym, lsDiffieHellmanSym]
-
-private theorem not_panic_of_all {s : String} {l : List String}
-    (hall : (l.all fun x => !isCliPanicSymbolPlaced x) = true) (hmem : s ∈ l) :
-    isCliPanicSymbolPlaced s = false := by
-  simpa using List.all_eq_true.mp hall s hmem
-
-theorem cliExternsPlacedSig_dehooked_eq_none_guard
-    {sym : String} (hsym : sym ∈ cliDehookedSymsPlaced) :
-    cliExternsPlacedSig sym = none := by
-  have hp : isCliPanicSymbolPlaced sym = false :=
-    not_panic_of_all cliDehookedSymsPlaced_not_panic_guard hsym
-  unfold cliExternsPlacedSig
-  simp only [hp, Bool.false_eq_true, ↓reduceIte]
-
-theorem cliRunPlacedSig_eq_none_of_reachesOOM_guard
-    {mpl : Obj.MultiPlacement} {elf : ElfImage} {i : Inputs}
-    (hOOM : CliReachesOOMPlaced mpl elf i) :
-    Placed.cliRunPlacedSig mpl elf i = none :=
-  cliRunPlacedSig_eq_none_of_reachesOOM hOOM
+theorem pureMem_code_eq_nil_guard :
+    Program.pureMem.code = [] :=
+  rfl
 
 theorem outcomeOrExcusedAbort_ok_branch_nonvacuous_guard (i : Inputs) (o : Outcome) :
     let exc : Inputs → Prop := fun _ => False
@@ -118,50 +73,128 @@ theorem outcomeOrExcusedAbort_ok_branch_nonvacuous_guard (i : Inputs) (o : Outco
     OutcomeOrExcusedAbort exc run i (· = o) ∧ ¬ exc i :=
   ⟨.inl ⟨o, rfl, rfl⟩, not_false⟩
 
-theorem outcomeOrExcusedAbort_oom_branch_nonvacuous_guard (i : Inputs) :
+theorem outcomeOrExcusedAbort_exc_branch_nonvacuous_guard (i : Inputs) :
     let exc : Inputs → Prop := fun j => j = i
     let run : CliRun := fun _ => none
     OutcomeOrExcusedAbort exc run i (fun _ => False) ∧ exc i ∧ (∀ o, run i ≠ some o) :=
   ⟨.inr ⟨rfl, rfl⟩, rfl, fun _ h => nomatch h⟩
 
-theorem outcomeOrExcusedAbort_placed_oom_disjunct_guard
-    {mpl : Obj.MultiPlacement} {elf : ElfImage} {i : Inputs}
-    {P : Outcome → Prop} (hOOM : CliReachesOOMPlaced mpl elf i) :
-    OutcomeOrExcusedAbort (CliReachesOOMPlaced mpl elf)
-      (Placed.cliRunPlacedSig mpl elf) i P :=
-  .inr ⟨cliRunPlacedSig_eq_none_of_reachesOOM hOOM, hOOM⟩
+theorem outcomeOrExcusedAbort_stuck_disjunct_guard
+    {elf : ElfImage} {i : Inputs} {P : Outcome → Prop}
+    (hNone : cliRun elf i = none)
+    (hStuck : CliReachesSampleNttStuck elf i) :
+    OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P :=
+  .inr ⟨hNone, hStuck⟩
 
-/-- An unexcused `none` result (`¬ CliReachesOOMPlaced`) refutes `OutcomeOrExcusedAbort`. -/
-theorem not_outcomeOrExcusedAbort_placed_of_unexcused_none_guard
-    {mpl : Obj.MultiPlacement} {elf : ElfImage} {i : Inputs}
-    {P : Outcome → Prop}
-    (hNone : Placed.cliRunPlacedSig mpl elf i = none)
-    (hNoOOM : ¬ CliReachesOOMPlaced mpl elf i) :
-    ¬ OutcomeOrExcusedAbort (CliReachesOOMPlaced mpl elf)
-        (Placed.cliRunPlacedSig mpl elf) i P := by
-  rintro (⟨_, hr, _⟩ | ⟨_, hOOM⟩)
+/-- An unexcused `none` result (`¬ CliReachesSampleNttStuck elf i`) refutes `OutcomeOrExcusedAbort`. -/
+theorem not_outcomeOrExcusedAbort_of_unexcused_none_guard
+    {elf : ElfImage} {i : Inputs} {P : Outcome → Prop}
+    (hNone : cliRun elf i = none)
+    (hNoStuck : ¬ CliReachesSampleNttStuck elf i) :
+    ¬ OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P := by
+  rintro (⟨_, hr, _⟩ | ⟨_, hStuck⟩)
   · cases hNone.symm.trans hr
-  · exact hNoOOM hOOM
+  · exact hNoStuck hStuck
+
+private theorem outcomeOrExcusedAbort_eq_iff_of_not_exc
+    {exc : Inputs → Prop} {run : CliRun} {i : Inputs} {e : Outcome}
+    (hNoExc : ¬ exc i) :
+    OutcomeOrExcusedAbort exc run i (· = e) ↔ run i = some e := by
+  constructor
+  · rintro (⟨o, hr, rfl⟩ | ⟨_, hexc⟩)
+    · exact hr
+    · exact False.elim (hNoExc hexc)
+  · intro hr
+    exact .inl ⟨e, hr, rfl⟩
+
+private theorem some_ite_eq {c : Prop} [Decidable c] (a b : Outcome) :
+    (if c then some a else some b) = some (if c then a else b) := by
+  split_ifs <;> rfl
 
 theorem cliSpecPqxdhOrExcusedAbort_false_iff_guard
     (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) :
-    CliSpecPqxdhOrExcusedAbort (fun _ => False) run X W ↔ CliSpecPqxdh run X W :=
-  cliSpecPqxdhOrExcusedAbort_false_iff run X W
+    CliSpecPqxdhOrExcusedAbort (fun _ => False) run X W ↔ CliSpecPqxdh run X W := by
+  unfold CliSpecPqxdhOrExcusedAbort CliSpecPqxdh
+  refine forall_congr' fun st => imp_congr_right fun _ => ?_
+  refine and_congr ?_ (and_congr ?_ (and_congr ?_ (and_congr ?_ ?_)))
+  · refine forall_congr' fun b => forall_congr' fun t => imp_congr_right fun _ => ?_
+    exact outcomeOrExcusedAbort_eq_iff_of_not_exc not_false
+  · refine forall_congr' fun m => forall_congr' fun r => imp_congr_right fun _ => ?_
+    rw [outcomeOrExcusedAbort_eq_iff_of_not_exc not_false]
+    split_ifs <;> rfl
+  · refine forall_congr' fun c => forall_congr' fun rc => imp_congr_right fun _ => ?_
+    rw [outcomeOrExcusedAbort_eq_iff_of_not_exc not_false, some_ite_eq]
+  · refine forall_congr' fun m => forall_congr' fun rc =>
+      imp_congr_right fun _ => imp_congr_right fun _ => ?_
+    rw [outcomeOrExcusedAbort_eq_iff_of_not_exc not_false, some_ite_eq]
+  · refine forall_congr' fun c => forall_congr' fun rc =>
+      imp_congr_right fun _ => imp_congr_right fun _ => imp_congr_right fun _ => ?_
+    rw [outcomeOrExcusedAbort_eq_iff_of_not_exc not_false, some_ite_eq]
 
 theorem cliSpecPqxdhNoMatchOrExcusedAbort_false_iff_guard
     (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) :
-    CliSpecPqxdhNoMatchOrExcusedAbort (fun _ => False) run X W ↔ CliSpecPqxdhNoMatch run X W :=
-  cliSpecPqxdhNoMatchOrExcusedAbort_false_iff run X W
+    CliSpecPqxdhNoMatchOrExcusedAbort (fun _ => False) run X W ↔ CliSpecPqxdhNoMatch run X W := by
+  unfold CliSpecPqxdhNoMatchOrExcusedAbort CliSpecPqxdhNoMatch
+  refine forall_congr' fun st => imp_congr_right fun _ =>
+    forall_congr' fun x => forall_congr' fun g => imp_congr_right fun _ =>
+    forall_congr' fun m => forall_congr' fun rc =>
+    imp_congr_right fun _ => imp_congr_right fun _ => ?_
+  by_cases hcap : (wirePrekey :: m.bytes).length > stdinCapBytes
+  · simp only [hcap, ↓reduceIte]
+    exact outcomeOrExcusedAbort_eq_iff_of_not_exc not_false
+  · simp only [hcap, ↓reduceIte]
+    exact ⟨fun | .inl h => h | .inr ⟨_, h⟩ => False.elim h, .inl⟩
 
-theorem cliSpecPqxdh_and_noMatch_of_elfCorrectPlaced_and_noOOM_guard
-    {mpl : Obj.MultiPlacement} {elf : ElfImage} {X : UnreachedPqxdhPrimitives}
-    (hL4 : CliPqxdhElfCorrectPlaced mpl elf)
-    (hNoOOM : ∀ i : Inputs, CliPqxdhInputs realPEParams i → ¬ CliReachesOOMPlaced mpl elf i)
+theorem cliSpecPqxdh_and_noMatch_of_elfCorrect_and_noStuck_guard
+    {elf : ElfImage} {X : UnreachedPqxdhPrimitives}
+    (hL4 : CliPqxdhElfCorrect elf)
     (hNoStuck : ∀ i : Inputs, CliPqxdhInputs realPEParams i →
-      ¬ CliReachesSampleNttStuckPlaced mpl elf i) :
-    CliSpecPqxdh (Placed.cliRunPlacedSig mpl elf) X realPEParams ∧
-      CliSpecPqxdhNoMatch (Placed.cliRunPlacedSig mpl elf) X realPEParams :=
-  ⟨cliSpecPqxdh_of_elfCorrectPlaced_and_noOOM hL4 hNoOOM hNoStuck,
-    cliSpecPqxdhNoMatch_of_elfCorrectPlaced_and_noOOM hL4 hNoOOM hNoStuck⟩
+      ¬ CliReachesSampleNttStuck elf i) :
+    CliSpecPqxdh (cliRun elf) X realPEParams ∧
+      CliSpecPqxdhNoMatch (cliRun elf) X realPEParams := by
+  obtain ⟨hPq, hNm, _, _⟩ := hL4 X
+  constructor
+  · intro st hwf
+    obtain ⟨h1, h2, h3, h4, h5⟩ := hPq st hwf
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro b t hs
+      exact (outcomeOrExcusedAbort_eq_iff_of_not_exc
+        (hNoStuck _ ⟨st, hwf, .inl ⟨hs, b, t, rfl⟩⟩)).mp (h1 b t hs)
+    · intro m r hlen
+      have hr := (outcomeOrExcusedAbort_eq_iff_of_not_exc
+        (hNoStuck _ ⟨st, hwf, .inr (.inl ⟨m, r, hlen, rfl⟩)⟩)).mp (h2 m r hlen)
+      rw [hr]
+      split_ifs <;> rfl
+    · intro c rc hlen
+      have hr := (outcomeOrExcusedAbort_eq_iff_of_not_exc
+        (hNoStuck _ ⟨st, hwf, .inr (.inr (.inl ⟨c, rc, hlen, rfl⟩))⟩)).mp (h3 c rc hlen)
+      rw [hr, some_ite_eq]
+    · intro m rc hlen hmatch
+      have hr := (outcomeOrExcusedAbort_eq_iff_of_not_exc
+        (hNoStuck _ ⟨st, hwf, .inr (.inr (.inr (.inl ⟨m, rc, hlen, rfl⟩)))⟩)).mp
+        (h4 m rc hlen hmatch)
+      rw [hr, some_ite_eq]
+    · intro c rc hlen hw hp
+      have hr := (outcomeOrExcusedAbort_eq_iff_of_not_exc
+        (hNoStuck _ ⟨st, hwf, .inr (.inr (.inr (.inr ⟨c, rc, hlen, hw, hp, rfl⟩)))⟩)).mp
+        (h5 c rc hlen hw hp)
+      rw [hr, some_ite_eq]
+  · intro st hwf x g hs m rc hlen hnm
+    have hns := hNoStuck _ ⟨st, hwf, .inr (.inr (.inr (.inl ⟨m, rc, hlen, rfl⟩)))⟩
+    have hup := hNm st hwf x g hs m rc hlen hnm
+    by_cases hcap : (wirePrekey :: m.bytes).length > stdinCapBytes
+    · simp only [hcap, ↓reduceIte] at hup ⊢
+      exact (outcomeOrExcusedAbort_eq_iff_of_not_exc hns).mp hup
+    · simp only [hcap, ↓reduceIte] at hup ⊢
+      rcases hup with h | ⟨_, hs'⟩
+      · exact h
+      · exact False.elim (hns hs')
+
+theorem cliPqxdhBinaryCorrect_of_binaryCorrectAndSecure_guard
+    {bytes : List (BitVec 8)}
+    (h : CliPqxdhBinaryCorrectAndSecure bytes) :
+    CliPqxdhBinaryCorrect bytes :=
+  let ⟨elf, hp, hc, _⟩ := h
+  ⟨elf, hp, hc⟩
 
 end Computational.Tests.Guards.CliPqAllocPremiseGuard

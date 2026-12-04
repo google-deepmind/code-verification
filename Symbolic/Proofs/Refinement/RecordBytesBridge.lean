@@ -9,9 +9,8 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.TraceExplanation
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 public import Symbolic.Proofs.SpecLemmas.CliPureBytes -- proof-setup: allow-public-import
-public import ProofLib.Lemmas
 import Symbolic.Proofs.Refinement.Composed.Cli.Model -- shake: keep
 
 /-!

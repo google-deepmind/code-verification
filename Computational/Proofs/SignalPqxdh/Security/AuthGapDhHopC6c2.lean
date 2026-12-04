@@ -510,7 +510,11 @@ theorem parseAuthRecvNoOPKPre_withAuthBaseRoCache {S : Setup} (P : Primitives)
     AuthResponse × AuthAdvLatchedState S :=
   let rRec : AuthRespRecord :=
     { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-  (p.1, { s with adv := { s.adv with hyb := p.2, respRecs := rRec :: s.adv.respRecs } })
+  let respRecs' :=
+    if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+      rRec :: s.adv.respRecs
+    else s.adv.respRecs
+  (p.1, { s with adv := { s.adv with hyb := p.2, respRecs := respRecs' } })
 
 @[expose] def finishLatchedRecvOPK {S : Setup} (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
@@ -555,6 +559,10 @@ theorem pqxdhAuthAdvLatchedStageImpl_recvOPK_run_eq {S : Setup} (stage : AuthHyb
     parseAuthRecvOPKPre finishLatchedRecvOPK wrapAuthAdvLatchedRecv
     recvHandshakeSecrets AuthAdvLatchedState.hyb
   simp only [StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind]
+  set respRecs' : List AuthRespRecord :=
+    if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+      { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: s.adv.respRecs
+    else s.adv.respRecs
   split_ifs with hWon h1 h2 h3 h5
   · simp [StateT.run_pure]
   · simp [StateT.run_pure]
@@ -626,6 +634,10 @@ theorem pqxdhAuthAdvLatchedStageImpl_recvNoOPK_run_eq {S : Setup} (stage : AuthH
     parseAuthRecvNoOPKPre finishLatchedRecvNoOPK wrapAuthAdvLatchedRecv
     recvHandshakeSecrets AuthAdvLatchedState.hyb
   simp only [StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind]
+  set respRecs' : List AuthRespRecord :=
+    if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+      { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: s.adv.respRecs
+    else s.adv.respRecs
   split_ifs with hWon h1 h2 h3 h4
   · simp [StateT.run_pure]
   · simp [StateT.run_pure]
@@ -947,8 +959,10 @@ theorem finishLatchedRecvOPK_some_fields {S : Setup} (P : Primitives)
     let y := finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s hstDec
       (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))
     y.2.adv.respRecs =
-      { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
-        s.adv.respRecs ∧ y.2.hyb.recvKemRecs = hstDec.recvKemRecs ∧
+      (if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
+          s.adv.respRecs
+      else s.adv.respRecs) ∧ y.2.hyb.recvKemRecs = hstDec.recvKemRecs ∧
     y.2.hyb.base.spkBundles = hstDec.base.spkBundles ∧
     y.2.hyb.base.seenKyberBaseKeys = usedTriples' := by
   unfold finishLatchedRecvOPK finishAuthHybridRecvOPK wrapAuthAdvLatchedRecv
@@ -969,8 +983,10 @@ theorem finishLatchedRecvNoOPK_some_fields {S : Setup} (P : Primitives)
     let y := finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s hstDec
       (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))
     y.2.adv.respRecs =
-      { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
-        s.adv.respRecs ∧ y.2.hyb.recvKemRecs = hstDec.recvKemRecs ∧
+      (if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
+          s.adv.respRecs
+      else s.adv.respRecs) ∧ y.2.hyb.recvKemRecs = hstDec.recvKemRecs ∧
     y.2.hyb.base.spkBundles = hstDec.base.spkBundles ∧
     y.2.hyb.base.seenKyberBaseKeys = usedTriples' := by
   unfold finishLatchedRecvNoOPK finishAuthHybridRecvNoOPK wrapAuthAdvLatchedRecv
@@ -1011,6 +1027,7 @@ theorem authRespRoOrigin_finishLatchedRecvOPK {S : Setup} (P : Primitives)
   rcases finishLatchedRecvOPK_some_fields P k j o kEntry bEntry oEntry usedTriples' msg
       s3 hstDec dk rk1 ck1_1 pt roCache' rootRoCache' with
     ⟨hRespEq, hKemEq, hSpkEq, hKybEq⟩
+  simp only [hIkLen, hEkLen, beq_self_eq_true, Bool.and_self, ↓reduceIte] at hRespEq
   have hSsLen : ss.length = 32 := hw.kemDecaps_len bEntry.pqspkSk msg.hdr.kemCt ss hDec
   refine ⟨?_, fun sec' hOrig => ?_⟩
   · refine ⟨{ bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk },
@@ -1060,6 +1077,7 @@ theorem authRespRoOrigin_finishLatchedRecvNoOPK {S : Setup} (P : Primitives)
   rcases finishLatchedRecvNoOPK_some_fields P k j l kEntry bEntry usedTriples' msg
       s3 hstDec dk rk1 ck1_1 pt roCache' rootRoCache' with
     ⟨hRespEq, hKemEq, hSpkEq, hKybEq⟩
+  simp only [hIkLen, hEkLen, beq_self_eq_true, Bool.and_self, ↓reduceIte] at hRespEq
   have hSsLen : ss.length = 32 := hw.kemDecaps_len bEntry.pqspkSk msg.hdr.kemCt ss hDec
   refine ⟨?_, fun sec' hOrig => ?_⟩
   · refine ⟨{ bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk },

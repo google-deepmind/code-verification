@@ -14,8 +14,8 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredClassical -- proof-setup: al
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
 public import LibsignalBinary.Specifications.SignalSession.Run
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.CliSetup
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.CliSetup
+public import Symbolic.Proofs.LegacyFromInit.Statement
 import Symbolic.Proofs.Refinement.Composed.Cli.Model
 public import Symbolic.Proofs.Refinement.Composed.Cli.ParD3RpkSlot -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.HooksBridge -- proof-setup: allow-public-import

@@ -23,10 +23,10 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.G1Rep
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SkippedPkLineage
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.RecvWire.RcvByPure -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials
@@ -119,7 +119,7 @@ theorem a2b_rkAlias_rIdx_ne
   intro hrIdx_eq
   have hpk_eq : msg.ratchetKey = c.ratchetKey :=
     hskRel.2 c hc msg.ratchetKey msg.counter seed_s srcIdx skIdx
-      (hrIdx_eq ▸ (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk)
+      (hrIdx_eq ▸ (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk)
   have hfind' : st.recv.find? (·.ratchetKey == msg.ratchetKey) = none := hfind
   rw [List.find?_eq_none] at hfind'
   exact hfind' c hc (by simp [hpk_eq])
@@ -149,7 +149,7 @@ theorem a2b_rkAlias_false_of_shape_eq
     Symbolic.Swarm.COMPOSED.CompRatchet.consumeMessageKey_compSchedule hc_sched hcons
   obtain ⟨hs_pos, _, doneIdx_s, ikm_s, dh₁_s, ck₀_s, hs_s, hroot_s, hseed_s⟩ :=
     hInv.eventOK (TREvent.SkippedKeyStored (st.sessionInfo q) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx)
-      ⟨skIdx, (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
+      ⟨skIdx, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
   obtain ⟨rfl, rfl⟩ := compSessionAt_same_sinfo_eq hs_c hs_s
   have hsh_ck₀ :
       (gamma' interpretation S g ck₀_c).shape = (gamma' interpretation S g ck₀_s).shape :=
@@ -218,7 +218,7 @@ theorem a2b_rkAliasShapeNeExcl
       seed_s (by
         subst hs_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
-        rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _]
+        rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]
         rfl)
     rwa [List.append_nil] at h
   have hc_npt : seed_c ∉ plaintextTerms (runVis r ms) := by
@@ -226,7 +226,7 @@ theorem a2b_rkAliasShapeNeExcl
       seed_c (by
         subst hc_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
-        rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random _]
+        rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]
         rfl)
     rwa [List.append_nil] at h
   refine ⟨_, List.mem_flatMap.mpr ⟨t, List.mem_cons_self .., hs_t⟩, _, List.mem_append_right _ hc_new,

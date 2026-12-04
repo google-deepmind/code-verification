@@ -1,0 +1,15 @@
+{
+  "comment": "Natural mutant nsb-syn-33 (process_prekey_impl and message_decrypt_prekey omit one_time_ec_pre_key_id removal): provisioned with a one-time pre-key (with_opk = true), Alice initiates session A1 and sends m1, which Bob receives; Alice clears her session, initiates session A2 reusing the same one-time pre-key bundle, and sends m2, which the mutant accepts (exit 0) and clean v0.105.4 rejects (exit 1).",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "with_opk": true,
+  "calls": [
+    {"entry": "init", "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "m1"}},
+    {"entry": "recv", "who": 1, "b": {"message_of": 1}},
+    {"entry": "clear", "who": 0},
+    {"entry": "init", "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "m2"}},
+    {"entry": "recv", "who": 1, "b": {"message_of": 5}}
+  ]
+}

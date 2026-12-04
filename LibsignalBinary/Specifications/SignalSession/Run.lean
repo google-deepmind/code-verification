@@ -112,16 +112,19 @@ structure Address where
 argument the CLI parses and the name of its session file. -/
 def Address.text (a : Address) : String := a.name ++ "." ++ toString a.device
 
-/-- **The commands the specs cover** (`lib.rs`, `Call`): `init <peer> <bundle dir>` starts a
-session with `peer` from the bundle directory; `send <peer>` encrypts stdin to `peer`; `recv
-<peer>` decrypts stdin from `peer`. -/
+/-- **The commands the specs cover** (`lib.rs`, `Call`): `keygen <me> <n>` generates identity and
+pre-keys (`0 ≤ n ≤ 100`) into a party directory; `init <peer> <bundle dir>` starts a session with
+`peer` from the bundle directory; `send <peer>` encrypts stdin to `peer`; `recv <peer>` decrypts
+stdin from `peer`. -/
 inductive Cmd where
+  | keygen (me : Address) (n : Nat)
   | init (peer : Address) (bundle : String)
   | send (peer : Address)
   | recv (peer : Address)
 
 /-- The arguments of a command (after `argv[0]`). -/
 def Cmd.argv : Cmd → List String
+  | .keygen me n => ["keygen", me.text, toString n]
   | .init peer bundle => ["init", peer.text, bundle]
   | .send peer => ["send", peer.text]
   | .recv peer => ["recv", peer.text]
@@ -154,6 +157,22 @@ def lastResortKyberPreKeyFile (id : BitVec 32) : String :=
 key[33])*`. -/
 def baseKeysFile (id : BitVec 32) : String :=
   "last-resort-kyber-pre-keys/" ++ toString id.toNat ++ ".base-keys"
+/-- The party's published serialized `IdentityKey` (`0x05 ‖ 32 bytes`). -/
+def publicIdentityKeyFile : String := "public/identity-key"
+/-- The party's published registration id (`u32` little-endian). -/
+def publicRegistrationIdFile : String := "public/registration-id"
+/-- A published signed pre-key (`id:u32 ‖ 0x05 ‖ pk[32] ‖ sig[64]`). -/
+def publicSignedPreKeyFile (id : BitVec 32) : String :=
+  "public/signed-pre-keys/" ++ toString id.toNat
+/-- A published one-time pre-key (`id:u32 ‖ 0x05 ‖ pk[32]`). -/
+def publicOneTimePreKeyFile (id : BitVec 32) : String :=
+  "public/one-time-pre-keys/" ++ toString id.toNat
+/-- A published one-time Kyber pre-key (`id:u32 ‖ 0x08 ‖ pk[1568] ‖ sig[64]`). -/
+def publicOneTimeKyberPreKeyFile (id : BitVec 32) : String :=
+  "public/one-time-kyber-pre-keys/" ++ toString id.toNat
+/-- A published last-resort Kyber pre-key (`id:u32 ‖ 0x08 ‖ pk[1568] ‖ sig[64]`). -/
+def publicLastResortKyberPreKeyFile (id : BitVec 32) : String :=
+  "public/last-resort-kyber-pre-keys/" ++ toString id.toNat
 
 /-- **The directories of a party** that the caller creates (the CLI never creates a directory):
 the six private ones and `public/` with its four. Root-level files (`address`, `coins`, …) need
@@ -249,5 +268,54 @@ abbrev cliPathMaxBytes : Nat := 4096
 
 /-- Maximum plaintext byte length accepted by `send` (`10^6 = 1,000,000`). -/
 def maxPlaintextBytes : Nat := 1_000_000
+
+/-! ## Directory read-equivalence framing (`public/*` and absent-vs-empty `.base-keys`) -/
+
+/-- True when canonical path `p` is `"public"` or lies under `"public/"` (`"public" :: _`). -/
+def isPublicPath (p : String) : Bool :=
+  match Arm64.normalizePath p with
+  | "public" :: _ => true
+  | _ => false
+
+/-- True when canonical path `p` is a last-resort Kyber `.base-keys` file. -/
+def isBaseKeysPath (p : String) : Prop :=
+  ∃ i : BitVec 32, Arm64.normalizePath p = Arm64.normalizePath (baseKeysFile i)
+
+/-- Path and file-size validity required by `Arm64.Process.ElfImage.loadState` on `Inputs`:
+no directory or file path has a leading `'/'` or `".."` segment, and every initial file fits
+within `Arm64.MAX_LFS_FILESIZE`. -/
+def InputsFsValid (i : Inputs) : Prop :=
+  i.dirs.any (fun d => Arm64.hasLeadingSlash d || Arm64.hasDotDot d) = false ∧
+  i.files.any (fun (p, bs) =>
+    Arm64.hasLeadingSlash p || Arm64.hasDotDot p ||
+    !decide (bs.length ≤ Arm64.MAX_LFS_FILESIZE)) = false
+
+/-- Two `Arm64.FsState` file systems are read-equivalent for `init`/`send`/`recv`: every path
+outside `public/*` and `*.base-keys` has the exact same `FsEntry` (distinguishing missing,
+regular file, and directory), and every `baseKeysFile i` is either identical or both are
+missing / empty regular file (`none` or `some (.file [])`, both read as `Ok([])` by
+`io::read_file`). -/
+def FsReadEquiv (fs₁ fs₂ : Arm64.FsState) : Prop :=
+  (∀ p : String, isPublicPath p = false → ¬ isBaseKeysPath p → fs₁.files p = fs₂.files p) ∧
+  (∀ i : BitVec 32,
+    fs₁.files (baseKeysFile i) = fs₂.files (baseKeysFile i) ∨
+    ((fs₁.files (baseKeysFile i) = none ∨ fs₁.files (baseKeysFile i) = some (.file [])) ∧
+     (fs₂.files (baseKeysFile i) = none ∨ fs₂.files (baseKeysFile i) = some (.file []))))
+
+/-- Two `fsView` directory snapshots are read-equivalent for `init`/`send`/`recv`: they agree
+verbatim on every path outside `public/*` and `*.base-keys`, and have the same `getD []` bytes on
+every `last-resort-kyber-pre-keys/<id>.base-keys`. -/
+def DirReadEquiv (f₁ f₂ : String → Option (List (BitVec 8))) : Prop :=
+  (∀ p : String, isPublicPath p = false → ¬ isBaseKeysPath p → f₁ p = f₂ p) ∧
+  (∀ i : BitVec 32, (f₁ (baseKeysFile i)).getD [] = (f₂ (baseKeysFile i)).getD [])
+
+/-- Outcome equivalence preserving `DirReadEquiv` on output files and leaving `public/*` unchanged
+from the respective initial snapshots `f₁`, `f₂`. -/
+def OutcomeDirReadEquiv (f₁ f₂ : String → Option (List (BitVec 8))) : Outcome → Outcome → Prop
+  | .aborted, .aborted => True
+  | .exited c₁ out₁ fs₁, .exited c₂ out₂ fs₂ =>
+      c₁ = c₂ ∧ out₁ = out₂ ∧ DirReadEquiv fs₁ fs₂ ∧
+      (∀ p, isPublicPath p = true → fs₁ p = f₁ p ∧ fs₂ p = f₂ p)
+  | _, _ => False
 
 end CryptoVerification.SignalSession

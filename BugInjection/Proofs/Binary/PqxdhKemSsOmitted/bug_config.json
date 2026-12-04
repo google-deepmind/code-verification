@@ -1,0 +1,91 @@
+{
+  "bug_id": "synthetic-pqxdh-kem-ss-omitted",
+  "impl_subdir": "PqxdhKemSsOmitted",
+  "spec_ident": "pqSpec",
+  "valid_thm": "pqSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticPqxdhKemSsOmitted.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "pqRunK0",
+      "real_inp_expr": "pqFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf pqKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pqFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "pqKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pqFastKgInpA",
+        "pqKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "pqRunK1",
+      "real_inp_expr": "pqFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf pqKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pqFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "pqKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pqFastKgInpB",
+        "pqKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "pqRun0",
+      "real_inp_expr": "pqFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf pqFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pqFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "pqFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pqFastInp0",
+        "pqFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "pqRun1",
+      "real_inp_expr": "pqFastInp1",
+      "real_out_expr": ".exited 0 pqFastOut1 (filesOf pqFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pqFastInp1",
+      "default_fast_stdout": "pqFastOut1",
+      "default_out_files": "pqFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pqFastInp1",
+        "pqFastOut1",
+        "pqFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "pqRun2",
+      "real_inp_expr": "pqFastInp2",
+      "real_out_expr": ".exited 0 pqFastOut2 (filesOf pqFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "pqFastInp2",
+      "default_fast_stdout": "pqFastOut2",
+      "default_out_files": "pqFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "pqFastInp2",
+        "pqFastOut2",
+        "pqFiles2"
+      ],
+      "exit_code": 0
+    }
+  }
+}

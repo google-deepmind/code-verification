@@ -15,19 +15,38 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RefinementPreservation
 /-!
 # Security Preservation Across CLI Trace Refinement
 
-**Trusted: the statement.**
+**Trusted: the statement.** Marks the statement of `comp_refinement_preservation_cli` when read as
+a standalone result; this module is outside the trusted computing base of the binary headline
+`Proven.Security.signal_session_secure`.
 
-Proves `comp_refinement_preservation_cli` (`CompRefinementPreservationCli Agree R`,
-`Symbolic/Specifications/Refinement/RefinementPreservation.lean`): for any hook agreement predicate
-`Agree` and CLI run relation `R`, if the ten symbolic security properties hold in the composed model
-and `R` refines the model from `initDirs`, then all ten properties hold on guarded, coin-fresh
-hardware execution traces against `HwAttackerKnows` up to cryptographic collisions.
+Proves `comp_refinement_preservation_cli` (`CompRefinementPreservationCli R`): for any CLI run
+relation `R`, `AllModelSecurityQueriesHold` and `CompRefinesCliFor R` imply
+`SignalSessionSecureFor R`. Instantiating `R` with `elfRel elf` combines
+`Symbolic/Theorems/ModelSecurity.lean` and `comp_refines_cli` (`Symbolic/Theorems/Refinement.lean`)
+to prove `signal_session_secure` (`Symbolic/Theorems/Security.lean`).
 
-Instantiating `Agree` and `R` with `HooksMatchPlaced` and `elfRel elf addrs`
-(`Symbolic/Specifications/Refinement/ElfBinding.lean`) combines
-`Symbolic/Theorems/ModelSecurity.lean` with `comp_refines_cli`
-(`Symbolic/Theorems/Refinement.lean`) to yield `signal_session_secure`
-(`Symbolic/Theorems/Security.lean`).
+1. **Outside the headline TCB.**
+   - `Proven.Security.signal_session_secure` (`Symbolic/Theorems/Security.lean`) states
+     `SignalSessionSecure` (`Symbolic/Specifications/Security/Binary.lean`) directly on the
+     compiled ELF binary.
+   - `Symbolic/Specifications/Refinement/RefinementPreservation.lean` imports `Binary.lean` and
+     `Security.lean` does not import this module, so both lie outside `signal_session_secure`'s
+     statement closure (`scripts/TrustedClosure.lean`).
+   - Preservation is an intermediate step in the headline proof (`RealPrims.lean`), checked by
+     Lean: a reader who trusts `signal_session_secure` need not inspect this file.
+
+2. **Why it stays in `Specifications/` and `Theorems/`.**
+   - Quantifying over every run relation `R` means any implementation whose runs refine the model
+     (`CompRefinesCliFor R`) inherits all ten model security queries, so a new build of
+     `libsignal-cli` needs only a new refinement proof.
+   - Each query in `Symbolic/Specifications/Security/Model.lean` either ignores attacker knowledge
+     or uses it only as a hypothesis whose compromise excuse is a model trace event, so an attacker
+     that knows less cannot break a query.
+
+**RULE (do not demote):** Keep `CompRefinementPreservationCli` and
+`comp_refinement_preservation_cli` in `Symbolic/Specifications/Refinement/RefinementPreservation.lean`
+and `Symbolic/Theorems/RefinementPreservation.lean`; do not move, inline, or delete them as outside
+`signal_session_secure`'s TCB.
 -/
 
 @[expose] public section
@@ -36,18 +55,13 @@ set_option autoImplicit false
 
 namespace Proven.RefinementPreservation
 
-open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.SignalSession (Inputs Outcome)
 open DY.Libsignal.Composed.Refinement.Cli (CompRefinementPreservationCli)
 
-/-- Generic security preservation over CLI runs (`CompRefinementPreservationCli Agree R`,
-`Symbolic/Specifications/Refinement/RefinementPreservation.lean`): the ten composed model security
-theorems together with trace refinement (`CompRefinesCli Agree R`) imply binary-level security on
-all guarded, coin-fresh traces (`SignalSessionSecureFor Agree R`,
-`Symbolic/Specifications/Security/Binary.lean`). -/
-theorem comp_refinement_preservation_cli {ω : Type} (Agree : ExternInterpretation → ω → Prop)
-    (R : ExternInterpretation → ω → Inputs → Option Outcome → Prop) :
-    CompRefinementPreservationCli Agree R :=
-  Symbolic.Proofs.TopLevelHelpers.Composed.Cli.comp_refinement_preservation_cli_proof Agree R
+/-- `CompRefinementPreservationCli R`: model security and trace refinement for `R` imply
+`SignalSessionSecureFor R`. -/
+theorem comp_refinement_preservation_cli (R : Inputs → Option Outcome → Prop) :
+    CompRefinementPreservationCli R :=
+  Symbolic.Proofs.TopLevelHelpers.Composed.Cli.comp_refinement_preservation_cli_proof R
 
 end Proven.RefinementPreservation

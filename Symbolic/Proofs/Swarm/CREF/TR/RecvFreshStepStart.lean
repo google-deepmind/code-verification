@@ -23,15 +23,16 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvFreshDecA
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Receiver Freshness Preservation Across Initiator Start
@@ -66,14 +67,14 @@ private theorem rfs_isCurrentSnapshot_of_append_stEntry_lt (tr₀ : ExecTrace) (
     (st' : TRState) {idx : Nat} (hlt : idx < tr₀.length)
     (hcur : isCurrentSnapshot (tr₀.append (⟨⟨p, st'⟩⟩ : StEntry)) idx = true) :
     isCurrentSnapshot tr₀ idx = true := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
   rw [at?_append_of_lt tr₀ (⟨⟨p, st'⟩⟩ : StEntry) hlt] at hcur
   rcases hat : (tr₀.at? idx : Option StEntry) with _ | ⟨⟨q, st_q⟩⟩
   · rw [hat] at hcur; cases hcur
   · rw [hat] at hcur; dsimp only at hcur ⊢
     have hlen : (tr₀.append (⟨⟨p, st'⟩⟩ : StEntry)).length - (idx + 1) =
         (tr₀.length - (idx + 1)) + 1 := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
     have hsum : (idx + 1) + 1 * (tr₀.length - (idx + 1)) = tr₀.length := by omega
     rw [hlen, List.range'_concat, hsum, List.all_append, Bool.and_eq_true] at hcur
     obtain ⟨hall, _⟩ := hcur
@@ -97,14 +98,14 @@ theorem rfs_RF_append_store {r₀ : ProtocolSetup} {tr : ExecTrace} (p : Partici
       TRRecvCountersFresh (tr.append (⟨⟨p, st'⟩⟩ : StEntry)) q' st'' := fun hc =>
     trRecvCountersFresh_of_imp
       (fun _ _ _ _ _ i hev => by
-        simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev)
+        simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev)
       (fun _ _ _ _ _ i hev => by
-        simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev) hc
+        simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev) hc
   have hsk_up : ∀ {q' st''}, TRSkippedRIdxChainRel tr q' st'' →
       TRSkippedRIdxChainRel (tr.append (⟨⟨p, st'⟩⟩ : StEntry)) q' st'' := fun hs =>
     trSkippedRIdxChainRel_of_imp
       (fun _ _ _ _ _ i hev => by
-        simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev) hs
+        simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev) hs
   rcases getLocalState_append_stEntry_ne_or_old (tr := tr) (fun _ => rfl) p st' q idx st_q hget with
     ⟨rfl, _, rfl⟩ | hold
   · exact ⟨hcf_up hcf', hsk_up hsk'⟩
@@ -173,9 +174,9 @@ theorem rfs_AInv_append_non {E : Type} [ExecTraceTypes.Has E] {r₀ : ProtocolSe
     (h : rfs_AInv r₀ lb tr) : rfs_AInv r₀ lb (tr.append e) := by
   obtain ⟨hrf, hlen, hno⟩ := h
   have hev : ∀ (ev : TREvent) i, (tr.append e).EventLoggedAt ev i → tr.EventLoggedAt ev i := by
-    intro ev i hl; simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hl ⊢; rwa [at?_append_non_entry tr e hnone_tr i] at hl
+    intro ev i hl; simp only [DY.Trace.EventLoggedAt_eq_1] at hl ⊢; rwa [at?_append_non_entry tr e hnone_tr i] at hl
   refine ⟨rfs_RF_append_non e hnone_st hnone_tr hrf,
-    Nat.le_trans hlen (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
+    Nat.le_trans hlen (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
   intro L hL rk s hs
   exact rfs_noRecvEv_of_imp (fun ev i hl => ⟨fun _ _ _ _ _ _ => hev ev i hl,
     fun _ _ _ _ _ _ => hev ev i hl⟩) (hno L hL rk s hs)
@@ -202,7 +203,7 @@ theorem rfs_AInv_append_tr {r₀ : ProtocolSetup} {lb : Nat} {tr : ExecTrace} (e
     · exact hl
     · exact absurd he (hsk s pk n seed r srcIdx)
   refine ⟨?_,
-    Nat.le_trans hlen (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
+    Nat.le_trans hlen (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
   · intro q stateIdx st hq hget hcur
     rw [getLocalState_fst, at?_append_non_entry _ _ rfl, ← getLocalState_fst] at hget
     rw [isCurrentSnapshot_append_non_st _ _ rfl] at hcur
@@ -220,24 +221,24 @@ variable {r₀ : ProtocolSetup} {lb : Nat}
 
 theorem rfs_ainv_sendMessage (m : DY.Bytes) : Preserves (rfs_AInv r₀ lb) (Network.sendMessage m) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   exact rfs_AInv_append_non (⟨m⟩ : DY.Network.ExecEntryT) rfl rfl h
 
 theorem rfs_ainv_genRand (n : Nat) : Preserves (rfs_AInv r₀ lb) (Random.genRand n) := by
   intro tr h
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_AInv_append_non (⟨n⟩ : DY.Random.ExecEntryT) rfl rfl h
 
 theorem rfs_ainv_logPQ (ev : PQXDHEvent) : Preserves (rfs_AInv r₀ lb) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_AInv_append_non (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl rfl h
 
 theorem rfs_ainv_logC (ev : ComposedEvent) : Preserves (rfs_AInv r₀ lb) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_AInv_append_non (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent) rfl rfl h
 
@@ -278,17 +279,17 @@ theorem rfs_ainv_storeAlice (a : Participant) (st : TRState) (L : Nat) (hL : lb 
     (hle : ∀ c ∈ st.recv, c.rIdx ≤ st.rIdx) (hnd : (st.recv.map RecvChain.rIdx).Nodup) :
     Preserves (rfs_AInv r₀ lb) (PersistentLocalState.storeLocalState a st) := by
   intro tr h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   show rfs_AInv r₀ lb (tr.append (⟨⟨a, st⟩⟩ : StEntry))
   obtain ⟨hrf, hlen, hno⟩ := h
   obtain ⟨hcf, hsk⟩ := rfs_fresh_of_noRecvEv (hno L hL rk (st.sessionInfo a) hsid) hle hnd
   have hev : ∀ (ev : TREvent) i, (tr.append (⟨⟨a, st⟩⟩ : StEntry)).EventLoggedAt ev i →
       tr.EventLoggedAt ev i := by
-    intro ev i hl; simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hl ⊢; rwa [at?_append_non_entry tr _ rfl i] at hl
+    intro ev i hl; simp only [DY.Trace.EventLoggedAt_eq_1] at hl ⊢; rwa [at?_append_non_entry tr _ rfl i] at hl
   refine ⟨rfs_RF_append_store a st hcf hsk hrf,
-    Nat.le_trans hlen (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
+    Nat.le_trans hlen (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
   intro L' hL' rk' s hs
   exact rfs_noRecvEv_of_imp (fun ev i hl => ⟨fun _ _ _ _ _ _ => hev ev i hl,
     fun _ _ _ _ _ _ => hev ev i hl⟩) (hno L' hL' rk' s hs)
@@ -296,7 +297,7 @@ theorem rfs_ainv_storeAlice (a : Participant) (st : TRState) (L : Nat) (hL : lb 
 theorem rfs_ainv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves (rfs_AInv r₀ lb) (aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine Preserves.bind (rfs_ainv_aliceHandshake a b idStateIdx regIdxB h) fun o => ?_
   refine rfs_ainv_genRand_bind 32 _ fun L hL => ?_
   refine Preserves.bind (rfs_ainv_sendMessage _) fun _ => ?_
@@ -304,7 +305,7 @@ theorem rfs_ainv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
   refine Preserves.bind Preserves.traceLength fun _ => ?_
   refine Preserves.bind (rfs_ainv_logPQ _) fun _ => ?_
   refine Preserves.bind (fun tr h => by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
     exact rfs_AInv_append_tr _ (fun _ _ _ _ _ _ he => by cases he)
       (fun _ _ _ _ _ _ he => by cases he) h) fun _ => ?_

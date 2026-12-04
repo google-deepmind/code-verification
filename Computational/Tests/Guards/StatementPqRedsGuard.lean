@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 
 /-!
 # End-to-End Composition and CLI Adapter Reduction Guards
@@ -252,10 +252,12 @@ theorem compositionLocalStart_type (S : SignalPqxdh.Setup) (ℓ : ℕ)
         match bhE2EGuard σ sid with
         | none => return (none, σ)
         | some (_, _, (u, j)) =>
-          let (kr1, st1) ← (ki (.testSession sid)).run σ.st
-          let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
-          let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-          return bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid kr1 kr2 ac) := rfl
+          match ← (ki (.testSession sid)).run σ.st with
+          | (.drKeyResp dk, st1) =>
+            let (kr2, st2) ← (ki (.revealSpkSk u j)).run st1
+            let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+            return bhE2EFinishStartSpk C K bMode? { σ with st := st2 } sid (.drKeyResp dk) kr2 ac
+          | (_, st1) => return (none, { σ with st := st1 })) := rfl
 
 end
 end Computational.Tests.Guards.StatementPqRedsGuard

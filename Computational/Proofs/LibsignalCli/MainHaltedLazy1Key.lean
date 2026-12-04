@@ -54,7 +54,7 @@ open CryptoVerification.E2E (BHE2EDrvState BHE2ESmResp BHModelInst Bytes
   bhDecodePreKeyMsgE bhDrvKiQueryOk bhE2EDrvInstClean
   bhE2EDrvWon bhE2EGuard bhE2EInstIkACorr bhE2EMirror bhExpectedPreKeyMsg
   bhHdrOfPreKeyMsg bhIdKeyOf bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery
-  bhKeySOf bhNoOpkRespPromoted bhPackSmResp bhTargetGameSpec
+  bhKeySOf bhKiRefusedByInstMeta bhNoOpkRespPromoted bhPackSmResp bhTargetGameSpec
   bhUnpackSmResp composedClean configRefuseEarlyBobCorr drvMirror
   evalDist_sampleDRKey96_keySOf_eq_select_keyS
   evalDist_simulateQ_pqxdhKeyIndImpl1KeyReal_false_eq_tagImpl keySOf
@@ -127,7 +127,7 @@ private theorem bhFinishStartSpkGen_eq_succ_local (C : Crypto) (K : MlKem) (σ :
 
 def bhRefuseCorruptIK (ims : List (ModelDriverInstanceMeta S))
     (kq : SignalPqxdh.KeyIndQuery S) : Bool :=
-  match kq with | .corruptIK u => bhNoOpkRespPromoted ims u | _ => false
+  bhKiRefusedByInstMeta ims kq
 
 /-- Parameterized tracked E2E driver implementation for a fixed `mkKeyBit` and arbitrary `smImpl`. -/
 def bhE2EDrvImplGenWithTracked (initTrack : SampledSessionKey → τ)
@@ -223,11 +223,13 @@ private def bhKioStartGenTracked {M : Type → Type} [Monad M] [MonadLiftT ProbC
   match bhE2EGuard σH.1 sid with
   | none => return none
   | some (_, _, (u, j)) =>
-    let kr1 ← StateT.lift (kio (.testSession sid))
-    let kr2 ← StateT.lift (kio (.revealSpkSk u j))
-    let kb ← liftM (mkKB kr1 kr2)
-    let (idx?, σ') := bhFinishStartSpkGen C K σH.1 sid kr1 kr2 kb
-    set (σ', if idx?.isSome then σH.2 ++ [initTrack kb.1] else σH.2); return idx?
+    match (← StateT.lift (kio (.testSession sid))) with
+    | .drKeyResp dk =>
+      let kr2 ← StateT.lift (kio (.revealSpkSk u j))
+      let kb ← liftM (mkKB (.drKeyResp dk) kr2)
+      let (idx?, σ') := bhFinishStartSpkGen C K σH.1 sid (.drKeyResp dk) kr2 kb
+      set (σ', if idx?.isSome then σH.2 ++ [initTrack kb.1] else σH.2); return idx?
+    | _ => return none
 
 private def bhKioSmTracked {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (initTrack : SampledSessionKey → τ)
@@ -349,9 +351,16 @@ private theorem bhE2EDrvImplGenWithTracked_step_eq_bhKioImplGenTracked
       simp only [StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def, pure_bind]
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-      simp only [stateT_run_lift_tr, bhKioDrvMTracked_run_liftM, stateT_run_liftM_tr,
-        StateT.run_bind, StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp,
-        Function.comp_def, bind_assoc, pure_bind, bhFinishStartSpkGen_with_st_tr]
+      simp only [stateT_run_lift_tr, StateT.run_bind, map_eq_bind_pure_comp, Function.comp_def,
+        bind_assoc, pure_bind]
+      refine bind_congr fun ⟨kr1, st1⟩ => ?_
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [stateT_run_lift_tr, bhKioDrvMTracked_run_liftM, stateT_run_liftM_tr,
+          StateT.run_bind, StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp,
+          Function.comp_def, bind_assoc, pure_bind, bhFinishStartSpkGen_with_st_tr]
+      | _ =>
+        simp only [StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def, pure_bind]
   · dsimp only [bhE2EDrvImplGenWithTracked, bhKioImplGenTracked, bhKioSmTracked]
     simp only [StateT.run_bind, StateT.run_get, bhKioDrvMTracked_run_liftM,
       stateT_run_liftM_tr, StateT.run_set, StateT.run_pure,
@@ -421,12 +430,18 @@ private theorem simulateQ_bhKioImplGenTracked_kioKind_step {St : Type}
     | none => simp only [StateT.run_pure, simulateQ_pure]
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-      simp only [stateT_run_lift_tr, bhKioDrvMTracked_run_liftM, stateT_run_liftM_tr,
-        StateT.run_bind, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind,
-        simulateQ_kioFullImpl_kioKind, simulateQ_pure]
-      refine bind_congr fun ⟨kr1, st1⟩ => bind_congr fun ⟨kr2, st2⟩ => ?_
-      rw [simulateQ_kioFullImpl_liftM_run kioImpl (mkKB kr1 kr2) st2]
-      simp only [stateT_run_lift_tr, bind_assoc, pure_bind]
+      simp only [stateT_run_lift_tr, StateT.run_bind, bind_assoc, pure_bind, simulateQ_bind,
+        simulateQ_kioFullImpl_kioKind]
+      refine bind_congr fun ⟨kr1, st1⟩ => ?_
+      cases kr1 with
+      | drKeyResp dk =>
+        simp only [stateT_run_lift_tr, bhKioDrvMTracked_run_liftM, stateT_run_liftM_tr,
+          StateT.run_bind, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind,
+          simulateQ_kioFullImpl_kioKind, simulateQ_pure]
+        refine bind_congr fun ⟨kr2, st2⟩ => ?_
+        rw [simulateQ_kioFullImpl_liftM_run kioImpl (mkKB (.drKeyResp dk) kr2) st2]
+        simp only [stateT_run_lift_tr, bind_assoc, pure_bind]
+      | _ => simp only [StateT.run_pure, simulateQ_pure]
   · dsimp only [bhKioImplGenTracked, bhKioSmTracked]
     simp only [StateT.run_bind, StateT.run_get, bhKioDrvMTracked_run_liftM, stateT_run_liftM_tr,
       StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind, simulateQ_pure]
@@ -718,20 +733,12 @@ private theorem bhKioStartGenTracked_tagImpl1KeyReal_of_not_fresh
     ((bhKioStartGenTracked initTrack C K
         (pqxdhKeyIndTagImpl1KeyReal false false S P) mkKB sid).run σH).run
         { lst with randCache := rc } =
-      (do
-        let (kr2, l1) ←
-          (pqxdhKeyIndTagImpl1KeyReal false false S P (.revealSpkSk u j')).run
-            { lst with randCache := rc }
-        let _ ← mkKB .noneResp kr2
-        pure ((none, σH), l1)) := by
+      pure ((none, σH), { lst with randCache := rc }) := by
   rcases σH with ⟨σ, logs⟩
   have hTest := pqxdhKeyIndTagImpl1KeyReal_testSession_of_not_fresh false P sid lst hNotFresh rc
   unfold bhKioStartGenTracked
   simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, stateT_run_lift_tr,
-    bind_assoc, hTest]
-  simp only [pure_bind, StateT.run_bind, bhKioDrvMTracked_run_liftM, stateT_run_liftM_tr,
-    StateT.run_set, StateT.run_pure, bind_assoc, bhFinishStartSpkGen_noneResp_tr,
-    Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    bind_assoc, hTest, StateT.run_pure]
 
 private theorem bhKioStartGenTracked_tagImpl1KeyReal_of_bhE2EGuard
     (initTrack : SampledSessionKey → τ) (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
@@ -850,19 +857,8 @@ private theorem evalDist_bhKioImplPrefixTracked_tagImpl1KeyReal_Lazy_eq_Exact {�
           have hLst : { lst with randCache := lst.randCache } = lst := rfl
           rw [hLst] at hL
           rw [hL, hR]
-          have ⟨hRevEq, hRevInv⟩ := pqxdhKeyIndTagImpl1KeyReal_non_test_sync false P
-            (.revealSpkSk u j') (fun _ h => by nomatch h) (bhToDrvStateLocal σH.1) lst hSync rc2
-          rw [hRevEq]
-          simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-          refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun p hMem => ?_)
-          rcases p with ⟨kr2, l1⟩
-          rcases hRevInv kr2 l1 hMem with ⟨hSync', hl1_rc⟩
-          rw [drvMirror_revealSpkSk_local] at hSync'
-          have hMkEq : bhMkPrefixLazy k b_k σH.1.insts.length .noneResp kr2 =
-              bhMkPrefixExact k b_k σH.1.insts.length .noneResp kr2 := rfl
-          rw [hMkEq]
-          exact OracleComp.evalDist_bind_congr_of_support _ _ _
-            (fun _ _ => ih none σH l1 rc2 hSync' (by rw [hl1_rc, hCache]))
+          simp only [pure_bind]
+          exact ih none σH lst rc2 hSync hCache
         | false =>
           rcases bhKioStartGenTracked_tagImpl1KeyReal_of_bhE2EGuard initTrack P C K sid σH lst
               hSync hG hNotFresh with ⟨rootKey, spkSk, base_after, hSpkLen, hRun, hSyncAfter⟩

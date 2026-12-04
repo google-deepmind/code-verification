@@ -1,0 +1,18 @@
+diff --git a/rust/protocol/src/session.rs b/rust/protocol/src/session.rs
+index 695d672..e12cc7d 100644
+--- a/rust/protocol/src/session.rs
++++ b/rust/protocol/src/session.rs
+@@ -222,13 +222,6 @@ pub async fn process_prekey_bundle<R: Rng + CryptoRng>(
+         return Err(SignalProtocolError::SignatureValidationFailed);
+     }
+ 
+-    if !their_identity_key.public_key().verify_signature(
+-        &bundle.kyber_pre_key_public()?.serialize(),
+-        bundle.kyber_pre_key_signature()?,
+-    ) {
+-        return Err(SignalProtocolError::SignatureValidationFailed);
+-    }
+-
+     let mut session_record = session_store
+         .load_session(remote_address)
+         .await?

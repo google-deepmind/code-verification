@@ -38,17 +38,18 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
 import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureB
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.Xpl.PrefixReach
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Whisper `SendWire` Ghost Transport, Frame, and `Clean` Step Lemmas
@@ -181,7 +182,7 @@ theorem isCurrentSnapshot_lt_false {tr : ExecTrace} {p : Participant} {st₁ st�
   have hi₂_lt : i₂ < tr.length := by
     have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := XplStEntry) tr i₂
     rw [ht₂] at h; exact h
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur₁; rw [ht₁] at hcur₁; dsimp only at hcur₁
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur₁; rw [ht₁] at hcur₁; dsimp only at hcur₁
   have hmem : i₂ ∈ List.range' (i₁ + 1) (tr.length - (i₁ + 1)) := by rw [List.mem_range'_1]; omega
   have hall := List.all_eq_true.mp hcur₁ i₂ hmem; rw [ht₂] at hall; simp [hinit] at hall
 
@@ -239,15 +240,15 @@ theorem snd_isCurrentSnapshot_of_encrypt {r : ProtocolSetup} {ms₀ pre post : L
   have hev₂ : (tr₂.at? (tr₁.length + 4) : Option XplEvEntry) = some ⟨ev₀⟩ := by
     dsimp only [tr₂, encTr]
     rw [TR.RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         TR.RecvDec.at?_append_of_lt _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_eq_some _ _
-          (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])]
+          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2])]
   have hev₃ : (tr₃.at? (tr₁.length + 4) : Option XplEvEntry) = some ⟨ev₀⟩ :=
     Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle₂₃ hev₂
   obtain ⟨_, _, hbetween⟩ := snapshotChain_of_reachable hreach hev₃ rfl ht₃
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]; rw [ht₁]; dsimp only; rw [List.all_eq_true]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]; rw [ht₁]; dsimp only; rw [List.all_eq_true]
   intro j hj; rw [List.mem_range'_1] at hj
   rcases hj₁ : (tr₁.at? j : Option XplStEntry) with _ | e''
   · rfl
@@ -414,7 +415,7 @@ theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSet
           have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := TREntry)
             (runTraceMoves r (ms₀ ++ pre)) skIdx
           have hlog' := hlog
-          rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog'
+          rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
           rw [hlog'] at h; exact h
         exact ⟨pk, rIdx, srcIdx, skIdx, seed,
           by rw [htr_enc, eventLoggedAt_encTr_of_lt _ _ _ _ _ hsk_lt]; exact hlog,
@@ -431,14 +432,14 @@ theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSet
           (runTraceMoves r (ms₀ ++ pre)) stateIdx_q
         rw [ht_q] at h; exact h
       have hek_lt : ekIdx < (runTraceMoves r (ms₀ ++ pre)).length := by
-        simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hek
+        simp only [DY.Trace.getMessageSentAt_eq_1] at hek
         rcases hat : ((runTraceMoves r (ms₀ ++ pre)).at? ekIdx : Option DY.Network.ExecEntryT) with _ | ⟨m⟩
         · rw [hat] at hek; cases hek
         · have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := DY.Network.ExecEntryT)
             (runTraceMoves r (ms₀ ++ pre)) ekIdx
           rw [hat] at h; exact h
       have hct_lt : ctIdx < (runTraceMoves r (ms₀ ++ pre)).length := by
-        simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hct
+        simp only [DY.Trace.getMessageSentAt_eq_1] at hct
         rcases hat : ((runTraceMoves r (ms₀ ++ pre)).at? ctIdx : Option DY.Network.ExecEntryT) with _ | ⟨m⟩
         · rw [hat] at hct; cases hct
         · have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := DY.Network.ExecEntryT)
@@ -450,10 +451,10 @@ theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSet
         by rw [htr_enc]; exact isCurrentSnapshot_encTr_of_ne _ p r.alice stateIdx cLen st st_q
             stateIdx_q hqp ht_q hcur_q,
         hinit_q, hpeer_q, ?_, ?_, hrest⟩
-      · simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hek ⊢
+      · simp only [DY.Trace.getMessageSentAt_eq_1] at hek ⊢
         rw [htr_enc, at?_encTr_of_lt _ _ _ _ _ hek_lt]
         exact hek
-      · simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1] at hct ⊢
+      · simp only [DY.Trace.getMessageSentAt_eq_1] at hct ⊢
         rw [htr_enc, at?_encTr_of_lt _ _ _ _ _ hct_lt]
         exact hct
   have hpost' : MovesFrom InvisibleNoEffect
@@ -498,18 +499,14 @@ theorem clean_sendPendingGhost {interpretation : ExternInterpretation} {r : Prot
 theorem snd_not_readColMove_encryptAbort {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {p : Participant} {stateIdx : Nat}
     (pre : List Move) (e : MachineEvent) :
-    ¬ MoveReadsCollidingMsg interpretation r S g pre e (.encryptAbort p stateIdx) := by
-  rw [MoveReadsCollidingMsg.iff_rcvMoveTerm]
-  rintro ⟨_, _, _, h, _⟩
-  cases h
+    ¬ MoveReadsCollidingMsg interpretation r S g pre e (.encryptAbort p stateIdx) :=
+  fun h => nomatch h
 
 theorem snd_not_readColMove_encrypt {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {p : Participant} {stateIdx cLen pqIdx : Nat}
     {wrap : Option (Nat × Nat)} (pre : List Move) (e : MachineEvent) :
-    ¬ MoveReadsCollidingMsg interpretation r S g pre e (.encrypt p stateIdx cLen pqIdx wrap) := by
-  rw [MoveReadsCollidingMsg.iff_rcvMoveTerm]
-  rintro ⟨_, _, _, h, _⟩
-  cases h
+    ¬ MoveReadsCollidingMsg interpretation r S g pre e (.encrypt p stateIdx cLen pqIdx wrap) :=
+  fun h => nomatch h
 
 theorem snd_clean_snoc {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move} {m : Move}

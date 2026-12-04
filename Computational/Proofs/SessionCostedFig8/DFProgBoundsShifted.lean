@@ -16,6 +16,7 @@ import Computational.Proofs.SessionCostedFig8.DFProgSizeBounds
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedReds2 -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedReds -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 
 /-!
 # Cost Bounds for Shifted Atomic `DeliverForge` Reductions
@@ -96,6 +97,8 @@ theorem compileCkaDFAtomic_gRedBounded_df (B0 : ℕ)
   unfold Bundles.compileCkaDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC ckaQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
@@ -151,6 +154,8 @@ theorem compilePrngDFAtomic_gRedBounded_df (B0 : ℕ)
   unfold Bundles.compilePrngDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC prngQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
@@ -206,6 +211,8 @@ theorem compileFsDFAtomic_gRedBounded_df (B0 : ℕ)
   unfold Bundles.compileFsDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC fsQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0

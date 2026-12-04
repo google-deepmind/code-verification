@@ -563,12 +563,76 @@ mod tests {
         assert!(compare(&fixture(0x9000, 1, 2, 3), &b).is_err());
     }
 
+    fn synthetic_elf_fixture_dir() -> tempfile::TempDir {
+        let mut elf = vec![0u8; 384];
+        // ELF64 little-endian AArch64 ET_EXEC header at [0..64)
+        elf[0..4].copy_from_slice(b"\x7fELF");
+        elf[4] = 2; // ELFCLASS64
+        elf[5] = 1; // ELFDATA2LSB
+        elf[6] = 1; // EV_CURRENT
+        elf[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes()); // EM_AARCH64
+        elf[20..24].copy_from_slice(&1u32.to_le_bytes()); // e_version
+        elf[24..32].copy_from_slice(&0x400000u64.to_le_bytes()); // e_entry
+        elf[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        elf[40..48].copy_from_slice(&128u64.to_le_bytes()); // e_shoff
+        elf[52..54].copy_from_slice(&64u16.to_le_bytes()); // e_ehsize
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        elf[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
+        elf[58..60].copy_from_slice(&64u16.to_le_bytes()); // e_shentsize
+        elf[60..62].copy_from_slice(&3u16.to_le_bytes()); // e_shnum
+        elf[62..64].copy_from_slice(&1u16.to_le_bytes()); // e_shstrndx
+        // 1 PT_LOAD program header at [64..120), payload at [120..128)
+        elf[64..68].copy_from_slice(&PT_LOAD.to_le_bytes());
+        elf[68..72].copy_from_slice(&5u32.to_le_bytes()); // PF_R | PF_X
+        elf[72..80].copy_from_slice(&120u64.to_le_bytes()); // p_offset
+        elf[80..88].copy_from_slice(&0x400000u64.to_le_bytes()); // p_vaddr
+        elf[88..96].copy_from_slice(&0x400000u64.to_le_bytes()); // p_paddr
+        elf[96..104].copy_from_slice(&8u64.to_le_bytes()); // p_filesz
+        elf[104..112].copy_from_slice(&8u64.to_le_bytes()); // p_memsz
+        elf[112..120].copy_from_slice(&0x1000u64.to_le_bytes()); // p_align
+        elf[120..124].copy_from_slice(&[0xc0, 0x03, 0x5f, 0xd6]); // ret
+        // sh[1] = .strtab at [192..256), bytes at [320..332): "\0.strtab\0$d\0"
+        elf[192..196].copy_from_slice(&1u32.to_le_bytes()); // sh_name
+        elf[196..200].copy_from_slice(&elf::SHT_STRTAB.to_le_bytes());
+        elf[216..224].copy_from_slice(&320u64.to_le_bytes()); // sh_offset
+        elf[224..232].copy_from_slice(&12u64.to_le_bytes()); // sh_size
+        elf[240..248].copy_from_slice(&1u64.to_le_bytes()); // sh_addralign
+        // sh[2] = .symtab at [256..320), bytes at [336..384): 2 Sym64 entries
+        elf[256..260].copy_from_slice(&1u32.to_le_bytes()); // sh_name
+        elf[260..264].copy_from_slice(&SHT_SYMTAB.to_le_bytes());
+        elf[280..288].copy_from_slice(&336u64.to_le_bytes()); // sh_offset
+        elf[288..296].copy_from_slice(&48u64.to_le_bytes()); // sh_size
+        elf[296..300].copy_from_slice(&1u32.to_le_bytes()); // sh_link -> .strtab
+        elf[300..304].copy_from_slice(&2u32.to_le_bytes()); // sh_info
+        elf[304..312].copy_from_slice(&8u64.to_le_bytes()); // sh_addralign
+        elf[312..320].copy_from_slice(&24u64.to_le_bytes()); // sh_entsize
+        elf[320..332].copy_from_slice(b"\0.strtab\0$d\0");
+        // sym[1] at [360..384): local STT_NOTYPE SHN_ABS `$d`
+        elf[360..364].copy_from_slice(&9u32.to_le_bytes()); // st_name -> "$d"
+        elf[364] = (STB_LOCAL << 4) | STT_NOTYPE;
+        elf[366..368].copy_from_slice(&SHN_ABS.to_le_bytes());
+        elf[368..376].copy_from_slice(&0x2au64.to_le_bytes()); // st_value
+
+        let dir = tempfile::tempdir().unwrap();
+        let sha = format!("{:x}", Sha256::digest(&elf));
+        std::fs::write(dir.path().join("empty.elf"), &elf).unwrap();
+        let link = json!({
+            "elf": { "file": "empty.elf", "sha256": sha },
+            "inputs": [{ "path": "work/runtime/crt1.o", "sha256": "orig_crt1_sha" }]
+        });
+        std::fs::write(
+            dir.path().join("link.json"),
+            serde_json::to_vec_pretty(&link).unwrap(),
+        )
+        .unwrap();
+        dir
+    }
+
     #[test]
     fn elf_fixture_tolerates_abs_mapping_sym_and_rejects_load_diff() {
-        // `VerifiedLibraries/` is part of every distribution of this repository (partial exports
-        // drop some `CaseStudies/<Campaign>` directories), so use a fixture from there.
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut exp = load_elf(&root.join("VerifiedLibraries/RustStd/Testing/empty")).unwrap();
+        let dir = synthetic_elf_fixture_dir();
+        let mut exp = load_elf(dir.path()).unwrap();
         // That fixture records `crt1.o` under `work/runtime/`; name it like a toolchain-cache
         // input (bare file name) so its sha256 is tolerated.
         let crt1 = exp.link["inputs"]

@@ -1,0 +1,2986 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import Computational.Proofs.WordRAM.Session.DslMaps  -- proof-setup: allow-public-import dslMaps appears in public theorem signatures
+public import Computational.Proofs.WordRAM.Session.DynIdsTransducers  -- proof-setup: allow-public-import dynFsCompiledReds and wrapFsRAMReds appear in public theorem signatures
+public import Computational.Proofs.WordRAM.Session.DynSessionBounded  -- proof-setup: allow-public-import dynFsMapsAt appears in public theorem signatures
+public import Computational.Proofs.WordRAM.Session.FsCodeDefs  -- proof-setup: allow-public-import fsWF_pub and fsWF_slot appear in public theorem signatures
+import Computational.Proofs.CryptoGames.Ratchet.LibsignalShortDefs
+import Computational.Proofs.E2E.Dsl.PqxdhSimTypes
+import Computational.Proofs.E2E.Dsl.StartAndExtSmAux
+import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
+import Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Prog
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Step
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Tier1Tight
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProg
+import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProgSub
+import Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Init
+import Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Prog
+import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
+import Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs
+import Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs
+import Computational.Proofs.MainSecurity.BitCodecProofs
+import Computational.Proofs.ReductionDsl.CostAlg.Work
+import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted
+import Computational.Proofs.ReductionDsl.FSAEAD.SaltWireCosted
+import Computational.Proofs.ReductionDsl.FsAtomicBounds
+import Computational.Proofs.ReductionDsl.FsAtomicBoundsBase
+import Computational.Proofs.ReductionDsl.FsAtomicBundles
+import Computational.Proofs.ReductionDsl.FsAtomicMacros
+import Computational.Proofs.ReductionDsl.FsAtomicMacrosBase
+import Computational.Proofs.ReductionDsl.FsAtomicOps
+import Computational.Proofs.ReductionDsl.MacroLift
+import Computational.Proofs.ReductionDsl.OpQuery
+import Computational.Proofs.ReductionDsl.OpQueryPad
+import Computational.Proofs.ReductionDsl.OpQueryRest
+import Computational.Proofs.ReductionDsl.OpQuerySess
+import Computational.Proofs.ReductionDsl.OpQuerySessBij
+import Computational.Proofs.ReductionDsl.OpQueryWire
+import Computational.Proofs.SessionCostedHalt
+import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
+import Computational.Proofs.WordRAM.Compile.CodeSize
+import Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles
+import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
+import Computational.Proofs.WordRAM.Compile.CodeSizeFuel
+import Computational.Proofs.WordRAM.Compile.CodeSizeReq
+import Computational.Proofs.WordRAM.Compile.CompCompile
+import Computational.Proofs.WordRAM.Compile.CompCompileOn
+import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn
+import Computational.Proofs.WordRAM.Compile.CompFitsVal
+import Computational.Proofs.WordRAM.Compile.CompIter
+import Computational.Proofs.WordRAM.Compile.CompMFTable
+import Computational.Proofs.WordRAM.Compile.CompXBExact
+import Computational.Proofs.WordRAM.Compile.CompileCodec
+import Computational.Proofs.WordRAM.Compile.CompileRed
+import Computational.Proofs.WordRAM.Compile.CompileRed2
+import Computational.Proofs.WordRAM.Compile.CompileSim
+import Computational.Proofs.WordRAM.Compile.CompileSim2
+import Computational.Proofs.WordRAM.Compile.CompileSimOn
+import Computational.Proofs.WordRAM.Compile.Compiled
+import Computational.Proofs.WordRAM.Compile.DynSites
+import Computational.Proofs.WordRAM.Compile.ExprCompile
+import Computational.Proofs.WordRAM.Compile.ExprCompileOn
+import Computational.Proofs.WordRAM.Compile.ExtAssembleC
+import Computational.Proofs.WordRAM.Compile.Fits
+import Computational.Proofs.WordRAM.Compile.GsuppFiniteA
+import Computational.Proofs.WordRAM.Compile.GsuppFits
+import Computational.Proofs.WordRAM.Compile.InlineBeConvOps
+import Computational.Proofs.WordRAM.Compile.InlineBlobEq
+import Computational.Proofs.WordRAM.Compile.InlineBv512Lit
+import Computational.Proofs.WordRAM.Compile.InlineBvXor
+import Computational.Proofs.WordRAM.Compile.InlineBytesAppend
+import Computational.Proofs.WordRAM.Compile.InlineBytesLt
+import Computational.Proofs.WordRAM.Compile.InlineBytesOps
+import Computational.Proofs.WordRAM.Compile.InlineCheckShortCt
+import Computational.Proofs.WordRAM.Compile.InlineConvOps
+import Computational.Proofs.WordRAM.Compile.InlineDeconvOps
+import Computational.Proofs.WordRAM.Compile.InlineFinVal
+import Computational.Proofs.WordRAM.Compile.InlineFixedLitOps
+import Computational.Proofs.WordRAM.Compile.InlineGhostStateSplit
+import Computational.Proofs.WordRAM.Compile.InlineKeyDeserOps
+import Computational.Proofs.WordRAM.Compile.InlineKeySerOps
+import Computational.Proofs.WordRAM.Compile.InlineLitOps
+import Computational.Proofs.WordRAM.Compile.InlineOps
+import Computational.Proofs.WordRAM.Compile.InlineParsePreKey
+import Computational.Proofs.WordRAM.Compile.InlinePartneredInner
+import Computational.Proofs.WordRAM.Compile.InlinePlainOps
+import Computational.Proofs.WordRAM.Compile.InlineScalarOps
+import Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse
+import Computational.Proofs.WordRAM.Compile.InlineSplitWhisperOps
+import Computational.Proofs.WordRAM.Compile.InlineSpqrAssemble
+import Computational.Proofs.WordRAM.Compile.InlineSpqrPreamble
+import Computational.Proofs.WordRAM.Compile.InlineSpqrStateJoin
+import Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit
+import Computational.Proofs.WordRAM.Compile.InlineTblBnd
+import Computational.Proofs.WordRAM.Compile.InlineVarintOps
+import Computational.Proofs.WordRAM.Compile.InlineWireInner
+import Computational.Proofs.WordRAM.Compile.InlineWordConvExtra
+import Computational.Proofs.WordRAM.Compile.InlineWordOps
+import Computational.Proofs.WordRAM.Compile.InlineWordOps2
+import Computational.Proofs.WordRAM.Compile.InlineWrapPreKey
+import Computational.Proofs.WordRAM.Compile.InlineWrapWhisper
+import Computational.Proofs.WordRAM.Compile.Interface
+import Computational.Proofs.WordRAM.Compile.LiftOpsOn
+import Computational.Proofs.WordRAM.Compile.LoopBaseExt
+import Computational.Proofs.WordRAM.Compile.MacroExt
+import Computational.Proofs.WordRAM.Compile.MacroWord.Nav
+import Computational.Proofs.WordRAM.Compile.MacroWord.Ser
+import Computational.Proofs.WordRAM.Compile.Phase
+import Computational.Proofs.WordRAM.Compile.QueryG
+import Computational.Proofs.WordRAM.Compile.ReSamp
+import Computational.Proofs.WordRAM.Compile.ReSampDist
+import Computational.Proofs.WordRAM.Compile.Simulation
+import Computational.Proofs.WordRAM.Compile.Spec
+import Computational.Proofs.WordRAM.Compile.StatefulChal
+import Computational.Proofs.WordRAM.Compile.Templates.ListMap
+import Computational.Proofs.WordRAM.Compile.Templates.ListSearch
+import Computational.Proofs.WordRAM.Compile.Templates.Scalar
+import Computational.Proofs.WordRAM.Compile.Transducer
+import Computational.Proofs.WordRAM.Compile.TwoStage
+import Computational.Proofs.WordRAM.Compile.UnifSampRand
+import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
+import Computational.Proofs.WordRAM.Compile.WireBridge
+import Computational.Proofs.WordRAM.DslBitCodecProofs
+import Computational.Proofs.WordRAM.DslWordCodecProofs
+import Computational.Proofs.WordRAM.Form1.AdvTransfer
+import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge
+import Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink
+import Computational.Proofs.WordRAM.Form1.QueryCapTransfer
+import Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
+import Computational.Proofs.WordRAM.Native.DesComb
+import Computational.Proofs.WordRAM.Native.DesCost
+import Computational.Proofs.WordRAM.Native.Layout
+import Computational.Proofs.WordRAM.Native.PqLay
+import Computational.Proofs.WordRAM.Native.SessAnsBridge
+import Computational.Proofs.WordRAM.Native.SessLay
+import Computational.Proofs.WordRAM.Native.SessLayPt
+import Computational.Proofs.WordRAM.Native.SessQuerySer
+import Computational.Proofs.WordRAM.Session.AbstractBridge
+import Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynFsCongr
+import Computational.Proofs.WordRAM.Session.ChainLink
+import Computational.Proofs.WordRAM.Session.ClassesInst
+import Computational.Proofs.WordRAM.Session.DynFsTransfer
+import Computational.Proofs.WordRAM.Session.DynIdBase
+import Computational.Proofs.WordRAM.Session.DynIdsCompile
+import Computational.Proofs.WordRAM.Session.DynIdsFsSim
+import Computational.Proofs.WordRAM.Session.ElimDynTransfer
+import Computational.Proofs.WordRAM.Session.DynSessionSlices
+import Computational.Proofs.WordRAM.Session.Fig8Compile
+import Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped
+import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
+import Computational.Proofs.WordRAM.Session.FsAssembly
+import Computational.Proofs.WordRAM.Session.FsCongrClose
+import Computational.Proofs.WordRAM.Session.FsCongrDsl
+import Computational.Proofs.WordRAM.Session.FsCongrInst
+import Computational.Proofs.WordRAM.Session.FsExtCode
+import Computational.Proofs.WordRAM.Session.FsIterSum
+import Computational.Proofs.WordRAM.Session.FsLiftCost
+import Computational.Proofs.WordRAM.Session.FsPhaseCodec
+import Computational.Proofs.WordRAM.Session.FsQueryCaps
+import Computational.Proofs.WordRAM.Session.FsReSamp
+import Computational.Proofs.WordRAM.Session.FsSim1Inst
+import Computational.Proofs.WordRAM.Session.FsSim2Base
+import Computational.Proofs.WordRAM.Session.FsSim2Inst
+import Computational.Proofs.WordRAM.Session.FsSim2Ops
+import Computational.Proofs.WordRAM.Session.FsSimBase
+import Computational.Proofs.WordRAM.Session.FsSimLSaltInst
+import Computational.Proofs.WordRAM.Session.FsSimLWireBase
+import Computational.Proofs.WordRAM.Session.FsSimLWireInst
+import Computational.Proofs.WordRAM.Session.FsSimPubInst
+import Computational.Proofs.WordRAM.Session.FsSimPubXQ
+import Computational.Proofs.WordRAM.Session.FsSimPubXStep
+import Computational.Proofs.WordRAM.Session.FsSimSlotAeadOps
+import Computational.Proofs.WordRAM.Session.FsSimSlotBase
+import Computational.Proofs.WordRAM.Session.FsSimSlotOps
+import Computational.Proofs.WordRAM.Session.FsSimSlotSaltInst
+import Computational.Proofs.WordRAM.Session.FsSimSlotStep
+import Computational.Proofs.WordRAM.Session.FsSimSlotWireInst
+import Computational.Proofs.WordRAM.Session.FsSimW
+import Computational.Proofs.WordRAM.Session.FsSliceInst
+import Computational.Proofs.WordRAM.Session.FsWireSurj
+import Computational.Proofs.WordRAM.Session.LiftCompile
+import Computational.Proofs.WordRAM.Session.LiftCompileJ
+import Computational.Proofs.WordRAM.Session.LiftCompilePad
+import Computational.Proofs.WordRAM.Session.LiftCompileSess2
+import Computational.Proofs.WordRAM.Session.LinkInst
+import Computational.Proofs.WordRAM.Session.LinkSlices
+import Computational.Proofs.WordRAM.Session.MapsCongr
+import Computational.Proofs.WordRAM.Session.NatFieldsFit
+import Computational.Proofs.WordRAM.Session.OuterDFCongrW
+import Computational.Proofs.WordRAM.Session.OuterDFSimBridge
+import Computational.Proofs.WordRAM.Session.PrependConstIds
+import Computational.Proofs.WordRAM.Session.SessLiftSOK
+import Computational.Proofs.WordRAM.Session.SessPresQueryFitProofs
+import Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs
+import Computational.Proofs.WordRAM.Session.SpkCompile
+import Computational.Proofs.WordRAM.Session.SpkExtCode
+import Computational.Proofs.WordRAM.Session.SpkLeakUSim
+import Computational.Proofs.WordRAM.Session.SpkOuterCoinRedOps
+import Computational.Proofs.WordRAM.Session.SpkOuterCoinSim
+import Computational.Proofs.WordRAM.Session.SpkSessOKLib
+import Computational.Proofs.WordRAM.Session.SpkSessQuery
+import Computational.Proofs.WordRAM.Session.WireBijIso
+import Computational.Proofs.WordRAM.Session.WireSurjIso
+import Computational.Proofs.WordRAM.Session.WireTransport
+import Mathlib.Data.Nat.Log
+
+/-!
+# Dynamic 1-Stage FS Simulation & Congruence (`#30–#34`, Zero Residual) (`Session/DynFsCongr1Stage`)
+
+**Not trusted.** Unconditionally closes dynamic Word-RAM simulation (`FsAgreeW`) and Word-RAM
+congruence (`FsCongrW`) across all 9 FS reductions (`pubRed`, `prgRedZero`, `multiRed`,
+`slotSaltRed`, `lSaltRed`, `slotWireRed`, `lWireRed`, `prgRedAuth`, `multiRedAuth`) for the
+`(idA, idB)`-independent compiled bundle `dynFsCompiledReds` wrapped at `(idA, idB)` via
+`wrapFsRAMReds` and `dynFsMapsAt`, for arbitrary `lam : Pt` (including `lam = 0`) and with zero
+
+* **§1**: Local DSL/RAM simulation and congruence bridge helpers (`DynFsAdv1SimW`,
+  `dynFsAdv2_advEqW`, `dynFsCoin2_prgEq`, `DynRam*CongrOK`, `dynRam*CongrOK_of_*`).
+* **§2**: Concrete 1-stage dynamic FS simulation proofs (`#30–#34`: `pubRed`, `slotSaltRed`,
+  `lSaltRed`, `slotWireRed`, `lWireRed`).
+* **§3**: Concrete 2-stage dynamic FS phase-hole simulation proofs (`#35–#38`: `prgRedZero`,
+  `prgRedAuth`, `multiRed`, `multiRedAuth`) and combined `#39` core assembly.
+* **§4**: Real-hook Regime B (`Pt = BitVec 256, w = 192, n = 2 ^ 130, q = 2 ^ 30,
+  qep = 2 ^ 30 + 5, ℓ = 999999`, no `ramWireMax`) and Regime A (`Pt = BitVec 256, w = 64,
+  n = 2 ^ 20, q = 100, qep = 105`, universal `ℓ < 10 ^ 6` and `ℓ = 64`) satisfiability witnesses
+  FIRST (`0` new exported caps), followed by `wrapDynFs_congr_and_agree` and
+  `dynFs_congr_and_agree`.
+-/
+
+public section
+
+set_option autoImplicit false
+
+namespace Computational.Proofs.WordRAM.Session.DynFsCongr1Stage
+
+open Classical OracleComp OracleSpec
+open scoped ENNReal
+open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length encode_bool_length encode_unit_length lawfulBitCodec_bitVec lawfulBitCodec_bool lawfulBitCodec_list lawfulBitCodec_nat lawfulBitCodec_option lawfulBitCodec_prod lawfulBitCodec_unit lawfulBitCodec_vector)
+open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
+open Computational.Proofs.ReductionDsl.FsAtomicBounds (bits_le_qR_add_15 compCostBoundUB compCostBound_le_UB exprCostBoundUB exprWkTop1_size fsCostedRedsInst_bounds lHeaderExpr_size lSaltQC lSaltQueryMacro_cost_le lSaltSC lSaltSampMacro_cost_le saltOfSlotAdExpr_size signalEncodeSerOnlyExpr_size slotRedHandleC_cost_le slotSaltDecC_cost_le slotSaltEncC_cost_le slotSwQC slotSwQueryMacro_cost_le slotSwSC slotSwSampMacro_cost_le swOpCU swOpMacro_cost_le swOpMacro_size_le)
+open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsBoundedWitness fsCostedRedsInst fsLSaltRedAtomic fsLWireRedAtomic fsMultiRedAtomic fsMultiRedAuthAtomic fsPrgRedAuthAtomic fsPrgRedZeroAtomic fsPubRedAtomic fsSlotSaltRedAtomic fsSlotWireRedAtomic hybBaseTy hybOpMacro hybToDen lSaltMacroBundle lWireMacroBundle multiMacroBundle prgZeroMacroBundle pubMacroBundle slotSwMacroBundle swBaseTy swOpMacro)
+open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle castHandle castHandlePre castResume compCostBound compWkTop1 compWkTop1_eval compilePureComp compilePureComp_cost_le compilePureExpr compilePureRed compilePureTwoStageRed exprCostBound lpubOfV_lpubV mapPureCtx mapPureVar wireSignalHdrOfV_wireSignalHdrV)
+open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKDecExpr aeadKEncExpr aeadRDecExpr aeadREncExpr chainGenExpr clampedProtoSignalCodec env_get_succ env_get_zero eqFig8PubAdExpr eqLpubExpr eqPlainExpr eqSaltExpr eqSlotAdExpr eqWireSaltCtExpr eqWireSignalHdrExpr exprWkTop1 exprWkTop1_eval fitPlainExpr idKeyLitExpr lHeaderExpr lHeaderExpr_eval lIdsExpr lPubOfExpr lPubOfExpr_eval opPtEncPk opPure opPure_eval opSym opSym_eval optBytesEqExpr optPtEqExpr pkLitExpr saltOfSlotAdExpr sampleIdealComp sampleMsgKeyComp sampleU64Comp signalEncodeSerOnlyExpr toLEBytes8_length)
+open Computational.Proofs.ReductionDsl.MacroLift (dummyTwoStageRed guardTwoStageRed guardTwoStageRed_pos mapTy)
+open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR Comp.inlR_eval Iface.addRest OpQ OpQTbl RestQ SampQTbl TEmbed WireBij guardQ inlRed inlRed2_eval1 inlRed2_eval2 liftC liftC_cost_le_add liftE liftE_cost_le_add liftRed liftRed2 ovC ovE ovG postC qFree simulateQ_liftC_eval simulateQ_liftRed_eval withOpQ)
+open Computational.Proofs.ReductionDsl.OpQueryPad (coinEmb coinWireBij fsCov padCoinIface padIface padRestC padRestL sessDomIn)
+open Computational.Proofs.ReductionDsl.OpQuerySess (OpQTbl.none' OpQTbl.sum fsTbl noStbl ptEncTbl symIn symOut symOutInv symOutInv_symOut symOut_symOutInv symTbl)
+open Computational.Proofs.SpecLemmas.Reductions.Primitives.PRF.CostedTables (prfIface)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bitvec_len encode_bv8_list_len encode_list_len_le encode_nat_len_le encode_option_none_len encode_option_some_len encode_plain_len encode_prod_len encode_publicKey_len encode_salt32_len encode_serIds_len encode_sum_inl_len encode_sum_inr_len wireOtcca_shortAnsAt)
+open Computational.Proofs.WordRAM.Compile.CodeSize (compNodes exprNodes)
+open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps)
+open Computational.Proofs.WordRAM.Compile.CodeSizeFuel (Red2Ops)
+open Computational.Proofs.WordRAM.Compile.CodeSizeReq (ExtR ExtRC compReq_le_nodes)
+open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB ExtCodeC GenOKC compLen compReq compileComp)
+open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn QueriesIn.mono queriesIn_true)
+open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (ExprOps.mono)
+open Computational.Proofs.WordRAM.Compile.CompFitsVal (compFitsW_val)
+open Computational.Proofs.WordRAM.Compile.CompMFTable (compEMF compLitK compMFOpB compMFTbl compMFTbl_OK compMFTbl_bnd compSz loopBase_extR')
+open Computational.Proofs.WordRAM.Compile.CompXBExact (compXB_exactX exactX exprExtra_eq_exprWork)
+open Computational.Proofs.WordRAM.Compile.CompileCodec (CodecCode)
+open Computational.Proofs.WordRAM.Compile.CompileRed (DesSerOK RedCode compilePhase phaseOK_of_genOKC)
+open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
+open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries AnswersInSInvQ DesSerOKG GuardedQueriesWithin RedGenOK1 RedHolesRB WireQueriesWithin answersInSInvQ_comp_wireBridge compQFit compileRedB kernel_eq_phasesR_qIn phaseOKG_coup phaseOKG_of_genOKC run_eq_of_implA_q simulateQ_ansGuard_run_qinv wireEval_queriesWithin wireRedR_queriesWithin_qIn)
+open Computational.Proofs.WordRAM.Compile.CompileSim2 (AnswersInOpt RedGenOK TargetAnswersInSInvQ TargetQueriesWithin answersInOpt_comp_wireBridge compileRed2B coup_opt_of_implA runRAMHandleLoop_coupNQ run_simulateQ_tGuard support_simulateQ_opt_subset tGuard tGuard_elim_stateful)
+open Computational.Proofs.WordRAM.Compile.Compiled (coup_restrict_map)
+open Computational.Proofs.WordRAM.Compile.DynSites (SiteD dynX)
+open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra exprReq loopX)
+open Computational.Proofs.WordRAM.Compile.ExprCompileOn (ExtOKOn)
+open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode SampCode asmExtCodeC asmExtRC concreteCompMapCfmCode concreteCompMapCfmCode_R concreteCompMapCfmCode_ok)
+open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
+open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll gsupp_finite_of_ansFinite)
+open Computational.Proofs.WordRAM.Compile.GsuppFits (gsupp_bind_subset gsupp_pure_subset gsupp_query_inr_subset mem_gsupp_bind mem_gsupp_pure)
+open Computational.Proofs.WordRAM.Compile.InlineBlobEq (inlineE)
+open Computational.Proofs.WordRAM.Compile.InlineKeySerOps (encode_idKey_length encode_pk_length)
+open Computational.Proofs.WordRAM.Compile.InlineOps (InlineTbl)
+open Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl atomicSignalMsgParseTbl_bnd)
+open Computational.Proofs.WordRAM.Compile.InlineTblBnd (TblBnd withInlineE_extR withInlineE_opTableOKSize)
+open Computational.Proofs.WordRAM.Compile.InlineWordOps (encode_bytes_length)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW Repr ValFitsW ansGuard exprFitsW gsupp numRegs opFitsK regFp regHp wireBridge wireEval wireSpec)
+open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
+open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps compOps_inlR compOps_liftC compOps_renameM exprOps_renameM redQueriesIn_inlRed)
+open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono navCode)
+open Computational.Proofs.WordRAM.Compile.Phase (DesOK Hmax InOK InvN LayoutOK Repr_valFitsW regX)
+open Computational.Proofs.WordRAM.Compile.QueryG (regQ)
+open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn cost_reSampC queries_reSampC reSampC reSampI reSampR reSampR2 totalCost_reSampR totalCost_reSampR2 totalQueries_reSampR totalQueries_reSampR2)
+open Computational.Proofs.WordRAM.Compile.ReSampDist (CoinUnif DEqS eval_reSampC eval_reSampR)
+open Computational.Proofs.WordRAM.Compile.Simulation (Coup liftImpl optionT_bind_congr simulateQ_liftImpl simulateQ_wireRedR wireRedR)
+open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
+open Computational.Proofs.WordRAM.Compile.StatefulChal (answersIn_implA implA unguard unguard_compose)
+open Computational.Proofs.WordRAM.Compile.Transducer (phaseOK_coup)
+open Computational.Proofs.WordRAM.Compile.TwoStage (PreRel runRAMStage1Loop_inl runRAMStage1Loop_inr_succ runRAMStage1Loop_inr_zero runRAMStage1Loop_pure simulateQ_wireEval1 simulateQ_wireEval2 wireChDone wireEval2 wireRun1 wireRun1_inl wireRun1_inr_succ wireRun1_inr_zero wireRun1_pure)
+open Computational.Proofs.WordRAM.Compile.UnifSampRand (unifSampCodeR_XS)
+open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicBaseRand atomicSampR_deq)
+open Computational.Proofs.WordRAM.Compile.WireBridge (wireBridge_sound)
+open Computational.Proofs.WordRAM.DslBitCodecProofs (encodeList_const_length encode_vector_const_length lawfulBitCodec_bytes lawfulBitCodec_via)
+open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length_le)
+open Computational.Proofs.WordRAM.Form1.AdvTransfer (capChalS capQ_eq_self run_simulateQ_capQ)
+open Computational.Proofs.WordRAM.Form1.QueryCapTransfer (capChal simulateQ_capQ)
+open Computational.Proofs.WordRAM.Form1.SessionCodecsLawful (lawful_libsignalMsgPublicPart lawful_publicKey)
+open Computational.Proofs.WordRAM.Native.DesCost (layK ndesTD)
+open Computational.Proofs.WordRAM.Native.Layout (layEnc)
+open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
+open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl fsaeadPubCod_adm saltPrfCod_adm sessCodIn sessCodLay_layEnc sessCodTy slotOtccaCod_adm wireOtccaCod_adm)
+open Computational.Proofs.WordRAM.Native.SessLay (adm sLay sLay_layEnc)
+open Computational.Proofs.WordRAM.Native.SessLayPt (layNoNatTag_sLayPt ptBitsOf ptBitsOf_spec sLayPt sLayPt_layEnc sLayPt_layEnc_eq_sLay)
+open Computational.Proofs.WordRAM.Native.SessQuerySer (flatSer flatSer_bits flatSer_time_le flatTimeConst fsaeadPubChalSer fsaeadPubChalSer_bits_inr prefixedFlatSer_time_le regQ_ge13 sEnc_eq_aEnc saltPrfChalSer saltPrfChalSer_bits saltPrfChalSer_bits_inr sessDomSer slotOtccaChalSer slotOtccaChalSer_bits_inr symOpDomSer tyFlat tyFlat_noTbl valFitsW_of_layNoNatTag)
+open Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynFsCongr (coup_support_of_implA_q_local support_capChalS_of_queryBound_local support_capChal_of_queryBound_local liftC_advCls_comp_queryBound_local liftC_coinCls_comp_queryBound_local answersInSInvQ_fsCapChalS_adv2 answersInSInvQ_fsCapChal_coin2 guardedQueriesWithin_map_local eval_reSampC_probComp_local reSampR_totalQueries_le reSampR_totalCost_le reSampR2_totalCost_le prgRedZeroR_chDone_zero prgRedAuthR_chDone_zero multiRedR_chDone_zero multiRedAuthR_chDone_zero DynFsAdv1SimW DynFsAdv1SimW.advEqW dynFsAdv2_advEqW dynFsCoin2_prgEq DynRamAdv1CongrOK DynRamAdv2CongrOK DynRamCoin2CongrOK ramAdv1CongrOK_of_dyn ramAdv2CongrOK_of_dyn ramCoin2CongrOK_of_dyn dynRamAdv1CongrOK_of_sim fsTblAdv_pure_false fsTblCoin_pure_false tyInhabB tyDflt dUnitE comp_renameM_eval_gen_local)
+open Computational.Proofs.WordRAM.Session.ClassesInst (Classes.inter qbClasses)
+open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps fsDslMaps)
+open Computational.Proofs.WordRAM.Session.DynFsTransfer (compReq_elimDynPhases_fs_le costedRed_eval_of_phase_map countLIdsC desInit_dynOneStage dynLSaltRed_gen_sum dynMultiRedAuth_gen_sum dynMultiRed_gen_sum dynPrgRedAuth_gen_sum dynPrgRedZero_gen_sum dynSlotWireRed_gen_sum elimDynFinish1_transfer elimDynFinish2_transfer elimDynHandlePre_transfer elimDynHandle_transfer elimDynInit_transfer elimDynRed_handle elimDynResume_transfer hybMacroBundlesExt_niceIter lWire_handle_cDepth liftPadC liftPadC_elimDynFinish1_eval liftPadC_elimDynFinish2_eval liftPadC_elimDynHandlePre_eval liftPadC_elimDynHandle_eval liftPadC_elimDynInit_eval liftPadC_elimDynResume_eval niceIterC niceIterC_compilePureComp_of_srcNiceIter noLIdsC_hybBundleExt serInit_dynOneStage slotAndLSalt_noLIds_and_niceIter slotSalt_encDecArm_nodes srcNiceIterC srcNiceIterC_hybProgs toUnitInRed twoStageRed_run_of_phase_map)
+open Computational.Proofs.WordRAM.Session.DynIdBase (IdsT PureOpLift appendEnv botVar defaultIdKey defaultIdOf dynExtOps dynIdKeyE dynInTy dynLIds66E dynLIdsExpr dynPartyIdKeyE elimDynComp elimDynExpr elimDynRed elimDynRed2 instDynComp instDynComp_liftStaticC instDynComp_renameM instDynExpr instDynExpr_liftStaticE instDynExpr_renameM instDynRed instDynRed2 liftStaticC liftStaticE mapMidIds noLIdsC noLIdsE prependIdsRed pureOpLiftFs qFree_elimDynExpr_eq ren2 ren3 ren4 wkBotVar)
+open Computational.Proofs.WordRAM.Session.DynIdsCompile (dynFsPubRed valFitsW_idsT)
+open Computational.Proofs.WordRAM.Session.DynIdsFsSim (aeadKDecExprExt aeadKEncExprExt aeadRDecExprExt aeadREncExprExt dynFsLSaltRed dynFsLSaltRedExt dynFsLSaltRedExt_inst_fs dynFsLSaltRedR_ops dynFsLWireRed dynFsLWireRedExt dynFsLWireRedExt_inst_fs dynFsMultiRed dynFsMultiRedAuth dynFsMultiRedAuthExt dynFsMultiRedAuthExt_inst_fs dynFsMultiRedAuthR_ops dynFsMultiRedExt dynFsMultiRedExt_inst_fs dynFsMultiRedR_ops dynFsPrgRedAuth dynFsPrgRedAuthExt dynFsPrgRedAuthExt_inst_fs dynFsPrgRedAuthR_ops dynFsPrgRedZero dynFsPrgRedZeroExt dynFsPrgRedZeroExt_inst_fs dynFsPrgRedZeroR_ops dynFsSlotSaltRed dynFsSlotSaltRedExt dynFsSlotSaltRedExt_inst_fs dynFsSlotSaltRedR_ops dynFsSlotWireRed dynFsSlotWireRedExt dynFsSlotWireRedExt_inst_fs dynFsSlotWireRedR_ops fsLSaltRedAtomicExt fsLWireRedAtomicExt fsMultiRedAtomicExt fsMultiRedAuthAtomicExt fsPrgRedAuthAtomicExt fsPrgRedZeroAtomicExt fsSlotSaltRedAtomicExt fsSlotWireRedAtomicExt hybOpMacroExt hybOpsOf lSaltMacroBundleExt lWireMacroBundleExt liftStaticRed multiMacroBundleExt prgZeroMacroBundleExt slotSwMacroBundleExt swOpMacroExt swOpsOf)
+open Computational.Proofs.WordRAM.Session.DynIdsTransducers (dynFsCompileCodeInst dynFsCompiledReds dynFsPubCC dynFsSlotCC dynLWireRed_gen_session dynOneStageGameCodecCode dynPubRed_gen_session dynSlotSaltRed_gen_session wrapFsRAMReds wrap_dynFsCompiledReds_toMaps_eq)
+open Computational.Proofs.WordRAM.Session.DynSessionBounded (dynFsMapsAt wrapFsRAMReds_toMaps_eq_record)
+open Computational.Proofs.WordRAM.Session.ElimDynTransferBase (cDepth cDepth_inlR cDepth_renameM compFitsW_inlR_iff compFitsW_renameM_iff compNodes_inlR compNodes_renameM compQFit_inlR_iff compQFit_renameM_iff compReq_asm_le_cDepth cost_inlR eDepth eDepth_renameM exactX_inlR_eq exactX_le_of_compXB exactX_renameM_eq exprExtra_renameM_eq exprNodes_renameM gsupp_inlR_eq reSampC_elimDynComp reSampC_instDynComp reSampC_renameM unpadEC wireEval_renameM_eq)
+open Computational.Proofs.WordRAM.Session.ElimDynTransferEval (PureOpEmb cDepth_liftC_elimDynComp_le compQFit_liftC_elimDynComp_iff cost_liftC_elimDynComp_le maxLIdsC maxLIdsC_eq_zero_of_noLIds maxLIdsE maxLIdsE_eq_zero_of_noLIds pureOpEmbFs wireEval_liftC_elimDynComp_eq wireEval_liftE_elimDynExpr_eq)
+open Computational.Proofs.WordRAM.Session.ElimDynTransfer (compFitsW_liftC_elimDynComp exactX_liftC_elimDynComp_le exactX_liftE_elimDynExpr_le exprExtra_elimDynExpr_le lIdsRhsExtra)
+open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK compFitsW_renameM envHd envTl exprFitsW_renameM exprWork_renameM)
+open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsHdrAnsBack fsHdrOfQ fsHdrToQ)
+open Computational.Proofs.WordRAM.Session.FsAssembly (FsAdv1Code FsAdv2Code fsCovAdv fsCovCoin fsLiftRest1 fsLiftRest2 fsPadIface fsPadSurj fsTblAdv fsTblCoin)
+open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsCoinQC fsCompileCodeInst fsDst fsFB fsHB fsOtherTD fsOtherTS fsOtherXMax fsPrimAnsCap fsPubAnsCap fsPubCC fsPubTD fsPubTS fsPubXMax fsRatchet2StageRC fsRatchetPreBitTSer fsRatchetPreBitTSer_bits_inl fsRatchetPreBitTSer_bits_inr fsSlotAnsCap fsSlotCC fsWF_pub fsWF_slot fsWireAnsCap fsaeadPubQC saltPrfQC serNatOKP_of_nwTSerCode slotOtccaQC wireOtccaQC)
+open Computational.Proofs.WordRAM.Session.FsCongrClose (FsAdv2PhaseSimRW FsCoin2PhaseSimRW FsPhaseSimRW FsPhaseSimResidual FsRemainingSimRW FsRemainingSimResidual fsSliceOfPhaseSim fsSliceOfRemainingSim fs_slice_congrW_of_phaseSim)
+open Computational.Proofs.WordRAM.Session.FsCongrDsl (congr_fs_dsl_session lSaltRed_dslRedWFit lWireRed_dslRedWFit multiRedAuth_dsl2StepWF multiRed_dsl2StepWF prgRedAuth_dsl2CoinStepWF prgRedZero_dsl2CoinStepWF pubRed_dslRedWFit ramAdv2CongrOK_of_phaseHoles ramCoin2CongrOK_of_phaseHoles slotSaltRed_dslRedWFit slotWireRed_dslRedWFit)
+open Computational.Proofs.WordRAM.Session.FsCongrInst (Dsl2CoinStepWF Dsl2StepWF FsRamCongrHoles RamAdv1CongrAt RamAdv2CongrAt RamCoin2CongrAt congr_fs_ram_of_holes costedRed_advEqW_of_stepWF fsWF_pub_default fsWF_pub_of_len_nat fsWF_slot_default fsWF_slot_of_len natLeavesLt_mono ramAdv1CongrOK_advEqW ramAdv1CongrOK_of_instSimRW ramAdv2CongrOK_advEqW ramCoin2CongrOK_prgEq sharedWF_fs_default sharedWF_fs_of_len_nat twoStageRed_advEqW_of_stepWF twoStageRed_prgEq_of_stepWF valFitsW_of_sLay_fits)
+open Computational.Proofs.WordRAM.Session.FsExtCode (compOps_compilePureComp compOps_reSampC fsAdvSampCode fsAdvSampCode_R fsAdvSampCode_ok35 fsCoinSampCode fsCoinSampCode_ok35 fsEMF fsEMF0 fsEMF0_extR fsEMF0_opTableOKSize fsOpB fsOpB0 fsPreOpB fsPreOpB0 fsPureOpB lSaltRedR_ops lWireAd66 multiRedAuthR_ops multiRedR_ops prgRedAuthR_ops prgRedZeroR_ops sumInl_extR)
+open Computational.Proofs.WordRAM.Session.FsIterSum (CompXBSum NatCodecHoles2RBTSum NatCodecHolesRBSum RedGenOK1Sum RedGenOKSum compXBSum_sampleIdealBlocksC envRen iterSum lSaltRed_gen_sum_session multiRedAuth_gen_sum_session multiRed_gen_sum_session prgRedAuth_gen_sum_session prgRedZero_gen_sum_session sampleIdealBlocksC sampleIdealBlocksC_gsupp_len sampleIdealBlocksC_iterM_len slotWireRed_gen_sum_session sumInl_gen2_of_asmOn_ops_sum sumInl_gen_of_asmOn_ops_sum)
+open Computational.Proofs.WordRAM.Session.FsLiftCost (cleanC liftC_compilePureComp_cost_le5 loopFreeE noOpE ovE_le_nine_mul_size postC_fsTbl pubRed_hcost)
+open Computational.Proofs.WordRAM.Session.FsPhaseCodec (TSerI assoc6Val assoc6Val_fsPubQLOfQ assoc6Val_fsRatchetQLOfQ flatNSer flatNSer_bits fsCrOptTSer fsPubQL fsPubQLOfQ fsPubQL_adm fsPubQL_layEnc fsPubRTSer fsPubRTSer_bits_arm0 fsPubRTSer_bits_arm1 fsPubRTSer_bits_arm2 fsPubRTSer_bits_arm3 fsRatchetQL fsRatchetQLOfQ fsRatchetQL_adm fsRatchetQL_layEnc fsRatchetRTSer fsRecvStTSer listTimeSum nwTSerCode nwTSerCode_length ofNSerI oneStageGameCodecCode phaseDesAssoc6Code phaseDesAssoc6Code_length phaseDesAssoc6Len phaseDesCode phaseDesCode_length phaseDesLen singlePhaseCodecCode slotQ_adm slotQ_layEnc slotRTSer slotRTSer_bits_inl slotRTSer_bits_inr tserList tserOpt tserProd tserUntaggedSum)
+open Computational.Proofs.WordRAM.Session.FsQueryCaps (fsTblAdv_advCls0_false fsTblAdv_one_le_cost fsTblCoin_one_le_cost liftC_queries_base_eq liftC_queries_op_le_cost liftRed2_advCls_queryBound liftRed2_coinCls_queryBound liftRed_advCls_queryBound wBase wOp)
+open Computational.Proofs.WordRAM.Session.FsReSamp (FsCoin2CodeR FsCompileCodeR coinOnlyBaseIfaceR compileFsRAMRedsR evalTwoStage1_reSampR2 evalTwoStage1_reSampR2_coin fsCoinBijR fsCoinPadIfaceR fsLiftCoin2R fsSampFn fsaeadPubTargetIfaceR fsaeadPubWireSurjR liftC_reSampC_cost saltPrfTargetIfaceR saltPrfWireSurjR slotOtccaTargetIfaceR slotOtccaWireSurjR wireOtccaSurjR wireOtccaTargetIfaceR)
+open Computational.Proofs.WordRAM.Session.FsSim1Inst (compNodes_reSampC' compQFit_of_queriesIn desFin_oneStage desInit_oneStage desStep_pub encode_vec8_length fsClass_unpack fsCovPrimAns_dflt fsCovPrimAns_simAdv fsDelta fsG_range_lawful gsuppFiniteAll_of_padA hmax_fs_fits inOK_of_len_le_slot lPubOfExpr_fits_and_x nativeWire_decodeOut pubHandle_nodes serFin_oneStage serInit_oneStage slotClass_unpack valFitsW_fsPubQenc)
+open Computational.Proofs.WordRAM.Session.FsSim2Base (PubQIn RatchetSizeOK RatchetTagMatch allGameQueries_pubQIn allTargetQueries_fsLiftCoin2R_isLeft allTargetQueries_fsLiftRest2_isLeft compFitsW_reSampC_iff compQFit_inlR_isLeft compXBSum_le_dynX_of_fsOpB compXB_le_dynX_of_fsOpB cost_inlR_liftC_reSampC exprWork_of_noOpE fits_hmax_fsRatchetDelta fits_of_lt_2pow64 fsCoinPadA_coinDflt fsCoinPadA_simCoin fsCovPrimCode_aes256CbcDec_le fsCovPrimCode_aes256CbcEnc_le fsCovPrimCode_ptEnc_le fsCovPrimCode_signalMsgEncode_le fsCovPrimCode_signalMsgVerifyMac_le fsQ_lt_pow31 fsRatchetDelta fsRatchetPreBitTSer_tS_ok fsRatchetRTSer_decR_eq fsRatchetRTSer_decR_inl_none fsRatchetRTSer_tS_ok fsSiteD fsSlotPadA_advDflt fsSlotPadA_chal fsSlotPadA_simAdv gsuppFiniteAll_fsCoinPadA gsuppFiniteAll_fsSlotPadA gsupp_reSampC_eq inOK_fsHB_of_le liftE_of_qFree liftE_renameM_eq multiRedAuth_phase_costs multiRedAuth_phase_req multiRed_phase_costs multiRed_phase_req prgRedAuth_phase_costs prgRedAuth_phase_req prgRedZero_phase_costs prgRedZero_phase_req pubQueryFit_encode_le qFree_of_noOpE redHoles2NYBT_fsRatchet redHoles2NYBT_fsRatchet_dyn slotOtccaQC_enc_le slotToHybridHopIndex_le_bound wireEval_renameM)
+open Computational.Proofs.WordRAM.Session.FsSim2Inst (HOps0 HSig0 HybHsOK HybPrePost HybReach1 HybReach2 HybReachP HybSlotOK HybStT coinSampleIdeal_ok coinSampleIdeal_sum hybChDoneC_ok hybCompOK hybFinishAuthC_ok hybFinishC_ok hybGsupp hybHandlePostC_ok hybHandlePreC_compXBSum hybHandlePreC_ok hybResumeC_ok hyb_reachOK2QYT mkHybMacroBundle multiInit_ok otSpecialDecC_ok otSpecialEncC_ok otSpecialEncC_sum prgInit_ok prgQueryM prgQueryOps prgSampL prgSampOps slotQueryM slotQueryOps slotSampL slotSampOps slotSampleIdeal_ok slotSampleIdeal_sum valFitsW_qenc_of_pubQIn)
+open Computational.Proofs.WordRAM.Session.FsSim2Ops (Fig8PubAdBound Fs2LiftKit SlotAdBound WireSaltCtBound bindSumBound coinLiftKit compXBSum_bind_of_finite eqWireSaltCtExpr_ok fig8PubAdBound_mono fig8PubAdBound_of_enc_len fits_bytes_of_len fsSiteOpX inlR_renameM pubQIn_challenge pubQIn_deliver pubQIn_inject pubQIn_transmit qFree_renameM sessOK_caseOpt_max sessOK_caseSum_max sessOK_drop2_top sessOK_ite_max sessOK_wk1 sessOK_wkTop1 slotAdBound_of_pub_enc_len slotLiftKit slotLiftKit_queryDec_ok slotLiftKit_queryEnc_ok valFitsW_bv256 valFitsW_plain wireSaltCtBound_24_imp_slotEnc wireSaltCtBound_mono wireSaltCtBound_slotEnc_ser_le wkTop1Ren)
+open Computational.Proofs.WordRAM.Session.FsSimBase (blockAt_rc2_cd_des blockAt_rc2_cd_ser blockAt_rc2_fin_des blockAt_rc2_fin_ser blockAt_rc2_init_des blockAt_rc2_init_ser blockAt_rc2_post_des blockAt_rc2_post_ser blockAt_rc2_pre_des blockAt_rc2_pre_ser blockAt_rc2_res_des blockAt_rc2_res_ser coinDomCodecR coinPairCodecR flatDesConst fsCoinPadA fsCoinQC_ok fsCovPrimAns fsEMF0_extOKOn_false fsEMF_extOKOn_false fsPubPadA fsPure_extOK35 fsSaltPadA fsSlotPadA fsWirePadA fsaeadPub_ans_layEnc padDomCodec padPairCodec phaseDesAssoc6Code_desOK_flat phaseDesCode_desOK_flat redQueriesIn2_liftRestRed2_isLeft redQueriesIn_liftRestRed_isLeft saltPrfQC_ok saltPrf_ans_layEnc slotOtccaQC_ok slotOtcca_ans_layEnc valFitsW_of_fsPubPadA valFitsW_of_fsSaltPadA valFitsW_of_fsSlotPadA valFitsW_of_fsWirePadA wireOtcca_ans_layEnc)
+open Computational.Proofs.WordRAM.Session.FsSimLSaltInst (LSaltReach lSalt_finish_nodes lSalt_finish_ok lSalt_hChal lSalt_handle_nodes lSalt_hdflt lSalt_init_nodes lSalt_init_ok lSalt_phase_costs lSalt_step_ok saltE saltEC saltEC_extRC7 saltPadA_gsuppFinite saltPadI serStep_lSalt_aux)
+open Computational.Proofs.WordRAM.Session.FsSimLWireBase (LWireOK bv256Eq_opX_le bytesEq32_opX_le bytesLit66_opX_le encode_ids_len encode_pub_parts_le encode_signalHeader_len encode_slotAd_pub_le fitPlain_opX_le fits_fsQ fits_of_le_pow32 fsCov_ptEnc_XQ_le lWireQ lWireReach lWire_finish_cost lWire_finish_nodes lWire_handle_cost lWire_handle_nodes lWire_init_cost lWire_init_nodes lWire_ioW_fits loopX_le_mul pbytesLit32_opX_le pkEq_opX_le pkOfPbytes_opX_le qFree_renameM_eq serStep_slot_inl serStep_slot_inr u32Eq_opX_le u32OfNat_opX_le u8Eq_opX_le u8Lit_opX_le valFitsW_bytes_fixed valFitsW_pk valFitsW_u32 valFitsW_u8 valFitsW_wireSaltList wireGameFit_dec_len wireGameFit_enc_len wireQC_XQ_dec_le wireQC_XQ_enc_le)
+open Computational.Proofs.WordRAM.Session.FsSimLWireInst (lWire_finish_ok lWire_hdflt lWire_init_ok lWire_step_ok)
+open Computational.Proofs.WordRAM.Session.FsSimPubInst (pubRed_instSimRW pub_fitsStep pub_serStep)
+open Computational.Proofs.WordRAM.Session.FsSimPubXStep (advDflt_congr_heq lPubOfExpr_renameM pubHandle_cost pub_xStep qFree_lPubOfExpr)
+open Computational.Proofs.WordRAM.Session.FsSimSlotAeadOps (slotLiftE_lHeaderExpr_ok slotLiftE_signalMsgEncode)
+open Computational.Proofs.WordRAM.Session.FsSimSlotBase (SlotRespOK compNodes_liftE_le_of_post desStep_slot exactX_le_dynX_slot fits_of_lt_2p64 fits_opFitsK_of_headroom fsEMF_extR7 fsTbl_postE_nodes layoutOK_of_compReq_le serStep_slot_of_respOK slotE slotEC slotEC_extRC7 slotEC_sampX_eq slotE_opX_le slotLiftC slotLiftE slotPadA_gsuppFinite slotPadI slotQueryFit_dec_bound slotQueryFit_dec_sum_bound slotQueryFit_enc_bound slotSiteD slotToHybridHopIndex_le valFitsW_bv128 valFitsW_slotQenc valFitsW_u64)
+open Computational.Proofs.WordRAM.Session.FsSimSlotOps (idKeyLitExpr_ok qFree_idKeyLitExpr qFree_pkLitExpr qFree_saltOfSlotAdExpr slotLiftE_letE_eq slotLiftE_pair slotLiftE_renameM slotLiftE_ret_of_qFree)
+open Computational.Proofs.WordRAM.Session.FsSimSlotSaltInst (atomicFsOps_cost_pos compNodes_liftC_le_tightCN exprNoOp exprNodes_renameM' fsTblAdv_postLe ramWidthOK_of_mul_lt_pow slotPadA_hChal slotPadA_hdflt slotSaltNInit slotSaltRL0 slotSaltReach slotSalt_arith_side slotSalt_finish_cost slotSalt_finish_nodes slotSalt_hFinEq slotSalt_hHandleEq slotSalt_hInitEq slotSalt_handle_cost slotSalt_init_cost slotSalt_init_nodes slotSwQB slotSwQueryMacro_tightCN_le slotSwSB slotSwSampMacro_tightCN_le srcExprN srcTightCN srcTightEN swOpB swOpMacro_exprNodes_le swOpMacro_tightEN_le swOpN tightCN tightCN_compilePureComp_le tightCN_reSampC tightEN tightENP)
+open Computational.Proofs.WordRAM.Session.FsSimSlotStep (SaltSlotOK SlotSaltReach SlotWireReach chalBound_some_of_enc enc_opt_len_le_of_wireSaltCtBound ostAT qFree_compile_eqChalSomeE qFree_compile_eqSaltE qFree_compile_isSlotChalSaltE qFree_compile_saltOfE saltSlotOK_mono saltSlotStAT sessOK_of_eq slotCompileC slotCompileE slotLiftCOpq slotLiftC_bind_eq slotLiftC_caseOpt_qFree slotLiftC_caseSum_qFree slotLiftC_compWkTop1 slotLiftC_ite_qFree slotLiftC_querySlotEncC_ok slotLiftC_ret_eq slotLiftC_slotKeyOfC_ok slotLiftC_slotRedDecC_ok slotLiftC_slotSaltDecC_ok slotLiftC_slotSaltEncC_false_ok slotLiftC_slotSaltInitC_ok slotSaltRed_dynX_le_fsOtherXMax slotSaltRed_handle_sessOK)
+open Computational.Proofs.WordRAM.Session.FsSimSlotWireInst (SessOKSum sessOKSum_of_cm_eq slotQIn slotWireHandlePost slotWireHandlePre slotWireRL0 slotWireReach slotWireRed_handle_okSum_at slotWire_arith_side slotWire_decArm_nodes slotWire_encArm_nodes slotWire_finish_cost slotWire_finish_nodes slotWire_hFinEq slotWire_hHandleEq slotWire_hInitEq slotWire_handle_cost slotWire_init_cost slotWire_init_nodes)
+open Computational.Proofs.WordRAM.Session.FsSimW (AllTargetQueries FsInstAdv1SimRW FsInstAdv2SimRW FsInstCoin2SimRW FsInstSimRW ReachOK2QYT RedHoles2NYBT RedHolesRBG compileRed2B_bind_eq_optNYT compileRedB_eval_eqR_stateful_q_gen encAnsPred targetQueriesWithin_tGuard_of_all)
+open Computational.Proofs.WordRAM.Session.FsSliceInst (FsCongrResidual FsSimResidual fits_fsPrimAnsCap fits_fsPubAnsCap fits_fsSlotAnsCap fits_fsWireAnsCap fsSliceOfResidual lSaltRed_gen_session lWireRed_gen_session pubRed_gen_session slotSaltRed_gen_session slotWireRed_gen_session)
+open Computational.Proofs.WordRAM.Session.FsWireSurj (coinOnlyBaseIface_fwdU fsaeadPubTargetIface_fwdU fsaeadPubWireBij saltPrfTargetIface_fwdU saltPrfWireBij slotAdOfV_slotAdV slotOtccaTargetIface_fwdU slotOtccaWireBij wireOtccaSurj wireOtccaTargetIface_fwdU wireSaltCtOfV_wireSaltCtV)
+open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT wireBridgeT_toQueryImpl)
+open Computational.Proofs.WordRAM.Session.LiftCompileJ (compileJ_eval_wire liftRestRed liftRestRed2 liftRestRed_eval)
+open Computational.Proofs.WordRAM.Session.LiftCompilePad (ansOK_fsTbl_simAdv ansOK_fsTbl_simCoin coin_bridgeCompat padWireSurj pad_bridgeCompat)
+open Computational.Proofs.WordRAM.Session.LiftCompileSess2 (simulateQ_liftRestRed2_run)
+open Computational.Proofs.WordRAM.Session.LinkInst (natFitClasses pos_of_ramWordWindow sessionClasses)
+open Computational.Proofs.WordRAM.Session.LinkSlices (FsSlice NatLeavesLt OuterDFCongrW fsAnsCap fsQueryFit queryFitClasses sessQueryMaxFs sessQueryMaxPub sessQueryMaxSlot sessQueryMaxSlot_fits_headroom48 sessSendMaxFs sessSendMaxPub sessSendMaxSlot sessionClassesAbs sharedWF_fs slotQueryFit)
+open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEq AdvEqW Classes FsAgreeW FsCongrW ImplWFit PrgEq WFits advCoin advEqW_true_iff wireGameFit)
+open Computational.Proofs.WordRAM.Session.NatFieldsFit (Ty.NatLeavesFit natFieldsFit)
+open Computational.Proofs.WordRAM.Session.OuterDFCongrW (DslRedWFit)
+open Computational.Proofs.WordRAM.Session.PrependConstIds (encode_idKeyPair_length prependConstIds)
+open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_pbytes_length dynX_bind_le)
+open Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs (encode_lPubOf_le_encode_lct)
+open Computational.Proofs.WordRAM.Session.SpkExtCode (NatCodecHolesRB SerNatOKP blockAt_finN_des blockAt_finN_ser blockAt_initN_des blockAt_initN_ser blockAt_stepN_des blockAt_stepN_ser nativeRC sessionRAMTimeMax_fits_headroom)
+open Computational.Proofs.WordRAM.Session.SpkLeakUSim (allGameQueries_true)
+open Computational.Proofs.WordRAM.Session.SpkSessOKLib (liftC_renameM_eq)
+open Computational.Proofs.WordRAM.Session.SpkSessQuery (compNodes_liftC_le)
+open Computational.Proofs.WordRAM.Session.WireBijIso (WireIso.ofBij)
+open Computational.Proofs.WordRAM.Session.WireSurjIso (WireIso.ofSurj WireSurj)
+open Computational.Proofs.WordRAM.Session.WireTransport (eval1_transport eval2_transport evalRAMPhase_transport)
+open _root_.CryptoGames (Party)
+open _root_.CryptoGames.AEAD.Costed (lctTy saltRedIface saltWireOps saltWireSig slotAdTy slotOtccaIface wireTagTy)
+open _root_.CryptoGames.CBC (Plain nBlocks)
+open _root_.CryptoGames.CKA (DHFun)
+open _root_.CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState ReceiveResult)
+open _root_.CryptoGames.FSAEAD.Costed (FSort fsSig fsStateSampleSort pubHandle pubRedProg ratchetCodec ratchetQ ratchetR withPubE)
+open _root_.CryptoGames.FSAEAD.Thm5 (isLookaheadHop slotToHybridHopIndex)
+open _root_.CryptoGames.FSAEAD.Thm5.Costed (anyInTransitBody anyInTransitE anyUncompInTransitBody anyUncompInTransitE appendKcE beqBoolE callC callE chainFromBody chainFromC chainTy challengeBody challsContainsBody challsContainsE corruptReceiverDBody corruptReceiverResumeBody corruptSenderBody decIdxBody deliverBody encIdxBody findInTransitBody findInTransitE flagsTy genStepKcBody genUpToBody genUpToC hsB hsChalls hsCorrAt hsCorrKey hsEnded hsInTransit hsKeysT hsLastSent hsLf hsNKeys hsRecvIdx hsSkipped hsTy hsWin hybChDoneC hybFinishAuthC hybFinishC hybHandlePostC hybHandlePreC hybResumeC initHSE injectBody isCompromisedBody isCompromisedE kcTy maxNatE metaTy mkHS multiRedAuthProg multiRedProg otSpecialDecC otSpecialEncC prependNewSkippedBody prgGenE prgRedAuthProg prgRedZeroProg recAd recCt recIdx recMatchesE recMsg recTy receiveBody removeFromTransitBody removeFromTransitE revealBody senderKeyBody skippedContainsE skippedRemoveBody skippedRemoveE slotTy stTy transTy transmitBody withKcE withSkippedE)
+open _root_.CryptoGames.HKDF (DerivedMessageKeys)
+open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey SignalHeader SignalMessage aesCbcDecrypt aesCbcEncrypt computeMac currentVersion macLength maxForwardJumps serializeContent)
+open _root_.CryptoGames.OTCCA.Costed (OtccaOp idealSamplers otccaIface otccaOps)
+open _root_.CryptoGames.PRG.Costed (prgIface prgOps)
+open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart dummyKey lAeadR lChainPRG lHeader lIdeal lIds lPubOf lWire)
+open _root_.CryptoGames.Ratchet.LibsignalInst.Costed (chalOptTy chalPairTy decKE emptySaltSlotStE encKE eqADE eqBoolE eqCE eqChalSomeE eqSaltE isSlotChalSaltE isSomeE lSaltDecC lSaltEncC lSaltFinishC lSaltInitC lSaltRedProg lWireDecC lWireEncC lWireFinishC lWireRedProg leE orE otImplDecC otImplEncC querySaltPrfC querySlotDecC querySlotEncC saltOfE saltRedStTy saltSlotStTy sampleSaltBoolC sampleSaltIdealC sampleSlotIdealC sampleSlotMsgKeyC sampleSlotSeedC slotKeyOfC slotRedDecC slotRedEncC slotRedHandleC slotReplyTy slotSaltDecC slotSaltEncC slotSaltInitC slotSaltRedProg slotWireRedProg)
+open _root_.CryptoGames.SM.Construction (Header)
+open _root_.CryptoVerification.E2E (Bytes FsMaps FsPubAdv SlotAdv fsRatchetCostBudgetN idsOf ratchetCostBudgetN ratchetFsAdapterBudgetN spkHopBudgetN spkLeakRedUBudgetN v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_fs vecU8)
+open _root_.CryptoVerification.E2E.Abstract (wireAnsBudget)
+open _root_.CryptoVerification.E2E.RAM (Fig8DFG Fig8G FsG FsPubG SaltPrfG SessPrimArgs SlotG WireG advCls advDflt advWire advWire2 coinCls coinDflt coinWire2 fsQ gameOf runAdv runAdv2 runCoin2 sessionRAMTimeMax sessionWireMin)
+open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
+open _root_.CryptoVerification.LibsignalSession (FsAdv FsCostedReds LCt evalTwoStage1 fsSlotCount)
+open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem)
+open _root_.MainSecurity (BitCodec Fits GameWireCodec LawfulBitCodec OracleRAMTransducer OracleRangeCodec RAMMacros RAMProgram RAMSnapshot RAMTransducerMid RAMWidthOK RAMWordWindow ShortAnsAt TransducerWireSpec TwoStageRAMTransducer TwoStageWireSpec WireCodec capDec capQ evalRAMPhase nativeWire packBits runRAMHandleLoop runRAMStage1Loop stepFuel unifBridge)
+open _root_.MainSecurity.RAMBound (nativeGameCodec)
+open _root_.ReductionDsl (AtomicBaseUnif AtomicPureOp AtomicSort AtomicSymOp B BV128 BV256 Comp CostedReduction Env Expr FSAEADTag GameCodec IdKey Iface Mid OTCCATag Ops PK PlainT PtT Sig TwoStageCostedReduction Ty U32 U64 U8 UniformSamplerTag Var atomicFsOps atomicPureOps atomicSig bits coinOnlyBaseIface derivedMsgKeysT fig8HdrT fig8PubAdOfV fig8PubAdT fig8PubAdV fitBytesN fsRecvStOfV fsRecvStT fsRecvStV fsRrDec fsRrT fsSendStOfV fsSendStT fsSendStV fsaeadHeaderIface fsaeadPubCodec fsaeadPubTargetIface fsaeadRatchetCodec handlerImpl iterM lctOfV lctT lctV liftRen lpubOfV lpubT lpubV runFuel salt32OfV salt32V saltPrfTargetIface signalParsedT slotAdOfV slotAdT slotAdV slotOtccaCodec slotOtccaTargetIface toLEBytes unifSamplers wireOtccaTargetIface wireSaltCtOfV wireSaltCtT wireSaltCtV wireSignalHdrOfV wireSignalHdrT wireSignalHdrV)
+open _root_.SessionPrim (SessOp SessPrimQuery instBitCodecSessCod instInhabitedSessCod sessPrimImpl sessPrimSpec symEval)
+
+
+/-! ## §1. Local DSL & Word-RAM Simulation and Congruence Bridges -/
+
+private theorem serStep_lWire_aux_local {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n q : ℕ} (hWin : RAMWordWindow w) (hPtL : LawfulBitCodec Pt)
+    (C : Crypto) (encT : Pt → PublicKey)
+    (E : ExtCode (atomicFsOps ℓ Pt C encT))
+    (EC : ExtCodeC (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin))))
+    (RL : CostedReduction (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+      (SlotG Pt ℓ) (slotOtccaCodec ℓ Pt) .unit .unit .bool .bool)
+    (hlS : ∀ offs dst o, ((compileComp w E EC RL.handle) offs dst o).length = compLen E EC RL.handle)
+    (t : (SlotG Pt ℓ).Domain) (st : RL.σ.denote)
+    (hpost : ∀ v ∈ gsupp _ (fsWirePadA ℓ Pt C encT w (pos_of_ramWordWindow hWin) n)
+        (wireEval RL.handle (.cons st (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))),
+      match t with
+      | .inl _ => match v.1 with
+        | .inl o => ∀ ct, o = some ct →
+            (BitCodec.encode (wireSaltCtOfV (Pt := Pt) (ℓ := ℓ) ct)).length ≤ 48 * ℓ + 2 ^ 24
+        | .inr _ => False
+      | .inr _ => match v.1 with | .inl _ => False | .inr _ => True) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let hI := wireOtccaSurjR ℓ Pt w hw0
+    let I_pad := fsPadIface ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw0)
+    let _ := padDomCodec ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw0) hI
+    let _ := padPairCodec ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw0) hI
+    let A := fsWirePadA ℓ Pt C encT w hw0 n
+    let cc := fsSlotCC ℓ Pt w hw0 n q
+    let ws := (advWire ℓ Pt (WireG ℓ) (gameOf (SlotG Pt ℓ)) () ()).withBridge (wireBridgeT I_pad)
+    ∃ (P_out : (slotOtccaCodec ℓ Pt).R.denote → Prop)
+      (Out : List Bool → (slotOtccaCodec ℓ Pt).R.denote → Prop),
+      (∀ v ∈ gsupp I_pad A (wireEval RL.handle (.cons st (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))),
+        P_out v.1) ∧
+      SerNatOKP (spec := wireSpec I_pad) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E EC
+          (nativeRC E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+            (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q)).step RL.handle)
+        (cc.desLen (slotOtccaCodec ℓ Pt).Q + 5 + compLen E EC RL.handle + 7 + 2)
+        (cc.serLen (slotOtccaCodec ℓ Pt).R) (fsHB ℓ n)
+        (Hmax (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q)) cc.tS (slotOtccaCodec ℓ Pt).R P_out
+        (fun c => Repr w (aEnc ℓ Pt) (fsHB ℓ n) (c.data.regs regHp) c.data.mem
+          (slotOtccaCodec ℓ Pt).Q ((slotOtccaCodec ℓ Pt).qenc t) (c.data.mem (fsFB ℓ n + 1))) Out ∧
+      ∀ bs v,
+        v ∈ gsupp I_pad A (wireEval RL.handle (.cons st (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) →
+        Out bs v.1 → ws.game.decR t bs = (slotOtccaCodec ℓ Pt).rdec t v.1 := by
+  intro hw0 hI I_pad _ _ A cc ws
+  rcases t with ⟨a, m⟩ | ⟨a, c⟩
+  · obtain ⟨hSer, hDec⟩ := FsSimLWireBase.serStep_slot_inl hI hWin hPtL E EC RL hlS a m
+      (Δ := fsDelta ℓ n q) (n := n) (q := q)
+    exact ⟨_, _, hpost, hSer, fun bs v hv hO => hDec bs v.1 (hpost v hv) hO⟩
+  · obtain ⟨hSer, hDec⟩ := FsSimLWireBase.serStep_slot_inr hI hWin hPtL E EC RL hlS a c
+      (Δ := fsDelta ℓ n q) (n := n) (q := q)
+    exact ⟨_, _, hpost, hSer, fun bs v hv hO => hDec bs v.1 (hpost v hv) hO⟩
+
+
+/-! ## §2. Concrete 1-Stage Dynamic FS Simulations (`#30–#34`) -/
+
+section ConcreteDynFsSimulations
+
+
+private theorem fsLiftRest1_prependIdsRed_init_eval {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {C : Crypto} {encT : Pt → PublicKey} {ιW κ : Type} (W : OracleSpec ιW) {G : OracleSpec κ}
+    {Cd : GameCodec (atomicSig ℓ Pt) G} {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+    (f : SampFn I)
+    (R : CostedReduction (atomicFsOps ℓ Pt C encT) I G Cd .unit .unit .bool .bool)
+    (idA idB : IdentityKey) :
+    (fsLiftRest1 ℓ Pt C encT W (reSampI I f)
+      (reSampR f (prependIdsRed R))).init.eval
+        (.cons (t := dynInTy .unit) ((idA, idB), ()) .nil) =
+    (fsLiftRest1 ℓ Pt C encT W (reSampI I f)
+      (reSampR f R)).init.eval (.cons () .nil) := by
+  let RL0 := fsLiftRest1 ℓ Pt C encT W (reSampI I f) (reSampR f R)
+  have hInitEq : (fsLiftRest1 ℓ Pt C encT W (reSampI I f)
+      (reSampR f (prependIdsRed R))).init =
+      Comp.bind (.ret (.snd .v0))
+        (RL0.init.renameM (fun ⦃_⦄ v => match v with | .zero => .zero | .succ a => nomatch a)) := by
+    change Comp.inlR _ _ (liftC _ _ _ _ (reSampC _ (.bind (.ret (.snd .v0)) (R.init.renameM _)))) = _
+    simp only [reSampC, liftC, liftE, guardQ, qFree, Expr.v0, ↓reduceIte, Comp.inlR]
+    rw [reSampC_renameM, liftC_renameM_eq, ← inlR_renameM]
+    congr 1; congr 1; funext _ v; cases v with | zero => rfl | succ a => exact nomatch a
+  rw [hInitEq]
+  simp only [Comp.eval, Expr.eval, Expr.v0, Env.get, pure_bind]
+  exact comp_renameM_eval_gen_local RL0.init
+    (fun ⦃_⦄ v => by cases v with | zero => rfl | succ v' => nomatch v')
+
+private theorem exactX_bind_ret_zero_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (A : AnsPred I) (E : ExtCode O) (EC : ExtCodeC O I)
+    {Γ : List (Ty S)} {t u : Ty S} (e₁ : Expr O Γ t) (e₂ : Expr O (t :: Γ) u)
+    (h₁ : ∀ ρ, exprExtra E e₁ ρ = 0) (h₂ : ∀ ρ, exprExtra E e₂ ρ = 0) (ρ : Env Γ) :
+    exactX A E EC (.bind (.ret e₁) (.ret e₂)) ρ = 0 := by
+  dsimp only [exactX]
+  rw [h₁ ρ, Nat.zero_add]
+  have hsub : ((fun x => exprExtra E e₂ (.cons x ρ)) '' gsupp I A (wireEval (.ret e₁) ρ)) = {0} := by
+    ext v
+    simp only [Set.mem_image, Set.mem_singleton_iff]
+    refine ⟨fun ⟨x, _, hv⟩ => by rw [← hv, h₂], fun hv => ⟨e₁.eval ρ, ?_, by rw [hv, h₂]⟩⟩
+    simp [wireEval, gsupp]
+  rw [hsub, csSup_singleton]
+
+
+private theorem liftPadC_instDynRed_heq {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {C : Crypto} {encT : Pt → PublicKey} {ιW κ : Type} (W : OracleSpec ιW)
+    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (f : SampFn I)
+    {rIn aIn : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
+    (R_ext : CostedReduction (dynExtOps (atomicFsOps ℓ Pt C encT)) I G Cd rIn aIn .bool .bool)
+    {R_stat : CostedReduction (atomicFsOps ℓ Pt C encT) I G Cd rIn aIn .bool .bool}
+    (hInst : instDynRed (pureOpLiftFs ℓ Pt C encT) idA idB R_ext = R_stat) :
+    let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
+    let tbl := fsTblAdv ℓ Pt C encT W
+    let Rt := padRestL ℓ Pt W fsCov
+    let RL0 := fsLiftRest1 ℓ Pt C encT W (reSampI I f) (reSampR f R_stat)
+    HEq (liftPadC I f Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.init)) RL0.init ∧
+    HEq (liftPadC I f Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.handle)) RL0.handle ∧
+    HEq (liftPadC I f Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.finish)) RL0.finish := by
+  subst hInst; exact ⟨HEq.rfl, HEq.rfl, HEq.rfl⟩
+
+private theorem fsOther_delta_of_cost_le {ℓ n q c : ℕ}
+    (hc : c ≤ 2 ^ 14 * fsQ q + 2 ^ 28) :
+    fsOtherTD ℓ n + (35 * c + fsOtherXMax ℓ n q) ≤ fsDelta ℓ n q := by
+  unfold fsOtherTD fsOtherXMax fsDelta
+  generalize fsQ q = a at hc ⊢
+  omega
+
+private theorem fsCost_cap_28 {a c : ℕ} (hc : c ≤ 2 ^ 28) :
+    c ≤ 2 ^ 14 * a + 2 ^ 28 :=
+  hc.trans (Nat.le_add_left _ (2 ^ 14 * a))
+
+private theorem fsCost_cap_slot8 {a c : ℕ} (hc : c ≤ (20 * (8000000 + 400 * a) + 20) + 32) :
+    c ≤ 2 ^ 14 * a + 2 ^ 28 := by omega
+
+private theorem fsCost_cap_slot5 {a c : ℕ} (hc : c ≤ (20 * (5000000 + 200 * a) + 20) + 32) :
+    c ≤ 2 ^ 14 * a + 2 ^ 28 := by omega
+
+private theorem fsCost_cap_lwire {a c : ℕ} (hc : c ≤ (2 ^ 26 + 2 ^ 13 * a) + 64) :
+    c ≤ 2 ^ 14 * a + 2 ^ 28 := by omega
+
+private theorem liftPadC_elimDynRed_phases {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {C : Crypto} {encT : Pt → PublicKey} {ιW κ : Type} (W : OracleSpec ιW)
+    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (f : SampFn I)
+    {rIn aIn : Ty (atomicSig ℓ Pt)}
+    (R : CostedReduction (dynExtOps (atomicFsOps ℓ Pt C encT)) I G Cd rIn aIn .bool .bool) :
+    let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
+    let tbl := fsTblAdv ℓ Pt C encT W
+    let Rt := padRestL ℓ Pt W fsCov
+    let RL := fsLiftRest1 ℓ Pt C encT W (reSampI I f)
+      (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt C encT) R))
+    liftPadC I f Emb tbl Rt (elimDynRed (pureOpLiftFs ℓ Pt C encT) R).init = RL.init ∧
+    liftPadC I f Emb tbl Rt (elimDynRed (pureOpLiftFs ℓ Pt C encT) R).handle = RL.handle ∧
+    liftPadC I f Emb tbl Rt (elimDynRed (pureOpLiftFs ℓ Pt C encT) R).finish = RL.finish :=
+  ⟨rfl, rfl, rfl⟩
+
+private theorem cDepth_liftPadC_elimDynHandle_le {ℓ : ℕ} {Pt : Type}
+    {O : Ops (atomicSig ℓ Pt)} {L : PureOpLift ℓ Pt O} (emb : PureOpEmb ℓ Pt O L)
+    {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
+    (I : Iface (atomicSig ℓ Pt) T) (f : SampFn I) (Emb : TEmbed T T')
+    (tbl : OpQTbl O T') (hTbl : ∀ p, (tbl (emb.toOp p)).isSome = false)
+    (Rt : RestQ (atomicSig ℓ Pt) T') (idA idB : IdentityKey)
+    {σ tQ tR : Ty (atomicSig ℓ Pt)} (c : Comp (dynExtOps O) I [σ, tQ] (.prod tR σ)) :
+    cDepth (liftPadC I f Emb tbl Rt (elimDynRed_handle L c)) ≤
+      4 * cDepth (liftPadC I f Emb tbl Rt (instDynComp L idA idB c)) + 16 := by
+  dsimp only [elimDynRed_handle, liftPadC, reSampC, liftC]
+  rw [cDepth_inlR, cDepth_inlR, liftE_of_qFree _ _ _ rfl, liftE_of_qFree _ _ _ rfl,
+    liftE_of_qFree _ _ _ rfl, liftE_of_qFree _ _ _ rfl,
+    reSampC_renameM, reSampC_elimDynComp, liftC_renameM_eq]
+  have h1 := cDepth_liftC_elimDynComp_le emb (reSampI I f) Emb tbl (noStbl (reSampI I f))
+    hTbl idA idB (reSampC f c)
+  rw [← reSampC_instDynComp] at h1
+  dsimp only [cDepth, Expr.v0, Expr.v2, Expr.v3, eDepth]
+  rw [cDepth_renameM]
+  omega
+
+private theorem cost_step_add64 (a b m : ℕ) (h0 : a ≤ b + 12 * m + 32) (hm : m ≤ 2) :
+    a ≤ b + 64 := by omega
+
+private theorem maxLIdsC_castHandle_local {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface (atomicSig ℓ Pt) T}
+    {σ Q₁ R₁ Q₂ R₂ : Ty (atomicSig ℓ Pt)}
+    (hQ : Q₁ = Q₂) (hR : R₁ = R₂)
+    (c : Comp (dynExtOps O) I [σ, Q₁] (.prod R₁ σ)) :
+    maxLIdsC (Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle hQ hR c) = maxLIdsC c := by
+  subst hQ; subst hR; rfl
+
+private theorem maxLIdsE_liftStaticE_local {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} :
+    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr O Γ t),
+      maxLIdsE (DynIdBase.liftStaticE e) = 0 := by
+  intro Γ t e
+  induction e <;> simp [DynIdBase.liftStaticE, maxLIdsE, *]
+
+private theorem maxLIdsC_liftStaticC_local {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T} :
+    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ t),
+      maxLIdsC (DynIdBase.liftStaticC c) = 0 := by
+  intro Γ t c
+  induction c <;> simp [DynIdBase.liftStaticC, maxLIdsC, maxLIdsE_liftStaticE_local, *]
+
+private theorem maxLIdsE_renameM_local {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} :
+    ∀ {Γ Δ : List (Ty (atomicSig ℓ Pt))} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
+      {t : Ty (atomicSig ℓ Pt)}
+      (e : Expr (dynExtOps O) Γ t),
+      maxLIdsE (e.renameM ξ) = maxLIdsE e := by
+  intro Γ Δ ξ t e
+  induction e generalizing Δ with
+  | op o a ih =>
+    rcases o with o | (isB | odd) <;> simp [Expr.renameM, maxLIdsE, ih]
+  | _ => simp [Expr.renameM, maxLIdsE, *]
+
+private theorem maxLIdsC_renameM_local {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T} :
+    ∀ {Γ Δ : List (Ty (atomicSig ℓ Pt))} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
+      {t : Ty (atomicSig ℓ Pt)}
+      (c : Comp (dynExtOps O) I Γ t),
+      maxLIdsC (c.renameM ξ) = maxLIdsC c := by
+  intro Γ Δ ξ t c
+  induction c generalizing Δ <;> simp [Comp.renameM, maxLIdsC, maxLIdsE_renameM_local, *]
+
+private def srcMaxOpE {S : Sig} {O : Ops S} (w : O.Op → ℕ) :
+    {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → ℕ
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => 0
+  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
+  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
+      srcMaxOpE w a
+  | _, _, .op o a => srcMaxOpE w a + w o
+  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
+  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
+  | _, _, .tget a b | _, _, .letE a b => srcMaxOpE w a + srcMaxOpE w b
+  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b =>
+      srcMaxOpE w c + max (srcMaxOpE w a) (srcMaxOpE w b)
+  | _, _, .tset c a b => srcMaxOpE w c + srcMaxOpE w a + srcMaxOpE w b
+  | _, _, .findB k l p | _, _, .anyB k l p | _, _, .mapB k l p => srcMaxOpE w l + k * srcMaxOpE w p
+  | _, _, .foldrB k l z f => srcMaxOpE w l + srcMaxOpE w z + k * srcMaxOpE w f
+
+private def srcMaxOpC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    (w : O.Op → ℕ) : {Γ : List (Ty S)} → {t : Ty S} → Comp O I Γ t → ℕ
+  | _, _, .ret e | _, _, .sample _ e | _, _, .query _ e => srcMaxOpE w e
+  | _, _, .bind c k => srcMaxOpC w c + srcMaxOpC w k
+  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
+      srcMaxOpE w b + max (srcMaxOpC w c) (srcMaxOpC w d)
+  | _, _, .iter n e body | _, _, .findM n e body | _, _, .anyM n e body | _, _, .mapM n e body =>
+      srcMaxOpE w e + n * srcMaxOpC w body
+  | _, _, .consumeFirstM k l p mk => srcMaxOpE w l + k * (srcMaxOpC w p + srcMaxOpE w mk)
+  | _, _, .foldM k l z f => srcMaxOpE w l + srcMaxOpE w z + k * srcMaxOpC w f
+
+private theorem maxLIdsE_compilePureExpr_le {S₁ : Sig} {ℓ : ℕ} {Pt : Type}
+    {O₁ : Ops S₁} {O₂ : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface (atomicSig ℓ Pt) T}
+    (M : PureMacroBundle O₁ (dynExtOps O₂) I₁ I₂) (w : O₁.Op → ℕ)
+    (hw : ∀ o, maxLIdsE (M.opMacro o) ≤ w o) :
+    ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
+      maxLIdsE (compilePureExpr M e) ≤ srcMaxOpE w e := by
+  intro Γ t e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o a iha =>
+    dsimp only [compilePureExpr, exprWkTop1, maxLIdsE, srcMaxOpE]
+    rw [maxLIdsE_renameM_local]
+    exact Nat.add_le_add iha (hw o)
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih
+  | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | tget _ _ iha ihb | letE _ _ iha ihb =>
+    dsimp only [compilePureExpr, maxLIdsE, srcMaxOpE]
+    exact Nat.add_le_add iha ihb
+  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb =>
+    dsimp only [compilePureExpr, maxLIdsE, srcMaxOpE]
+    exact Nat.add_le_add ihc (max_le_max iha ihb)
+  | tset _ _ _ ihc iha ihb =>
+    dsimp only [compilePureExpr, maxLIdsE, srcMaxOpE]
+    exact Nat.add_le_add (Nat.add_le_add ihc iha) ihb
+  | findB k _ _ iha ihb | anyB k _ _ iha ihb | mapB k _ _ iha ihb =>
+    dsimp only [compilePureExpr, maxLIdsE, srcMaxOpE]
+    exact Nat.add_le_add iha (Nat.mul_le_mul_left k ihb)
+  | foldrB k _ _ _ ihc iha ihb =>
+    dsimp only [compilePureExpr, maxLIdsE, srcMaxOpE]
+    exact Nat.add_le_add (Nat.add_le_add ihc iha) (Nat.mul_le_mul_left k ihb)
+
+private theorem maxLIdsC_compilePureComp_le {S₁ : Sig} {ℓ : ℕ} {Pt : Type}
+    {O₁ : Ops S₁} {O₂ : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface (atomicSig ℓ Pt) T}
+    (M : PureMacroBundle O₁ (dynExtOps O₂) I₁ I₂) (w : O₁.Op → ℕ)
+    (hw : ∀ o, maxLIdsE (M.opMacro o) ≤ w o)
+    (hs : ∀ s, maxLIdsC (M.sampMacro s) = 0)
+    (hq : ∀ g, maxLIdsC (M.queryMacro g) = 0) :
+    ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
+      maxLIdsC (compilePureComp M c) ≤ srcMaxOpC w c := by
+  intro Γ t c
+  induction c with
+  | ret e => exact maxLIdsE_compilePureExpr_le M w hw e
+  | sample s e =>
+    dsimp only [compilePureComp, compWkTop1, maxLIdsC, srcMaxOpC]
+    rw [maxLIdsC_renameM_local, hs s, Nat.add_zero]
+    exact maxLIdsE_compilePureExpr_le M w hw e
+  | query g e =>
+    dsimp only [compilePureComp, compWkTop1, maxLIdsC, srcMaxOpC]
+    rw [maxLIdsC_renameM_local, hq g, Nat.add_zero]
+    exact maxLIdsE_compilePureExpr_le M w hw e
+  | bind _ _ ihc ihk =>
+    dsimp only [compilePureComp, maxLIdsC, srcMaxOpC]
+    exact Nat.add_le_add ihc ihk
+  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
+    dsimp only [compilePureComp, maxLIdsC, srcMaxOpC]
+    exact Nat.add_le_add (maxLIdsE_compilePureExpr_le M w hw b) (max_le_max ihc ihd)
+  | iter n e _ ih | findM n e _ ih | anyM n e _ ih | mapM n e _ ih =>
+    dsimp only [compilePureComp, maxLIdsC, srcMaxOpC]
+    exact Nat.add_le_add (maxLIdsE_compilePureExpr_le M w hw e) (Nat.mul_le_mul_left n ih)
+  | consumeFirstM k l _ mk ih =>
+    dsimp only [compilePureComp, maxLIdsC, srcMaxOpC]
+    exact Nat.add_le_add (maxLIdsE_compilePureExpr_le M w hw l)
+      (Nat.mul_le_mul_left k (Nat.add_le_add ih (maxLIdsE_compilePureExpr_le M w hw mk)))
+  | foldM k l z _ ih =>
+    dsimp only [compilePureComp, maxLIdsC, srcMaxOpC]
+    exact Nat.add_le_add (Nat.add_le_add (maxLIdsE_compilePureExpr_le M w hw l)
+      (maxLIdsE_compilePureExpr_le M w hw z)) (Nat.mul_le_mul_left k ih)
+
+private def swIdsOfW :
+    (Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables.OtccaOp ⊕
+      (Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables.OtccaOp ⊕
+        Computational.Proofs.SpecLemmas.Reductions.Primitives.AEAD.CostedTables.WireOp)) → ℕ
+  | .inr (.inr .idsOf) => 1
+  | _ => 0
+
+private theorem maxLIdsE_swOpMacroExt_le {Pt : Type} [DecidableEq Pt]
+    (ℓ : ℕ) (C : Crypto) (encT : Pt → PublicKey) :
+    ∀ o, maxLIdsE (swOpMacroExt (Pt := Pt) ℓ C encT o) ≤ swIdsOfW o := by
+  intro o
+  by_cases h : Computational.Proofs.WordRAM.Session.DynFsTransfer.swNoIdsOf o = true
+  · rw [maxLIdsE_eq_zero_of_noLIds _
+      (Computational.Proofs.WordRAM.Session.DynFsTransfer.noLIdsE_swOpMacroExt_of_noIdsOf C encT o h)]
+    exact Nat.zero_le _
+  · rcases o with (_ | _ | _ | _ | _ | _ | _) | ((_ | _ | _ | _ | _ | _ | _) | (_ | _ | _ | _))
+    all_goals first
+      | exact absurd rfl h
+      | exact le_rfl
+
+private theorem maxLIdsC_fsLWire_handle_le {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    (ℓ : ℕ) (C : Crypto) (encT : Pt → PublicKey) (qR : ℕ) :
+    maxLIdsC (fsLWireRedAtomicExt (Pt := Pt) ℓ C encT qR).handle ≤ 2 := by
+  dsimp only [fsLWireRedAtomicExt, compilePureRed]
+  rw [maxLIdsC_castHandle_local]
+  refine (maxLIdsC_compilePureComp_le (lWireMacroBundleExt (Pt := Pt) ℓ C encT) swIdsOfW
+    (maxLIdsE_swOpMacroExt_le ℓ C encT)
+    (fun _ => maxLIdsC_liftStaticC_local _)
+    (fun _ => maxLIdsC_liftStaticC_local _) _).trans ?_
+  dsimp only [lWireRedProg, lWireEncC, lWireDecC,
+    CryptoGames.Ratchet.LibsignalInst.Costed.wireSlotE,
+    CryptoGames.Ratchet.LibsignalInst.Costed.queryWireEncC,
+    CryptoGames.Ratchet.LibsignalInst.Costed.queryWireDecC,
+    saltOfE, eqSaltE,
+    CryptoGames.Ratchet.LibsignalInst.Costed.idsOfE,
+    CryptoGames.Ratchet.LibsignalInst.Costed.hdrOfE,
+    CryptoGames.Ratchet.LibsignalInst.Costed.eqHdrE,
+    CryptoGames.Ratchet.LibsignalInst.Costed.fitPlainE,
+    orE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7,
+    srcMaxOpC, srcMaxOpE, swIdsOfW]
+  simp only [Nat.add_zero, Nat.zero_add, Nat.mul_zero]
+  omega
+
+private theorem compFitsW_bind_ret_pair_unit_false {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
+    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    (A : AnsPred I) (ρ : Env [dynInTy .unit]) :
+    compFitsW w (aEnc ℓ Pt) A
+      (.bind (.ret (.snd .v0)) (.ret (.pair .unit (.bool false))) :
+        Comp O I [dynInTy .unit] (.prod .unit .bool)) ρ :=
+  ⟨trivial, fun _ h => by cases mem_gsupp_pure h; exact ⟨trivial, trivial, trivial⟩⟩
+
+private theorem compFitsW_of_eq_ret_var1 {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
+    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    {σ : Ty (atomicSig ℓ Pt)} (A : AnsPred I) {c : Comp O I [σ, .bool] .bool}
+    (hc : c = .ret (.var (.succ .zero))) (s : σ.denote) (b : Bool) :
+    compFitsW w (aEnc ℓ Pt) A c (.cons s (.cons b .nil)) := by
+  subst hc; trivial
+
+private theorem serNatOKP_congr4 {S : Sig} {ι : Type} {spec : OracleSpec ι}
+    {instD : BitCodec spec.Domain} {instP : BitCodec (Σ q : spec.Domain, spec.Range q)}
+    {w : ℕ} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
+    {p₁ p₂ : RAMProgram numRegs} {o₁ o₂ l₁ l₂ HB H t₁ t₂ : ℕ} {t : Ty S}
+    {P_out : t.denote → Prop} {Extra : MainSecurity.RAMCfg numRegs → Prop}
+    {Out : List Bool → t.denote → Prop}
+    (hp : p₁ = p₂) (ho : o₁ = o₂) (hl : l₁ = l₂) (ht : t₁ = t₂)
+    (h : @SerNatOKP S ι spec instD instP w M enc p₂ o₂ l₂ HB H t₂ t P_out Extra Out) :
+    @SerNatOKP S ι spec instD instP w M enc p₁ o₁ l₁ HB H t₁ t P_out Extra Out := by
+  subst hp; subst ho; subst hl; subst ht; exact h
+
+private theorem step_bridge_of_handle_eq (w : ℕ) {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {O : Ops (atomicSig ℓ Pt)} {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {rIn₁ rIn₂ aIn aOut out : Ty (atomicSig ℓ Pt)}
+    (R₁ : CostedReduction O I G Cd rIn₁ aIn aOut out)
+    (R₂ : CostedReduction O I G Cd rIn₂ aIn aOut out)
+    (hσ : R₁.σ = R₂.σ) (hHdl : HEq R₁.handle R₂.handle)
+    (E₁ E₂ : ExtCode O) (EC₁ EC₂ : ExtCodeC O I)
+    (hE : E₁ = E₂) (hEC : EC₁ = EC₂)
+    (cc₁ cc₂ : CodecCode (atomicSig ℓ Pt)) (FB HB dst xI xS xF : ℕ)
+    (hPCN : ∀ room lB,
+      Computational.Proofs.WordRAM.Session.SpkExtCode.handlePCN cc₁ FB dst room xS lB Cd.Q Cd.R =
+      Computational.Proofs.WordRAM.Session.SpkExtCode.handlePCN cc₂ FB dst room xS lB Cd.Q Cd.R)
+    (A : AnsPred I) (s₁ : R₁.σ.denote) (s₂ : R₂.σ.denote) (hs : HEq s₁ s₂) (qv : Cd.Q.denote) :
+    exactX A E₁ EC₁ R₁.handle (.cons s₁ (.cons qv .nil)) =
+      exactX A E₂ EC₂ R₂.handle (.cons s₂ (.cons qv .nil)) ∧
+    compFitsW w (aEnc ℓ Pt) A R₁.handle (.cons s₁ (.cons qv .nil)) =
+      compFitsW w (aEnc ℓ Pt) A R₂.handle (.cons s₂ (.cons qv .nil)) ∧
+    (∀ v ∈ gsupp _ A (wireEval R₁.handle (.cons s₁ (.cons qv .nil))),
+      ∃ v₂ ∈ gsupp _ A (wireEval R₂.handle (.cons s₂ (.cons qv .nil))), v₂.1 = v.1) ∧
+    compilePhase w E₁ EC₁ (nativeRC E₁ EC₁ R₁ cc₁ FB HB dst xI xS xF).step R₁.handle =
+      compilePhase w E₂ EC₂ (nativeRC E₂ EC₂ R₂ cc₂ FB HB dst xI xS xF).step R₂.handle ∧
+    compLen E₁ EC₁ R₁.handle = compLen E₂ EC₂ R₂.handle := by
+  rcases R₁ with ⟨σ₁, i₁, h₁, f₁⟩
+  rcases R₂ with ⟨σ₂, i₂, h₂, f₂⟩
+  dsimp only at hσ hHdl s₁ s₂
+  subst hσ; cases hHdl; cases hs; subst hE; subst hEC
+  refine ⟨rfl, rfl, fun v hv => ⟨v, hv, rfl⟩, ?_, rfl⟩
+  dsimp only [nativeRC]
+  rw [hPCN]
+
+private theorem mem_image_gsupp_wireEval_of_eq {S : Sig} {O : Ops S} {ι : Type}
+    {T : OracleSpec ι} {I : Iface S T} {Γ₁ Γ₂ : List (Ty S)} {t : Ty S} {α : Type}
+    {A : AnsPred I} {c₁ : Comp O I Γ₁ t} {c₂ : Comp O I Γ₂ t}
+    {ρ₁ : Env Γ₁} {ρ₂ : Env Γ₂} {f : t.denote → α} {S_lhs : Set α}
+    (hg : S_lhs = f '' gsupp I A (wireEval c₁ ρ₁))
+    (hΓ : Γ₁ = Γ₂) (hc : HEq c₁ c₂) (hρ : HEq ρ₁ ρ₂)
+    {v : α} (hv : v ∈ S_lhs) :
+    v ∈ f '' gsupp I A (wireEval c₂ ρ₂) := by
+  subst hΓ; cases hc; cases hρ; exact hg ▸ hv
+
+private theorem slotWire_RL0_handle_compReq {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] {ℓ w n q m : ℕ} (hw64 : 64 ≤ w) (hw0 : 0 < w)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey) :
+    let _ := padDomCodec ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
+      (slotOtccaWireSurjR ℓ Pt w hw0)
+    let _ := padPairCodec ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
+      (slotOtccaWireSurjR ℓ Pt w hw0)
+    compReq (slotE ℓ Pt C encT w) (slotEC ℓ Pt C encT w hw0 n)
+      (slotWireRL0 (Pt := Pt) ℓ w hw0 C idA idB encT q m).handle ≤ 25000 := by
+  intro _ _
+  let E0 := slotE ℓ Pt C encT w
+  let EC0 := slotEC ℓ Pt C encT w hw0 n
+  have hExtR := fsEMF_extR7 (Pt := Pt) (ℓ := ℓ) hw64 C encT
+  have hExtRC := slotEC_extRC7 (Pt := Pt) (ℓ := ℓ) (n := n) hw0 C encT
+  let encArm := slotLiftCOpq hw0 C encT (slotCompileC C ℓ encT (idsOf idA idB)
+    (slotRedEncC (slTy := saltSlotStTy (Pt := Pt) ℓ) (srTy := saltSlotStTy (Pt := Pt) ℓ)
+      C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (m / 2)
+      (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false (fsQ q) (Γ := Γ))
+      (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 true (fsQ q) (Γ := Γ))
+      (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q])))
+  let decArm := slotLiftCOpq hw0 C encT (slotCompileC C ℓ encT (idsOf idA idB)
+    (slotRedDecC (slTy := saltSlotStTy (Pt := Pt) ℓ) (srTy := saltSlotStTy (Pt := Pt) ℓ)
+      C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (m / 2)
+      (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 true false (fsQ q) (Γ := Γ))
+      (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false true (fsQ q) (Γ := Γ))
+      (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q])))
+  have hCase : (slotWireRL0 (Pt := Pt) ℓ w hw0 C idA idB encT q m).handle =
+      .caseSum (.var (.succ .zero)) encArm decArm :=
+    (slotWire_hHandleEq hw0 C idA idB encT q m).trans
+      (slotLiftC_caseSum_qFree (Pt := Pt) (ℓ := ℓ) hw0 C encT (.var (.succ .zero)) _ _ rfl)
+  rw [hCase]
+  have h1E := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC encArm).trans
+    (Nat.mul_le_mul_left 7 (slotWire_encArm_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) (m / 2)))
+  have h1D := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC decArm).trans
+    (Nat.mul_le_mul_left 7 (slotWire_decArm_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) (m / 2)))
+  change max 4 (max (1 + 1) (max (compReq E0 EC0 encArm + 3) (compReq E0 EC0 decArm + 3))) ≤ 25000
+  omega
+
+private theorem slotSalt_RL0_handle_compReq {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] {ℓ w n q m : ℕ} (hw64 : 64 ≤ w) (hw0 : 0 < w)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey) :
+    let _ := padDomCodec ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
+      (slotOtccaWireSurjR ℓ Pt w hw0)
+    let _ := padPairCodec ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
+      (slotOtccaWireSurjR ℓ Pt w hw0)
+    compReq (slotE ℓ Pt C encT w) (slotEC ℓ Pt C encT w hw0 n)
+      (slotSaltRL0 ℓ w hw0 C idA idB encT q m).handle ≤ 25000 := by
+  intro _ _
+  let E0 := slotE ℓ Pt C encT w
+  let EC0 := slotEC ℓ Pt C encT w hw0 n
+  have hExtR := fsEMF_extR7 (Pt := Pt) (ℓ := ℓ) hw64 C encT
+  have hExtRC := slotEC_extRC7 (Pt := Pt) (ℓ := ℓ) (n := n) hw0 C encT
+  obtain ⟨hArmE, hArmD⟩ := slotSalt_encDecArm_nodes (Pt := Pt) (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) (m / 2)
+  let encArm := slotLiftCOpq hw0 C encT (slotCompileC C ℓ encT (idsOf idA idB)
+    (slotRedEncC (slTy := CryptoGames.Ratchet.LibsignalInst.Costed.ostTy (Pt := Pt) ℓ) (srTy := saltSlotStTy (Pt := Pt) ℓ)
+      C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (m / 2)
+      (fun {Γ} => otImplEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (Γ := Γ))
+      (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false (fsQ q) (Γ := Γ))
+      (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q])))
+  let decArm := slotLiftCOpq hw0 C encT (slotCompileC C ℓ encT (idsOf idA idB)
+    (slotRedDecC (slTy := CryptoGames.Ratchet.LibsignalInst.Costed.ostTy (Pt := Pt) ℓ) (srTy := saltSlotStTy (Pt := Pt) ℓ)
+      C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (m / 2)
+      (fun {Γ} => otImplDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (Γ := Γ))
+      (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false false (fsQ q) (Γ := Γ))
+      (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q])))
+  have hCase : (slotSaltRL0 ℓ w hw0 C idA idB encT q m).handle =
+      .caseSum (.var (.succ .zero)) encArm decArm :=
+    (slotSalt_hHandleEq hw0 C idA idB encT q m).trans
+      (slotLiftC_caseSum_qFree (Pt := Pt) (ℓ := ℓ) hw0 C encT (.var (.succ .zero)) _ _ rfl)
+  rw [hCase]
+  have h1E := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC encArm).trans
+    (Nat.mul_le_mul_left 7 hArmE)
+  have h1D := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC decArm).trans
+    (Nat.mul_le_mul_left 7 hArmD)
+  change max 4 (max (1 + 1) (max (compReq E0 EC0 encArm + 3) (compReq E0 EC0 decArm + 3))) ≤ 25000
+  omega
+
+private theorem fsPubTD_ge_16 {ℓ n : ℕ} : 2 ^ 16 ≤ fsPubTD ℓ n := by unfold fsPubTD; omega
+private theorem fsPubTD_ge_17 {ℓ n : ℕ} : 2 ^ 17 ≤ fsPubTD ℓ n := by unfold fsPubTD; omega
+private theorem fsPubTS_ge_10 {ℓ n q : ℕ} : 2 ^ 10 ≤ fsPubTS ℓ n q := by unfold fsPubTS; omega
+private theorem fsOtherTD_ge_16 {ℓ n : ℕ} : 2 ^ 16 ≤ fsOtherTD ℓ n := by unfold fsOtherTD; omega
+private theorem fsOtherTD_ge_17 {ℓ n : ℕ} : 2 ^ 17 ≤ fsOtherTD ℓ n := by unfold fsOtherTD; omega
+private theorem fsOtherTS_ge_10 {ℓ q : ℕ} : 2 ^ 10 ≤ fsOtherTS ℓ q := by unfold fsOtherTS; omega
+
+private theorem fsPub_delta_of_cost_le {ℓ n q c : ℕ}
+    (hc : c ≤ 40 * ℓ + 2 ^ 18) :
+    fsPubTD ℓ n + (35 * c + fsPubXMax ℓ n q) ≤ fsDelta ℓ n q := by
+  unfold fsPubTD fsPubXMax fsDelta
+  generalize fsQ q = a at *
+  omega
+
+attribute [local irreducible] gsupp wireEval
+
+private theorem desFin_dynOneStage {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [Zero Pt] {C : Crypto} {encT : Pt → PublicKey}
+    {ιW κ : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    [OracleRangeCodec W]
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    {G : OracleSpec κ} (g : GameWireCodec G) {Cd : GameCodec (atomicSig ℓ Pt) G}
+    (hWin : RAMWordWindow w) (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (E : ExtCode (atomicFsOps ℓ Pt C encT))
+    (EC : ExtCodeC (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I))
+    (RL : CostedReduction (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I) G Cd
+      (dynInTy .unit) .unit .bool .bool)
+    (qDes : ℕ → List (MainSecurity.RAMInstr numRegs)) (qDesLen : ℕ)
+    (hqD : ∀ o, (qDes o).length = qDesLen)
+    (rSer : TSerI w (aEnc ℓ Pt) regQ (slotOtccaCodec ℓ Pt).R [] ⊕
+      TSerI w (aEnc ℓ Pt) regQ (fsaeadPubCodec ℓ Pt).R [])
+    (tD tS xMax : ℕ) (htD : 2 ^ 16 ≤ tD) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let _ := padDomCodec ℓ Pt C encT W I hI
+    let _ := padPairCodec ℓ Pt C encT W I hI
+    let cc := dynOneStageGameCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 qDes qDesLen hqD rSer tD tS
+    let ws := (advWire ℓ Pt W g ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+      (wireBridgeT (fsPadIface ℓ Pt C encT W I))
+    ∃ InD : List Bool → Bool → Prop,
+      DesOK (spec := wireSpec (fsPadIface ℓ Pt C encT W I)) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E EC
+          (nativeRC E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst xMax xMax xMax).fin RL.finish) 0
+        (cc.desLen .bool) (fsHB ℓ n) cc.tD .bool InD ∧
+      ∀ b, InD (ws.cAOut.encode b) b ∧ InOK w (fsHB ℓ n) (ws.cAOut.encode b) := by
+  rcases RL with ⟨σ, cI, cH, cF⟩
+  exact desFin_oneStage hI g hWin hPt hℓ hW E EC
+    (toUnitInRed (dUnitE C encT) ⟨σ, cI, cH, cF⟩) qDes qDesLen hqD rSer tD tS xMax htD
+
+private theorem serFin_dynOneStage {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [Zero Pt] {C : Crypto} {encT : Pt → PublicKey}
+    {ιW κ : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    [OracleRangeCodec W]
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    {G : OracleSpec κ} (g : GameWireCodec G) {Cd : GameCodec (atomicSig ℓ Pt) G}
+    (hWin : RAMWordWindow w)
+    (A : AnsPred (fsPadIface ℓ Pt C encT W I))
+    (E : ExtCode (atomicFsOps ℓ Pt C encT))
+    (EC : ExtCodeC (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I))
+    (RL : CostedReduction (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I) G Cd
+      (dynInTy .unit) .unit .bool .bool)
+    (qDes : ℕ → List (MainSecurity.RAMInstr numRegs)) (qDesLen : ℕ)
+    (hqD : ∀ o, (qDes o).length = qDesLen)
+    (rSer : TSerI w (aEnc ℓ Pt) regQ (slotOtccaCodec ℓ Pt).R [] ⊕
+      TSerI w (aEnc ℓ Pt) regQ (fsaeadPubCodec ℓ Pt).R [])
+    (tD tS xMax : ℕ) (htS : 2 ^ 10 ≤ tS)
+    (hlF : ∀ offs dst o,
+      ((compileComp w E EC RL.finish) offs dst o).length = compLen E EC RL.finish) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let _ := padDomCodec ℓ Pt C encT W I hI
+    let _ := padPairCodec ℓ Pt C encT W I hI
+    let cc := dynOneStageGameCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 qDes qDesLen hqD rSer tD tS
+    let ws := (advWire ℓ Pt W g ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+      (wireBridgeT (fsPadIface ℓ Pt C encT W I))
+    ∃ (P_out : Bool → Prop) (Out : List Bool → Bool → Prop),
+      (∀ v, P_out v) ∧
+      SerNatOKP (spec := wireSpec (fsPadIface ℓ Pt C encT W I)) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E EC
+          (nativeRC E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst xMax xMax xMax).fin RL.finish)
+        (cc.desLen .bool + 5 + compLen E EC RL.finish + 3 + 2) (cc.serLen .bool) (fsHB ℓ n)
+        (Hmax (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q)) cc.tS .bool P_out (fun _ => True) Out ∧
+      ∀ bs v, Out bs v → ws.cOut.decodeOut bs = v := by
+  rcases RL with ⟨σ, cI, cH, cF⟩
+  exact serFin_oneStage hI g hWin A E EC
+    (toUnitInRed (dUnitE C encT) ⟨σ, cI, cH, cF⟩) qDes qDesLen hqD rSer tD tS xMax htS hlF
+
+private theorem desStep_dynPub {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    {C : Crypto} {encT : Pt → PublicKey}
+    (hWin : RAMWordWindow w) (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (E : ExtCode (atomicFsOps ℓ Pt C encT))
+    (EC : ExtCodeC (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ)
+        (fsaeadPubTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin))))
+    (RL : CostedReduction (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ)
+        (fsaeadPubTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+      (FsG Pt ℓ) (fsaeadPubCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let hI := fsaeadPubWireSurjR ℓ Pt w hw0
+    let _ := padDomCodec ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0) hI
+    let _ := padPairCodec ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0) hI
+    let cc := dynFsPubCC ℓ Pt w hw0 n q
+    let ws := (advWire ℓ Pt (FsPubG Pt ℓ) (gameOf (FsG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+      (wireBridgeT (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)))
+    let Q_in : (FsG Pt ℓ).Domain → Prop := fun t =>
+      fsQueryFit ℓ n t ∧ natFieldsFit w (fsaeadPubCodec ℓ Pt).Q (fsaeadPubCodec ℓ Pt).qenc t
+    ∃ InD : List Bool → (fsaeadPubCodec ℓ Pt).Q.denote → Prop,
+      DesOK (spec := wireSpec (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ)
+          (fsaeadPubTargetIfaceR ℓ Pt w hw0))) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E EC
+          (nativeRC E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+            (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q)).step RL.handle) 0
+        (cc.desLen (fsaeadPubCodec ℓ Pt).Q) (fsHB ℓ n) cc.tD (fsaeadPubCodec ℓ Pt).Q InD ∧
+      ∀ t, Q_in t → InD (ws.game.encQ t) ((fsaeadPubCodec ℓ Pt).qenc t) ∧
+        InOK w (fsHB ℓ n) (ws.game.encQ t) := by
+  rcases RL with ⟨σ, cI, cH, cF⟩
+  exact desStep_pub hWin hPt hℓ hW E EC (toUnitInRed (dUnitE C encT) ⟨σ, cI, cH, cF⟩)
+
+private theorem desStep_dynSlot {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [Zero Pt] {C : Crypto} {encT : Pt → PublicKey}
+    {ιW : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    (hWin : RAMWordWindow w) (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (E : ExtCode (atomicFsOps ℓ Pt C encT))
+    (EC : ExtCodeC (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I))
+    (RL : CostedReduction (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I)
+      (SlotG Pt ℓ) (slotOtccaCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let _ := padDomCodec ℓ Pt C encT W I hI
+    let _ := padPairCodec ℓ Pt C encT W I hI
+    let cc := dynFsSlotCC ℓ Pt w hw0 n q
+    let ws := (advWire ℓ Pt W (gameOf (SlotG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+      (wireBridgeT (fsPadIface ℓ Pt C encT W I))
+    let Q_in : (SlotG Pt ℓ).Domain → Prop := fun t =>
+      slotQueryFit ℓ n t ∧ natFieldsFit w (slotOtccaCodec ℓ Pt).Q (slotOtccaCodec ℓ Pt).qenc t
+    ∃ InD : List Bool → (slotOtccaCodec ℓ Pt).Q.denote → Prop,
+      DesOK (spec := wireSpec (fsPadIface ℓ Pt C encT W I)) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E EC
+          (nativeRC E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+            (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q)).step RL.handle) 0
+        (cc.desLen (slotOtccaCodec ℓ Pt).Q) (fsHB ℓ n) cc.tD (slotOtccaCodec ℓ Pt).Q InD ∧
+      ∀ t, Q_in t → InD (ws.game.encQ t) ((slotOtccaCodec ℓ Pt).qenc t) ∧
+        InOK w (fsHB ℓ n) (ws.game.encQ t) := by
+  rcases RL with ⟨σ, cI, cH, cF⟩
+  exact desStep_slot hI hWin hPt hℓ hW E EC (toUnitInRed (dUnitE C encT) ⟨σ, cI, cH, cF⟩)
+
+private theorem serStep_dynSlot_of_respOK {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [Zero Pt] {C : Crypto} {encT : Pt → PublicKey}
+    {ιW : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    (hWin : RAMWordWindow w) (hPtL : LawfulBitCodec Pt)
+    (A : AnsPred (fsPadIface ℓ Pt C encT W I))
+    (E : ExtCode (atomicFsOps ℓ Pt C encT))
+    (EC : ExtCodeC (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I))
+    (RL : CostedReduction (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT W I)
+      (SlotG Pt ℓ) (slotOtccaCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool)
+    (hlS : ∀ offs dst o,
+      ((compileComp w E EC RL.handle) offs dst o).length = compLen E EC RL.handle)
+    (t : (SlotG Pt ℓ).Domain) (s : RL.σ.denote)
+    (hResp : ∀ v ∈ gsupp (fsPadIface ℓ Pt C encT W I) A
+      (wireEval RL.handle (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))),
+      SlotRespOK ℓ t v.1) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let _ := padDomCodec ℓ Pt C encT W I hI
+    let _ := padPairCodec ℓ Pt C encT W I hI
+    let cc := dynFsSlotCC ℓ Pt w hw0 n q
+    let ws := (advWire ℓ Pt W (gameOf (SlotG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+      (wireBridgeT (fsPadIface ℓ Pt C encT W I))
+    ∃ (P_out : (slotOtccaCodec ℓ Pt).R.denote → Prop)
+      (Out : List Bool → (slotOtccaCodec ℓ Pt).R.denote → Prop),
+      (∀ v ∈ gsupp (fsPadIface ℓ Pt C encT W I) A
+        (wireEval RL.handle (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))), P_out v.1) ∧
+      SerNatOKP (spec := wireSpec (fsPadIface ℓ Pt C encT W I)) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E EC
+          (nativeRC E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+            (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q)).step RL.handle)
+        (cc.desLen (slotOtccaCodec ℓ Pt).Q + 5 + compLen E EC RL.handle + 7 + 2)
+        (cc.serLen (slotOtccaCodec ℓ Pt).R) (fsHB ℓ n)
+        (Hmax (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q)) cc.tS (slotOtccaCodec ℓ Pt).R P_out
+        (fun c => Repr w (aEnc ℓ Pt) (fsHB ℓ n) (c.data.regs regHp) c.data.mem
+          (slotOtccaCodec ℓ Pt).Q ((slotOtccaCodec ℓ Pt).qenc t) (c.data.mem (fsFB ℓ n + 1))) Out ∧
+      ∀ bs v,
+        v ∈ gsupp (fsPadIface ℓ Pt C encT W I) A
+          (wireEval RL.handle (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) →
+        Out bs v.1 → ws.game.decR t bs = (slotOtccaCodec ℓ Pt).rdec t v.1 := by
+  rcases RL with ⟨σ, cI, cH, cF⟩
+  exact serStep_slot_of_respOK hI hWin hPtL A E EC (toUnitInRed (dUnitE C encT) ⟨σ, cI, cH, cF⟩)
+    hlS t s hResp
+
+private theorem serStep_dynLSalt_aux {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    {ℓ w n q : ℕ} (hWin : RAMWordWindow w) (hPtL : LawfulBitCodec Pt)
+    (C : Crypto) (encT : Pt → PublicKey)
+    (E : ExtCode (atomicFsOps ℓ Pt C encT))
+    (EC : ExtCodeC (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin))))
+    (RL : CostedReduction (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+      (SlotG Pt ℓ) (slotOtccaCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool)
+    (hlS : ∀ offs dst o,
+      ((compileComp w E EC RL.handle) offs dst o).length = compLen E EC RL.handle)
+    (t : (SlotG Pt ℓ).Domain) (st : RL.σ.denote)
+    (hpost : ∀ v ∈ gsupp
+        (fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+        (fsSaltPadA ℓ Pt C encT w (pos_of_ramWordWindow hWin) n)
+        (wireEval RL.handle (.cons st (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))),
+      match t with
+      | .inl _ => match v.1 with
+        | .inl o => ∀ ct, o = some ct →
+            (BitCodec.encode (wireSaltCtOfV (Pt := Pt) (ℓ := ℓ) ct)).length ≤ 48 * ℓ + 2 ^ 24
+        | .inr _ => False
+      | .inr _ => match v.1 with | .inl _ => False | .inr _ => True) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let hI := saltPrfWireSurjR ℓ Pt w hw0
+    let I_pad := fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0)
+    let _ := padDomCodec ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0) hI
+    let _ := padPairCodec ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0) hI
+    let A := fsSaltPadA ℓ Pt C encT w hw0 n
+    let cc := dynFsSlotCC ℓ Pt w hw0 n q
+    let ws := (advWire ℓ Pt SaltPrfG (gameOf (SlotG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT I_pad)
+    ∃ (P_out : (slotOtccaCodec ℓ Pt).R.denote → Prop)
+      (Out : List Bool → (slotOtccaCodec ℓ Pt).R.denote → Prop),
+      (∀ v ∈ gsupp I_pad A
+          (wireEval RL.handle (.cons st (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))),
+        P_out v.1) ∧
+      SerNatOKP (spec := wireSpec I_pad) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E EC
+          (nativeRC E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+            (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q)).step RL.handle)
+        (cc.desLen (slotOtccaCodec ℓ Pt).Q + 5 + compLen E EC RL.handle + 7 + 2)
+        (cc.serLen (slotOtccaCodec ℓ Pt).R) (fsHB ℓ n)
+        (Hmax (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q)) cc.tS (slotOtccaCodec ℓ Pt).R P_out
+        (fun c => Repr w (aEnc ℓ Pt) (fsHB ℓ n) (c.data.regs regHp) c.data.mem
+          (slotOtccaCodec ℓ Pt).Q ((slotOtccaCodec ℓ Pt).qenc t) (c.data.mem (fsFB ℓ n + 1))) Out ∧
+      ∀ bs v,
+        v ∈ gsupp I_pad A
+          (wireEval RL.handle (.cons st (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) →
+        Out bs v.1 → ws.game.decR t bs = (slotOtccaCodec ℓ Pt).rdec t v.1 := by
+  rcases RL with ⟨σ, cI, cH, cF⟩
+  exact serStep_lSalt_aux hWin hPtL C encT E EC (toUnitInRed (dUnitE C encT) ⟨σ, cI, cH, cF⟩)
+    hlS t st hpost
+
+@[reducible] private def cInitPubD (ℓ : ℕ) {Pt : Type} [BitCodec Pt] {w : ℕ} (hw0 : 0 < w)
+    (C : Crypto) (encT : Pt → PublicKey) :
+    Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))
+      [dynInTy .unit] (.prod .unit .bool) :=
+  .bind (.ret (.snd .v0)) (.ret (.pair .unit (.bool false)))
+
+@[reducible] private def cFinPubD (ℓ : ℕ) {Pt : Type} [BitCodec Pt] {w : ℕ} (hw0 : 0 < w)
+    (C : Crypto) (encT : Pt → PublicKey) :
+    Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))
+      [.bool, .bool] .bool :=
+  .ret (.var (.succ .zero))
+
+@[reducible] private def mkPubRLDyn (ℓ : ℕ) {Pt : Type} [BitCodec Pt] {w : ℕ} (hw0 : 0 < w)
+    (C : Crypto) (encT : Pt → PublicKey)
+    (cH : Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))
+      [.bool, (fsaeadPubCodec ℓ Pt).Q] (.prod (fsaeadPubCodec ℓ Pt).R .bool)) :
+    CostedReduction (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))
+      (FsG Pt ℓ) (fsaeadPubCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool :=
+  ⟨.bool, cInitPubD ℓ hw0 C encT, cH, cFinPubD ℓ hw0 C encT⟩
+
+private def PubStepEq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey)
+    (cH : Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))
+      [.bool, (fsaeadPubCodec ℓ Pt).Q] (.prod (fsaeadPubCodec ℓ Pt).R .bool)) : Prop :=
+  HEq cH (fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+    (reSampR (fsSampFn ℓ Pt w hw0) (fsPubRedAtomic (Pt := Pt) C ℓ encT))).handle
+
+private theorem pub_RL_dyn_phases {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hw64 : 64 ≤ w) (hw0 : 0 < w)
+    (C : Crypto) (encT : Pt → PublicKey) (q : ℕ) (hℓ : ℓ < 10 ^ 6) :
+    let hI := fsaeadPubWireSurjR ℓ Pt w hw0
+    let I_R := fsaeadPubTargetIfaceR ℓ Pt w hw0
+    let I_pad := fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) I_R
+    let _ := padDomCodec ℓ Pt C encT (FsPubG Pt ℓ) I_R hI
+    let _ := padPairCodec ℓ Pt C encT (FsPubG Pt ℓ) I_R hI
+    let E_pub : ExtCode (atomicFsOps ℓ Pt C encT) :=
+      fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)
+    let EC_pub : ExtCodeC (atomicFsOps ℓ Pt C encT) I_pad :=
+      asmExtCodeC (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw0)
+        (fsaeadPubQC ℓ Pt C encT w hw0 n q) concreteCompMapCfmCode
+    let RL_dyn : CostedReduction (atomicFsOps ℓ Pt C encT) I_pad (FsG Pt ℓ) (fsaeadPubCodec ℓ Pt)
+        (dynInTy .unit) .unit .bool .bool :=
+      fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+        (reSampR (fsSampFn ℓ Pt w hw0) (dynFsPubRed (Pt := Pt) ℓ C encT))
+    ∃ (cH : Comp (atomicFsOps ℓ Pt C encT) I_pad
+        [.bool, (fsaeadPubCodec ℓ Pt).Q] (.prod (fsaeadPubCodec ℓ Pt).R .bool)),
+      RL_dyn = mkPubRLDyn ℓ hw0 C encT cH ∧
+      PubStepEq hw0 C encT cH ∧
+      LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst (compReq E_pub EC_pub cH) ∧
+      cH.cost ≤ 40 * ℓ + 2 ^ 17 ∧
+      RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true) (mkPubRLDyn ℓ hw0 C encT cH) := by
+  intro hI I_R I_pad _ _ E_pub EC_pub RL_dyn
+  let RL0 := fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+    (reSampR (fsSampFn ℓ Pt w hw0) (fsPubRedAtomic (Pt := Pt) C ℓ encT))
+  have hExtR : ExtR 7 E_pub := fsEMF_extR7 (Pt := Pt) (ℓ := ℓ) hw64 C encT
+  have hExtRC : ExtRC 7 EC_pub :=
+    asmExtRC
+      (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw0)
+      (fsaeadPubQC ℓ Pt C encT w hw0 n q)
+      concreteCompMapCfmCode (by omega)
+      (fsAdvSampCode_R ℓ Pt C encT (FsPubG Pt ℓ) hw0 (by omega))
+      ⟨by rintro ((_ | ⟨_, hs⟩ | _) | _)
+          · exact (by decide : 1 + 2 ≤ 7)
+          · exact nomatch hs
+          · exact (by decide : 1 + 2 ≤ 7)
+          · exact (by decide : 1 + 2 ≤ 7)⟩
+      (concreteCompMapCfmCode_R le_rfl)
+  have hLayS : LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst (compReq E_pub EC_pub RL0.handle) := by
+    refine layoutOK_of_compReq_le ?_
+    have h1 := compReq_le_nodes E_pub EC_pub (by decide : 4 ≤ 7) hExtR hExtRC RL0.handle
+    exact (h1.trans (Nat.mul_le_mul_left 7 (pubHandle_nodes (Pt := Pt) (ℓ := ℓ) hw0 C encT))).trans
+      (by decide)
+  have hcStep : RL0.handle.cost ≤ 40 * ℓ + 2 ^ 17 := pubHandle_cost hw0 C encT
+  have hQ_red0 : RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true) RL_dyn :=
+    redQueriesIn_inlRed _ _ _
+      ⟨QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _),
+       QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _),
+       QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _)⟩
+  have hRD_eq : dynFsPubRed (Pt := Pt) ℓ C encT = prependIdsRed (fsPubRedAtomic (Pt := Pt) C ℓ encT) := by
+    simp only [dynFsPubRed, hℓ, ↓reduceIte]
+  have hEq : RL_dyn = mkPubRLDyn ℓ hw0 C encT RL0.handle := by
+    dsimp only [RL_dyn]; rw [hRD_eq]; rfl
+  exact ⟨RL0.handle, hEq, HEq.rfl, hLayS, hcStep,
+    Eq.mp (congrArg (RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true)) hEq) hQ_red0⟩
+
+private theorem pub_eval_eq {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] {ℓ w : ℕ} (hw0 : 0 < w)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey) (q : ℕ) (hℓ : ℓ < 10 ^ 6) :
+    let I_R := fsaeadPubTargetIfaceR ℓ Pt w hw0
+    let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
+    ∀ Adv,
+      (fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+        (reSampR (fsSampFn ℓ Pt w hw0) (dynFsPubRed (Pt := Pt) ℓ C encT))).eval Adv ((idA, idB), ()) =
+      (fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+        (reSampR (fsSampFn ℓ Pt w hw0) R0.pubRed)).eval Adv () := by
+  intro I_R R0 Adv
+  have hR0_eq : R0.pubRed = fsPubRedAtomic (Pt := Pt) C ℓ encT := by
+    simp only [R0, fsCostedRedsInst, hℓ, ↓reduceIte]
+  have hRD_eq : dynFsPubRed (Pt := Pt) ℓ C encT = prependIdsRed (fsPubRedAtomic (Pt := Pt) C ℓ encT) := by
+    simp only [dynFsPubRed, hℓ, ↓reduceIte]
+  rw [hR0_eq, hRD_eq]
+  have hInitEvPub := fsLiftRest1_prependIdsRed_init_eval (FsPubG Pt ℓ) (fsSampFn ℓ Pt w hw0)
+    (fsPubRedAtomic (Pt := Pt) C ℓ encT) idA idB
+  let RD_l := fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+    (reSampR (fsSampFn ℓ Pt w hw0) (prependIdsRed (fsPubRedAtomic (Pt := Pt) C ℓ encT)))
+  let R0_l := fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+    (reSampR (fsSampFn ℓ Pt w hw0) (fsPubRedAtomic (Pt := Pt) C ℓ encT))
+  exact costedRed_eval_of_phase_map RD_l R0_l id ((idA, idB), ()) ()
+    (by dsimp only [RD_l, R0_l]; rw [hInitEvPub]; exact (id_map _).symm)
+    (fun _ _ => (id_map _).symm)
+    (fun _ _ => rfl) Adv
+
+private theorem redHolesRBG_of_eq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {C : Crypto} {encT : Pt → PublicKey} {hw0 : 0 < w} {n q : ℕ}
+    {A : AnsPred (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))}
+    {Q_in : (FsG Pt ℓ).Domain → Prop}
+    {E_pub : ExtCode (atomicFsOps ℓ Pt C encT)}
+    {EC_pub : ExtCodeC (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))}
+    {R₁ R₂ : CostedReduction (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))
+      (FsG Pt ℓ) (fsaeadPubCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool}
+    (hR : R₁ = R₂) (idA idB : IdentityKey)
+    (h : @FsSimW.RedHolesRBG _ _ _ _
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)) _
+      (FsG Pt ℓ) (fsaeadPubCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool
+      (fsPadSurj ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+        (fsaeadPubWireSurjR ℓ Pt w hw0)).domCodec
+      (fsPadSurj ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+        (fsaeadPubWireSurjR ℓ Pt w hw0)).pairCodec
+      35 w RAMMacros.none (aEnc ℓ Pt) A Q_in E_pub EC_pub R₁
+      (nativeRC E_pub EC_pub R₁ (dynFsPubCC ℓ Pt w hw0 n q)
+        (fsFB ℓ n) (fsHB ℓ n) fsDst (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q))
+      ((advWire ℓ Pt (FsPubG Pt ℓ) (gameOf (FsG Pt ℓ))
+        ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+        (wireBridgeT (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))))
+      (fun m snap s => InvN w (aEnc ℓ Pt) (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q) R₁.σ m snap s)
+      (fun _ _ => True) ((idA, idB), ()) (fsQ q)) :
+    @FsSimW.RedHolesRBG _ _ _ _
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)) _
+      (FsG Pt ℓ) (fsaeadPubCodec ℓ Pt) (dynInTy .unit) .unit .bool .bool
+      (fsPadSurj ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+        (fsaeadPubWireSurjR ℓ Pt w hw0)).domCodec
+      (fsPadSurj ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+        (fsaeadPubWireSurjR ℓ Pt w hw0)).pairCodec
+      35 w RAMMacros.none (aEnc ℓ Pt) A Q_in E_pub EC_pub R₂
+      (nativeRC E_pub EC_pub R₂ (dynFsPubCC ℓ Pt w hw0 n q)
+        (fsFB ℓ n) (fsHB ℓ n) fsDst (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q))
+      ((advWire ℓ Pt (FsPubG Pt ℓ) (gameOf (FsG Pt ℓ))
+        ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+        (wireBridgeT (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))))
+      (fun m snap s => InvN w (aEnc ℓ Pt) (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q) R₂.σ m snap s)
+      (fun _ _ => True) ((idA, idB), ()) (fsQ q) := by
+  subst hR; exact h
+
+private theorem pub_step_bridge {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hw0 : 0 < w)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey) (q : ℕ)
+    (cH : Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0))
+      [.bool, (fsaeadPubCodec ℓ Pt).Q] (.prod (fsaeadPubCodec ℓ Pt).R .bool))
+    (hcH : PubStepEq hw0 C encT cH)
+    (s : Bool) (t : (FsG Pt ℓ).Domain) :
+    let hI := fsaeadPubWireSurjR ℓ Pt w hw0
+    let I_R := fsaeadPubTargetIfaceR ℓ Pt w hw0
+    let I_pad := fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) I_R
+    let _ := padDomCodec ℓ Pt C encT (FsPubG Pt ℓ) I_R hI
+    let _ := padPairCodec ℓ Pt C encT (FsPubG Pt ℓ) I_R hI
+    let A := fsPubPadA ℓ Pt C encT w hw0 n q
+    let E_pub : ExtCode (atomicFsOps ℓ Pt C encT) := fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)
+    let EC_pub : ExtCodeC (atomicFsOps ℓ Pt C encT) I_pad :=
+      asmExtCodeC (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw0)
+        (fsaeadPubQC ℓ Pt C encT w hw0 n q) concreteCompMapCfmCode
+    let RD := mkPubRLDyn ℓ hw0 C encT cH
+    let RL0 := fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+      (reSampR (fsSampFn ℓ Pt w hw0) (fsPubRedAtomic (Pt := Pt) C ℓ encT))
+    let cd0 := fsCompileCodeInst ℓ Pt C idA idB encT w hw0 n q
+    let cc := dynFsPubCC ℓ Pt w hw0 n q
+    let cc0 := fsPubCC ℓ Pt w hw0 n q
+    let qv := (fsaeadPubCodec ℓ Pt).qenc t
+    exactX A E_pub EC_pub cH (.cons s (.cons qv .nil)) =
+      exactX A cd0.pubRed.E cd0.pubRed.EC RL0.handle (.cons s (.cons qv .nil)) ∧
+    compFitsW w (aEnc ℓ Pt) A cH (.cons s (.cons qv .nil)) =
+      compFitsW w (aEnc ℓ Pt) A RL0.handle (.cons s (.cons qv .nil)) ∧
+    (∀ v ∈ gsupp _ A (wireEval cH (.cons s (.cons qv .nil))),
+      ∃ v₂ ∈ gsupp _ A (wireEval RL0.handle (.cons s (.cons qv .nil))), v₂.1 = v.1) ∧
+    compilePhase w E_pub EC_pub
+      (nativeRC E_pub EC_pub RD cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+        (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q)).step cH =
+      compilePhase w cd0.pubRed.E cd0.pubRed.EC
+        (nativeRC cd0.pubRed.E cd0.pubRed.EC RL0 cc0 (fsFB ℓ n) (fsHB ℓ n) fsDst
+          (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q)).step RL0.handle ∧
+    compLen E_pub EC_pub cH = compLen cd0.pubRed.E cd0.pubRed.EC RL0.handle := by
+  intro hI I_R I_pad _ _ A E_pub EC_pub RD RL0 cd0 cc cc0 qv
+  exact step_bridge_of_handle_eq w RD RL0 rfl hcH
+    E_pub cd0.pubRed.E EC_pub cd0.pubRed.EC rfl rfl cc cc0
+    (fsFB ℓ n) (fsHB ℓ n) fsDst (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q)
+    (fun _ _ => rfl) A s s HEq.rfl qv
+
+private theorem dynPubRed_xStep {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (cH : Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+      [.bool, (fsaeadPubCodec ℓ Pt).Q] (.prod (fsaeadPubCodec ℓ Pt).R .bool))
+    (hcH : PubStepEq (pos_of_ramWordWindow hWin) C encT cH)
+    (s : Bool) (t : (FsG Pt ℓ).Domain)
+    (hqf : fsQueryFit ℓ n t)
+    (hNat : natFieldsFit w (fsaeadPubCodec ℓ Pt).Q (fsaeadPubCodec ℓ Pt).qenc t) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let I_pad := fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+    let _ := padDomCodec ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+      (fsaeadPubWireSurjR ℓ Pt w hw0)
+    let _ := padPairCodec ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+      (fsaeadPubWireSurjR ℓ Pt w hw0)
+    exactX (fsPubPadA ℓ Pt C encT w hw0 n q)
+      (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w))
+      (asmExtCodeC (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw0)
+        (fsaeadPubQC ℓ Pt C encT w hw0 n q) concreteCompMapCfmCode : ExtCodeC _ I_pad)
+      cH (.cons s (.cons ((fsaeadPubCodec ℓ Pt).qenc t) .nil)) ≤ fsPubXMax ℓ n q := by
+  intro hw0 _ _ _
+  have hBr := pub_step_bridge (ℓ := ℓ) (Pt := Pt) (w := w) (n := n) hw0 C idA idB encT q cH hcH s t
+  exact hBr.1.le.trans (pub_xStep hw0 hWin.2 C idA idB encT s t hqf hWin hℓ hW hNat)
+
+private theorem dynPubRed_fitsStep {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (cH : Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+      [.bool, (fsaeadPubCodec ℓ Pt).Q] (.prod (fsaeadPubCodec ℓ Pt).R .bool))
+    (hcH : PubStepEq (pos_of_ramWordWindow hWin) C encT cH)
+    (m : ℕ) (t : (FsG Pt ℓ).Domain) (snap : RAMSnapshot numRegs) (s : Bool)
+    (hm : m < fsQ q)
+    (hQ : fsQueryFit ℓ n t ∧ natFieldsFit w (fsaeadPubCodec ℓ Pt).Q (fsaeadPubCodec ℓ Pt).qenc t)
+    (hInv : InvN w (aEnc ℓ Pt) (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q) .bool (m + 1) snap s) :
+    compFitsW w (aEnc ℓ Pt) (fsPubPadA ℓ Pt C encT w (pos_of_ramWordWindow hWin) n q)
+      cH (.cons s (.cons ((fsaeadPubCodec ℓ Pt).qenc t) .nil)) := by
+  let hw0 := pos_of_ramWordWindow hWin
+  let RL0 := fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+    (reSampR (fsSampFn ℓ Pt w hw0) (fsPubRedAtomic (Pt := Pt) C ℓ encT))
+  have hBr := pub_step_bridge (ℓ := ℓ) (Pt := Pt) (w := w) (n := n) hw0 C idA idB encT q cH hcH s t
+  have hInv0 : InvN w (aEnc ℓ Pt) (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q) RL0.σ (m + 1) snap
+      (s : RL0.σ.denote) := hInv
+  exact Eq.mpr hBr.2.1
+    (pub_fitsStep (ℓ := ℓ) (w := w) (n := n) (qep := qep) (q := q) (Δ := fsDelta ℓ n q)
+      hWin C encT hℓ hW m t snap (s : RL0.σ.denote) hm hQ hInv0 trivial)
+
+private theorem dynPubRed_serStep {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (cH : Comp (atomicFsOps ℓ Pt C encT)
+      (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin)))
+      [.bool, (fsaeadPubCodec ℓ Pt).Q] (.prod (fsaeadPubCodec ℓ Pt).R .bool))
+    (hcH : PubStepEq (pos_of_ramWordWindow hWin) C encT cH)
+    (m : ℕ) (t : (FsG Pt ℓ).Domain) (s : Bool) (hm : m < fsQ q)
+    (hQ : fsQueryFit ℓ n t ∧ natFieldsFit w (fsaeadPubCodec ℓ Pt).Q (fsaeadPubCodec ℓ Pt).qenc t) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let I_pad := fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+    let _ := padDomCodec ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+      (fsaeadPubWireSurjR ℓ Pt w hw0)
+    let _ := padPairCodec ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+      (fsaeadPubWireSurjR ℓ Pt w hw0)
+    let A := fsPubPadA ℓ Pt C encT w hw0 n q
+    let E_pub : ExtCode (atomicFsOps ℓ Pt C encT) :=
+      fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)
+    let EC_pub : ExtCodeC (atomicFsOps ℓ Pt C encT) I_pad :=
+      asmExtCodeC (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw0)
+        (fsaeadPubQC ℓ Pt C encT w hw0 n q) concreteCompMapCfmCode
+    let RD := mkPubRLDyn ℓ hw0 C encT cH
+    let cc := dynFsPubCC ℓ Pt w hw0 n q
+    let ws := (advWire ℓ Pt (FsPubG Pt ℓ) (gameOf (FsG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT I_pad)
+    ∃ (P_out : (fsaeadPubCodec ℓ Pt).R.denote → Prop)
+      (Out : List Bool → (fsaeadPubCodec ℓ Pt).R.denote → Prop),
+      (∀ v ∈ gsupp I_pad A (wireEval cH (.cons s (.cons ((fsaeadPubCodec ℓ Pt).qenc t) .nil))),
+        P_out v.1) ∧
+      SerNatOKP (spec := wireSpec I_pad) w RAMMacros.none (aEnc ℓ Pt)
+        (compilePhase w E_pub EC_pub
+          (nativeRC E_pub EC_pub RD cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+            (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q)).step cH)
+        (cc.desLen (fsaeadPubCodec ℓ Pt).Q + 5 + compLen E_pub EC_pub cH + 7 + 2)
+        (cc.serLen (fsaeadPubCodec ℓ Pt).R) (fsHB ℓ n)
+        (Hmax (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q)) cc.tS (fsaeadPubCodec ℓ Pt).R P_out
+        (fun c => Repr w (aEnc ℓ Pt) (fsHB ℓ n) (c.data.regs regHp) c.data.mem
+          (fsaeadPubCodec ℓ Pt).Q ((fsaeadPubCodec ℓ Pt).qenc t) (c.data.mem (fsFB ℓ n + 1))) Out ∧
+      ∀ bs v, v ∈ gsupp I_pad A (wireEval cH (.cons s (.cons ((fsaeadPubCodec ℓ Pt).qenc t) .nil))) →
+        Out bs v.1 → ws.game.decR t bs = (fsaeadPubCodec ℓ Pt).rdec t v.1 := by
+  intro hw0 I_pad _ _ A E_pub EC_pub RD cc ws
+  let cd0 := fsCompileCodeInst ℓ Pt C idA idB encT w hw0 n q
+  let cc0 := fsPubCC ℓ Pt w hw0 n q
+  let RL0 := fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+    (reSampR (fsSampFn ℓ Pt w hw0) (fsPubRedAtomic (Pt := Pt) C ℓ encT))
+  have hBr := pub_step_bridge (ℓ := ℓ) (Pt := Pt) (w := w) (n := n) hw0 C idA idB encT q cH hcH s t
+  have hDesL : cc.desLen (fsaeadPubCodec ℓ Pt).Q = cc0.desLen (fsaeadPubCodec ℓ Pt).Q := rfl
+  have hOff : cc.desLen (fsaeadPubCodec ℓ Pt).Q + 5 + compLen E_pub EC_pub cH + 7 + 2 =
+      cc0.desLen (fsaeadPubCodec ℓ Pt).Q + 5 + compLen cd0.pubRed.E cd0.pubRed.EC RL0.handle + 7 + 2 :=
+    (congrArg (fun d => d + 5 + compLen E_pub EC_pub cH + 7 + 2) hDesL).trans
+      (congrArg (fun k => cc0.desLen (fsaeadPubCodec ℓ Pt).Q + 5 + k + 7 + 2) hBr.2.2.2.2)
+  have hSerL : cc.serLen (fsaeadPubCodec ℓ Pt).R = cc0.serLen (fsaeadPubCodec ℓ Pt).R := rfl
+  have hTS : cc.tS = cc0.tS := rfl
+  obtain ⟨P_out, Out, hP, hSer0, hDec0⟩ :=
+    pub_serStep (ℓ := ℓ) (w := w) (n := n) (qep := qep) (q := q) (Δ := fsDelta ℓ n q)
+      hWin hPtL hPtF C idA idB encT hℓ hq32 hW m t (s : RL0.σ.denote) hm hQ trivial
+  exact ⟨P_out, Out,
+    fun v hv => let ⟨v₂, hv₂, heq⟩ := hBr.2.2.1 v hv; Eq.mp (congrArg P_out heq) (hP v₂ hv₂),
+    serNatOKP_congr4 hBr.2.2.2.1 hOff hSerL hTS hSer0,
+    fun bs v hv hO =>
+      let ⟨v₂, hv₂, heq⟩ := hBr.2.2.1 v hv
+      (hDec0 bs v₂ hv₂ (Eq.mpr (congrArg (Out bs) heq) hO)).trans
+        (congrArg ((fsaeadPubCodec ℓ Pt).rdec t) heq)⟩
+
+private theorem dynPubRed_ansDflt {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n q : ℕ} (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey) :
+    let I_pad := fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)
+    let A := fsPubPadA ℓ Pt C encT w hw0 n q
+    ∀ g' x', (g'.isLeft = true) →
+      A g' x' (I_pad.dec g' x' (advDflt ℓ Pt (FsPubG Pt ℓ) (I_pad.enc g' x'))) := by
+  intro I_pad A
+  let hI := fsaeadPubWireSurjR ℓ Pt w hw0
+  rintro ((o | ⟨_, hs⟩ | g₀) | _) x' _
+  · exact fsCovPrimAns_dflt o x'
+  · exact nomatch hs
+  · have hEq : I_pad.dec (Sum.inl (Sum.inr (Sum.inr g₀))) x'
+          (advDflt ℓ Pt (FsPubG Pt ℓ) (I_pad.enc (Sum.inl (Sum.inr (Sum.inr g₀))) x')) =
+        (fsaeadPubWireBij ℓ Pt).ansBack g₀ x' default :=
+      advDflt_congr_heq ℓ Pt (FsPubG Pt ℓ)
+        ((fsPadSurj ℓ Pt C encT (FsPubG Pt ℓ) _ hI).enc_eq _ x')
+        _ _ ((fsPadSurj ℓ Pt C encT (FsPubG Pt ℓ) _ hI).dec_heq _ x')
+    rw [hEq]
+    have hd := fsWF_pub_default (Pt := Pt) ℓ w q ((fsaeadPubWireBij ℓ Pt).toQ g₀ x')
+    have hcap := hd.2.1
+    have hofQ : ((fsaeadPubWireBij ℓ Pt).ofQ ((fsaeadPubWireBij ℓ Pt).toQ g₀ x')).1 = g₀ :=
+      congrArg Sigma.fst ((fsaeadPubWireBij ℓ Pt).ofQ_toQ g₀ x')
+    rw [hofQ] at hcap
+    have hlay := fsaeadPub_ans_layEnc g₀ x'
+      ((fsaeadPubWireBij ℓ Pt).ansBack g₀ x' default)
+    rw [(fsaeadPubWireBij ℓ Pt).fwd_back g₀ x' default] at hlay
+    exact ⟨hlay.symm ▸ hcap, hd.2.2 g₀ x' rfl, hd.1 g₀ x' rfl⟩
+  · exact Bool.noConfusion ‹_›
+
+private theorem dynPubRed_ansChal {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n q : ℕ} (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey) :
+    let hI := fsaeadPubWireSurjR ℓ Pt w hw0
+    let A := fsPubPadA ℓ Pt C encT w hw0 n q
+    ∀ g₀ x', True → ∀ y, fsWF_pub Pt ℓ w q (hI.toQ g₀ x') y →
+      A (Sum.inl (Sum.inr (Sum.inr g₀))) x' (hI.ansBack g₀ x' y) := by
+  intro hI A g₀ x' _ y hWF
+  have hcap := hWF.2.1
+  have hofQ : ((fsaeadPubWireBij ℓ Pt).ofQ (hI.toQ g₀ x')).1 = g₀ :=
+    congrArg Sigma.fst ((fsaeadPubWireBij ℓ Pt).ofQ_toQ g₀ x')
+  rw [hofQ] at hcap
+  have hlay := fsaeadPub_ans_layEnc g₀ x' ((fsaeadPubWireBij ℓ Pt).ansBack g₀ x' y)
+  rw [(fsaeadPubWireBij ℓ Pt).fwd_back g₀ x' y] at hlay
+  exact ⟨hlay.symm ▸ hcap, hWF.2.2 g₀ x' rfl, hWF.1 g₀ x' rfl⟩
+
+/-- `#30`: Dynamic 1-stage simulation for `dynFsPubRed`. -/
+private theorem dynPubRed_simW {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let cd := dynFsCompileCodeInst ℓ Pt P.C P.encT w hw0 n q
+    let R0 := fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT (idsOf idA idB) (fsQ q)
+    let Kc := sessionClassesAbs Pt ℓ w n q
+    DynFsAdv1SimW P (fsWF_pub Pt ℓ w q) (fsaeadPubWireSurjR ℓ Pt w hw0) (gameOf (FsG Pt ℓ))
+      Kc.fs idA idB w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1)) cd.pubRed
+      (reSampR (fsSampFn ℓ Pt w hw0) (dynFsPubRed (Pt := Pt) ℓ P.C P.encT))
+      (reSampR (fsSampFn ℓ Pt w hw0) R0.pubRed) := by
+  intro hw0 cd R0 Kc
+  let C := P.C
+  let encT := P.encT
+  obtain ⟨_, hPtEq⟩ := ptBitsOf_spec hPtF
+  have hw64 : 64 ≤ w := hWin.1
+  have hw192 : w ≤ 192 := hWin.2
+  have hwB : 23 * w + 30 ≤ 128 * 35 := by omega
+  let hI := fsaeadPubWireSurjR ℓ Pt w hw0
+  let I_R := fsaeadPubTargetIfaceR ℓ Pt w hw0
+  let I_pad := fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) I_R
+  let _ := padDomCodec ℓ Pt C encT (FsPubG Pt ℓ) I_R hI
+  let _ := padPairCodec ℓ Pt C encT (FsPubG Pt ℓ) I_R hI
+  let A := fsPubPadA ℓ Pt C encT w hw0 n q
+  let Q_in : (FsG Pt ℓ).Domain → Prop := fun t =>
+    fsQueryFit ℓ n t ∧ natFieldsFit w (fsaeadPubCodec ℓ Pt).Q (fsaeadPubCodec ℓ Pt).qenc t
+  let Q : ∀ g' : I_pad.Tag, (I_pad.dom g').denote → Prop := fun g' _ => g'.isLeft = true
+  let E_pub : ExtCode (atomicFsOps ℓ Pt C encT) := fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)
+  let EC_pub : ExtCodeC (atomicFsOps ℓ Pt C encT) I_pad :=
+    asmExtCodeC (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw0)
+      (fsaeadPubQC ℓ Pt C encT w hw0 n q) concreteCompMapCfmCode
+  let RL_dyn : CostedReduction (atomicFsOps ℓ Pt C encT) I_pad (FsG Pt ℓ) (fsaeadPubCodec ℓ Pt)
+      (dynInTy .unit) .unit .bool .bool :=
+    fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) I_R
+      (reSampR (fsSampFn ℓ Pt w hw0) (dynFsPubRed (Pt := Pt) ℓ C encT))
+  obtain ⟨cH, hRL_dyn, hcH, hLayS, hcStep, hQ_red⟩ :=
+    pub_RL_dyn_phases (Pt := Pt) (ℓ := ℓ) (w := w) (n := n) hw64 hw0 C encT q hℓ
+  let RD := mkPubRLDyn ℓ hw0 C encT cH
+  have hGen0 := dynPubRed_gen_session (qep := qep) hWin hPtL hPtF C encT hℓ hq32 hW
+  have hGen : RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) A E_pub EC_pub RD :=
+    Eq.mp (congrArg (RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) A E_pub EC_pub) hRL_dyn) hGen0
+  have hEvalEq := pub_eval_eq (Pt := Pt) (ℓ := ℓ) (w := w) hw0 C idA idB encT q hℓ
+  have hFin : GsuppFiniteAll I_pad A :=
+    gsuppFiniteAll_of_padA hPtL (fun _ _ _ h => h)
+      (fun g₀ => ⟨fsaeadPubCod_adm g₀, fsPubAnsCap ℓ q g₀, fun _ _ h => h.1⟩)
+      (fun _ _ _ h => h)
+  have hXI := compXB_exactX A E_pub EC_pub hFin RD.init
+  have hXS := compXB_exactX A E_pub EC_pub hFin RD.handle
+  have hXF := compXB_exactX A E_pub EC_pub hFin RD.finish
+  have hlI := (hGen.init hXI).1
+  have hlF := (hGen.finish hXF).1
+  have hExtR : ExtR 7 E_pub := fsEMF_extR7 (Pt := Pt) (ℓ := ℓ) hw64 C encT
+  have hExtRC : ExtRC 7 EC_pub :=
+    asmExtRC
+      (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw0)
+      (fsaeadPubQC ℓ Pt C encT w hw0 n q)
+      concreteCompMapCfmCode (by omega)
+      (fsAdvSampCode_R ℓ Pt C encT (FsPubG Pt ℓ) hw0 (by omega))
+      ⟨by rintro ((_ | ⟨_, hs⟩ | _) | _)
+          · exact (by decide : 1 + 2 ≤ 7)
+          · exact nomatch hs
+          · exact (by decide : 1 + 2 ≤ 7)
+          · exact (by decide : 1 + 2 ≤ 7)⟩
+      (concreteCompMapCfmCode_R le_rfl)
+  have hLayI : LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst (compReq E_pub EC_pub RD.init) := by
+    refine layoutOK_of_compReq_le ?_
+    have h1 := compReq_le_nodes E_pub EC_pub (by decide : 4 ≤ 7) hExtR hExtRC (cInitPubD ℓ hw0 C encT)
+    have hnd : compNodes (cInitPubD ℓ hw0 C encT) ≤ 30 :=
+      Nat.le_of_ble_eq_true (rfl : Nat.ble (compNodes (cInitPubD ℓ hw0 C encT)) 30 = true)
+    exact (h1.trans (Nat.mul_le_mul_left 7 hnd)).trans (by decide)
+  have hLayF : LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst (compReq E_pub EC_pub RD.finish) := by
+    refine layoutOK_of_compReq_le ?_
+    have h1 := compReq_le_nodes E_pub EC_pub (by decide : 4 ≤ 7) hExtR hExtRC (cFinPubD ℓ hw0 C encT)
+    have hnd : compNodes (cFinPubD ℓ hw0 C encT) ≤ 20 :=
+      Nat.le_of_ble_eq_true (rfl : Nat.ble (compNodes (cFinPubD ℓ hw0 C encT)) 20 = true)
+    exact (h1.trans (Nat.mul_le_mul_left 7 hnd)).trans (by decide)
+  have hcInit : RD.init.cost ≤ 30 :=
+    Nat.le_of_ble_eq_true (rfl : Nat.ble RD.init.cost 30 = true)
+  have hcFin : RD.finish.cost ≤ 20 :=
+    Nat.le_of_ble_eq_true (rfl : Nat.ble RD.finish.cost 20 = true)
+  have hNatHoles : NatCodecHolesRB 35 w RAMMacros.none (aEnc ℓ Pt) A Q_in E_pub EC_pub
+      RD (dynFsPubCC ℓ Pt w hw0 n q) (fsFB ℓ n) (fsHB ℓ n) fsDst
+      (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsDelta ℓ n q)
+      ((advWire ℓ Pt (FsPubG Pt ℓ) (gameOf (FsG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+        (wireBridgeT I_pad))
+      (fun _ _ => True) ((idA, idB), ()) (fsQ q) := by
+    refine
+      { hw0 := hw0
+        extOK := fsEMF_extOKOn_false ℓ Pt C encT (atomicSignalMsgParseTbl ℓ Pt w) (by decide)
+        gen := fun _ _ => hGen
+        xInit := ⟨_, hXI, ?_⟩
+        xStep := ⟨_, hXS, ?_⟩
+        xFin := ⟨_, hXF, ?_⟩
+        layInit := hLayI
+        layStep := hLayS
+        layFin := hLayF
+        width := hmax_fs_fits hWin hℓ hW (le_rfl : fsPubTS ℓ n q ≤ _)
+        ΔInit := fsPub_delta_of_cost_le (hcInit.trans ((by decide : 30 ≤ 2 ^ 18).trans (Nat.le_add_left _ (40 * ℓ))))
+        ΔStep := fsPub_delta_of_cost_le (hcStep.trans (Nat.add_le_add_left (by decide : 2 ^ 17 ≤ 2 ^ 18) (40 * ℓ)))
+        ΔFin := fsPub_delta_of_cost_le (hcFin.trans ((by decide : 20 ≤ 2 ^ 18).trans (Nat.le_add_left _ (40 * ℓ))))
+        desInit :=
+          let hQAdm := adm_noTbl _ (fsPubQL_adm (ℓ := ℓ) (Pt := Pt))
+          desInit_dynOneStage hI (gameOf (FsG Pt ℓ)) hWin hPtEq hℓ hW
+            E_pub EC_pub RD
+            (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (.inr (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w []))
+            (fsPubTD ℓ n) (fsPubTS ℓ n q) (fsPubXMax ℓ n q) fsPubTD_ge_17 idA idB
+        desStep := desStep_dynPub hWin hPtEq hℓ hW E_pub EC_pub RD
+        desFin :=
+          let hQAdm := adm_noTbl _ (fsPubQL_adm (ℓ := ℓ) (Pt := Pt))
+          desFin_dynOneStage hI (gameOf (FsG Pt ℓ)) hWin hPtEq hℓ hW
+            E_pub EC_pub RD
+            (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (.inr (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w []))
+            (fsPubTD ℓ n) (fsPubTS ℓ n q) (fsPubXMax ℓ n q) fsPubTD_ge_16
+        serInit :=
+          let hQAdm := adm_noTbl _ (fsPubQL_adm (ℓ := ℓ) (Pt := Pt))
+          serInit_dynOneStage hI (gameOf (FsG Pt ℓ)) hWin
+            E_pub EC_pub RD
+            (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (.inr (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w []))
+            (fsPubTD ℓ n) (fsPubTS ℓ n q) (fsPubXMax ℓ n q) fsPubTS_ge_10 hlI
+        serStep := fun m t s hm hQ _ =>
+          dynPubRed_serStep (qep := qep) hWin hPtL hPtF C idA idB encT hℓ hq32 hW cH hcH m t s hm hQ
+        serFin := fun _ _ _ _ _ => by
+          let hQAdm := adm_noTbl _ (fsPubQL_adm (ℓ := ℓ) (Pt := Pt))
+          obtain ⟨P_out, Out, hP, hSer, hDec⟩ := serFin_dynOneStage hI (gameOf (FsG Pt ℓ)) hWin A
+            E_pub EC_pub RD
+            (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hQAdm)
+            (.inr (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w []))
+            (fsPubTD ℓ n) (fsPubTS ℓ n q) (fsPubXMax ℓ n q) fsPubTS_ge_10 hlF
+          exact ⟨P_out, Out, fun v _ => hP v, hSer, fun bs v _ hO => hDec bs v hO⟩
+        fitsInit := compFitsW_bind_ret_pair_unit_false A _
+        fitsStep := fun m t snap s hm hQ hInv _ =>
+          dynPubRed_fitsStep (qep := qep) hWin C idA idB encT hℓ hW cH hcH m t snap s hm hQ hInv
+        fitsFin := fun _ _ s b _ _ _ =>
+          compFitsW_of_eq_ret_var1 A (rfl : RD.finish = .ret (.var (.succ .zero))) s b
+        reachInit := fun _ _ => trivial
+        reachStep := fun _ _ _ _ _ _ _ _ => trivial }
+    · have h0 := exactX_bind_ret_zero_local A E_pub EC_pub
+        (.snd .v0 : Expr _ [dynInTy .unit] .unit) (.pair .unit (.bool false))
+        (fun _ => rfl) (fun _ => rfl) (.cons ((idA, idB), ()) .nil)
+      exact h0.le.trans (Nat.zero_le _)
+    · intro m t snap ended _ ⟨hqf, hNat⟩ _ _
+      exact dynPubRed_xStep (qep := qep) hWin C idA idB encT hℓ hW cH hcH ended t hqf hNat
+    · intro _ _ s b _ _ _
+      have h0 : exactX A E_pub EC_pub RD.finish (.cons s (.cons b .nil)) = 0 := rfl
+      exact h0.le.trans (Nat.zero_le _)
+  have hb := (fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB)
+    (fsQ q) (qep + 1)).1
+  have hHolesRL := redHolesRBG_of_eq hRL_dyn.symm idA idB
+    (RedHolesRBG.ofRB (NatCodecHolesRB.toRB hNatHoles (Nat.le_of_ble_eq_true (rfl : Nat.ble 28 35 = true)) hwB))
+  have hQ_red_RL : RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true) RL_dyn :=
+    Eq.mpr (congrArg (RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true)) hRL_dyn) hQ_red
+  refine ⟨Nat.le_of_ble_eq_true (rfl : Nat.ble 28 35 = true), hwB, hEvalEq, ⟨aEnc ℓ Pt, A, Q_in, Q,
+    fun m snap s => InvN w (aEnc ℓ Pt) (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q) RL_dyn.σ m snap s,
+    fun _ _ => True,
+    hHolesRL,
+    compQFit_of_queriesIn RL_dyn.init _ hQ_red_RL.init,
+    fun _ _ _ _ _ _ => compQFit_of_queriesIn RL_dyn.handle _ hQ_red_RL.handle,
+    fun _ _ _ _ _ => compQFit_of_queriesIn RL_dyn.finish _ hQ_red_RL.finish,
+    dynPubRed_ansDflt (ℓ := ℓ) (Pt := Pt) (w := w) (n := n) (q := q) hw0 C encT,
+    fun o x' _ u hu => fsCovPrimAns_simAdv hℓ P (FsPubG Pt ℓ) o x' u hu,
+    fun _ _ h => Bool.noConfusion h,
+    fun g₀ x' _ y hWF =>
+      dynPubRed_ansChal (ℓ := ℓ) (Pt := Pt) (w := w) (n := n) (q := q) hw0 C encT g₀ x' trivial y hWF,
+    fun X hX => ?_⟩⟩
+  · obtain ⟨hQ, hG⟩ := fsClass_unpack hX
+    exact ⟨hQ, hG, liftRed_advCls_queryBound (I := I_R) _
+      (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
+      (fsaeadPubTargetIface_fwdU ℓ Pt)
+      (reSampR (fsSampFn ℓ Pt w hw0) R0.pubRed)
+      (reSampR_totalQueries_le (fsaeadPubTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw0) R0.pubRed hb.2.2.1)
+      (reSampR_totalCost_le (fsaeadPubTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw0) R0.pubRed hb.1)
+      (fun _ => X) () (fun _ => hQ)⟩
+
+/-- Shared parametric 1-stage dynamic slot-codec bridge for `#31` (`slotSalt`), `#32` (`lSalt`),
+`#33` (`slotWire`), and `#34` (`lWire`). Handles both `RedGenOK1` (`.inl`) and `RedGenOK1Sum`
+(`.inr`) witnesses, constructing `hEvalEq`, `des*`/`ser*`, `fits*`, `reach*`, `NatCodecHoles*`,
+and the final `DynFsAdv1SimW` package once. -/
+private theorem dynSlot1Stage_simW {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (_hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    {ιW : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
+    [∀ t, Inhabited (W t)]
+    (WF : ∀ t : W.Domain, W.Range t → Prop)
+    (I_src : Iface (atomicSig ℓ Pt) (unifSpec + W))
+    (f : SampFn I_src)
+    (hI : WireSurj W (reSampI I_src f))
+    (hfwdU : ∀ u, I_src.fwdU u =
+      (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
+    (A : AnsPred (fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)))
+    (hFin : GsuppFiniteAll (fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)) A)
+    (Q : ∀ g' : (fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)).Tag,
+      ((fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)).dom g').denote → Prop)
+    (E0 : ExtCode (atomicFsOps ℓ Pt P.C P.encT))
+    (EC0 : ExtCodeC (atomicFsOps ℓ Pt P.C P.encT)
+      (fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)))
+    (hExtOK : ExtOKOn (fun _ : (atomicFsOps ℓ Pt P.C P.encT).Op => False)
+      w RAMMacros.none (aEnc ℓ Pt) 35 E0)
+    (R_ext : CostedReduction (dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) I_src (SlotG Pt ℓ)
+      (slotOtccaCodec ℓ Pt) .unit .unit .bool .bool)
+    (R_stat : CostedReduction (atomicFsOps ℓ Pt P.C P.encT) I_src (SlotG Pt ℓ)
+      (slotOtccaCodec ℓ Pt) .unit .unit .bool .bool)
+    (hInst : instDynRed (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext = R_stat)
+    (Reach0 : ℕ → R_ext.σ.denote → Prop)
+    (hReach0_fit : ∀ k s, Reach0 k s → ValFitsW w (aEnc ℓ Pt) R_ext.σ s)
+    (hGenX :
+      let I_R := reSampI I_src f
+      let _ := padDomCodec ℓ Pt P.C P.encT W I_R hI
+      let _ := padPairCodec ℓ Pt P.C P.encT W I_R hI
+      let RL_dyn := fsLiftRest1 ℓ Pt P.C P.encT W I_R
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))
+      (RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) A E0 EC0 RL_dyn ∧
+        (∃ XI, CompXB A E0 EC0 RL_dyn.init XI ∧ XI (.cons ((idA, idB), ()) .nil) ≤ fsOtherXMax ℓ n q) ∧
+        (∃ XS, CompXB A E0 EC0 RL_dyn.handle XS ∧
+          ∀ rem t sd, rem < fsQ q → slotQIn (Pt := Pt) ℓ w n t → Reach0 (rem + 1) sd →
+            XS (.cons (sd, (idA, idB)) (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q) ∧
+        (∃ XF, CompXB A E0 EC0 RL_dyn.finish XF ∧
+          ∀ rem sd b, rem ≤ fsQ q → Reach0 rem sd →
+            XF (.cons (sd, (idA, idB)) (.cons b .nil)) ≤ fsOtherXMax ℓ n q))
+      ∨
+      (RedGenOK1Sum 35 w RAMMacros.none (aEnc ℓ Pt) A E0 EC0 RL_dyn ∧
+        (∃ XI, CompXBSum A E0 EC0 RL_dyn.init XI ∧ XI (.cons ((idA, idB), ()) .nil) ≤ fsOtherXMax ℓ n q) ∧
+        (∃ XS, CompXBSum A E0 EC0 RL_dyn.handle XS ∧
+          ∀ rem t sd, rem < fsQ q → slotQIn (Pt := Pt) ℓ w n t → Reach0 (rem + 1) sd →
+            XS (.cons (sd, (idA, idB)) (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q) ∧
+        (∃ XF, CompXBSum A E0 EC0 RL_dyn.finish XF ∧
+          ∀ rem sd b, rem ≤ fsQ q → Reach0 rem sd →
+            XF (.cons (sd, (idA, idB)) (.cons b .nil)) ≤ fsOtherXMax ℓ n q)))
+    (hLayI : LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst
+      (compReq E0 EC0 (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).init))
+    (hLayS : LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst
+      (compReq E0 EC0 (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).handle))
+    (hLayF : LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst
+      (compReq E0 EC0 (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).finish))
+    (hΔI : fsOtherTD ℓ n +
+      (35 * (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).init.cost +
+        fsOtherXMax ℓ n q) ≤ fsDelta ℓ n q)
+    (hΔS : fsOtherTD ℓ n +
+      (35 * (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).handle.cost +
+        fsOtherXMax ℓ n q) ≤ fsDelta ℓ n q)
+    (hΔF : fsOtherTD ℓ n +
+      (35 * (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).finish.cost +
+        fsOtherXMax ℓ n q) ≤ fsDelta ℓ n q)
+    (hFitsI : compFitsW w (aEnc ℓ Pt) A
+      (liftPadC I_src f (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+        (fsTblAdv ℓ Pt P.C P.encT W) (padRestL ℓ Pt W fsCov)
+        (instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext.init)) (.cons () .nil))
+    (hFitsS : ∀ rem t s, rem < fsQ q → slotQIn (Pt := Pt) ℓ w n t → Reach0 (rem + 1) s →
+      compFitsW w (aEnc ℓ Pt) A
+        (liftPadC I_src f (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+          (fsTblAdv ℓ Pt P.C P.encT W) (padRestL ℓ Pt W fsCov)
+          (instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext.handle))
+        (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)))
+    (hFitsF : ∀ rem s b, rem ≤ fsQ q → Reach0 rem s →
+      compFitsW w (aEnc ℓ Pt) A
+        (liftPadC I_src f (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+          (fsTblAdv ℓ Pt P.C P.encT W) (padRestL ℓ Pt W fsCov)
+          (instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext.finish))
+        (.cons s (.cons b .nil)))
+    (hReachI : ∀ v ∈ gsupp (fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)) A
+      (wireEval (liftPadC I_src f (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+        (fsTblAdv ℓ Pt P.C P.encT W) (padRestL ℓ Pt W fsCov)
+        (instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext.init)) (.cons () .nil)),
+      Reach0 (fsQ q) v.2)
+    (hReachS : ∀ rem s, rem < fsQ q → Reach0 (rem + 1) s → ∀ t, slotQIn (Pt := Pt) ℓ w n t →
+      ∀ v ∈ gsupp (fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)) A
+        (wireEval (liftPadC I_src f (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+          (fsTblAdv ℓ Pt P.C P.encT W) (padRestL ℓ Pt W fsCov)
+          (instDynComp (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext.handle))
+          (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))),
+        Reach0 rem v.2)
+    (hSerStep :
+      let hw0 := pos_of_ramWordWindow hWin
+      let I_R := reSampI I_src f
+      let I_pad := fsPadIface ℓ Pt P.C P.encT W I_R
+      let _ := padDomCodec ℓ Pt P.C P.encT W I_R hI
+      let _ := padPairCodec ℓ Pt P.C P.encT W I_R hI
+      let RL_dyn := fsLiftRest1 ℓ Pt P.C P.encT W I_R
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))
+      let cc := dynFsSlotCC ℓ Pt w hw0 n q
+      let ws := (advWire ℓ Pt W (gameOf (SlotG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT I_pad)
+      (∀ offs dst o, ((compileComp w E0 EC0 RL_dyn.handle) offs dst o).length = compLen E0 EC0 RL_dyn.handle) →
+      ∀ rem t s, rem < fsQ q → slotQIn (Pt := Pt) ℓ w n t → Reach0 (rem + 1) s →
+        ∃ (P_out : (slotOtccaCodec ℓ Pt).R.denote → Prop)
+          (Out : List Bool → (slotOtccaCodec ℓ Pt).R.denote → Prop),
+          (∀ v ∈ gsupp I_pad A (wireEval RL_dyn.handle (.cons (s, (idA, idB)) (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))),
+            P_out v.1) ∧
+          SerNatOKP (spec := wireSpec I_pad) w RAMMacros.none (aEnc ℓ Pt)
+            (compilePhase w E0 EC0 (nativeRC E0 EC0 RL_dyn cc (fsFB ℓ n) (fsHB ℓ n) fsDst
+              (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q)).step RL_dyn.handle)
+            (cc.desLen (slotOtccaCodec ℓ Pt).Q + 5 + compLen E0 EC0 RL_dyn.handle + 7 + 2)
+            (cc.serLen (slotOtccaCodec ℓ Pt).R) (fsHB ℓ n)
+            (Hmax (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q)) cc.tS (slotOtccaCodec ℓ Pt).R P_out
+            (fun c => Repr w (aEnc ℓ Pt) (fsHB ℓ n) (c.data.regs regHp) c.data.mem
+              (slotOtccaCodec ℓ Pt).Q ((slotOtccaCodec ℓ Pt).qenc t) (c.data.mem (fsFB ℓ n + 1))) Out ∧
+          ∀ bs v, v ∈ gsupp I_pad A (wireEval RL_dyn.handle (.cons (s, (idA, idB)) (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) →
+            Out bs v.1 → ws.game.decR t bs = (slotOtccaCodec ℓ Pt).rdec t v.1)
+    (hQFitI : compQFit A Q
+      (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+        (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).init
+      (.cons ((idA, idB), ()) .nil))
+    (hQFitS : ∀ rem t s, rem < fsQ q → slotQIn (Pt := Pt) ℓ w n t → Reach0 (rem + 1) s →
+      compQFit A Q
+        (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+          (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).handle
+        (.cons (s, (idA, idB)) (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)))
+    (hQFitF : ∀ rem s b, rem ≤ fsQ q → Reach0 rem s →
+      compQFit A Q
+        (fsLiftRest1 ℓ Pt P.C P.encT W (reSampI I_src f)
+          (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))).finish
+        (.cons (s, (idA, idB)) (.cons b .nil)))
+    (hdflt : ∀ g x', Q g x' →
+      A g x' ((fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)).dec g x'
+        (advDflt ℓ Pt W ((fsPadIface ℓ Pt P.C P.encT W (reSampI I_src f)).enc g x'))))
+    (hPrim : ∀ o x' v, fsCovPrimAns ℓ Pt n o v → A (.inl (.inl o)) x' v)
+    (hQ_r : ∀ g x, Q (.inr g) x → False)
+    (hChal : ∀ (g₀ : (reSampI I_src f).Tag) x',
+      Q (.inl (.inr (.inr g₀))) x' → ∀ y, WF (hI.toQ g₀ x') y → A (.inl (.inr (.inr g₀))) x' (hI.ansBack g₀ x' y))
+    (hqOut : R_stat.totalQueries (fun _ => 1) (fun _ => 0) (fsQ q) ≤ fsQ q)
+    (hcc : R_stat.totalCost (fsQ q) ≤ ratchetFsAdapterBudgetN (fsQ q) (qep + 1)) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let I_R := reSampI I_src f
+    let RL_dyn := fsLiftRest1 ℓ Pt P.C P.encT W I_R
+      (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))
+    DynFsAdv1SimW P WF hI (gameOf (SlotG Pt ℓ)) (sessionClassesAbs Pt ℓ w n q).slot
+      idA idB w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+      { B := 35, E := E0, EC := EC0,
+        rc := nativeRC E0 EC0 RL_dyn (dynFsSlotCC ℓ Pt w hw0 n q)
+          (fsFB ℓ n) (fsHB ℓ n) fsDst (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) }
+      (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))
+      (reSampR f R_stat) := by
+  subst hInst
+  rcases R_ext with ⟨σ, cI, cH, cF⟩
+  intro hw0 I_R RL_dyn
+  let C := P.C; let encT := P.encT
+  obtain ⟨_, hPtEq⟩ := ptBitsOf_spec hPtF
+  have hw64 : 64 ≤ w := hWin.1; have hw192 : w ≤ 192 := hWin.2
+  have hwB : 23 * w + 30 ≤ 128 * 35 := by omega
+  let I_pad := fsPadIface ℓ Pt C encT W I_R
+  let _ := padDomCodec ℓ Pt C encT W I_R hI
+  let _ := padPairCodec ℓ Pt C encT W I_R hI
+  let Q_in := slotQIn (Pt := Pt) ℓ w n
+  let emb := pureOpEmbFs ℓ Pt C encT; let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
+  let tbl := fsTblAdv ℓ Pt C encT W; let Rt := padRestL ℓ Pt W fsCov
+  let RL0 := fsLiftRest1 ℓ Pt C encT W I_R
+    (reSampR f (instDynRed (pureOpLiftFs ℓ Pt C encT) idA idB ⟨σ, cI, cH, cF⟩))
+  have hTrI := elimDynInit_transfer emb hWin I_src f Emb tbl (fsTblAdv_pure_false W) Rt A Q hFin E0 EC0 idA idB cI ()
+  have hTrS := fun s qv => elimDynHandle_transfer emb hWin I_src f Emb tbl (fsTblAdv_pure_false W) Rt A Q hFin E0 EC0 idA idB cH s qv
+  have hTrF := fun s b => elimDynFinish1_transfer emb hWin I_src f Emb tbl (fsTblAdv_pure_false W) Rt A Q hFin E0 EC0 idA idB cF s b
+  have hEvalEq : ∀ Adv, RL_dyn.eval Adv ((idA, idB), ()) = RL0.eval Adv () := fun Adv =>
+    costedRed_eval_of_phase_map RL_dyn RL0 (fun s => (s, (idA, idB))) ((idA, idB), ()) ()
+      (liftPadC_elimDynInit_eval emb I_src f Emb tbl (fsTblAdv_pure_false W) Rt idA idB cI ())
+      (fun s qv => liftPadC_elimDynHandle_eval emb I_src f Emb tbl (fsTblAdv_pure_false W) Rt idA idB cH s qv)
+      (fun s b => liftPadC_elimDynFinish1_eval emb I_src f Emb tbl (fsTblAdv_pure_false W) Rt idA idB cF s b) Adv
+  have ⟨hlI, hlS, hlF⟩ :
+      (∀ offs dst o, ((compileComp w E0 EC0 RL_dyn.init) offs dst o).length = compLen E0 EC0 RL_dyn.init) ∧
+      (∀ offs dst o, ((compileComp w E0 EC0 RL_dyn.handle) offs dst o).length = compLen E0 EC0 RL_dyn.handle) ∧
+      (∀ offs dst o, ((compileComp w E0 EC0 RL_dyn.finish) offs dst o).length = compLen E0 EC0 RL_dyn.finish) := by
+    rcases hGenX with ⟨hG, ⟨_, hXI, _⟩, ⟨_, hXS, _⟩, ⟨_, hXF, _⟩⟩ | ⟨hG, ⟨_, hXI, _⟩, ⟨_, hXS, _⟩, ⟨_, hXF, _⟩⟩
+    · exact ⟨(hG.init hXI).1, (hG.handle hXS).1, (hG.finish hXF).1⟩
+    · exact ⟨(hG.init hXI).1, (hG.handle hXS).1, (hG.finish hXF).1⟩
+  let ReachD : ℕ → RL_dyn.σ.denote → Prop := fun rem sd => Reach0 rem sd.1 ∧ sd.2 = (idA, idB)
+  have hdesI := desInit_dynOneStage hI (gameOf (SlotG Pt ℓ)) hWin hPtEq hℓ hW
+    E0 EC0 RL_dyn (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (.inl (slotRTSer (ℓ := ℓ) (Pt := Pt) w)) (fsOtherTD ℓ n) (fsOtherTS ℓ q) (fsOtherXMax ℓ n q) fsOtherTD_ge_17 idA idB
+  have hdesS := desStep_dynSlot hI hWin hPtEq hℓ hW E0 EC0 RL_dyn
+  have hdesF := desFin_dynOneStage hI (gameOf (SlotG Pt ℓ)) hWin hPtEq hℓ hW
+    E0 EC0 RL_dyn (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (.inl (slotRTSer (ℓ := ℓ) (Pt := Pt) w)) (fsOtherTD ℓ n) (fsOtherTS ℓ q) (fsOtherXMax ℓ n q) fsOtherTD_ge_16
+  have hserI := serInit_dynOneStage (n := n) (q := q) hI (gameOf (SlotG Pt ℓ)) hWin
+    E0 EC0 RL_dyn (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+    (.inl (slotRTSer (ℓ := ℓ) (Pt := Pt) w)) (fsOtherTD ℓ n) (fsOtherTS ℓ q) (fsOtherXMax ℓ n q) fsOtherTS_ge_10 hlI
+  have hserF : ∀ rem (t : Unit) sd b, rem ≤ fsQ q → ReachD rem sd →
+      ∃ (P_out : Bool → Prop) (Out : List Bool → Bool → Prop),
+        (∀ v ∈ gsupp I_pad A (wireEval RL_dyn.finish (.cons sd (.cons b .nil))), P_out v) ∧
+        SerNatOKP (spec := wireSpec I_pad) w RAMMacros.none (aEnc ℓ Pt)
+          (compilePhase w E0 EC0 (nativeRC E0 EC0 RL_dyn (dynFsSlotCC ℓ Pt w hw0 n q)
+            (fsFB ℓ n) (fsHB ℓ n) fsDst (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q)).fin
+            RL_dyn.finish)
+          ((dynFsSlotCC ℓ Pt w hw0 n q).desLen .bool + 5 + compLen E0 EC0 RL_dyn.finish + 3 + 2)
+          ((dynFsSlotCC ℓ Pt w hw0 n q).serLen .bool) (fsHB ℓ n)
+          (Hmax (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q)) (dynFsSlotCC ℓ Pt w hw0 n q).tS .bool P_out
+          (fun _ => True) Out ∧
+        ∀ bs v, v ∈ gsupp I_pad A (wireEval RL_dyn.finish (.cons sd (.cons b .nil))) →
+          Out bs v → ((advWire ℓ Pt W (gameOf (SlotG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge
+            (wireBridgeT I_pad)).cOut.decodeOut bs = v := fun _ _ _ _ _ _ => by
+    obtain ⟨P_out, Out, hP, hSer, hDec⟩ := serFin_dynOneStage (n := n) (q := q) hI (gameOf (SlotG Pt ℓ)) hWin
+      A E0 EC0 RL_dyn (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+      (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+      (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw0 (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))))
+      (.inl (slotRTSer (ℓ := ℓ) (Pt := Pt) w)) (fsOtherTD ℓ n) (fsOtherTS ℓ q) (fsOtherXMax ℓ n q) fsOtherTS_ge_10 hlF
+    exact ⟨P_out, Out, fun v _ => hP v, hSer, fun bs v _ hO => hDec bs v hO⟩
+  have hFitsI' : compFitsW w (aEnc ℓ Pt) A RL_dyn.init (.cons ((idA, idB), ()) .nil) := hTrI.2.1 trivial hFitsI
+  have hFitsS' : ∀ rem t sd, rem < fsQ q → Q_in t → ReachD (rem + 1) sd →
+      compFitsW w (aEnc ℓ Pt) A RL_dyn.handle (.cons sd (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := by
+    rintro rem t ⟨s, ids⟩ hrem hQt ⟨hR, rfl⟩
+    exact (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).2.1 (hReach0_fit _ _ hR)
+      (valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2) (hFitsS rem t s hrem hQt hR)
+  have hFitsF' : ∀ rem sd b, rem ≤ fsQ q → ReachD rem sd →
+      compFitsW w (aEnc ℓ Pt) A RL_dyn.finish (.cons sd (.cons b .nil)) := by
+    rintro rem ⟨s, ids⟩ b hrem ⟨hR, rfl⟩
+    exact (hTrF s b).2.1 (hReach0_fit _ _ hR) trivial (hFitsF rem s b hrem hR)
+  have hReachI' : ∀ v ∈ gsupp I_pad A (wireEval RL_dyn.init (.cons ((idA, idB), ()) .nil)), ReachD (fsQ q) v.2 := by
+    intro v hv
+    have hv' : v ∈ (fun p : Unit × σ.denote => (p.1, (p.2, (idA, idB)))) ''
+        gsupp I_pad A (wireEval (liftPadC I_src f Emb tbl Rt
+          (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB cI)) (.cons () .nil)) := hTrI.1 ▸ hv
+    rcases hv' with ⟨⟨r0, s0⟩, hm0, rfl⟩; exact ⟨hReachI (r0, s0) hm0, rfl⟩
+  have hReachS' : ∀ rem sd (hrem : rem < fsQ q), ReachD (rem + 1) sd → ∀ t, Q_in t →
+      ∀ v ∈ gsupp I_pad A (wireEval RL_dyn.handle (.cons sd (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))), ReachD rem v.2 := by
+    rintro rem ⟨s, ids⟩ hrem ⟨hR, rfl⟩ t hQt v hv
+    have hv' : v ∈ (fun p : (slotOtccaCodec ℓ Pt).R.denote × σ.denote => (p.1, (p.2, (idA, idB)))) ''
+        gsupp I_pad A (wireEval (liftPadC I_src f Emb tbl Rt
+          (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB cH))
+          (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) := (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).1 ▸ hv
+    rcases hv' with ⟨⟨r0, s0⟩, hm0, rfl⟩; exact ⟨hReachS rem s hrem hR t hQt (r0, s0) hm0, rfl⟩
+  have hW_fs := hmax_fs_fits hWin hℓ hW (by change fsOtherTS ℓ q ≤ _; unfold fsOtherTS; omega)
+  have hRBG : RedHolesRBG 35 w RAMMacros.none (aEnc ℓ Pt) A Q_in E0 EC0 RL_dyn
+      (nativeRC E0 EC0 RL_dyn (dynFsSlotCC ℓ Pt w hw0 n q) (fsFB ℓ n) (fsHB ℓ n) fsDst
+        (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q))
+      ((advWire ℓ Pt W (gameOf (SlotG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT I_pad))
+      (fun step snap sd => InvN w (aEnc ℓ Pt) (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q) RL_dyn.σ step snap sd)
+      ReachD ((idA, idB), ()) (fsQ q) := by
+    rcases hGenX with ⟨hG, ⟨XI, hXI, hXI_le⟩, ⟨XS, hXS, hXS_le⟩, ⟨XF, hXF, hXF_le⟩⟩ |
+                      ⟨hG, ⟨XI, hXI, hXI_le⟩, ⟨XS, hXS, hXS_le⟩, ⟨XF, hXF, hXF_le⟩⟩
+    · refine RedHolesRBG.ofRB (NatCodecHolesRB.toRB
+        { hw0 := hw0, extOK := hExtOK, gen := fun _ _ => hG
+          xInit := ⟨XI, hXI, hXI_le⟩
+          xStep := ⟨XS, hXS, fun rem t _ sd hrem hQt _ ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hXS_le rem t s hrem hQt hR⟩
+          xFin := ⟨XF, hXF, fun rem _ sd b hrem _ ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hXF_le rem s b hrem hR⟩
+          layInit := hLayI, layStep := hLayS, layFin := hLayF, width := hW_fs
+          ΔInit := hΔI, ΔStep := hΔS, ΔFin := hΔF
+          desInit := hdesI, desStep := hdesS, desFin := hdesF, serInit := hserI
+          serStep := fun rem t sd hrem hQt ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hSerStep hlS rem t s hrem hQt hR
+          serFin := fun rem sd b hrem hR => hserF rem () sd b hrem hR
+          fitsInit := hFitsI'
+          fitsStep := fun rem t _ sd hrem hQt _ hR => hFitsS' rem t sd hrem hQt hR
+          fitsFin := fun rem _ sd b hrem _ hR => hFitsF' rem sd b hrem hR
+          reachInit := hReachI', reachStep := hReachS' } (Nat.le_of_ble_eq_true rfl) hwB)
+    · refine NatCodecHolesRBSum.toRBG
+        { hw0 := hw0, extOK := hExtOK, gen := fun _ _ => hG
+          xInit := ⟨XI, hXI, hXI_le⟩
+          xStep := ⟨XS, hXS, fun rem t _ sd hrem hQt _ ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hXS_le rem t s hrem hQt hR⟩
+          xFin := ⟨XF, hXF, fun rem _ sd b hrem _ ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hXF_le rem s b hrem hR⟩
+          layInit := hLayI, layStep := hLayS, layFin := hLayF, width := hW_fs
+          ΔInit := hΔI, ΔStep := hΔS, ΔFin := hΔF
+          desInit := hdesI, desStep := hdesS, desFin := hdesF, serInit := hserI
+          serStep := fun rem t sd hrem hQt ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hSerStep hlS rem t s hrem hQt hR
+          serFin := fun rem sd b hrem hR => hserF rem () sd b hrem hR
+          fitsInit := hFitsI'
+          fitsStep := fun rem t _ sd hrem hQt _ hR => hFitsS' rem t sd hrem hQt hR
+          fitsFin := fun rem _ sd b hrem _ hR => hFitsF' rem sd b hrem hR
+          reachInit := hReachI', reachStep := hReachS' } (Nat.le_of_ble_eq_true rfl) hwB
+  refine ⟨Nat.le_of_ble_eq_true rfl, hwB, hEvalEq,
+    ⟨aEnc ℓ Pt, A, Q_in, Q,
+     fun step snap sd => InvN w (aEnc ℓ Pt) (fsHB ℓ n) (fsDelta ℓ n q) (fsQ q) RL_dyn.σ step snap sd,
+     ReachD, hRBG, hQFitI,
+     fun rem t sd hrem hQt ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hQFitS rem t s hrem hQt hR,
+     fun rem sd b hrem ⟨hR, hids⟩ => by rcases sd with ⟨s, ids⟩; subst hids; exact hQFitF rem s b hrem hR,
+     hdflt, fun o x' _ u hu => hPrim o x' _ (fsCovPrimAns_simAdv hℓ P W o x' u hu),
+     fun r x' h _ _ => (hQ_r r x' h).elim, hChal, fun X hX => ?_⟩⟩
+  obtain ⟨hQ, hG⟩ := slotClass_unpack hX
+  exact ⟨hQ, hG, liftRed_advCls_queryBound (I := I_R) _
+    (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
+    hfwdU (reSampR f (instDynRed (pureOpLiftFs ℓ Pt C encT) idA idB ⟨σ, cI, cH, cF⟩))
+    (reSampR_totalQueries_le I_src f _ hqOut)
+    (reSampR_totalCost_le I_src f _ hcc)
+    (fun _ => X) () (fun _ => hQ)⟩
+
+/-- `#31`: Dynamic 1-stage simulation for `dynFsSlotSaltRed` (`j < fsSlotCount (fsQ q)`). -/
+private theorem dynSlotSaltRed_simW {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (j : ℕ) (hj : j < fsSlotCount (fsQ q)) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let m := slotToHybridHopIndex (fsQ q) j
+    let cd := dynFsCompileCodeInst ℓ Pt P.C P.encT w hw0 n q
+    let R0 := fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT (idsOf idA idB) (fsQ q)
+    let Kc := sessionClassesAbs Pt ℓ w n q
+    DynFsAdv1SimW P (fsWF_slot Pt ℓ w) (slotOtccaWireSurjR ℓ Pt w hw0) (gameOf (SlotG Pt ℓ))
+      Kc.slot idA idB w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+      (cd.slotSaltRed m)
+      (reSampR (fsSampFn ℓ Pt w hw0) (dynFsSlotSaltRed (Pt := Pt) ℓ P.C P.encT (fsQ q) m))
+      (reSampR (fsSampFn ℓ Pt w hw0) (R0.slotSaltRed m)) := by
+  intro hw0 m cd R0 Kc
+  let C := P.C; let encT := P.encT
+  obtain ⟨hPtLe, hPtEq⟩ := ptBitsOf_spec hPtF
+  have hw64 : 64 ≤ w := hWin.1
+  have hm_le : m ≤ 2 * (fsQ q + maxForwardJumps + 1) := slotToHybridHopIndex_le (fsQ q) j hj
+  obtain ⟨hqR32, hk32, hN64, hxInitCap, _, _, _, _, _, _⟩ := slotSalt_arith_side (ℓ := ℓ) (n := n) (q := q) (m := m) hq32 hm_le
+  let hI := slotOtccaWireSurjR ℓ Pt w hw0
+  let I_src := slotOtccaTargetIface ℓ Pt; let I_R := slotOtccaTargetIfaceR ℓ Pt w hw0
+  let I_pad := fsPadIface ℓ Pt C encT (SlotG Pt ℓ) I_R
+  let _ := padDomCodec ℓ Pt C encT (SlotG Pt ℓ) I_R hI
+  let _ := padPairCodec ℓ Pt C encT (SlotG Pt ℓ) I_R hI
+  let A := fsSlotPadA ℓ Pt C encT w hw0 n
+  let Q : ∀ g' : I_pad.Tag, (I_pad.dom g').denote → Prop := fun g' _ => g'.isLeft = true
+  let E0 := slotE ℓ Pt C encT w; let EC0 := slotEC ℓ Pt C encT w hw0 n
+  let R_ext := fsSlotSaltRedAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m
+  let RL_dyn := fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) I_R (reSampR (fsSampFn ℓ Pt w hw0) (elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext))
+  let RL0 := slotSaltRL0 ℓ w hw0 C idA idB encT q m
+  have hRExt_eq : dynFsSlotSaltRedExt (Pt := Pt) ℓ C encT (fsQ q) m = R_ext := by unfold dynFsSlotSaltRedExt; simp only [hℓ, hm_le, and_self, ↓reduceIte]; rfl
+  have hRD_eq : dynFsSlotSaltRed (Pt := Pt) ℓ P.C P.encT (fsQ q) m = elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext := by dsimp only [dynFsSlotSaltRed, C, encT]; rw [hRExt_eq]
+  have hcd_eq : cd.slotSaltRed m =
+      { B := 35, E := E0, EC := EC0,
+        rc := nativeRC E0 EC0 RL_dyn (dynFsSlotCC ℓ Pt w hw0 n q) (fsFB ℓ n) (fsHB ℓ n) fsDst (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) } := by
+    dsimp only [cd, dynFsCompileCodeInst, E0, slotE, EC0, slotEC, RL_dyn, C, encT, I_R]; rw [hRD_eq]
+  have hGen0 := dynSlotSaltRed_gen_session (qep := qep) hWin hPtL hPtF C encT hℓ hW m
+  rw [hRD_eq] at hGen0; rw [hcd_eq, hRD_eq]
+  have hR0_eq : R0.slotSaltRed m = fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT (idsOf idA idB) (fsQ q) m := by simp only [R0, C, encT, fsCostedRedsInst, hℓ, hm_le, and_self, ↓reduceIte]
+  have hInst_eq : instDynRed (pureOpLiftFs ℓ Pt C encT) idA idB R_ext = R0.slotSaltRed m :=
+    (congrArg (instDynRed (pureOpLiftFs ℓ Pt C encT) idA idB) hRExt_eq.symm).trans (dynFsSlotSaltRedExt_inst_fs ℓ C encT idA idB (fsQ q) m)
+  have hNoNice := (slotAndLSalt_noLIds_and_niceIter (Pt := Pt) (ℓ := ℓ) C encT (fsQ q) m).1
+  have hFin : GsuppFiniteAll I_pad A := slotPadA_gsuppFinite (Pt := Pt) (ℓ := ℓ) (n := n) hw0 hPtL C encT
+  let emb := pureOpEmbFs ℓ Pt C encT; let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ)
+  let tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ); let Rt := padRestL ℓ Pt (SlotG Pt ℓ) fsCov
+  have hTrI := elimDynInit_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.init ()
+  have hTrS := fun s qv => elimDynHandle_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.handle s qv
+  have hTrF := fun s b => elimDynFinish1_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.finish s b
+  have hRL0_ph :
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.init) = RL0.init ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.handle) = RL0.handle ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.finish) = RL0.finish :=
+    let h := liftPadC_instDynRed_heq (SlotG Pt ℓ) (fsSampFn ℓ Pt w hw0) idA idB R_ext (hInst_eq.trans hR0_eq)
+    ⟨eq_of_heq h.1, eq_of_heq h.2.1, eq_of_heq h.2.2⟩
+  have hL0 : maxLIdsC R_ext.init = 0 ∧ maxLIdsC R_ext.handle = 0 ∧ maxLIdsC R_ext.finish = 0 :=
+    ⟨maxLIdsC_eq_zero_of_noLIds _ hNoNice.1, maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.1, maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.2.1⟩
+  have hReqPh := compReq_elimDynPhases_fs_le hw64 C encT I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt
+    (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0) (slotOtccaQC ℓ Pt C encT w hw0 n) idA idB
+  have hExtR := fsEMF_extR7 (Pt := Pt) (ℓ := ℓ) hw64 C encT
+  have hExtRC := slotEC_extRC7 (Pt := Pt) (ℓ := ℓ) (n := n) hw0 C encT
+  have hcInit0 := slotSalt_init_cost hw0 hℓ C encT (idsOf idA idB) (fsQ q) m
+  have hcStep0 := slotSalt_handle_cost hw0 hℓ C encT (idsOf idA idB) (fsQ q) m hm_le
+  have hcFin0 := slotSalt_finish_cost (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) m
+  have hInitOK : SessOK w (aEnc ℓ Pt) A (slotSiteD ℓ Pt C encT w hw0 n) (fun ρ : Env [.unit] => ρ = .cons () .nil) RL0.init
+      (fun _ y => SlotSaltReach (fsQ q) (fsQ q) y.2) (6 + slotSaltNInit (fsQ q) m * 6) :=
+    sessOK_of_eq hw0 C encT (slotSalt_hInitEq hw0 C idA idB encT q m)
+      (slotLiftC_slotSaltInitC_ok (Pt := Pt) (ℓ := ℓ) (n := n) hWin hw0 C encT (idsOf idA idB) (slotSaltNInit (fsQ q) m) (fsQ q) hN64 (Γ := [.unit]))
+  have hStepOK : ∀ rem t (s : RL0.σ.denote), slotQIn (Pt := Pt) ℓ w n t → slotSaltReach w (fsQ q) (rem + 1) s →
+      SessOK w (aEnc ℓ Pt) A (slotSiteD ℓ Pt C encT w hw0 n)
+        (fun ρ : Env [RL0.σ, (slotOtccaCodec ℓ Pt).Q] => ρ = .cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) RL0.handle
+        (fun _ y => SlotSaltReach (fsQ q) rem y.2 ∧ SlotRespOK ℓ t y.1)
+        (340 * sessQueryMaxSlot ℓ n + 40000 * ℓ + fsQ q * 2 ^ 16 + 2 ^ 30) := fun rem t s hQt hR =>
+    sessOK_of_eq hw0 C encT (slotSalt_hHandleEq hw0 C idA idB encT q m)
+      (slotSaltRed_handle_sessOK hWin hw0 hPtLe hPtEq hℓ hW C encT (idsOf idA idB) (m / 2) (fsQ q) rem hk32 hqR32 hR.1 t hQt.1 s hR.2.2)
+  have hFinEq := slotSalt_hFinEq (Pt := Pt) (ℓ := ℓ) hw0 C idA idB encT q m
+  have hQ_red : RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true) RL_dyn :=
+    redQueriesIn_inlRed _ _ _ ⟨QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _),
+      QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _), QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _)⟩
+  have hb := (fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q) (qep + 1)).2.2.2.1 j hj
+  refine dynSlot1Stage_simW hWin hPtL hPtF P idA idB qep q hℓ hW (fsWF_slot Pt ℓ w) I_src (fsSampFn ℓ Pt w hw0) hI
+    (slotOtccaTargetIface_fwdU ℓ Pt) A hFin Q E0 EC0
+    (fsEMF_extOKOn_false ℓ Pt C encT (atomicSignalMsgParseTbl ℓ Pt w) (by decide))
+    R_ext (R0.slotSaltRed m) hInst_eq (slotSaltReach w (fsQ q)) (fun _ _ h => h.2.1)
+    (Or.inl ⟨hGen0,
+      ⟨_, compXB_exactX A E0 EC0 hFin RL_dyn.init, by
+        have hex := hTrI.2.2.2.2.2.2.1
+        rw [hRL0_ph.1, hL0.1, Nat.mul_zero, Nat.add_zero] at hex
+        exact hex.trans ((exactX_le_dynX_slot (n := n) hw0 C encT RL0.init (.cons () .nil)).trans ((hInitOK.dyn (.cons () .nil) rfl ⟨trivial, trivial⟩).trans hxInitCap))⟩,
+      ⟨_, compXB_exactX A E0 EC0 hFin RL_dyn.handle, fun rem t s _ hQt hR => by
+        have hex := (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).2.2.2.2.2.2.1
+        rw [hRL0_ph.2.1, hL0.2.1, Nat.mul_zero, Nat.add_zero] at hex
+        have hEnv : EnvFitsW w (aEnc ℓ Pt) (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩
+        exact hex.trans ((exactX_le_dynX_slot (n := n) hw0 C encT RL0.handle _).trans (((hStepOK rem t s hQt hR).dyn _ rfl hEnv).trans (slotSaltRed_dynX_le_fsOtherXMax ℓ n q hℓ)))⟩,
+      ⟨_, compXB_exactX A E0 EC0 hFin RL_dyn.finish, fun _ s b _ _ => by
+        have hex := (hTrF s b).2.2.2.2.2.2.1
+        rw [hRL0_ph.2.2, hL0.2.2, Nat.mul_zero, Nat.add_zero] at hex
+        have h0 : exactX A E0 EC0 RL0.finish (.cons s (.cons b .nil)) = 0 := (congrArg (fun c => exactX A E0 EC0 c (.cons s (.cons b .nil))) hFinEq).trans rfl
+        exact hex.trans (h0.le.trans (Nat.zero_le _))⟩⟩)
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.1 R_ext.init hNoNice.1; rw [hRL0_ph.1] at h0
+      have h3 := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC RL0.init).trans (Nat.mul_le_mul_left 7 (slotSalt_init_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) m))
+      change compReq E0 EC0 RL_dyn.init ≤ 32764; exact (h0.trans (Nat.add_le_add_right h3 32)).trans (by omega))
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.2.1 R_ext.handle hNoNice.2.1; rw [hRL0_ph.2.1] at h0
+      have hReq0 := slotSalt_RL0_handle_compReq (Pt := Pt) (ℓ := ℓ) (w := w) (n := n) (q := q) (m := m) hw64 hw0 C idA idB encT
+      change compReq E0 EC0 RL_dyn.handle ≤ 32764; exact (h0.trans (Nat.add_le_add_right hReq0 32)).trans (by omega))
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.2.2.1 R_ext.finish hNoNice.2.2.1; rw [hRL0_ph.2.2] at h0
+      have h3 := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC RL0.finish).trans (Nat.mul_le_mul_left 7 (slotSalt_finish_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) m))
+      change compReq E0 EC0 RL_dyn.finish ≤ 32764; exact (h0.trans (Nat.add_le_add_right h3 32)).trans (by omega))
+    (fsOther_delta_of_cost_le <| fsCost_cap_slot8 <| by
+      have h := hTrI.2.2.2.1; rw [hRL0_ph.1, hL0.1, Nat.mul_zero, Nat.add_zero] at h
+      exact h.trans (Nat.add_le_add_right hcInit0 32))
+    (fsOther_delta_of_cost_le <| fsCost_cap_slot5 <| by
+      have h := (hTrS (tyDflt encT R_ext.σ rfl) (tyDflt encT (slotOtccaCodec ℓ Pt).Q rfl)).2.2.2.1
+      rw [hRL0_ph.2.1, hL0.2.1, Nat.mul_zero, Nat.add_zero] at h
+      exact h.trans (Nat.add_le_add_right hcStep0 32))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := (hTrF (tyDflt encT R_ext.σ rfl) false).2.2.2.1
+      rw [hRL0_ph.2.2, hL0.2.2, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right hcFin0 32)).trans (by omega))
+    (by rw [hRL0_ph.1]; exact hInitOK.fits (.cons () .nil) rfl ⟨trivial, trivial⟩)
+    (fun rem t s _ hQt hR => by
+      rw [hRL0_ph.2.1]; exact (hStepOK rem t s hQt hR).fits _ rfl ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩)
+    (fun _ s b _ _ => by rw [hRL0_ph.2.2]; exact compFitsW_of_eq_ret_var1 A hFinEq s b)
+    (fun v hv => by
+      rw [hRL0_ph.1] at hv
+      exact ⟨le_rfl, (hInitOK.valFitsW rfl ⟨trivial, trivial⟩ hv).2, hInitOK.post (.cons () .nil) rfl ⟨trivial, trivial⟩ v hv⟩)
+    (fun rem s _ hR t hQt v hv => by
+      rw [hRL0_ph.2.1] at hv
+      have hEnv : EnvFitsW w (aEnc ℓ Pt) (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩
+      exact ⟨Nat.le_of_succ_le hR.1, ((hStepOK rem t s hQt hR).valFitsW rfl hEnv hv).2, ((hStepOK rem t s hQt hR).post _ rfl hEnv v hv).1⟩)
+    (fun hlS rem t s _ hQt hR => by
+      have hEnv : EnvFitsW w (aEnc ℓ Pt) (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩
+      exact serStep_dynSlot_of_respOK hI hWin hPtL A E0 EC0 RL_dyn hlS t (s, (idA, idB)) fun v hv => by
+        have hv' : v ∈ (fun p => (p.1, (p.2, (idA, idB)))) '' gsupp I_pad A (wireEval RL0.handle (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) :=
+          mem_image_gsupp_wireEval_of_eq (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).1 rfl (heq_of_eq hRL0_ph.2.1) HEq.rfl hv
+        rcases hv' with ⟨⟨r0, s0⟩, hm0, rfl⟩; exact ((hStepOK rem t s hQt hR).post _ rfl hEnv (r0, s0) hm0).2)
+    (compQFit_of_queriesIn _ _ hQ_red.init) (fun _ _ _ _ _ _ => compQFit_of_queriesIn _ _ hQ_red.handle)
+    (fun _ _ _ _ _ => compQFit_of_queriesIn _ _ hQ_red.finish)
+    (slotPadA_hdflt (ℓ := ℓ) (n := n) hw0 C encT) (fun _ _ _ h => h) (fun _ _ h => Bool.noConfusion h)
+    (fun g₀ x' _ y hWF => slotPadA_hChal (ℓ := ℓ) (n := n) hw0 C encT g₀ x' trivial y hWF)
+    hb.2.2.1 hb.1
+
+/-- `#32`: Dynamic 1-stage simulation for `dynFsLSaltRed`. -/
+private theorem dynLSaltRed_simW {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let cd := dynFsCompileCodeInst ℓ Pt P.C P.encT w hw0 n q
+    let R0 := fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT (idsOf idA idB) (fsQ q)
+    let Kc := sessionClassesAbs Pt ℓ w n q
+    DynFsAdv1SimW P (fun _ _ => True) (saltPrfWireSurjR ℓ Pt w hw0) (gameOf (SlotG Pt ℓ))
+      Kc.slot idA idB w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+      cd.lSaltRed
+      (reSampR (fsSampFn ℓ Pt w hw0) (dynFsLSaltRed (Pt := Pt) ℓ P.C P.encT))
+      (reSampR (fsSampFn ℓ Pt w hw0) R0.lSaltRed) := by
+  let _ := hq32
+  intro hw0 cd R0 Kc
+  let C := P.C; let encT := P.encT
+  have hw64 : 64 ≤ w := hWin.1
+  let hI := saltPrfWireSurjR ℓ Pt w hw0
+  let I_src := saltPrfTargetIface ℓ Pt; let I_R := saltPrfTargetIfaceR ℓ Pt w hw0
+  let I_pad := saltPadI ℓ Pt C encT w hw0
+  let _ := padDomCodec ℓ Pt C encT SaltPrfG I_R hI
+  let _ := padPairCodec ℓ Pt C encT SaltPrfG I_R hI
+  let A := fsSaltPadA ℓ Pt C encT w hw0 n
+  let Q : ∀ g' : I_pad.Tag, (I_pad.dom g').denote → Prop := fun g' _ => g'.isLeft = true
+  let E0 := saltE ℓ Pt C encT w; let EC0 := saltEC ℓ Pt C encT w hw0 n
+  let R_ext := fsLSaltRedAtomicExt (Pt := Pt) ℓ C encT
+  let RL_dyn := fsLiftRest1 ℓ Pt C encT SaltPrfG I_R (reSampR (fsSampFn ℓ Pt w hw0) (elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext))
+  let RL0_at := fun iA iB => fsLiftRest1 ℓ Pt C encT SaltPrfG I_R (reSampR (fsSampFn ℓ Pt w hw0) (fsLSaltRedAtomic (Pt := Pt) C ℓ encT (idsOf iA iB)))
+  have hRExt_eq : dynFsLSaltRedExt (Pt := Pt) ℓ C encT = R_ext := by unfold dynFsLSaltRedExt; simp only [hℓ, ↓reduceIte]; rfl
+  have hRD_eq : dynFsLSaltRed (Pt := Pt) ℓ P.C P.encT = elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext := by dsimp only [dynFsLSaltRed, C, encT]; rw [hRExt_eq]
+  have hcd_eq : cd.lSaltRed =
+      { B := 35, E := E0, EC := EC0,
+        rc := nativeRC E0 EC0 RL_dyn (dynFsSlotCC ℓ Pt w hw0 n q) (fsFB ℓ n) (fsHB ℓ n) fsDst (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) } := by
+    dsimp only [cd, dynFsCompileCodeInst, E0, saltE, EC0, saltEC, RL_dyn, C, encT, I_R]; rw [hRD_eq]
+  have hGen0 := dynLSaltRed_gen_sum (qep := qep) hWin hPtL hPtF C encT hℓ hW
+  rw [hRD_eq] at hGen0; rw [hcd_eq, hRD_eq]
+  have hR0_eq : ∀ iA iB, (fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf iA iB) (fsQ q)).lSaltRed =
+      fsLSaltRedAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) := fun iA iB => by simp only [fsCostedRedsInst, hℓ, ↓reduceIte]
+  have hInst_eq : ∀ iA iB, instDynRed (pureOpLiftFs ℓ Pt C encT) iA iB R_ext = fsLSaltRedAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) := fun iA iB =>
+    (congrArg (instDynRed (pureOpLiftFs ℓ Pt C encT) iA iB) hRExt_eq.symm).trans ((dynFsLSaltRedExt_inst_fs ℓ C encT iA iB (fsQ q)).trans (hR0_eq iA iB))
+  have hNoNice := (slotAndLSalt_noLIds_and_niceIter (Pt := Pt) (ℓ := ℓ) C encT (fsQ q) 0).2.2
+  have hFin : GsuppFiniteAll I_pad A := saltPadA_gsuppFinite (Pt := Pt) (ℓ := ℓ) (n := n) hw0 hPtL C encT
+  let emb := pureOpEmbFs ℓ Pt C encT; let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) SaltPrfG
+  let tbl := fsTblAdv ℓ Pt C encT SaltPrfG; let Rt := padRestL ℓ Pt SaltPrfG fsCov
+  have hTrI := elimDynInit_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false SaltPrfG) Rt A Q hFin E0 EC0 idA idB R_ext.init ()
+  have hTrS := fun s qv => elimDynHandle_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false SaltPrfG) Rt A Q hFin E0 EC0 idA idB R_ext.handle s qv
+  have hTrF := fun s b => elimDynFinish1_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false SaltPrfG) Rt A Q hFin E0 EC0 idA idB R_ext.finish s b
+  have hRL0_ph : ∀ iA iB,
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) iA iB R_ext.init) = (RL0_at iA iB).init ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) iA iB R_ext.handle) = (RL0_at iA iB).handle ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) iA iB R_ext.finish) = (RL0_at iA iB).finish := fun iA iB =>
+    let h := liftPadC_instDynRed_heq SaltPrfG (fsSampFn ℓ Pt w hw0) iA iB R_ext (hInst_eq iA iB)
+    ⟨eq_of_heq h.1, eq_of_heq h.2.1, eq_of_heq h.2.2⟩
+  have hL0 : maxLIdsC R_ext.init = 0 ∧ maxLIdsC R_ext.handle = 0 ∧ maxLIdsC R_ext.finish = 0 :=
+    ⟨maxLIdsC_eq_zero_of_noLIds _ hNoNice.1, maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.1, maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.2.1⟩
+  have hRLD_ph := liftPadC_elimDynRed_phases SaltPrfG (fsSampFn ℓ Pt w hw0) R_ext
+  have hInitAll := fun iA iB => lSalt_init_ok (ℓ := ℓ) (n := n) hw0 hPtL hWin C encT (idsOf iA iB)
+  have hStepAll := fun iA iB => lSalt_step_ok (ℓ := ℓ) (n := n) (qep := qep) (q := q) hWin hw0 hPtL hPtF hℓ hW C encT (idsOf iA iB)
+  have hFinAll := fun iA iB => lSalt_finish_ok (ℓ := ℓ) (n := n) hw0 hPtL hWin C encT (idsOf iA iB)
+  have hReqPh := compReq_elimDynPhases_fs_le hw64 C encT I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false SaltPrfG) Rt
+    (fsAdvSampCode ℓ Pt C encT SaltPrfG w hw0) (saltPrfQC ℓ Pt C encT w hw0 n) idA idB
+  have hExtR := fsEMF_extR7 (Pt := Pt) (ℓ := ℓ) hw64 C encT
+  have hExtRC := saltEC_extRC7 (Pt := Pt) (ℓ := ℓ) (n := n) hw0 C encT
+  obtain ⟨hcInit0, hcStep0, hcFin0⟩ := lSalt_phase_costs hw0 hℓ C encT (idsOf idA idB)
+  have hQ_red : RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true) RL_dyn :=
+    redQueriesIn_inlRed _ _ _ ⟨QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _),
+      QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _), QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _)⟩
+  have hb := (fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q) (qep + 1)).2.2.2.2.1
+  refine dynSlot1Stage_simW hWin hPtL hPtF P idA idB qep q hℓ hW (fun _ _ => True) I_src (fsSampFn ℓ Pt w hw0) hI
+    (saltPrfTargetIface_fwdU ℓ Pt) A hFin Q E0 EC0
+    (fsEMF_extOKOn_false ℓ Pt C encT (atomicSignalMsgParseTbl ℓ Pt w) (by decide))
+    R_ext R0.lSaltRed ((hInst_eq idA idB).trans (hR0_eq idA idB).symm)
+    (LSaltReach (Pt := Pt) ℓ w) (fun _ _ h => h.1)
+    (Or.inr ⟨hGen0,
+      ⟨_, (by
+          rw [← hRLD_ph.1]
+          exact hTrI.2.2.2.2.2.2.2 hNoNice.1 hNoNice.2.2.2.1
+            (fun iA iB => (hInitAll iA iB).1.choose) (fun iA iB =>
+              Eq.mpr (congrArg (fun c => CompXBSum A E0 EC0 c ((hInitAll iA iB).1.choose)) (hRL0_ph iA iB).1) (hInitAll iA iB).1.choose_spec.1)),
+        ((hInitAll idA idB).1.choose_spec.2).trans (by change 6 ≤ fsOtherXMax ℓ n q; unfold fsOtherXMax; omega)⟩,
+      ⟨_, (by
+          rw [← hRLD_ph.2.1]
+          exact (hTrS (tyDflt encT R_ext.σ rfl) (tyDflt encT (slotOtccaCodec ℓ Pt).Q rfl)).2.2.2.2.2.2.2
+            hNoNice.2.1 hNoNice.2.2.2.2.1 (fun iA iB => (hStepAll iA iB).choose) (fun iA iB =>
+              Eq.mpr (congrArg (fun c => CompXBSum A E0 EC0 c ((hStepAll iA iB).choose)) (hRL0_ph iA iB).2.1) (hStepAll iA iB).choose_spec.1)),
+        fun _ t s _ hQt hR => (((hStepAll idA idB).choose_spec.2 t s hQt hR).2.1).trans (Nat.sub_le _ _)⟩,
+      ⟨_, (by
+          rw [← hRLD_ph.2.2]
+          exact (hTrF (tyDflt encT R_ext.σ rfl) false).2.2.2.2.2.2.2
+            hNoNice.2.2.1 hNoNice.2.2.2.2.2 (fun iA iB => (hFinAll iA iB).1.choose) (fun iA iB =>
+              Eq.mpr (congrArg (fun c => CompXBSum A E0 EC0 c ((hFinAll iA iB).1.choose)) (hRL0_ph iA iB).2.2) (hFinAll iA iB).1.choose_spec.1)),
+        fun _ _ _ _ _ => ((hFinAll idA idB).1.choose_spec.2 _).trans (Nat.zero_le _)⟩⟩)
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.1 R_ext.init hNoNice.1; rw [(hRL0_ph idA idB).1] at h0
+      have h3 := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC (RL0_at idA idB).init).trans (Nat.mul_le_mul_left 7 (lSalt_init_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB)))
+      change compReq E0 EC0 RL_dyn.init ≤ 32764; exact (h0.trans (Nat.add_le_add_right h3 32)).trans (by omega))
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.2.1 R_ext.handle hNoNice.2.1; rw [(hRL0_ph idA idB).2.1] at h0
+      have h3 := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC (RL0_at idA idB).handle).trans (Nat.mul_le_mul_left 7 (lSalt_handle_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB)))
+      change compReq E0 EC0 RL_dyn.handle ≤ 32764; exact (h0.trans (Nat.add_le_add_right h3 32)).trans (by omega))
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.2.2.1 R_ext.finish hNoNice.2.2.1; rw [(hRL0_ph idA idB).2.2] at h0
+      have h3 := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC (RL0_at idA idB).finish).trans (Nat.mul_le_mul_left 7 (lSalt_finish_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB)))
+      change compReq E0 EC0 RL_dyn.finish ≤ 32764; exact (h0.trans (Nat.add_le_add_right h3 32)).trans (by omega))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := hTrI.2.2.2.1; rw [(hRL0_ph idA idB).1, hL0.1, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right hcInit0 32)).trans (by omega))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := (hTrS (tyDflt encT R_ext.σ rfl) (tyDflt encT (slotOtccaCodec ℓ Pt).Q rfl)).2.2.2.1
+      rw [(hRL0_ph idA idB).2.1, hL0.2.1, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right hcStep0 32)).trans (by omega))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := (hTrF (tyDflt encT R_ext.σ rfl) false).2.2.2.1
+      rw [(hRL0_ph idA idB).2.2, hL0.2.2, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right hcFin0 32)).trans (by omega))
+    (by rw [(hRL0_ph idA idB).1]; exact (hInitAll idA idB).2.1)
+    (fun _ t s _ hQt hR => by rw [(hRL0_ph idA idB).2.1]; exact ((hStepAll idA idB).choose_spec.2 t s hQt hR).1)
+    (fun _ s b _ hR => by rw [(hRL0_ph idA idB).2.2]; exact (hFinAll idA idB).2 s b hR.1)
+    (fun v hv => by rw [(hRL0_ph idA idB).1] at hv; exact (hInitAll idA idB).2.2 (fsQ q) v hv)
+    (fun _ s _ hR t hQt v hv => by rw [(hRL0_ph idA idB).2.1] at hv; exact (((hStepAll idA idB).choose_spec.2 t s hQt hR).2.2 v hv).2)
+    (fun hlS _ t s _ hQt hR => serStep_dynLSalt_aux hWin hPtL C encT E0 EC0 RL_dyn hlS t (s, (idA, idB)) fun v hv => by
+      have hv' : v ∈ (fun p => (p.1, (p.2, (idA, idB)))) '' gsupp I_pad A (wireEval (RL0_at idA idB).handle (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) :=
+        mem_image_gsupp_wireEval_of_eq (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).1 rfl (heq_of_eq (hRL0_ph idA idB).2.1) HEq.rfl hv
+      rcases hv' with ⟨⟨r0, s0⟩, hm0, rfl⟩
+      have hp := (((hStepAll idA idB).choose_spec.2 t s hQt hR).2.2 (r0, s0) hm0).1
+      rcases t with _ | _ <;> rcases r0 with o | o <;> [exact fun ct hct => (hp ct hct).trans (by omega); exact hp; exact hp; exact hp])
+    (compQFit_of_queriesIn _ _ hQ_red.init) (fun _ _ _ _ _ _ => compQFit_of_queriesIn _ _ hQ_red.handle)
+    (fun _ _ _ _ _ => compQFit_of_queriesIn _ _ hQ_red.finish)
+    (lSalt_hdflt (ℓ := ℓ) (n := n) hw0 C encT) (fun _ _ _ h => h) (fun _ _ h => Bool.noConfusion h)
+    (fun g₀ x' _ y _ => lSalt_hChal (ℓ := ℓ) (n := n) hw0 C encT g₀ x' y)
+    hb.2.2.1 hb.1
+
+/-- `#33`: Dynamic 1-stage simulation for `dynFsSlotWireRed` (`j < fsSlotCount (fsQ q)`). -/
+private theorem dynSlotWireRed_simW {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (j : ℕ) (hj : j < fsSlotCount (fsQ q)) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let m := slotToHybridHopIndex (fsQ q) j
+    let cd := dynFsCompileCodeInst ℓ Pt P.C P.encT w hw0 n q
+    let R0 := fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT (idsOf idA idB) (fsQ q)
+    let Kc := sessionClassesAbs Pt ℓ w n q
+    DynFsAdv1SimW P (fsWF_slot Pt ℓ w) (slotOtccaWireSurjR ℓ Pt w hw0) (gameOf (SlotG Pt ℓ))
+      Kc.slot idA idB w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+      (cd.slotWireRed m)
+      (reSampR (fsSampFn ℓ Pt w hw0) (dynFsSlotWireRed (Pt := Pt) ℓ P.C P.encT (fsQ q) m))
+      (reSampR (fsSampFn ℓ Pt w hw0) (R0.slotWireRed m)) := by
+  intro hw0 m cd R0 Kc
+  let C := P.C; let encT := P.encT
+  obtain ⟨hPtLe, hPtEq⟩ := ptBitsOf_spec hPtF
+  have hw64 : 64 ≤ w := hWin.1
+  have hm_le : m ≤ 2 * (fsQ q + maxForwardJumps + 1) := slotToHybridHopIndex_le (fsQ q) j hj
+  obtain ⟨hqR32, hqR1_32, hk32, _, _, _, _, _⟩ := slotWire_arith_side (ℓ := ℓ) (n := n) (q := q) (m := m) hq32 hm_le
+  let hI := slotOtccaWireSurjR ℓ Pt w hw0
+  let I_src := slotOtccaTargetIface ℓ Pt; let I_R := slotOtccaTargetIfaceR ℓ Pt w hw0
+  let I_pad := fsPadIface ℓ Pt C encT (SlotG Pt ℓ) I_R
+  let _ := padDomCodec ℓ Pt C encT (SlotG Pt ℓ) I_R hI
+  let _ := padPairCodec ℓ Pt C encT (SlotG Pt ℓ) I_R hI
+  let A := fsSlotPadA ℓ Pt C encT w hw0 n
+  let Q : ∀ g' : I_pad.Tag, (I_pad.dom g').denote → Prop := fun g' _ => g'.isLeft = true
+  let E0 := slotE ℓ Pt C encT w; let EC0 := slotEC ℓ Pt C encT w hw0 n
+  let R_ext := fsSlotWireRedAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m
+  let RL_dyn := fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) I_R (reSampR (fsSampFn ℓ Pt w hw0) (elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext))
+  let RL0_at := fun iA iB => slotWireRL0 ℓ w hw0 C iA iB encT q m
+  let RL0 := RL0_at idA idB
+  have hRExt_eq : dynFsSlotWireRedExt (Pt := Pt) ℓ C encT (fsQ q) m = R_ext := by unfold dynFsSlotWireRedExt; simp only [hℓ, hm_le, and_self, ↓reduceIte]; rfl
+  have hRD_eq : dynFsSlotWireRed (Pt := Pt) ℓ P.C P.encT (fsQ q) m = elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext := by dsimp only [dynFsSlotWireRed, C, encT]; rw [hRExt_eq]
+  have hcd_eq : cd.slotWireRed m =
+      { B := 35, E := E0, EC := EC0,
+        rc := nativeRC E0 EC0 RL_dyn (dynFsSlotCC ℓ Pt w hw0 n q) (fsFB ℓ n) (fsHB ℓ n) fsDst (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) } := by
+    dsimp only [cd, dynFsCompileCodeInst, E0, slotE, EC0, slotEC, RL_dyn, C, encT, I_R]; rw [hRD_eq]
+  have hGen0 := dynSlotWireRed_gen_sum (qep := qep) hWin hPtL hPtF C encT hℓ hW m
+  rw [hRD_eq] at hGen0; rw [hcd_eq, hRD_eq]
+  have hR0_eq : ∀ iA iB, (fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf iA iB) (fsQ q)).slotWireRed m =
+      fsSlotWireRedAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) (fsQ q) m := fun iA iB => by simp only [fsCostedRedsInst, hℓ, hm_le, and_self, ↓reduceIte]
+  have hInst_eq : ∀ iA iB, instDynRed (pureOpLiftFs ℓ Pt C encT) iA iB R_ext =
+      fsSlotWireRedAtomic (Pt := Pt) C ℓ encT (idsOf iA iB) (fsQ q) m := fun iA iB =>
+    (congrArg (instDynRed (pureOpLiftFs ℓ Pt C encT) iA iB) hRExt_eq.symm).trans ((dynFsSlotWireRedExt_inst_fs ℓ C encT iA iB (fsQ q) m).trans (hR0_eq iA iB))
+  have hNoNice := (slotAndLSalt_noLIds_and_niceIter (Pt := Pt) (ℓ := ℓ) C encT (fsQ q) m).2.1
+  have hFin : GsuppFiniteAll I_pad A := slotPadA_gsuppFinite (Pt := Pt) (ℓ := ℓ) (n := n) hw0 hPtL C encT
+  let emb := pureOpEmbFs ℓ Pt C encT; let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ)
+  let tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ); let Rt := padRestL ℓ Pt (SlotG Pt ℓ) fsCov
+  have hTrI := elimDynInit_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.init ()
+  have hTrS := fun s qv => elimDynHandle_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.handle s qv
+  have hTrF := fun s b => elimDynFinish1_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.finish s b
+  have hRL0_ph : ∀ iA iB,
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) iA iB R_ext.init) = (RL0_at iA iB).init ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) iA iB R_ext.handle) = (RL0_at iA iB).handle ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) iA iB R_ext.finish) = (RL0_at iA iB).finish := fun iA iB =>
+    let h := liftPadC_instDynRed_heq (SlotG Pt ℓ) (fsSampFn ℓ Pt w hw0) iA iB R_ext (hInst_eq iA iB)
+    ⟨eq_of_heq h.1, eq_of_heq h.2.1, eq_of_heq h.2.2⟩
+  have hL0 : maxLIdsC R_ext.init = 0 ∧ maxLIdsC R_ext.handle = 0 ∧ maxLIdsC R_ext.finish = 0 :=
+    ⟨maxLIdsC_eq_zero_of_noLIds _ hNoNice.1, maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.1, maxLIdsC_eq_zero_of_noLIds _ hNoNice.2.2.1⟩
+  have hRLD_ph := liftPadC_elimDynRed_phases (SlotG Pt ℓ) (fsSampFn ℓ Pt w hw0) R_ext
+  have hStepAll : ∀ iA iB, SessOKSum hw0 n C encT (slotWireHandlePre ℓ n (fsQ q)) (RL0_at iA iB).handle
+      (slotWireHandlePost ℓ n (fsQ q)) (fsOtherXMax ℓ n q - 2 ^ 20) := fun iA iB =>
+    sessOKSum_of_cm_eq hw0 C encT (slotWire_hHandleEq hw0 C iA iB encT q m)
+      (slotWireRed_handle_okSum_at hWin hw0 hPtL hPtLe hPtEq hℓ hW C encT (idsOf iA iB) (m / 2) (fsQ q) hk32 hqR32 hqR1_32)
+  have hStepAt : ∀ rem, rem < fsQ q → SessOKSum hw0 n C encT (slotWireHandlePre ℓ n (fsQ q - (rem + 1))) RL0.handle
+      (slotWireHandlePost ℓ n (fsQ q - (rem + 1))) (fsOtherXMax ℓ n q - 2 ^ 20) := fun rem hrem =>
+    sessOKSum_of_cm_eq hw0 C encT (slotWire_hHandleEq hw0 C idA idB encT q m)
+      (slotWireRed_handle_okSum_at hWin hw0 hPtL hPtLe hPtEq hℓ hW C encT (idsOf idA idB) (m / 2) (fsQ q - (rem + 1)) hk32 hqR32 (by omega))
+  have hReqPh := compReq_elimDynPhases_fs_le hw64 C encT I_src (fsSampFn ℓ Pt w hw0) Emb tbl (fsTblAdv_pure_false (SlotG Pt ℓ)) Rt
+    (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0) (slotOtccaQC ℓ Pt C encT w hw0 n) idA idB
+  have hExtR := fsEMF_extR7 (Pt := Pt) (ℓ := ℓ) hw64 C encT
+  have hExtRC := slotEC_extRC7 (Pt := Pt) (ℓ := ℓ) (n := n) hw0 C encT
+  have hcInit0 := slotWire_init_cost (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) m
+  have hcStep0 := slotWire_handle_cost hw0 hℓ C encT (idsOf idA idB) (fsQ q) m hm_le
+  have hcFin0 := slotWire_finish_cost (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) m
+  have hInitOK : SessOK w (aEnc ℓ Pt) A (slotSiteD ℓ Pt C encT w hw0 n) (fun ρ : Env [.unit] => ρ = .cons () .nil) RL0.init
+      (fun _ y => SlotWireReach (fsQ q) (fsQ q) y.2) 0 :=
+    sessOK_of_eq hw0 C encT (slotWire_hInitEq (Pt := Pt) (ℓ := ℓ) hw0 C idA idB encT q m)
+      (SessOK.ret _ _ (fun _ _ _ => ⟨trivial, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩)
+        (fun _ _ _ => ⟨fun _ => ⟨trivial, by change 0 ≤ fsQ q - fsQ q; omega⟩, fun _ => ⟨trivial, by change 0 ≤ fsQ q - fsQ q; omega⟩⟩) (fun _ _ _ => le_refl 0))
+  have hFinOK : SessOK w (aEnc ℓ Pt) A (slotSiteD ℓ Pt C encT w hw0 n) (fun _ : Env [RL0.σ, .bool] => True) RL0.finish (fun _ _ => True) 0 :=
+    sessOK_of_eq hw0 C encT (slotWire_hFinEq (Pt := Pt) (ℓ := ℓ) hw0 C idA idB encT q m)
+      (SessOK.ret _ _ (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => le_refl 0))
+  have hQ_red : RedQueriesIn (fun g' : I_pad.Tag => g'.isLeft = true) RL_dyn :=
+    redQueriesIn_inlRed _ _ _ ⟨QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _),
+      QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _), QueriesIn.mono (fun _ _ => rfl) _ (queriesIn_true _)⟩
+  have hb := (fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q) (qep + 1)).2.2.2.2.2.1 j hj
+  refine dynSlot1Stage_simW hWin hPtL hPtF P idA idB qep q hℓ hW (fsWF_slot Pt ℓ w) I_src (fsSampFn ℓ Pt w hw0) hI
+    (slotOtccaTargetIface_fwdU ℓ Pt) A hFin Q E0 EC0
+    (fsEMF_extOKOn_false ℓ Pt C encT (atomicSignalMsgParseTbl ℓ Pt w) (by decide))
+    R_ext (R0.slotWireRed m) ((hInst_eq idA idB).trans (hR0_eq idA idB).symm)
+    (slotWireReach w (fsQ q)) (fun _ _ h => h.2.1)
+    (Or.inr ⟨hGen0,
+      ⟨_, CompXBSum.of_compXB (compXB_exactX A E0 EC0 hFin RL_dyn.init), by
+        have hex := hTrI.2.2.2.2.2.2.1
+        rw [(hRL0_ph idA idB).1, hL0.1, Nat.mul_zero, Nat.add_zero] at hex
+        exact hex.trans ((exactX_le_dynX_slot (n := n) hw0 C encT RL0.init (.cons () .nil)).trans ((hInitOK.dyn (.cons () .nil) rfl ⟨trivial, trivial⟩).trans (Nat.zero_le _)))⟩,
+      ⟨_, (by
+          rw [← hRLD_ph.2.1]
+          exact (hTrS (tyDflt encT R_ext.σ rfl) (tyDflt encT (slotOtccaCodec ℓ Pt).Q rfl)).2.2.2.2.2.2.2
+            hNoNice.2.1 hNoNice.2.2.2.2.1 (fun iA iB => (hStepAll iA iB).xb.choose) (fun iA iB =>
+              Eq.mpr (congrArg (fun c => CompXBSum A E0 EC0 c ((hStepAll iA iB).xb.choose)) (hRL0_ph iA iB).2.1) (hStepAll iA iB).xb.choose_spec.1)),
+        fun _ t s _ hQt hR => ((hStepAll idA idB).xb.choose_spec.2
+          (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))
+          ⟨fun i => saltSlotOK_mono (Nat.sub_le _ _) (hR.2.2.1 i), fun i => saltSlotOK_mono (Nat.sub_le _ _) (hR.2.2.2 i), t, hQt.1, rfl⟩
+          ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩).trans (Nat.sub_le _ _)⟩,
+      ⟨_, CompXBSum.of_compXB (compXB_exactX A E0 EC0 hFin RL_dyn.finish), fun _ s b _ hR => by
+        have hex := (hTrF s b).2.2.2.2.2.2.1
+        rw [(hRL0_ph idA idB).2.2, hL0.2.2, Nat.mul_zero, Nat.add_zero] at hex
+        exact hex.trans ((exactX_le_dynX_slot (n := n) hw0 C encT RL0.finish (.cons s (.cons b .nil))).trans ((hFinOK.dyn (.cons s (.cons b .nil)) trivial ⟨hR.2.1, trivial, trivial⟩).trans (Nat.zero_le _)))⟩⟩)
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.1 R_ext.init hNoNice.1; rw [(hRL0_ph idA idB).1] at h0
+      have h3 := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC RL0.init).trans (Nat.mul_le_mul_left 7 (slotWire_init_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) m))
+      change compReq E0 EC0 RL_dyn.init ≤ 32764; exact (h0.trans (Nat.add_le_add_right h3 32)).trans (by omega))
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.2.1 R_ext.handle hNoNice.2.1; rw [(hRL0_ph idA idB).2.1] at h0
+      have hReq0 := slotWire_RL0_handle_compReq (Pt := Pt) (ℓ := ℓ) (w := w) (n := n) (q := q) (m := m) hw64 hw0 C idA idB encT
+      change compReq E0 EC0 RL_dyn.handle ≤ 32764; exact (h0.trans (Nat.add_le_add_right hReq0 32)).trans (by omega))
+    (layoutOK_of_compReq_le <| by
+      have h0 := hReqPh.2.2.1 R_ext.finish hNoNice.2.2.1; rw [(hRL0_ph idA idB).2.2] at h0
+      have h3 := (compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR hExtRC RL0.finish).trans (Nat.mul_le_mul_left 7 (slotWire_finish_nodes (ℓ := ℓ) hw0 C encT (idsOf idA idB) (fsQ q) m))
+      change compReq E0 EC0 RL_dyn.finish ≤ 32764; exact (h0.trans (Nat.add_le_add_right h3 32)).trans (by omega))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := hTrI.2.2.2.1; rw [(hRL0_ph idA idB).1, hL0.1, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right hcInit0 32)).trans (by omega))
+    (fsOther_delta_of_cost_le <| fsCost_cap_slot5 <| by
+      have h := (hTrS (tyDflt encT R_ext.σ rfl) (tyDflt encT (slotOtccaCodec ℓ Pt).Q rfl)).2.2.2.1
+      rw [(hRL0_ph idA idB).2.1, hL0.2.1, Nat.mul_zero, Nat.add_zero] at h
+      exact h.trans (Nat.add_le_add_right hcStep0 32))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := (hTrF (tyDflt encT R_ext.σ rfl) false).2.2.2.1
+      rw [(hRL0_ph idA idB).2.2, hL0.2.2, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right hcFin0 32)).trans (by omega))
+    (by rw [(hRL0_ph idA idB).1]; exact hInitOK.fits (.cons () .nil) rfl ⟨trivial, trivial⟩)
+    (fun rem t s hrem hQt hR => by
+      rw [(hRL0_ph idA idB).2.1]
+      exact (hStepAt rem hrem).fits _ ⟨hR.2.2.1, hR.2.2.2, t, hQt.1, rfl⟩ ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩)
+    (fun _ s b _ hR => by rw [(hRL0_ph idA idB).2.2]; exact hFinOK.fits (.cons s (.cons b .nil)) trivial ⟨hR.2.1, trivial, trivial⟩)
+    (fun v hv => by
+      rw [(hRL0_ph idA idB).1] at hv
+      exact ⟨le_rfl, (hInitOK.valFitsW rfl ⟨trivial, trivial⟩ hv).2, hInitOK.post (.cons () .nil) rfl ⟨trivial, trivial⟩ v hv⟩)
+    (fun rem s hrem hR t hQt v hv => by
+      rw [(hRL0_ph idA idB).2.1] at hv
+      have hEnv : EnvFitsW w (aEnc ℓ Pt) (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩
+      have hPre : slotWireHandlePre ℓ n (fsQ q - (rem + 1)) (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := ⟨hR.2.2.1, hR.2.2.2, t, hQt.1, rfl⟩
+      have hPost := (hStepAt rem hrem).post _ hPre hEnv v hv
+      have hSubEq : fsQ q - (rem + 1) + 1 = fsQ q - rem := by omega
+      exact ⟨Nat.le_of_succ_le hrem, ((hStepAt rem hrem).valFitsW hw0 C encT hPre hEnv hv).2,
+        ⟨fun i => hSubEq ▸ hPost.1 i, fun i => hSubEq ▸ hPost.2.1 i⟩⟩)
+    (fun hlS rem t s hrem hQt hR => by
+      have hEnv : EnvFitsW w (aEnc ℓ Pt) (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := ⟨hR.2.1, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩
+      have hPre : slotWireHandlePre ℓ n (fsQ q - (rem + 1)) (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil)) := ⟨hR.2.2.1, hR.2.2.2, t, hQt.1, rfl⟩
+      exact serStep_dynSlot_of_respOK hI hWin hPtL A E0 EC0 RL_dyn hlS t (s, (idA, idB)) fun v hv => by
+        have hv' : v ∈ (fun p => (p.1, (p.2, (idA, idB)))) '' gsupp I_pad A (wireEval RL0.handle (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) :=
+          mem_image_gsupp_wireEval_of_eq (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).1 rfl (heq_of_eq (hRL0_ph idA idB).2.1) HEq.rfl hv
+        rcases hv' with ⟨⟨r0, s0⟩, hm0, rfl⟩; exact ((hStepAt rem hrem).post _ hPre hEnv (r0, s0) hm0).2.2 t hQt.1 rfl)
+    (compQFit_of_queriesIn _ _ hQ_red.init) (fun _ _ _ _ _ _ => compQFit_of_queriesIn _ _ hQ_red.handle)
+    (fun _ _ _ _ _ => compQFit_of_queriesIn _ _ hQ_red.finish)
+    (slotPadA_hdflt (ℓ := ℓ) (n := n) hw0 C encT) (fun _ _ _ h => h) (fun _ _ h => Bool.noConfusion h)
+    (fun g₀ x' _ y hWF => slotPadA_hChal (ℓ := ℓ) (n := n) hw0 C encT g₀ x' trivial y hWF)
+    hb.2.2.1 hb.1
+
+private theorem ikSerialize_len (k : IdentityKey) : k.serialize.length = 33 := by
+  simp [IdentityKey.serialize, PublicKey.serialize, k.publicKey.bytes.toList_length]
+
+
+private theorem lIdsRhsExtra_fsEMF0_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] (hw64 : 64 ≤ w)
+    (C : Crypto) (encT : Pt → PublicKey) (idA idB : IdentityKey) :
+    lIdsRhsExtra (pureOpLiftFs ℓ Pt C encT) (fsEMF0 ℓ Pt C encT w) idA idB ≤ 2 ^ 18 := by
+  have hOK := fsEMF0_opTableOKSize ℓ Pt C encT w hw64
+  have hSer : ∀ k : IdentityKey,
+      (fsEMF0 ℓ Pt C encT w).opX (.inl .idKeySerialize) k ≤ 52326 := fun k => by
+    have h1 := hOK (.inl .idKeySerialize)
+      (Computational.Proofs.WordRAM.Compile.CompMFTable.compMFOpB_covers ℓ Pt w hw64 .idKeySerialize rfl) k
+    have h2 : 1377 * (atomicFsOps ℓ Pt C encT).cost (.inl .idKeySerialize) +
+        1377 * compSz ℓ Pt w .idKeySerialize k ≤ 52326 := by
+      have hw_div : 274 / w ≤ 5 := Nat.div_le_of_le_mul (by omega)
+      simp only [atomicFsOps, ReductionDsl.Ops.sum, Sum.elim_inl, compSz, atomicPureOps,
+        ReductionDsl.AtomicPureOp.cost, ReductionDsl.Ops.ioW, ReductionDsl.Ty.io, atomicSig,
+        ReductionDsl.AtomicSort.io, ReductionDsl.AtomicPureOp.eval, ikSerialize_len k]
+      omega
+    exact h1.trans h2
+  have hCat : ∀ k1 k2 : IdentityKey,
+      (fsEMF0 ℓ Pt C encT w).opX (.inl (.bytesCat 33 33)) (k1.serialize, k2.serialize) ≤ 110160 :=
+    fun k1 k2 => by
+      have h1 := hOK (.inl (.bytesCat 33 33))
+        (Computational.Proofs.WordRAM.Compile.CompMFTable.compMFOpB_covers ℓ Pt w hw64 (.bytesCat 33 33) rfl)
+        (k1.serialize, k2.serialize)
+      have hcost : (atomicFsOps ℓ Pt C encT).cost (.inl (.bytesCat 33 33)) = 66 := rfl
+      have hcat_len : (k1.serialize ++ k2.serialize).length = 66 := by
+        rw [List.length_append, ikSerialize_len, ikSerialize_len]
+      have h2 : 1377 * (atomicFsOps ℓ Pt C encT).cost (.inl (.bytesCat 33 33)) +
+          1377 * compSz ℓ Pt w (.bytesCat 33 33) (k1.serialize, k2.serialize) ≤ 110160 := by
+        rw [hcost]
+        simp only [compSz, ReductionDsl.Ops.ioW, ReductionDsl.Ty.io, atomicSig,
+          ReductionDsl.AtomicSort.io, ReductionDsl.AtomicPureOp.eval,
+          ikSerialize_len k1, ikSerialize_len k2, hcat_len]
+        omega
+      exact h1.trans h2
+  have hA := hSer idA
+  have hB := hSer idB
+  have hC0 := hCat idA idB
+  have hC1 := hCat idB idA
+  dsimp only [lIdsRhsExtra, pureOpLiftFs, exprExtra, Expr.eval, Env.get]
+  exact max_le
+    ((Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (le_refl 0) hA) (Nat.add_le_add (le_refl 0) hB)) hC0).trans (by decide))
+    ((Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (le_refl 0) hB) (Nat.add_le_add (le_refl 0) hA)) hC1).trans (by decide))
+
+set_option maxHeartbeats 600000 in
+/-- `#34`: Dynamic 1-stage simulation for `dynFsLWireRed`. -/
+private theorem dynLWireRed_simW {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (P : SessPrimArgs ℓ Pt) (idA idB : IdentityKey) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let cd := dynFsCompileCodeInst ℓ Pt P.C P.encT w hw0 n q
+    let R0 := fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT (idsOf idA idB) (fsQ q)
+    let Kc := sessionClassesAbs Pt ℓ w n q
+    DynFsAdv1SimW P (wireGameFit (lWire P.C protoSignalCodec ℓ)) (wireOtccaSurjR ℓ Pt w hw0)
+      (gameOf (SlotG Pt ℓ)) Kc.slot idA idB w (fsQ q) (fsQ q)
+      (ratchetFsAdapterBudgetN (fsQ q) (qep + 1)) cd.lWireRed
+      (reSampR (fsSampFn ℓ Pt w hw0) (dynFsLWireRed (Pt := Pt) ℓ P.C P.encT (fsQ q)))
+      (reSampR (fsSampFn ℓ Pt w hw0) R0.lWireRed) := by
+  intro hw0 cd R0 Kc
+  let C := P.C; let encT := P.encT; let idOf := idsOf idA idB
+  have hw64 : 64 ≤ w := hWin.1
+  let hI := wireOtccaSurjR ℓ Pt w hw0
+  let I_src := wireOtccaTargetIface ℓ Pt; let I_R := wireOtccaTargetIfaceR ℓ Pt w hw0
+  let I_pad := fsPadIface ℓ Pt C encT (WireG ℓ) I_R
+  let _ := padDomCodec ℓ Pt C encT (WireG ℓ) I_R hI
+  let _ := padPairCodec ℓ Pt C encT (WireG ℓ) I_R hI
+  let A := fsWirePadA ℓ Pt C encT w hw0 n
+  let Q := lWireQ (Pt := Pt) ℓ w n hw0 C encT
+  let E0 := fsEMF0 ℓ Pt C encT w
+  let EC0 : ExtCodeC (atomicFsOps ℓ Pt C encT) I_pad :=
+    asmExtCodeC (fsAdvSampCode ℓ Pt C encT (WireG ℓ) w hw0)
+      (wireOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
+  let R_ext : CostedReduction (dynExtOps (atomicFsOps ℓ Pt C encT)) I_src
+      (SlotG Pt ℓ) (slotOtccaCodec ℓ Pt) .unit .unit .bool .bool :=
+    fsLWireRedAtomicExt (Pt := Pt) ℓ C encT (fsQ q)
+  let R_stat := fsLWireRedAtomic (Pt := Pt) C ℓ encT idOf (fsQ q)
+  let RL_dyn := fsLiftRest1 ℓ Pt C encT (WireG ℓ) I_R
+    (reSampR (fsSampFn ℓ Pt w hw0) (elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext))
+  let RL0 := fsLiftRest1 ℓ Pt C encT (WireG ℓ) I_R (reSampR (fsSampFn ℓ Pt w hw0) R_stat)
+  have hRExt_eq : dynFsLWireRedExt (Pt := Pt) ℓ C encT (fsQ q) = R_ext := by
+    unfold dynFsLWireRedExt; simp only [hℓ, ↓reduceIte]; rfl
+  have hRD_eq : dynFsLWireRed (Pt := Pt) ℓ P.C P.encT (fsQ q) =
+      elimDynRed (pureOpLiftFs ℓ Pt C encT) R_ext := by
+    dsimp only [dynFsLWireRed, C, encT]; rw [hRExt_eq]
+  have hR0_eq : R0.lWireRed = R_stat := by
+    simp only [R0, R_stat, C, encT, fsCostedRedsInst, hℓ, ↓reduceIte]; rfl
+  have hInst_eq : instDynRed (pureOpLiftFs ℓ Pt C encT) idA idB R_ext = R_stat :=
+    (congrArg (instDynRed (pureOpLiftFs ℓ Pt C encT) idA idB) hRExt_eq.symm).trans
+      ((dynFsLWireRedExt_inst_fs ℓ C encT idA idB (fsQ q)).trans hR0_eq)
+  have hcd_eq : cd.lWireRed =
+      { B := 35, E := E0, EC := EC0,
+        rc := nativeRC E0 EC0 RL_dyn (dynFsSlotCC ℓ Pt w hw0 n q)
+          (fsFB ℓ n) (fsHB ℓ n) fsDst (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) (fsOtherXMax ℓ n q) } := by
+    dsimp only [cd, dynFsCompileCodeInst, E0, EC0, RL_dyn, I_R, C, encT]; rw [hRD_eq]
+  have hGen0 := dynLWireRed_gen_session (qep := qep) hWin hPtL hPtF C encT hℓ hW
+  rw [hRD_eq] at hGen0; rw [hcd_eq, hRD_eq, hR0_eq]
+  have hFin : GsuppFiniteAll I_pad A :=
+    gsuppFiniteAll_of_padA hPtL (fun _ _ _ h => h)
+      (fun g₀ => ⟨wireOtccaCod_adm g₀, fsWireAnsCap ℓ n g₀, fun _ _ h => h⟩)
+      (fun _ _ _ h => h)
+  let emb := pureOpEmbFs ℓ Pt C encT; let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) (WireG ℓ)
+  let tbl := fsTblAdv ℓ Pt C encT (WireG ℓ); let Rt := padRestL ℓ Pt (WireG ℓ) fsCov
+  have hTrI := elimDynInit_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    (fsTblAdv_pure_false (WireG ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.init ()
+  have hTrS := fun s qv => elimDynHandle_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    (fsTblAdv_pure_false (WireG ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.handle s qv
+  have hTrF := fun s b => elimDynFinish1_transfer emb hWin I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+    (fsTblAdv_pure_false (WireG ℓ)) Rt A Q hFin E0 EC0 idA idB R_ext.finish s b
+  have hRL0_ph :
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.init) = RL0.init ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.handle) = RL0.handle ∧
+      liftPadC I_src (fsSampFn ℓ Pt w hw0) Emb tbl Rt (instDynComp (pureOpLiftFs ℓ Pt C encT) idA idB R_ext.finish) = RL0.finish :=
+    let h := liftPadC_instDynRed_heq (WireG ℓ) (fsSampFn ℓ Pt w hw0) idA idB R_ext hInst_eq
+    ⟨eq_of_heq h.1, eq_of_heq h.2.1, eq_of_heq h.2.2⟩
+  have hMaxLIds_H := maxLIdsC_fsLWire_handle_le ℓ C encT (fsQ q)
+  have hExtR0 : ExtR 7 E0 := fsEMF0_extR ℓ Pt C encT w hw64
+  have hExtRC0 : ExtRC 7 EC0 :=
+    asmExtRC (fsAdvSampCode ℓ Pt C encT (WireG ℓ) w hw0) (wireOtccaQC ℓ Pt C encT w hw0 n)
+      concreteCompMapCfmCode (by omega)
+      (fsAdvSampCode_R ℓ Pt C encT (WireG ℓ) hw0 (by omega))
+      ⟨by rintro ((_ | ⟨_, hs⟩ | _) | _)
+          · exact (by decide : 1 + 2 ≤ 7)
+          · exact nomatch hs
+          · exact (by decide : 1 + 2 ≤ 7)
+          · exact (by decide : 1 + 2 ≤ 7)⟩
+      (concreteCompMapCfmCode_R le_rfl)
+  have hExtraLe := lIdsRhsExtra_fsEMF0_le (ℓ := ℓ) (Pt := Pt) hw64 C encT idA idB
+  have hInit := lWire_init_ok (Pt := Pt) (ℓ := ℓ) (n := n) (q := q) hWin C encT idOf
+  have hStep := fun rem t st hQt hReach =>
+    lWire_step_ok hWin hPtF hℓ hq32 hW C idA idB encT rem t st hQt hReach
+  have hFinOK := fun s b => lWire_finish_ok (ℓ := ℓ) (n := n) (q := q) hWin C encT idOf s b
+  have hb := (fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT idOf
+    (fsQ q) (qep + 1)).2.2.2.2.2.2.1
+  have hqOut0 : R_stat.totalQueries (fun _ => 1) (fun _ => 0) (fsQ q) ≤ fsQ q := by
+    have h := hb.2.2.1; rwa [hR0_eq] at h
+  have hcc0 : R_stat.totalCost (fsQ q) ≤ ratchetFsAdapterBudgetN (fsQ q) (qep + 1) := by
+    have h := hb.1; rwa [hR0_eq] at h
+  refine dynSlot1Stage_simW hWin hPtL hPtF P idA idB qep q hℓ hW
+    (wireGameFit (lWire P.C protoSignalCodec ℓ)) I_src (fsSampFn ℓ Pt w hw0) hI
+    (wireOtccaTargetIface_fwdU ℓ Pt) A hFin Q E0 EC0
+    (fsEMF0_extOKOn_false ℓ Pt C encT (by decide))
+    R_ext R_stat hInst_eq
+    (fun k s => lWireReach q k s ∧ ValFitsW w (aEnc ℓ Pt) R_ext.σ s) (fun _ _ h => h.2)
+    (Or.inl ⟨hGen0,
+      ⟨_, compXB_exactX A E0 EC0 hFin RL_dyn.init, by
+        have hex := hTrI.2.2.2.2.2.2.1
+        rw [hRL0_ph.1, show maxLIdsC R_ext.init = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hex
+        exact hex.trans (hInit.1.trans (Nat.sub_le _ _))⟩,
+      ⟨_, compXB_exactX A E0 EC0 hFin RL_dyn.handle, fun rem t s _ hQt hR => by
+        have hex := (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).2.2.2.2.2.2.1
+        rw [hRL0_ph.2.1] at hex
+        have hmul : lIdsRhsExtra (pureOpLiftFs ℓ Pt C encT) E0 idA idB * maxLIdsC R_ext.handle ≤ 2 ^ 24 :=
+          (Nat.mul_le_mul hExtraLe hMaxLIds_H).trans (by decide)
+        have hpos : 2 ^ 24 ≤ fsOtherXMax ℓ n q := by unfold fsOtherXMax; omega
+        exact hex.trans ((Nat.add_le_add (hStep rem t s hQt hR.1).1 hmul).trans (Nat.sub_add_cancel hpos).le)⟩,
+      ⟨_, compXB_exactX A E0 EC0 hFin RL_dyn.finish, fun _ s b _ _ => by
+        have hex := (hTrF s b).2.2.2.2.2.2.1
+        rw [hRL0_ph.2.2, show maxLIdsC R_ext.finish = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hex
+        exact hex.trans ((hFinOK s b).1.trans (Nat.sub_le _ _))⟩⟩)
+    (layoutOK_of_compReq_le <| by
+      have h1 := compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR0 hExtRC0 RL_dyn.init
+      have hnd := hTrI.2.2.2.2.2.1
+      rw [hRL0_ph.1, show countLIdsC R_ext.init = 0 from rfl] at hnd
+      exact (h1.trans (Nat.mul_le_mul_left 7 (hnd.trans
+        (Nat.add_le_add_right (Nat.add_le_add_right
+          (Nat.mul_le_mul_left 2 (lWire_init_nodes (ℓ := ℓ) hw0 C encT idOf (fsQ q))) (16 * 0)) 28)))).trans
+        (by decide))
+    (layoutOK_of_compReq_le <| by
+      have hreq := compReq_asm_le_cDepth E0 hExtR0
+        (fsAdvSampCode ℓ Pt C encT (WireG ℓ) w hw0) (wireOtccaQC ℓ Pt C encT w hw0 n)
+        (fun s => Nat.le_of_add_le_add_right
+          ((fsAdvSampCode_R ℓ Pt C encT (WireG ℓ) (J := I_R) hw0 (by decide : 3 ≤ 7)).req_le s))
+        (by rintro ((_ | ⟨_, hs⟩ | _) | _)
+            · exact (by decide : 1 ≤ 5)
+            · exact nomatch hs
+            · exact (by decide : 1 ≤ 5)
+            · exact (by decide : 1 ≤ 5))
+        RL_dyn.handle
+      have hcd1 := cDepth_liftPadC_elimDynHandle_le emb I_src (fsSampFn ℓ Pt w hw0) Emb tbl
+        (fsTblAdv_pure_false (WireG ℓ)) Rt idA idB R_ext.handle
+      rw [hRL0_ph.2.1] at hcd1
+      have hcd : cDepth RL_dyn.handle ≤ 1700 :=
+        (hcd1.trans (Nat.add_le_add_right
+          (Nat.mul_le_mul_left 4 (lWire_handle_cDepth (ℓ := ℓ) hw0 C encT idOf (fsQ q))) 16)).trans (by decide)
+      exact (hreq.trans (Nat.mul_le_mul_left 7 hcd)).trans (by decide))
+    (layoutOK_of_compReq_le <| by
+      have h1 := compReq_le_nodes E0 EC0 (by decide : 4 ≤ 7) hExtR0 hExtRC0 RL_dyn.finish
+      have hnd := (hTrF (tyDflt encT R_ext.σ rfl) false).2.2.2.2.2.1
+      rw [hRL0_ph.2.2, show countLIdsC R_ext.finish = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hnd
+      exact (h1.trans (Nat.mul_le_mul_left 7 (hnd.trans
+        (Nat.add_le_add_right (Nat.mul_le_mul_left 2
+          (lWire_finish_nodes (ℓ := ℓ) hw0 C encT idOf (fsQ q))) 28)))).trans (by decide))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := hTrI.2.2.2.1
+      rw [hRL0_ph.1, show maxLIdsC R_ext.init = 0 from rfl, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right (lWire_init_cost (ℓ := ℓ) hw0 C encT idOf (fsQ q)) 32)).trans (by omega))
+    (fsOther_delta_of_cost_le <| fsCost_cap_lwire <| by
+      have h := (hTrS (tyDflt encT R_ext.σ rfl) (tyDflt encT (slotOtccaCodec ℓ Pt).Q rfl)).2.2.2.1
+      rw [hRL0_ph.2.1] at h
+      exact (cost_step_add64 _ _ _ h hMaxLIds_H).trans
+        (Nat.add_le_add_right (lWire_handle_cost (ℓ := ℓ) hw0 hℓ C encT idOf (fsQ q)) 64))
+    (fsOther_delta_of_cost_le <| fsCost_cap_28 <| by
+      have h := (hTrF (tyDflt encT R_ext.σ rfl) false).2.2.2.1
+      rw [hRL0_ph.2.2, show maxLIdsC R_ext.finish = 0 from rfl, Nat.mul_zero, Nat.add_zero] at h
+      exact (h.trans (Nat.add_le_add_right (lWire_finish_cost (ℓ := ℓ) hw0 C encT idOf (fsQ q)) 32)).trans (by omega))
+    (by rw [hRL0_ph.1]; exact hInit.2.1)
+    (fun rem t s _ hQt hR => by rw [hRL0_ph.2.1]; exact (hStep rem t s hQt hR.1).2.1)
+    (fun _ s b _ _ => by rw [hRL0_ph.2.2]; exact (hFinOK s b).2.1)
+    (fun v hv => by
+      rw [hRL0_ph.1] at hv
+      exact ⟨hInit.2.2.2 v hv, (compFitsW_val w (aEnc ℓ Pt) A RL0.init (.cons () .nil)
+        ⟨trivial, trivial⟩ hInit.2.1 v hv).2⟩)
+    (fun rem s _ hR t hQt v hv => by
+      rw [hRL0_ph.2.1] at hv
+      exact ⟨((hStep rem t s hQt hR.1).2.2.2 v hv).2,
+        (compFitsW_val w (aEnc ℓ Pt) A RL0.handle
+          (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))
+          ⟨hR.2, valFitsW_slotQenc hWin hℓ hW t hQt.1 hQt.2, trivial⟩
+          (hStep rem t s hQt hR.1).2.1 v hv).2⟩)
+    (fun hlS rem t s _ hQt hR =>
+      serStep_lWire_aux_local hWin hPtL C encT E0 EC0 (toUnitInRed (dUnitE C encT) RL_dyn) hlS t
+        (s, (idA, idB)) fun v hv => by
+          have hv' : v ∈ (fun p : (slotOtccaCodec ℓ Pt).R.denote × R_ext.σ.denote =>
+              (p.1, (p.2, (idA, idB)))) ''
+              gsupp I_pad A (wireEval RL0.handle (.cons s (.cons ((slotOtccaCodec ℓ Pt).qenc t) .nil))) :=
+            mem_image_gsupp_wireEval_of_eq (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).1 rfl
+              (heq_of_eq hRL0_ph.2.1) HEq.rfl hv
+          rcases hv' with ⟨⟨r0, s0⟩, hm0, rfl⟩
+          have hp := ((hStep rem t s hQt hR.1).2.2.2 (r0, s0) hm0).1
+          rcases t with _ | _ <;> rcases r0 with o | o <;>
+            [exact fun ct hct => (hp ct hct).trans (by omega); exact hp; exact hp; exact hp])
+    (hTrI.2.2.1 (by rw [hRL0_ph.1]; exact hInit.2.2.1))
+    (fun rem t s _ hQt hR => (hTrS s ((slotOtccaCodec ℓ Pt).qenc t)).2.2.1
+      (by rw [hRL0_ph.2.1]; exact (hStep rem t s hQt hR.1).2.2.1))
+    (fun _ s b _ _ => (hTrF s b).2.2.1 (by rw [hRL0_ph.2.2]; exact (hFinOK s b).2.2))
+    (lWire_hdflt hw0 C encT) (fun _ _ _ h => h)
+    (fun _ _ h => h.elim)
+    (fun (g₀ : OTCCATag) x' hQ' y hWF => by
+      have hlay := wireOtcca_ans_layEnc g₀ x' ((wireOtccaSurj ℓ Pt).ansBack g₀ x' y)
+      rw [(wireOtccaSurj ℓ Pt).fwd_back g₀ x' y] at hlay
+      dsimp only [A, fsWirePadA] at hlay ⊢
+      erw [hlay]
+      cases g₀ with
+      | enc =>
+        rcases x' with ⟨ids, hdr, m⟩
+        have hfit := wireGameFit_enc_len C (ReductionDsl.fitBytesN 66 ids)
+          (wireSignalHdrOfV hdr) m y hWF
+        have hids_len := encode_ids_len (ReductionDsl.fitBytesN 66 ids)
+        have hsend : sessSendMaxSlot ℓ = 36 * ℓ + 2 ^ 20 + 3 * 2 ^ 16 := rfl
+        have hcapE : fsWireAnsCap ℓ n .enc = 48 * ℓ + 2 ^ 22 := rfl
+        change (BitCodec.encode (wireSignalHdrOfV hdr)).length + (BitCodec.encode m).length ≤
+          sessSendMaxSlot ℓ + 328 at hQ'
+        simp only [encode_prod_len] at hfit
+        change (BitCodec.encode (α := Option (List (BitVec 8) × BitVec 64)) y).length ≤
+          fsWireAnsCap ℓ n .enc
+        omega
+      | dec =>
+        rcases x' with ⟨ids, ser, tag⟩
+        have hfit := wireGameFit_dec_len C (ReductionDsl.fitBytesN 66 ids) ser tag y hWF
+        have hids_len := encode_ids_len (ReductionDsl.fitBytesN 66 ids)
+        have htag_len : (BitCodec.encode tag).length = 64 := encode_bitVec_length tag
+        have hcapD : fsWireAnsCap ℓ n .dec = sessQueryMaxSlot ℓ n + 9 * ℓ + 2 ^ 20 := rfl
+        change (BitCodec.encode ser).length ≤ sessQueryMaxSlot ℓ n at hQ'
+        simp only [encode_prod_len] at hfit
+        change (BitCodec.encode (α := Option (CryptoGames.LibsignalSession.SignalHeader × List (BitVec 8))) y).length ≤
+          fsWireAnsCap ℓ n .dec
+        omega)
+    hqOut0 hcc0
+
+
+private theorem elimDyn_ramAdv1CongrAt {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w qF qOut cc : ℕ}
+    (hw64 : 64 ≤ w) {P : SessPrimArgs ℓ Pt}
+    {ιW κ : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    [∀ t, Inhabited (W t)]
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (f : SampFn I)
+    (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
+    (hI : WireSurj W (reSampI I f))
+    (hIU : ∀ u, I.fwdU u =
+      (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
+    (hCoin : I.fwdU = advCoin W)
+    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)]
+    {g : GameWireCodec G} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {WFit : ∀ t : W.Domain, W.Range t → Prop}
+    {WF_in : ∀ t : G.Domain, G.Range t → Prop}
+    {Q_dsl : G.Domain → Prop}
+    {K_in : OracleComp (unifSpec + G) Bool → Prop}
+    {idA idB : IdentityKey}
+    {cd : FsAdv1Code ℓ Pt P.C P.encT W (reSampI I f)}
+    (R_ext : CostedReduction (dynExtOps (atomicFsOps ℓ Pt P.C P.encT)) I G Cd .unit .unit .bool .bool)
+    {R_stat : CostedReduction (atomicFsOps ℓ Pt P.C P.encT) I G Cd .unit .unit .bool .bool}
+    (hInst : instDynRed (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext = R_stat)
+    (hSim : DynFsAdv1SimW P WFit hI g K_in idA idB w qF qOut cc cd
+      (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext))
+      (reSampR f R_stat))
+    (hQIn : ∀ X, K_in X → AllGameQueries Q_dsl X)
+    (hFit : OuterDFCongrW.DslRedWFit WFit WF_in Q_dsl qF R_stat)
+    (hqOut : R_stat.totalQueries (fun _ => 1) (fun _ => 0) qF ≤ qOut)
+    (hcc : R_stat.totalCost qF ≤ cc) :
+    RamAdv1CongrAt P W WFit WF_in K_in g w qF qOut cc
+      (PrependConstIds.prependConstIds w (BitCodec.encode (idA, idB))
+        (cd.compile ℓ Pt P.C P.encT w
+          (reSampR f (elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext)))) := by
+  subst hInst
+  obtain ⟨Q_ram, hQRam, hDyn⟩ := dynRamAdv1CongrOK_of_sim
+    (P := P) (WFit := WFit) (WF_in := WF_in)
+    (RD := elimDynRed (pureOpLiftFs ℓ Pt P.C P.encT) R_ext)
+    (RS := instDynRed (pureOpLiftFs ℓ Pt P.C P.encT) idA idB R_ext)
+    hf hI hIU hCoin
+    (fun s : R_ext.σ.denote => (s, (idA, idB)))
+    (liftPadC_elimDynInit_eval (pureOpEmbFs ℓ Pt P.C P.encT) I f
+      (TEmbed.mid (sessPrimSpec ℓ Pt) W) (fsTblAdv ℓ Pt P.C P.encT W)
+      (fsTblAdv_pure_false W) (padRestL ℓ Pt W fsCov) idA idB R_ext.init ())
+    (fun s qv => liftPadC_elimDynHandle_eval (pureOpEmbFs ℓ Pt P.C P.encT) I f
+      (TEmbed.mid (sessPrimSpec ℓ Pt) W) (fsTblAdv ℓ Pt P.C P.encT W)
+      (fsTblAdv_pure_false W) (padRestL ℓ Pt W fsCov) idA idB R_ext.handle s qv)
+    hSim hQIn hFit hqOut hcc
+  exact ⟨Q_ram, hQRam, ramAdv1CongrOK_of_dyn hw64 (by change 6 ≤ numRegs; decide) hDyn⟩
+
+/-- **Dynamic 1-stage FS congruence & agreement (`#30–#34`: `pubRed`, `slotSaltRed`, `lSaltRed`,
+`slotWireRed`, `lWireRed`)** on `(wrapFsRAMReds … (dynFsCompiledReds …)).toMaps` (`0` residual). -/
+theorem wrapDynFs_oneStage_congr_and_agree {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hPtL : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) (qep q : ℕ)
+    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let P : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, lam⟩
+    let Kc := sessionClassesAbs Pt ℓ w n q
+    let qR := min (2 * q) (q + 2)
+    let wf_fs := sharedWF_fs Pt ℓ w n q
+    let wf_pub := fsWF_pub Pt ℓ w q
+    let wf_slot := fsWF_slot Pt ℓ w
+    let wf_wire := wireGameFit (lWire C protoSignalCodec ℓ)
+    let M_fs := (wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).toMaps
+      P w (fsQ q) (qep + 1)
+    let M_cl := dslMaps q
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q)
+    (∀ {X X'}, Kc.fs X' → AdvEqW wf_fs X X' → AdvEqW wf_pub (M_fs.pubRed X) (M_fs.pubRed X')) ∧
+    (∀ j < fsSlotCount qR, ∀ {X X'}, Kc.slot X' → AdvEqW wf_slot X X' →
+      AdvEqW wf_slot (M_fs.slotSaltRed (slotToHybridHopIndex qR j) X)
+        (M_fs.slotSaltRed (slotToHybridHopIndex qR j) X')) ∧
+    (∀ {X X'}, Kc.slot X' → AdvEqW wf_slot X X' → AdvEq (M_fs.lSaltRed X) (M_fs.lSaltRed X')) ∧
+    (∀ j < fsSlotCount qR, ∀ {X X'}, Kc.slot X' → AdvEqW wf_slot X X' →
+      AdvEqW wf_slot (M_fs.slotWireRed (slotToHybridHopIndex qR j) X)
+        (M_fs.slotWireRed (slotToHybridHopIndex qR j) X')) ∧
+    (∀ {X X'}, Kc.slot X' → AdvEqW wf_slot X X' →
+      AdvEqW wf_wire (M_fs.lWireRed X) (M_fs.lWireRed X')) ∧
+    (∀ X, Kc.fs X → AdvEqW wf_pub (M_fs.pubRed X) (M_cl.fs.pubRed X)) ∧
+    (∀ j < fsSlotCount qR, ∀ X, Kc.slot X →
+      AdvEqW wf_slot (M_fs.slotSaltRed (slotToHybridHopIndex qR j) X)
+        (M_cl.fs.slotSaltRed (slotToHybridHopIndex qR j) X)) ∧
+    (∀ X, Kc.slot X → AdvEq (M_fs.lSaltRed X) (M_cl.fs.lSaltRed X)) ∧
+    (∀ j < fsSlotCount qR, ∀ X, Kc.slot X →
+      AdvEqW wf_slot (M_fs.slotWireRed (slotToHybridHopIndex qR j) X)
+        (M_cl.fs.slotWireRed (slotToHybridHopIndex qR j) X)) ∧
+    (∀ X, Kc.slot X → AdvEqW wf_wire (M_fs.lWireRed X) (M_cl.fs.lWireRed X)) := by
+  intro hw0 P Kc qR wf_fs wf_pub wf_slot wf_wire M_fs M_cl
+  have hw64 : 64 ≤ w := hWin.1
+  let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
+  have hb := fsCostedRedsInst_bounds (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB)
+    (fsQ q) (qep + 1)
+  have hMcl_eq : M_cl.fs = fsDslMaps qR R0 := by
+    change fsDslMaps qR
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fs =
+      fsDslMaps qR R0
+    rw [v1SessionRedsHaltedClamped_fs]; rfl
+  have hToMaps := wrap_dynFsCompiledReds_toMaps_eq (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam hw64
+    n q (fsQ q) (qep + 1) idA idB
+  have hPubSim := dynPubRed_simW hWin hPtL hPtF P idA idB qep q hℓ hq32 hW
+  have hSSSim := fun j hj => dynSlotSaltRed_simW hWin hPtL hPtF P idA idB qep q hℓ hq32 hW j hj
+  have hLSSim := dynLSaltRed_simW hWin hPtL hPtF P idA idB qep q hℓ hq32 hW
+  have hSWSim := fun j hj => dynSlotWireRed_simW hWin hPtL hPtF P idA idB qep q hℓ hq32 hW j hj
+  have hLWSim := dynLWireRed_simW hWin hPtL hPtF P idA idB qep q hℓ hq32 hW
+  have hPubCongr : RamAdv1CongrAt P (FsPubG Pt ℓ) wf_pub wf_fs Kc.fs (gameOf (FsG Pt ℓ))
+      w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+      (wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).pubRed := by
+    have hRD_eq : dynFsPubRed (Pt := Pt) ℓ C encT = prependIdsRed (fsPubRedAtomic (Pt := Pt) C ℓ encT) := by
+      simp only [dynFsPubRed, hℓ, ↓reduceIte]
+    have hR0_eq : R0.pubRed = fsPubRedAtomic (Pt := Pt) C ℓ encT := by
+      simp only [R0, fsCostedRedsInst, hℓ, ↓reduceIte]
+    have hPubSim' : DynFsAdv1SimW P wf_pub (fsaeadPubWireSurjR ℓ Pt w hw0) (gameOf (FsG Pt ℓ))
+        Kc.fs idA idB w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+        (dynFsCompileCodeInst ℓ Pt C encT w hw0 n q).pubRed
+        (reSampR (fsSampFn ℓ Pt w hw0) (prependIdsRed (fsPubRedAtomic (Pt := Pt) C ℓ encT)))
+        (reSampR (fsSampFn ℓ Pt w hw0) (fsPubRedAtomic (Pt := Pt) C ℓ encT)) := by
+      have hp := hPubSim
+      dsimp only [P] at hp
+      rwa [hRD_eq, hR0_eq] at hp
+    have hFitPub : OuterDFCongrW.DslRedWFit wf_pub wf_fs (fsQueryFit ℓ n) (fsQ q)
+        (fsPubRedAtomic (Pt := Pt) C ℓ encT) := by
+      have hf := pubRed_dslRedWFit hWin hℓ hq32 hW C idA idB encT (fsQ q)
+      rwa [hR0_eq] at hf
+    have hqOutPub : (fsPubRedAtomic (Pt := Pt) C ℓ encT).totalQueries (fun _ => 1) (fun _ => 0) (fsQ q) ≤ fsQ q := by
+      have hq0 := hb.1.2.2.1; rwa [hR0_eq] at hq0
+    have hccPub : (fsPubRedAtomic (Pt := Pt) C ℓ encT).totalCost (fsQ q) ≤ ratchetFsAdapterBudgetN (fsQ q) (qep + 1) := by
+      have hc0 := hb.1.1; rwa [hR0_eq] at hc0
+    have hCompEq : (wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).pubRed =
+        PrependConstIds.prependConstIds w (BitCodec.encode (idA, idB))
+          ((dynFsCompileCodeInst ℓ Pt C encT w hw0 n q).pubRed.compile ℓ Pt C encT w
+            (reSampR (fsSampFn ℓ Pt w hw0) (prependIdsRed (fsPubRedAtomic (Pt := Pt) C ℓ encT)))) := by
+      change PrependConstIds.prependConstIds w (BitCodec.encode (idA, idB))
+        ((dynFsCompileCodeInst ℓ Pt C encT w hw0 n q).pubRed.compile ℓ Pt C encT w
+          (reSampR (fsSampFn ℓ Pt w hw0) (dynFsPubRed (Pt := Pt) ℓ C encT))) = _
+      rw [hRD_eq]
+    rw [hCompEq]
+    obtain ⟨Q_ram, hQRam, hDyn⟩ := dynRamAdv1CongrOK_of_sim
+      (P := P) (WFit := wf_pub) (WF_in := wf_fs)
+      (RD := prependIdsRed (fsPubRedAtomic (Pt := Pt) C ℓ encT))
+      (RS := fsPubRedAtomic (Pt := Pt) C ℓ encT)
+      (atomicSampR_deq w hw0) (fsaeadPubWireSurjR ℓ Pt w hw0) (fsaeadPubTargetIface_fwdU ℓ Pt) rfl
+      id
+      ((fsLiftRest1_prependIdsRed_init_eval (FsPubG Pt ℓ) (fsSampFn ℓ Pt w hw0)
+        (fsPubRedAtomic (Pt := Pt) C ℓ encT) idA idB).trans (id_map _).symm)
+      (fun _ _ => (id_map _).symm)
+      hPubSim'
+      (fun _ hX => hX.2.1)
+      hFitPub hqOutPub hccPub
+    exact ⟨Q_ram, hQRam, ramAdv1CongrOK_of_dyn hw64 (by change 6 ≤ numRegs; decide) hDyn⟩
+  have hqR_eq : qR = fsQ q := rfl
+  have hSSCongr : ∀ j (hj : j < fsSlotCount qR),
+      RamAdv1CongrAt P (SlotG Pt ℓ) wf_slot wf_slot Kc.slot (gameOf (SlotG Pt ℓ))
+        w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+        ((wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).slotSaltRed
+          (slotToHybridHopIndex qR j)) := fun j hj => by
+    rw [hqR_eq]
+    let m := slotToHybridHopIndex (fsQ q) j
+    have h := elimDyn_ramAdv1CongrAt hw64 (P := P) (fsSampFn ℓ Pt w hw0) (atomicSampR_deq w hw0)
+      (slotOtccaWireSurjR ℓ Pt w hw0) (slotOtccaTargetIface_fwdU ℓ Pt) rfl
+      (cd := (dynFsCompileCodeInst ℓ Pt C encT w hw0 n q).slotSaltRed m)
+      (dynFsSlotSaltRedExt (Pt := Pt) ℓ C encT (fsQ q) m)
+      (dynFsSlotSaltRedExt_inst_fs ℓ C encT idA idB (fsQ q) m)
+      (hSSSim j hj) (fun X _ => allGameQueries_true X)
+      (slotSaltRed_dslRedWFit hw64 hℓ C idA idB encT (fsQ q) m)
+      (hb.2.2.2.1 j hj).2.2.1 (hb.2.2.2.1 j hj).1
+    exact h
+  have hLSCongr : RamAdv1CongrAt P SaltPrfG (fun _ _ => True) wf_slot Kc.slot (gameOf (SlotG Pt ℓ))
+      w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+      (wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).lSaltRed := by
+    have h := elimDyn_ramAdv1CongrAt hw64 (P := P) (fsSampFn ℓ Pt w hw0) (atomicSampR_deq w hw0)
+      (saltPrfWireSurjR ℓ Pt w hw0) (saltPrfTargetIface_fwdU ℓ Pt) rfl
+      (cd := (dynFsCompileCodeInst ℓ Pt C encT w hw0 n q).lSaltRed)
+      (dynFsLSaltRedExt (Pt := Pt) ℓ C encT)
+      (dynFsLSaltRedExt_inst_fs ℓ C encT idA idB (fsQ q))
+      hLSSim (fun X _ => allGameQueries_true X)
+      (lSaltRed_dslRedWFit hw64 hℓ C idA idB encT (fsQ q))
+      hb.2.2.2.2.1.2.2.1 hb.2.2.2.2.1.1
+    exact h
+  have hSWCongr : ∀ j (hj : j < fsSlotCount qR),
+      RamAdv1CongrAt P (SlotG Pt ℓ) wf_slot wf_slot Kc.slot (gameOf (SlotG Pt ℓ))
+        w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+        ((wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).slotWireRed
+          (slotToHybridHopIndex qR j)) := fun j hj => by
+    rw [hqR_eq]
+    let m := slotToHybridHopIndex (fsQ q) j
+    have h := elimDyn_ramAdv1CongrAt hw64 (P := P) (fsSampFn ℓ Pt w hw0) (atomicSampR_deq w hw0)
+      (slotOtccaWireSurjR ℓ Pt w hw0) (slotOtccaTargetIface_fwdU ℓ Pt) rfl
+      (cd := (dynFsCompileCodeInst ℓ Pt C encT w hw0 n q).slotWireRed m)
+      (dynFsSlotWireRedExt (Pt := Pt) ℓ C encT (fsQ q) m)
+      (dynFsSlotWireRedExt_inst_fs ℓ C encT idA idB (fsQ q) m)
+      (hSWSim j hj) (fun X _ => allGameQueries_true X)
+      (slotWireRed_dslRedWFit hw64 hℓ C idA idB encT (fsQ q) m)
+      (hb.2.2.2.2.2.1 j hj).2.2.1 (hb.2.2.2.2.2.1 j hj).1
+    exact h
+  have hLWCongr : RamAdv1CongrAt P (WireG ℓ) wf_wire wf_slot Kc.slot (gameOf (SlotG Pt ℓ))
+      w (fsQ q) (fsQ q) (ratchetFsAdapterBudgetN (fsQ q) (qep + 1))
+      (wrapFsRAMReds w idA idB (dynFsCompiledReds ℓ Pt C encT w hw0 n q)).lWireRed := by
+    have h := elimDyn_ramAdv1CongrAt hw64 (P := P) (fsSampFn ℓ Pt w hw0) (atomicSampR_deq w hw0)
+      (wireOtccaSurjR ℓ Pt w hw0) (wireOtccaTargetIface_fwdU ℓ Pt) rfl
+      (cd := (dynFsCompileCodeInst ℓ Pt C encT w hw0 n q).lWireRed)
+      (dynFsLWireRedExt (Pt := Pt) ℓ C encT (fsQ q))
+      (dynFsLWireRedExt_inst_fs ℓ C encT idA idB (fsQ q))
+      hLWSim (fun _ hX => hX.2.1)
+      (lWireRed_dslRedWFit (n := n) hw64 hℓ C idA idB encT (fsQ q))
+      hb.2.2.2.2.2.2.1.2.2.1 hb.2.2.2.2.2.2.1.1
+    exact h
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact fun {_ _} hX' hXX' =>
+      let ⟨_, hQ, hOK⟩ := hPubCongr
+      ramAdv1CongrOK_advEqW hOK (sharedWF_fs_default ℓ w n q) (hQ _ hX') hXX'
+  · exact fun j hj {_ _} hX' hXX' =>
+      let ⟨_, hQ, hOK⟩ := hSSCongr j hj
+      ramAdv1CongrOK_advEqW hOK (fsWF_slot_default ℓ w) (hQ _ hX') hXX'
+  · exact fun {_ _} hX' hXX' =>
+      let ⟨_, hQ, hOK⟩ := hLSCongr
+      advEqW_true_iff.mp (ramAdv1CongrOK_advEqW hOK (fsWF_slot_default ℓ w) (hQ _ hX') hXX')
+  · exact fun j hj {_ _} hX' hXX' =>
+      let ⟨_, hQ, hOK⟩ := hSWCongr j hj
+      ramAdv1CongrOK_advEqW hOK (fsWF_slot_default ℓ w) (hQ _ hX') hXX'
+  · exact fun {_ _} hX' hXX' =>
+      let ⟨_, hQ, hOK⟩ := hLWCongr
+      ramAdv1CongrOK_advEqW hOK (fsWF_slot_default ℓ w) (hQ _ hX') hXX'
+  · intro X hX; rw [hMcl_eq, hToMaps.1 X]
+    exact hPubSim.advEqW (atomicSampR_deq w hw0) _ (fsaeadPubTargetIface_fwdU ℓ Pt) rfl hX
+  · intro j hj X hX; rw [hMcl_eq, hToMaps.2.2.2.1 _ X]
+    exact (hSSSim j hj).advEqW (atomicSampR_deq w hw0) _ (slotOtccaTargetIface_fwdU ℓ Pt) rfl hX
+  · intro X hX; rw [hMcl_eq, hToMaps.2.2.2.2.1 X]
+    exact advEqW_true_iff.mp
+      (hLSSim.advEqW (atomicSampR_deq w hw0) _ (saltPrfTargetIface_fwdU ℓ Pt) rfl hX)
+  · intro j hj X hX; rw [hMcl_eq, hToMaps.2.2.2.2.2.1 _ X]
+    exact (hSWSim j hj).advEqW (atomicSampR_deq w hw0) _ (slotOtccaTargetIface_fwdU ℓ Pt) rfl hX
+  · intro X hX; rw [hMcl_eq, hToMaps.2.2.2.2.2.2.1 X]
+    exact hLWSim.advEqW (atomicSampR_deq w hw0) _ (wireOtccaTargetIface_fwdU ℓ Pt) rfl hX
+
+end ConcreteDynFsSimulations
+
+end Computational.Proofs.WordRAM.Session.DynFsCongr1Stage

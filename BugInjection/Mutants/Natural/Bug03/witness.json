@@ -1,0 +1,10 @@
+{
+  "comment": "Natural mutant nsb-syn-03 (pqxdh_accept checks is_canonical() on their_identity_key instead of their_ephemeral_key): Alice initiates and sends a PreKeySignalMessage; an active attacker sets bit 255 on base_key (field 2: 0x12 0x21 0x05 + 32 key bytes, byte 31 at offset 34), which clean v0.105.4 rejects (exit 1) and the mutant accepts (exit 0).",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "calls": [
+    {"entry": "init", "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "hello bob"}},
+    {"entry": "recv", "who": 1, "b": {"or_at": {"message_of": 1}, "after": {"hex": "122105"}, "offset": 34, "mask": "80"}}
+  ]
+}

@@ -8,7 +8,7 @@
 
 """Pure-Python ELF64 (`.o` ET_REL, `.a` archives, `ET_EXEC`), `ld.lld` `-Map` / `--why-extract`
 / `--trace-symbol` parsers, Rust v0 + legacy demangler, relocation-masked byte comparator, and
-trusted-spec symbol-table loaders for `alink_check.py` and `m4_lock.py`.
+trusted-spec symbol-table loaders for `alink_check.py`.
 
 Zero external `readelf` / `nm` / `objdump` subprocesses; fails closed on malformed inputs,
 multiple `.symtab` sections, thin archives, or LLVM bitcode members.
@@ -154,7 +154,7 @@ RUST_PANIC_EXACT_NAMES: frozenset[str] = frozenset({
     "alloc::alloc::handle_alloc_error",
 })
 
-# `CliBinaryPq.lean` `cliPanicSymbolsPlaced` (exact 18 mangled keys from `CliBinaryPq.lean:238-256`)
+# Historical 18-entry `cliPanicSymbolsPlaced` reference list
 DEFAULT_CLI_PANIC_SYMBOLS_PLACED: frozenset[str] = frozenset({
     "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedjjEB4_",
     "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_",
@@ -176,7 +176,7 @@ DEFAULT_CLI_PANIC_SYMBOLS_PLACED: frozenset[str] = frozenset({
     "_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed",
 })
 
-# Historical 37-entry WP6c `cliHookTablePlaced` (after WP6c + `libsignal-cli` rename; retained for S5/C2 unit tests)
+# Historical 37-entry `cliHookTablePlaced` reference list (retained for unit tests)
 WP6C_37_CLI_HOOK_TABLE_PLACED: frozenset[str] = frozenset({
     # 18 PQXDH crypto/session hooks (`cliPqxdhHookTablePlaced`)
     "_RNvNtCsbvWyylYiyxg_4sha26sha51211compress512",
@@ -197,7 +197,7 @@ WP6C_37_CLI_HOOK_TABLE_PLACED: frozenset[str] = frozenset({
     "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key",
     "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytes",
     "_RNvCs65XVORQObL2_12libcrux_hmac4hmac",
-    # 19 CLI / libc / IO / fmt / TR hooks (`cliHookTablePlaced` after F3 + IO.6b + stock `ld.lld` WP6c cutover)
+    # 19 CLI / libc / IO / fmt / TR hooks (`cliHookTablePlaced`)
     "memmove",
     "bcmp",
     "strlen",
@@ -219,10 +219,10 @@ WP6C_37_CLI_HOOK_TABLE_PLACED: frozenset[str] = frozenset({
     "_RNvXse_NtCscSWoUTnaXmu_12x25519_dalek6x25519NtB5_12SharedSecretNtNtNtCskxtBwYRO61I_4core3ops4drop4Drop4drop",
 })
 
-# Post-Stage-B 0-hook reference `cliHookTablePlaced` (`alink_check` reads `CliBinaryPq.lean` / `--lock` directly per D-C2d)
+# Zero-hook reference `cliHookTablePlaced` (`alink_check` reads `CliBinaryPq.lean` or `--lock` directly)
 DEFAULT_CLI_HOOK_TABLE_PLACED: frozenset[str] = frozenset()
 
-# Baseline commit-1 stock ELF (`2f20c836342437a882b5882c34eab604e4f23b2b388c2b2a0696eeda51cddc7e`)
+# Baseline stock ELF (`2f20c836342437a882b5882c34eab604e4f23b2b388c2b2a0696eeda51cddc7e`)
 # `.text.crate` `extern_stubs_clean.o` 4-byte `udf #0` slot addresses (`0x46890c..0x468a48`).
 BASELINE_2F20C836_STUB_ADDRS: dict[str, int] = {
     "_RINvCsdqpLrhraQXi_6subtle9black_boxhECs2wR8L9wiBdT_16curve25519_dalek": 0x46890C,
@@ -323,11 +323,11 @@ DEFAULT_FAILSTOP_DROP_STUBS: frozenset[str] = frozenset({
     "__rust_unreachable_unwind_pad",
 })
 
-# Pinned `rustc 1.98.1` `aarch64-unknown-linux-musl/lib/self-contained/libc.a` & member digests (GK rows 373-375)
+# Pinned `rustc 1.98.1` `aarch64-unknown-linux-musl/lib/self-contained/libc.a` & member digests
 PINNED_RUSTC_MUSL_LIBC_SHA256 = "b03473b6f1efb72f700f561b4407a88885b37e0edb5cdb2a64de0df5499e813f"
 PINNED_STRLEN_MEMBER_SHA256 = "485bad76aa759b278a152412850885ad84fab30893998d18337c2d1d1d56ec81"
 
-# Trusted `externData` symbols (`LibsignalTripleRatchet.lean` / GK row 372 D1)
+# Trusted `externData` symbols (`LibsignalTripleRatchet.lean`)
 DEFAULT_TRUSTED_EXTERN_DATA: frozenset[str] = frozenset({
     "_RNvCs4Dv7yoBiUx4_3log20MAX_LOG_LEVEL_FILTER",
     "_RNvNtNtNtNtCs2wR8L9wiBdT_16curve25519_dalek7backend6serial3u649constants23ED25519_BASEPOINT_TABLE",
@@ -1184,7 +1184,7 @@ def extract_reloc_section_subset(
       - keeps ONLY the sections listed in `keep_sections` (in member section order), rejecting
         `SHF_GROUP` (`0x200`) / `SHF_LINK_ORDER` (`0x80`) or missing/duplicate kept section names;
       - preserves every symbol (local and non-local) in kept sections verbatim (name, bind, type,
-        visibility, offset, size) — never renames or adds any symbol;
+        visibility, offset, size), never renaming or adding any symbol;
       - converts non-local symbols defined in dropped sections that are referenced by kept relocations
         into `SHN_UNDEF` symbols, while failing closed if a kept relocation targets a local symbol in
         a dropped section.
@@ -1459,8 +1459,8 @@ def rederive_rlib_subset_object(
     repo_root: pathlib.Path | None = None,
     toolchain_sysroot: pathlib.Path | None = None,
 ) -> bytes:
-    """Re-derive the WHOLE kind-(a) `rust_extracted` `.o` from `member_bytes` + `keep_sections` + `recipe`
-    so the checker compares its SHA-256 directly against `lock.rust_extracted[name].sha256` (GK 466 N-b/N-c)."""
+    """Re-derive the whole kind-(a) `rust_extracted` `.o` from `member_bytes`, `keep_sections`, and
+    `recipe` so the checker can compare its SHA-256 directly against `lock.rust_extracted[name].sha256`."""
     import subprocess
     import tempfile
 
@@ -1521,7 +1521,7 @@ _RDLS_RUSTC_SHIM_RE = re.compile(
 
 
 def extract_rustc_comments(obj: RelocObject) -> list[str]:
-    """Return any `.comment` producer strings mentioning `rustc` in `obj` (SR-31 A2)."""
+    """Return any `.comment` producer strings mentioning `rustc` in `obj`."""
     hits: list[str] = []
     for sec in obj.sections:
         if sec.name == ".comment" or sec.name.startswith(".comment."):
@@ -1535,7 +1535,7 @@ _RUST_LEGACY_HASH_RE = re.compile(r"^_?_ZN.+17h[0-9a-f]{16}E$")
 
 
 def is_rust_mangled_symbol(sym_name: str) -> bool:
-    """True iff `sym_name` uses `_R` (v0) or `_ZN`/`__ZN` mangling (strict `.o` check, §0f(iv))."""
+    """True iff `sym_name` uses `_R` (v0) or `_ZN`/`__ZN` mangling."""
     base = sym_name.split(".llvm.", 1)[0]
     return base.startswith("_R") or base.startswith("_ZN") or base.startswith("__ZN")
 
@@ -2185,7 +2185,7 @@ def strip_lean_comments(text: str) -> list[tuple[int, str]]:
 
 
 def parse_cli_elf_pin(lean_mod_path: pathlib.Path) -> str:
-    """Fail-closed parser for the single `sha256 "<64-hex>"` pin in `CliElf.lean` (GK-165 W1/W3)."""
+    """Fail-closed parser for the single `sha256 "<64-hex>"` pin in `CliElf.lean`."""
     if not lean_mod_path.is_file():
         raise ValueError(f"Lean pin file missing: {lean_mod_path}")
     stripped = strip_lean_comments(lean_mod_path.read_text(encoding="utf-8"))
@@ -2237,7 +2237,7 @@ def decode_aarch64_branch_target(word: int, pc_vma: int) -> int | None:
 
 
 def format_section_relocs(obj: RelocObject, sec: RelSection) -> list[dict[str, object]]:
-    """Return canonical sorted relocation list for `sec` in `obj` (GK row 375 lock format)."""
+    """Return canonical sorted relocation list for `sec` in `obj`."""
     rows: list[dict[str, object]] = []
     for rel in sorted(sec.relocs, key=lambda r: (r.r_offset, r.r_type, r.sym_idx, r.r_addend)):
         if rel.r_type in R_AARCH64_NONE_SET:
@@ -2656,30 +2656,82 @@ def parse_cli_binary_pq_text(
     )
 
 
+def _read_cli_binary_pq_placed_ns(repo_root: pathlib.Path) -> tuple[pathlib.Path, str]:
+    placed_pq = (repo_root / "LibsignalBinary/Proofs/Placed/CliBinaryPqPlaced.lean").resolve()
+    if not placed_pq.is_file():
+        raise FileNotFoundError(f"proof-side `CliBinaryPqPlaced.lean` missing: {placed_pq}")
+    placed_text = placed_pq.read_text(encoding="utf-8")
+    m_ns = re.search(
+        r"(?m)^namespace CryptoVerification\.SignalSession(?=\s|$).*?^end CryptoVerification\.SignalSession(?=\s|$)",
+        placed_text,
+        flags=re.DOTALL,
+    )
+    return placed_pq, (m_ns.group(0) if m_ns is not None else placed_text)
+
+
+def load_proof_cli_panic_symbols_placed(repo_root: pathlib.Path) -> tuple[str, ...]:
+    """Load and fail-closed verify the proof-side `cliPanicSymbolsPlaced` list (used by
+    `Placed.cliProgPlacedSig`) from `LibsignalBinary/Proofs/Placed/CliBinaryPqPlaced.lean`."""
+    placed_pq, placed_ns = _read_cli_binary_pq_placed_ns(repo_root)
+    parsed = parse_cli_binary_pq_text(placed_ns, str(placed_pq))
+    if not parsed.panics:
+        raise ValueError(f"{placed_pq}: proof-side `cliPanicSymbolsPlaced` parsed to 0 entries")
+    return parsed.panics
+
+
 def load_cli_binary_pq_tables(repo_root: pathlib.Path) -> CliBinaryPqTables:
     """Load `CliBinaryPqTables` from `<repo_root>/LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`
     (supplementing with untrusted `LibsignalBinary/Proofs/Placed/CliBinaryPqPlaced.lean` when
-    `cliDehookedSymsPlaced` / `cliHookTablePlaced` live there; `pq_lean_sha256` pins `CliBinaryPq.lean`)."""
+    `cliDehookedSymsPlaced` / `cliHookTablePlaced` / `cliPanicSymbolsPlaced` live there;
+    `pq_lean_sha256` pins `CliBinaryPq.lean`).
+
+    When trusted `CliBinaryPq.lean` itself defines no `cliPanicSymbolsPlaced` (DEV-E7 retired:
+    `Program.pureMem`, 0 trusted panic overrides), `CliBinaryPqPlaced.lean`'s proof-side
+    `cliPanicSymbolsPlaced` is still verified non-empty and disjoint, then folded into `dehooked`
+    (`panics = ()`) so A-LINK audits all linked panic bodies as `real_proved`."""
     pq_lean = (repo_root / "LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean").resolve()
     if not pq_lean.is_file():
         raise FileNotFoundError(f"trusted `CliBinaryPq.lean` missing: {pq_lean}")
     raw_bytes = pq_lean.read_bytes()
     text = raw_bytes.decode("utf-8")
-    if "cliDehookedSymsPlaced" not in text or "cliHookTablePlaced" not in text:
-        placed_pq = (repo_root / "LibsignalBinary/Proofs/Placed/CliBinaryPqPlaced.lean").resolve()
-        if placed_pq.is_file():
-            placed_text = placed_pq.read_text(encoding="utf-8")
-            m_ns = re.search(
-                r"(?m)^namespace CryptoVerification\.SignalSession(?=\s|$).*?^end CryptoVerification\.SignalSession(?=\s|$)",
-                placed_text,
-                flags=re.DOTALL,
-            )
-            text = text + "\n" + (m_ns.group(0) if m_ns is not None else placed_text)
-    return parse_cli_binary_pq_text(
+    pq_code_only = "\n".join(line for _, line in strip_lean_comments(text))
+    trusted_has_panics = (
+        _extract_lean_list_rhs_segments(
+            pq_code_only, "cliPanicSymbolsPlaced", str(pq_lean), required=False
+        )
+        is not None
+    )
+    placed_pq: pathlib.Path | None = None
+    if (
+        "cliDehookedSymsPlaced" not in pq_code_only
+        or "cliHookTablePlaced" not in pq_code_only
+        or not trusted_has_panics
+    ):
+        cand_placed = (repo_root / "LibsignalBinary/Proofs/Placed/CliBinaryPqPlaced.lean").resolve()
+        if cand_placed.is_file():
+            placed_pq, placed_ns = _read_cli_binary_pq_placed_ns(repo_root)
+            text = text + "\n" + placed_ns
+    parsed = parse_cli_binary_pq_text(
         text,
         str(pq_lean),
         raw_sha256=sha256_bytes(raw_bytes),
     )
+    if not trusted_has_panics:
+        if not parsed.panics:
+            lbl = str(placed_pq) if placed_pq is not None else str(pq_lean)
+            raise ValueError(f"{lbl}: proof-side `cliPanicSymbolsPlaced` parsed to 0 entries")
+        merged_dehooked = tuple(dict.fromkeys([*parsed.dehooked, *parsed.panics]))
+        return CliBinaryPqTables(
+            hooks=parsed.hooks,
+            hook_set=parsed.hook_set,
+            dehooked=merged_dehooked,
+            dehooked_set=frozenset(merged_dehooked),
+            panics=(),
+            panic_set=frozenset(),
+            pq_lean_path=parsed.pq_lean_path,
+            pq_lean_sha256=parsed.pq_lean_sha256,
+        )
+    return parsed
 
 
 def apply_staged_dehook_overlay(

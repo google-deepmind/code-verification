@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs
+index 4950715..33a70d9 100644
+--- a/rust/protocol/src/ratchet/keys.rs
++++ b/rust/protocol/src/ratchet/keys.rs
+@@ -32,7 +32,7 @@ impl MessageKeyGenerator {
+     pub(crate) fn generate_keys(self, pqr_key: spqr::MessageKey) -> MessageKeys {
+         match self {
+             Self::Seed((seed, counter)) => {
+-                MessageKeys::derive_keys(&seed, pqr_key.as_deref(), counter)
++                MessageKeys::derive_keys(&seed, None, counter)
+             }
+             Self::Keys(k) => {
+                 // PQR keys should only be set for newer sessions, and in

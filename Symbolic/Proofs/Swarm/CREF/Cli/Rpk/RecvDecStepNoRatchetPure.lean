@@ -22,11 +22,11 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPure
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TROpen
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
 
 /-!
 # Existing Receiver-Chain Decrypt Step Bridge
@@ -234,13 +234,13 @@ theorem matchedPrefix_decrypt_noRatchet_two_attackerSend {interpretation : Exter
   have hmsg2 : (runTraceMoves r₀ ms_a2).getMessageSentAt (tr₀.length + 1) = some t := by
     rw [htr_a2]
     have hlen : tr₀.length + 1 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length := by
-      simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
-    rw [hlen, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1, Trace.at?_append]
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+    rw [hlen, DY.Trace.getMessageSentAt_eq_1, Trace.at?_append]
   have hpqSalt2 : (((runTraceMoves r₀ ms_a2).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
       Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
     rw [htr_a2,
-        at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
-        at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)]
+        at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+        at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hstep := matchedPrefix_step_decrypt_noRatchet hmp2 hcur2 hst2 hmsg2 hparse hver hfind
     hcons hspqr hpqSalt2 hmac_eq hdec ht_gam hpt_gam hwho2 ht_rep2

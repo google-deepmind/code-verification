@@ -9,14 +9,13 @@ limitations under the License.
 
 module
 
-public import ProofLib
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Ntt -- proof-setup: allow-public-import
+import Mathlib.Tactic.Ring
 
 /-!
 # Inverse NEON `NTT⁻¹` (`invert_ntt_montgomery`) soundness
@@ -42,14 +41,12 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.InvNtt
 
-open Arm64 ProofLib
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   Poly Poly16 mlkemQ zeroPoly fipsZetas zetasTimesMontgomeryR
   polyAdd polySub polyNttMul vecDotNtt byteDecodeRaw byteDecodeMod samplePolyCbd2
   nttStage polyNtt invNttStage polyInvNtt
   neonBarrettReduce16 neonMontgomeryMul16 neonInvNttStage16 neonInvNttMontgomery16
 )
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables (zetaTableAt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane16 lane64 pack8x16 pack2x64 dup8x16 ext_lane16
   lane16_pack8x16 lane16_dup8x16
@@ -59,7 +56,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
   lane16_simdAdd8h lane16_simdSub8h lane16_simdMla8h lane16_simdSqdmulh8h lane16_simdSshr8h
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith (
-  zetaTableAt_eq_zetasTimesMontgomeryR zetasTimesMontgomeryR_bounds
+  zetaTableAt zetaTableAt_eq_zetasTimesMontgomeryR zetasTimesMontgomeryR_bounds
   zetasTimesMontgomeryR_ne_0x8000 zetasTimesMontgomeryR_mod_3329
   toInt_add_of_bounds toInt_sub_of_bounds
   barrett_mla_0xf2ff neonBarrettReduce16_spec neonMontgomeryMul16_spec neonMontgomeryMul16_1441
@@ -211,7 +208,7 @@ theorem simdBarrett8h_eq_mla (v : BitVec 128) :
   let b' := simdMontMul8h diff (dup8x16 (zetaTableAt k))
   (a', b')
 
-theorem lane16_invNttLayer8hVecPair {k : Nat} (hk : k < 128) (barrettFirst : Bool)
+theorem lane16_invNttLayer8hVecPair {k : Nat} (_hk : k < 128) (barrettFirst : Bool)
     (va vb : BitVec 128) (i : Fin 8) :
     let z := zetasTimesMontgomeryR.getD k 0#16
     let sum := lane16 va i + lane16 vb i
@@ -220,7 +217,7 @@ theorem lane16_invNttLayer8hVecPair {k : Nat} (hk : k < 128) (barrettFirst : Boo
     lane16 (invNttLayer8hVecPair barrettFirst va vb k).2 i =
       neonMontgomeryMul16 (lane16 vb i - lane16 va i) z := by
   dsimp [invNttLayer8hVecPair]
-  cases barrettFirst <;> simp [zetaTableAt_eq_zetasTimesMontgomeryR hk]
+  cases barrettFirst <;> simp [zetaTableAt_eq_zetasTimesMontgomeryR _hk]
 
 /-- Layer 2 (`len = 4`, `barrettFirst = false`, `B20 +0x103c..+0x109c`) NEON 2-vector butterfly:
     `zip1.2d`/`zip2.2d` (`pack2x64`) with `[zetaTableAt k (×4), zetaTableAt (k - 1) (×4)]`. -/

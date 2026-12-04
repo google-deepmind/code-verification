@@ -68,6 +68,6 @@ theorem bhE2EDrvImplWith_corruptIK_refused {ℓ : ℕ} {Pt : Type} (P : SignalPq
     (u : Fin S.N_id) (σ : BHE2EDrvState S ℓ) (h : bhNoOpkRespPromoted σ.instMeta u = true) :
     (bhE2EDrvImplWith P ki C K qep decT encT (.inr (.inl (.inl (.corruptIK u))))).run σ =
       (pure (.noneResp, σ) : ProbComp _) := by
-  simp [bhE2EDrvImplWith, bhDrvKiQueryOk, h]
+  simp [bhE2EDrvImplWith, bhDrvKiQueryOk, bhKiRefusedByInstMeta, h]
 
 end CryptoVerification.E2E.Guards.NoOpkCorrupt

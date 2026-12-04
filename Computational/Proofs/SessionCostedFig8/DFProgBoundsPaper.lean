@@ -23,6 +23,7 @@ public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperFS -- proof-
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperPRNG -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperSim -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 open Computational.Proofs.ReductionDsl.Fig8ExcessCosts (HooksExcessBounded cInTransitE_excessUB commitEC_excessUB_le compCostW_le_cost_add_excessUB compExcessUB compExcessUB_bind compExcessUB_caseOpt compExcessUB_caseSum compExcessUB_ite compExcessUB_query compExcessUB_ret compExcessUB_sample exprExcessUB exprExcessUB_add exprExcessUB_and exprExcessUB_anyB exprExcessUB_bool exprExcessUB_caseOpt exprExcessUB_cons exprExcessUB_eqN exprExcessUB_findB exprExcessUB_foldrB exprExcessUB_fst exprExcessUB_inl exprExcessUB_inr exprExcessUB_ite exprExcessUB_letE exprExcessUB_lt exprExcessUB_modK exprExcessUB_nat exprExcessUB_nil exprExcessUB_none exprExcessUB_not exprExcessUB_op exprExcessUB_pair exprExcessUB_snd exprExcessUB_some exprExcessUB_tget exprExcessUB_tset exprExcessUB_unit exprExcessUB_v0 exprExcessUB_v1 exprExcessUB_v2 exprExcessUB_v3 exprExcessUB_v4 exprExcessUB_v5 hooksCKAC_excessBounded hooksFSC_excessBounded hooksPRNGC_excessBounded implEC_excessUB_le initCKAEStateC_excessUB_le initFSEStateC_excessUB_le initPRNGEStateC_excessUB_le modeCfgEC_injectFullE_excessUB pureEngineExprs_excessUB vRecvC_excessUB_le)
 open Computational.Proofs.ReductionDsl.Fig8SourceCosts (HooksCostBounded authOutE_cost_le bits_le_bits_qep_add bits_succ_le cCompContainsE_cost_le cGsSetWin_cost cGsSt_cost cInTransitE_cost_le cRecPos_cost cTrivialE_cost_le commitEC_cost_le esAbort_cost esG_cost esH_cost esSetG_cost esSetH_cost hooksCKAC_costBounded hooksFSC_costBounded_linear hooksPRNGC_costBounded implEC_cost_le initCKAEStateC_cost_le initFSEStateC_cost_le initPRNGEStateC_cost_le isSomeE_cost mAcceptE_cost_le mAfterCorrE_cost_le mB_cost mChallContainsE_cost_le mEpMgmtE_cost_le mEpoch_cost mIdx_cost mInTransitE_cost_le mRecordE_cost_le mSafeChE_cost_le modeCfgEC_injectFullE_cost_le otherE_cost pGet_cost recPos_cost v0_cost v1_cost v2_cost v3_cost v4_cost v5_cost vRecvC_cost_le)
 open Computational.Proofs.ReductionDsl.Fig8WeightedParts (bits_le_add_one compCostW_le_of_parts)
@@ -90,6 +91,8 @@ theorem compileSmDFAtomic_gRedBounded_df
   unfold Bundles.compileSmDFAtomic
   refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
     (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
   · refine (compilePureAuxRed_totalCost_le _ _ R smOpC smSampC smQueryC ?_ ?_ ?_ q).trans
       (compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ ?_ ?_)
     · intro o

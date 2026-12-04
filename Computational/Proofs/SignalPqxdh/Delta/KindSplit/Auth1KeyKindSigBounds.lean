@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCost
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
 
 /-!
 # Syntactic Cost and Query Bounds for the One-Key Auth `sig` Kind-Split Reduction

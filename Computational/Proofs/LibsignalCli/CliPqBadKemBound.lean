@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SpecLemmas.Game.StatementPq -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.CollisionsB -- proof-setup: allow-public-import
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.E2E.ComposedKeyIndHop
 import Computational.Proofs.GameHop.Rnd
 import Computational.Proofs.SignalPqxdh.Security.CollisionsC

@@ -21,8 +21,8 @@ paired with each term's structural `shape` and non-opaque subterm `memo` (`gamma
 constructors evaluate as transparent `node`s via `ExternInterpretation`; SPQR, KEM public keys,
 non-32-byte KEM shared secrets, and signatures evaluate via `OpaqueSymbolSemantics` as `opaqueNode`s
 with literal shapes `litOf v`. Kyber implicit rejection (`RejKey`) is evaluated as a transparent
-`node` (`S.kemDecap (S.kemPk s.bytes) c.bytes`) so `KdfExtract` memo entries distinguish implicit
-rejection from attacker-chosen byte literals.
+`node` (`S.kemDecap s.bytes c.bytes`, keyed by the 64-byte KEM seed `s.bytes`) so `KdfExtract`
+memo entries distinguish implicit rejection from attacker-chosen byte literals.
 -/
 
 @[expose] public section
@@ -165,17 +165,18 @@ def concretizeKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF Concretize
       node (((interpretation kyberEncapsSymbol [p.bytes, e.bytes]).getD []).take 1568)
         x.pack ({ x with pk := p.shape, entropy := e.shape }).pack [p, e]
     else opaqueNode [] [p, e]
-def concretizeKemSS : DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF ConcretizedTerm :=
+def concretizeKemSS (_ : OpaqueSymbolSemantics) :
+    DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF ConcretizedTerm :=
   fun x rec =>
     let p := rec x.pk; let e := rec x.entropy
     if e.bytes.length = 32 then
       node (((interpretation kyberEncapsSymbol [p.bytes, e.bytes]).getD []).drop 1568)
         x.pack ({ x with pk := p.shape, entropy := e.shape }).pack [p, e]
-    else opaqueNode (S.kemDecap p.bytes e.bytes) [p, e]
+    else opaqueNode [] [p, e]
 def concretizeKemRej : DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF ConcretizedTerm :=
   fun x rec =>
     let s := rec x.sk; let c := rec x.cipher
-    node (S.kemDecap (S.kemPk s.bytes) c.bytes)
+    node (S.kemDecap s.bytes c.bytes)
       x.pack ({ x with sk := s.shape, cipher := c.shape }).pack [s, c]
 def concretizeVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF ConcretizedTerm :=
   fun x rec => let s := rec x.sk; opaqueNode (S.vk s.bytes) [s]

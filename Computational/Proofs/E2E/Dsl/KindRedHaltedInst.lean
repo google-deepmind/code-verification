@@ -85,7 +85,7 @@ open CryptoVerification.LibsignalSession (GRedBounded)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (Bytes BHE2EDrvState BHModelInst SampledSessionKey
   bhTargetGameSpec e2eTargetGameCodec bhTargetQenc bhTargetRdec bhClassifyTarget
-  bhLiftP bhDrvKiQueryOk bhNoOpkRespPromoted bhE2EMirror bhE2EGuard bhE2EFinishStartSpk bhE2EDrvWon
+  bhLiftP bhDrvKiQueryOk bhNoOpkRespPromoted bhKiRefusedByInstMeta bhE2EMirror bhE2EGuard bhE2EFinishStartSpk bhE2EDrvWon
   bhE2ECostBudget keyIndReductionBudget
   paramsIdsWithSpqr sessionSchemeFixedSpk configRefuseEarlyBobCorr)
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (KemFailSessionTrack)
@@ -97,10 +97,11 @@ open Computational.Proofs.E2E.Dsl.M3Interfaces
 open Computational.Proofs.E2E.Dsl.KindRedHalted
   (HaltedKindSubprograms drvKindHaltedTy drvKindHaltedEnc
    mkAtomicTestSessionE mkAtomicRevealSpkSkE eval_mkAtomicTestSessionE eval_mkAtomicRevealSpkSkE
+   krIsDrKeyRespAtomicE eval_krIsDrKeyRespAtomicE
    kindStartStepHaltedC kindRedHalted
    haltedKindEndpointCost haltedKindStepCost haltedKindSizeBound
    kindRedHalted_size_le_budget kindRedHalted_gRedBounded
-   sidOfV_sidV keyIndQdec_keyIndQenc
+   sidOfV_sidV keyIndQdec_keyIndQenc keyIndRdec_keyIndRenc
    kindHandleHalted_eval_ki kindHandleHalted_eval_ctl kindHandleHalted_eval_sm
    kindRedHalted_queryBounded
    bhE2EFinishStartSpkTracked bhKindHandleWithHalted bhKindRedWithHalted)
@@ -204,7 +205,7 @@ structure ValidHaltedKindSubprograms
         kqE.eval ρ = keyIndQenc kq →
         (subs.kiQueryOkE b qStart σE kqE).eval ρ =
           (bhDrvKiQueryOk P σH.1.toModelDriverBase kq &&
-            !(match kq with | .corruptIK u => bhNoOpkRespPromoted σH.1.instMeta u | _ => false))
+            !bhKiRefusedByInstMeta σH.1.instMeta kq)
   mirrorE_eval :
     ∀ {Γ} (σE : Expr (atomicE2EOps ℓ P C K decT encT) Γ subs.drvTy)
       (kqE : Expr (atomicE2EOps ℓ P C K decT encT) Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S))
@@ -292,9 +293,8 @@ private theorem atomicKeyIndLiftP_map {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt α
   simp [atomicKeyIndTargetIface_liftP_eq_bhLiftP, bhLiftP]
 
 private def kiNoOpkPromoted {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (σ : BHE2EDrvState S ℓ) : SignalPqxdh.KeyIndQuery S → Bool
-  | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u
-  | _ => false
+    (σ : BHE2EDrvState S ℓ) (kq : SignalPqxdh.KeyIndQuery S) : Bool :=
+  bhKiRefusedByInstMeta σ.instMeta kq
 
 private theorem eval_query_keyInd {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -408,8 +408,7 @@ private theorem comp_eval_caseOpt {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ
               pure ((.inl (.inl kr) : CryptoVerification.E2E.BHTargetResp ℓ),
                 (bhE2EMirror σH.1 kq kr, σH.2))
           else
-            pure ((.inl (.inl .noneResp) : CryptoVerification.E2E.BHTargetResp ℓ), σH) := by
-        cases kq <;> rfl
+            pure ((.inl (.inl .noneResp) : CryptoVerification.E2E.BHTargetResp ℓ), σH) := rfl
       rw [hRhsEq]
       let ρ_ki : Env [keyIndQT (ℓ := ℓ) (Pt := Pt) S,
           Ty.sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
@@ -421,7 +420,7 @@ private theorem comp_eval_caseOpt {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ
         rw [hValid.kiQueryOkE_eval hP hInv (.fst .v2) .v0 ρ_ki kq
           (by simp [ρ_ki, Expr.eval, Expr.v2, drvKindHaltedEnc])
           (by simp [ρ_ki, Expr.eval, Expr.v0])]
-        cases kq <;> rfl
+        rfl
       dsimp only [ρ_ki] at hokE
       rw [hokE]
       cases hok : (bhDrvKiQueryOk P σH.1.toModelDriverBase kq && !kiNoOpkPromoted σH.1 kq)
@@ -483,44 +482,57 @@ private theorem comp_eval_caseOpt {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ
         refine bind_congr fun ts => ?_
         let Γ3 := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ2
         let ρ3 : Env Γ3 := .cons (keyIndRenc ts) ρ2
-        rw [comp_eval_bind]
-        have hskQ : (mkAtomicRevealSpkSkE (O := atomicE2EOps ℓ P C K decT encT) .v1).eval ρ3 =
-            keyIndQenc (.revealSpkSk u j) := by
-          simp [ρ3, ρ2, Expr.eval, Expr.v1]
-        have hq2 := eval_query_keyInd (mkAtomicRevealSpkSkE .v1) ρ3 (.revealSpkSk u j) hskQ
-        dsimp only [ρ3, ρ2, ρ1, ρ_ctl] at hq2
-        rw [hq2]
-        simp only [bind_map_left, bind_assoc]
-        refine bind_congr fun sk => ?_
-        let Γ4 := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ3
-        let ρ4 : Env Γ4 := .cons (keyIndRenc sk) ρ3
-        have hsmp := comp_eval_bind_sample_bv256
-          (subs.finishStartSpkHaltedC b qStart (.some (subs.drvBitE (.fst (.fst .v4))))
-            (.fst .v4) (.snd .v4) .v2 .v1 .v0) ρ4
-        refine (congrArg (fun m => m >>= fun v =>
-          pure ((.inl (.inr v.1) : (e2eTargetGameCodec S ℓ Pt).R.denote), v.2)) hsmp).trans ?_
-        dsimp only [ρ4, ρ3, ρ2, ρ1, ρ_ctl]
-        rw [bind_assoc]
-        refine bind_congr fun bv => ?_
-        let Γ5 := BV256 (ℓ := ℓ) (Pt := Pt) :: Γ4
-        let ρ5 : Env Γ5 := .cons bv ρ4
-        have hfin := hValid.finishStartSpkHaltedC_eval hInv
-          (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
-          ρ5 sid ts sk
-          (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4])
-          (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4])
-          (by simp [ρ5, ρ4, ρ3, Expr.eval, Expr.v2])
-          (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
-        have hbit : (Expr.some (subs.drvBitE (.fst (.fst .v4)))).eval ρ5 = some σH.1.b := by
-          dsimp only [Expr.eval]
-          rw [subs.drvBitE_eval (.fst (.fst .v4)) ρ5 σH.1
-            (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, drvKindHaltedEnc])]
-        have hbvE : (Expr.v0 : Expr (atomicE2EOps ℓ P C K decT encT) Γ5 _).eval ρ5 = bv := rfl
-        dsimp only at hfin
-        rw [hbit, hbvE] at hfin
-        dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, ρ_ctl] at hfin
-        rw [hfin]
-        simp [Prod.map, atomicKindRespEnc]
+        change ((if (krIsDrKeyRespAtomicE (O := atomicE2EOps ℓ P C K decT encT) .v0).eval ρ3 = true
+          then _ else _) >>= _) = _
+        rw [eval_krIsDrKeyRespAtomicE]
+        have hkr_dec : _root_.ReductionDsl.keyIndRdec
+            ((Expr.v0 : Expr (atomicE2EOps ℓ P C K decT encT) Γ3 _).eval ρ3) = ts := by
+          simp [ρ3, Expr.eval, Expr.v0, keyIndRdec_keyIndRenc]
+        rw [hkr_dec]
+        cases ts with
+        | drKeyResp dk =>
+          simp only [↓reduceIte]
+          rw [comp_eval_bind]
+          have hskQ : (mkAtomicRevealSpkSkE (O := atomicE2EOps ℓ P C K decT encT) .v1).eval ρ3 =
+              keyIndQenc (.revealSpkSk u j) := by
+            simp [ρ3, ρ2, Expr.eval, Expr.v1]
+          have hq2 := eval_query_keyInd (mkAtomicRevealSpkSkE .v1) ρ3 (.revealSpkSk u j) hskQ
+          dsimp only [ρ3, ρ2, ρ1, ρ_ctl] at hq2
+          rw [hq2]
+          simp only [bind_map_left, map_bind, bind_assoc]
+          refine bind_congr fun sk => ?_
+          let Γ4 := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ3
+          let ρ4 : Env Γ4 := .cons (keyIndRenc sk) ρ3
+          have hsmp := comp_eval_bind_sample_bv256
+            (subs.finishStartSpkHaltedC b qStart (.some (subs.drvBitE (.fst (.fst .v4))))
+              (.fst .v4) (.snd .v4) .v2 .v1 .v0) ρ4
+          refine (congrArg (fun m => m >>= fun v =>
+            pure ((.inl (.inr v.1) : (e2eTargetGameCodec S ℓ Pt).R.denote), v.2)) hsmp).trans ?_
+          dsimp only [ρ4, ρ3, ρ2, ρ1, ρ_ctl]
+          rw [bind_assoc]
+          refine bind_congr fun bv => ?_
+          let Γ5 := BV256 (ℓ := ℓ) (Pt := Pt) :: Γ4
+          let ρ5 : Env Γ5 := .cons bv ρ4
+          have hfin := hValid.finishStartSpkHaltedC_eval hInv
+            (.some (subs.drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0
+            ρ5 sid (.drKeyResp dk) sk
+            (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4])
+            (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4])
+            (by simp [ρ5, ρ4, ρ3, Expr.eval, Expr.v2])
+            (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
+          have hbit : (Expr.some (subs.drvBitE (.fst (.fst .v4)))).eval ρ5 = some σH.1.b := by
+            dsimp only [Expr.eval]
+            rw [subs.drvBitE_eval (.fst (.fst .v4)) ρ5 σH.1
+              (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, drvKindHaltedEnc])]
+          have hbvE : (Expr.v0 : Expr (atomicE2EOps ℓ P C K decT encT) Γ5 _).eval ρ5 = bv := rfl
+          dsimp only at hfin
+          rw [hbit, hbvE] at hfin
+          dsimp only [ρ5, ρ4, ρ3, ρ2, ρ1, ρ_ctl] at hfin
+          rw [hfin]
+          simp [Prod.map, atomicKindRespEnc]
+        | _ =>
+          simp only [Bool.false_eq_true, ↓reduceIte, Comp.eval, pure_bind, map_pure,
+            Expr.eval, Expr.v2, Env.get, Prod.map, atomicKindRespEnc]
     · rw [kindHandleHalted_eval_sm]
       dsimp only [bhKindHandleWithHalted, bhTargetQenc]
       let ρ_sm : Env [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
@@ -558,10 +570,29 @@ private theorem comp_eval_caseOpt {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ
           tracks_inv := hInv.tracks_inv
         }
       · rw [hguard] at hrs
-        simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hrs
-        rcases hrs with ⟨ts, -, sk, -, bv, -, rfl⟩
-        exact (finishStartSpkTracked_preserves hValid.track_valid C K (some σH.1.b)
-          hInv hBud sid ts sk bv).1
+        simp only [mem_support_bind_iff] at hrs
+        rcases hrs with ⟨ts, -, hrs⟩
+        cases ts with
+        | drKeyResp dk =>
+          simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hrs
+          rcases hrs with ⟨sk, -, bv, -, rfl⟩
+          exact (finishStartSpkTracked_preserves hValid.track_valid C K (some σH.1.b)
+            hInv hBud sid (.drKeyResp dk) sk bv).1
+        | _ =>
+          simp only [support_pure, Set.mem_singleton_iff] at hrs
+          subst hrs
+          exact {
+            ki_le := hInv.ki_le
+            start_le := hBud
+            dr_le := hInv.dr_le
+            mirror := hInv.mirror.mono (le_refl _) (le_refl _) (le_refl _)
+              (le_refl _) (le_refl _) (Nat.le_succ _)
+            metaAligned := hInv.metaAligned
+            sessions := hInv.sessions
+            kiReach := hInv.kiReach
+            tracks_len := hInv.tracks_len
+            tracks_inv := hInv.tracks_inv
+          }
     · dsimp only [bhKindHandleWithHalted, bhTargetQenc, KindRedHaltedEval.StepNextInv] at hrs ⊢
       simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hrs
       rcases hrs with ⟨⟨sr, σH'⟩, h1, rfl⟩
@@ -769,9 +800,8 @@ theorem mkKindSubprogramsHalted_valid
       HaltedStartSessionSim.finishStartSpkHaltedSize]
     omega
   initKindC_eval := fun {_} ρ => HaltedStartSessionSim.initKindC_eval ρ
-  kiQueryOkE_eval := fun hP {_ _ _ _ _} hInv {_} σE kqE ρ kq hσ hkq => by
-    have h := HaltedStartSessionSim.kiQueryOkE_eval b qStart hP σE kqE ρ hσ hkq hInv.mirror_full
-    cases kq <;> exact h
+  kiQueryOkE_eval := fun hP {_ _ _ _ _} hInv {_} σE kqE ρ kq hσ hkq =>
+    HaltedStartSessionSim.kiQueryOkE_eval b qStart hP σE kqE ρ hσ hkq hInv.mirror_full
   mirrorE_eval := fun {_} σE kqE krE ρ σ kq kr hσ hkq hkr =>
     HaltedStartSessionSim.mirrorE_eval σE kqE krE ρ σ kq kr hσ hkq hkr
   prepStartSpkE_eval := fun {_ _ _ _ _} hInv {_} σE sidE ρ sid hσ hsid =>
@@ -969,11 +999,17 @@ theorem mkKindSubprogramsHaltedClamped_stepCost_le
       2 ^ 10 * e2ePerStepWeightedFactor S b qStart qInst qep ℓ := by
   apply haltedLinearStep_le_weightedFactor
   have hsm := smStep.stepCost_bound b qStart qInst qep
+  have hmin : min qStart (min b.q_total S.N_send_tot) ≤ b.q_total :=
+    le_trans (Nat.min_le_right _ _) (Nat.min_le_left _ _)
   dsimp only [haltedKindStepCost, mkKindSubprogramsHaltedClamped,
     HaltedStartSessionSim.kiQueryOkClampedCost, HaltedStartSessionSim.mirrorClampedCost,
     HaltedStartSessionSim.prepStartSpkClampedCost, HaltedStartSessionSim.drvBitCost,
     HaltedStartSessionSim.finishStartSpkHaltedClampedCost]
-  omega
+  refine Nat.add_le_of_le_sub (by omega) ?_
+  refine max_le (max_le ?_ ?_) ?_
+  · omega
+  · omega
+  · omega
 
 theorem mkKindSubprogramsHaltedClamped_sizeBound_le
     {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}

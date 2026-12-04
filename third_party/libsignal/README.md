@@ -23,7 +23,7 @@ AArch64 machine code can be verified in Lean. This file records what comes from
 | Directory | What it is | Copied upstream code |
 | --- | --- | --- |
 | [`libsignal-session/`](libsignal-session) | wrappers and the `libsignal-cli` CLI around the 1:1 session API (`src/`, `cli/`), plus untrusted tooling (`tools/`, `tests/`) | none in the wrappers; see item 2 for `tools/` |
-| [`bug-injection/`](bug-injection) | known, upstream-fixed libsignal bugs as patches, with the registry, witness inputs and replayer of the bug-injection framework (`Symbolic/BugInjection/README.md`); not part of any image | the patches: see item 3 |
+| [`bug-injection/`](bug-injection) | AGPL-3.0-only Rust bug-injection diffs (`patches/{historical,synthetic,natural}/`) and the libsignal-linked witness replayer (`harness/`) for [`BugInjection/`](../../BugInjection/README.md); not part of any image | the patches: see item 3 |
 | [`test-vectors/`](test-vectors) | Lean data module (`lean_lib LibsignalTestVectors`) holding test vectors of libsignal's own tests, imported by Lean tests under `Computational/Tests/` | the vectors: see item 4 |
 
 Each file states its license in its header comment: portions copied from `libsignal` keep Signal
@@ -71,15 +71,18 @@ re-exports of `core`/`alloc` items under `MIT OR Apache-2.0`, with no `std::fs`/
    upstream `rust/protocol/src/proto/wire.proto` (`Copyright 2020 Signal Messenger, LLC.`).
 
 3. **[`bug-injection/patches/`](bug-injection/patches)** (inputs of the bug-injection framework,
-   `Symbolic/BugInjection/README.md`; never compiled into a verified image): each directory holds
-   the diff of an upstream libsignal fix commit, byte-identical to
-   `https://github.com/signalapp/libsignal/commit/<sha>.diff` (`upstream-<sha>.diff`), and that
-   diff's reversal ported to v0.105.4 (`v0.105.4.diff`, with a preamble saying so). Both contain
-   libsignal source lines (`Copyright 2020-2026 Signal Messenger, LLC.`, `AGPL-3.0-only`, full
-   text in [`LICENSE`](LICENSE)). The fix commits are
-   `5293caa6cad81566b80f3c3731857bedaa78737b` and `cd361186fba60c83186262d91b03af608fb8c7c3`
-   (listed in `bug-injection/bugs.toml`). The replayer, registry, witness inputs and README beside
-   them are Google-authored.
+   [`BugInjection/README.md`](../../BugInjection/README.md); never compiled into a verified image):
+   `patches/historical/` holds reversals of upstream libsignal fix commits ported to v0.105.4
+   (`v0.105.4.diff`, with a preamble citing the literal upstream commit SHA), and for compact fixes
+   also the upstream fix diff byte-identical to
+   `https://github.com/signalapp/libsignal/commit/<sha>.diff` (`upstream-<sha>.diff`), while
+   `patches/synthetic/` and `patches/natural/` hold forward diffs against libsignal. These diffs
+   contain libsignal source lines (`Copyright 2020-2026 Signal Messenger, LLC.`, `AGPL-3.0-only`,
+   full text in [`LICENSE`](LICENSE)). The four historical fix commits are
+   `5293caa6cad81566b80f3c3731857bedaa78737b`, `cd361186fba60c83186262d91b03af608fb8c7c3`,
+   `98794de745091d678d2d1e72988eda3903e73e90`, and `81afdfe2fa581edf74b1f7bc4e477d938071b613`
+   (listed in `BugInjection/Historical/bugs.toml`). The replayer harness beside them and all
+   manifests, witness inputs, Lean modules, and READMEs under `BugInjection/` are Google-authored.
 
 4. **[`test-vectors/LibsignalTestVectors/ChainKeyDerivation.lean`](test-vectors/LibsignalTestVectors/ChainKeyDerivation.lean)**
    (Lean module `LibsignalTestVectors.ChainKeyDerivation`, library `LibsignalTestVectors` in

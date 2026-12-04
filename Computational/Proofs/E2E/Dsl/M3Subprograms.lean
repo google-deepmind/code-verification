@@ -393,7 +393,7 @@ theorem size_promoteSlotKC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig
   dsimp only [v, Ext.wk]
   simp only [M3Interfaces.defaultPrefixCtxE, StartAndExtSmAux.drvInsts,
     StartAndExtSmAux.drvSetInstsAndPausedE, StartAndExtSmAux.drvBase,
-    StartAndExtSmAux.drvCorrPrins, StartAndExtSmAux.drvRevSpks, StartAndExtSmAux.drvInstMeta,
+    StartAndExtSmAux.drvCorrPrins, StartAndExtSmAux.drvRevAndConsumed, StartAndExtSmAux.drvInstMeta,
     StartAndExtSmAux.drvSt, StartAndExtSmAux.drvB, StartAndExtSmAux.miIdA, StartAndExtSmAux.miIdB,
     StartAndExtSmAux.miSpkCoins, StartAndExtSmAux.miSetGsE, StartAndExtSmAux.miSid,
     StartAndExtSmAux.miHdr, eLet, eCaseOpt, size_v, size_e2ePureOp, E2EPureOp.opSize,
@@ -484,12 +484,29 @@ private theorem size_startAux_guardCorrOkE (nCorr : ℕ) {Γ}
     Expr.size]
   omega
 
+private theorem size_startAux_guardOpkAvailableE (qStart nCons : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (M3Interfaces.e2eInstMetaTy S ℓ)))
+    (consE : E2EExpr Γ (.list (.prod (CryptoVerification.E2E.Costed.FinT S.N_id)
+      (.prod (CryptoVerification.E2E.Costed.FinT S.N_recv)
+        (CryptoVerification.E2E.Costed.FinT S.N_opk)))))
+    (ujE : E2EExpr Γ (.prod (CryptoVerification.E2E.Costed.FinT S.N_id)
+      (CryptoVerification.E2E.Costed.FinT S.N_recv)))
+    (bndE : E2EExpr Γ CryptoVerification.E2E.Costed.bundleT) :
+    (StartAndExtSmAux.guardOpkAvailableE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
+      qStart nCons metaE consE ujE bndE).size ≤
+      metaE.size + consE.size + ujE.size + bndE.size + bits qStart + bits nCons + 180 := by
+  unfold StartAndExtSmAux.guardOpkAvailableE
+  dsimp only [v, Ext.wk]
+  simp only [PqxdhSimTypes.bndOpkB, StartAndExtSmAux.imRespPrin, StartAndExtSmAux.imRespSpkIdx,
+    StartAndExtSmAux.imOpkId, eLet, eCaseOpt, eAny, size_e2ePureOp, E2EPureOp.opSize, Expr.size]
+  omega
+
 private theorem size_startAux_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (StartAndExtSmAux.bhE2EGuardE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       qStart nPrins nBundles nOpks nSends σE sidE).size ≤
-      σE.size + sidE.size + 2 * bits qStart + 2 * bits nPrins + bits nBundles +
-        bits nOpks + bits nSends + 650 := by
+      σE.size + sidE.size + 3 * bits qStart + 3 * bits nPrins + bits nBundles +
+        bits nOpks + bits nSends + 900 := by
   let τps : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) (sidT S)
   let τsbh : Ty (e2eSig ℓ) := M3Interfaces.e2eMirrorSendEntryTy S ℓ
   let τuj : Ty (e2eSig ℓ) :=
@@ -509,6 +526,11 @@ private theorem size_startAux_bhE2EGuardE (qStart nPrins nBundles nOpks nSends :
     (decT := decT) (encT := encT) nPrins nOpks (Γ := τuj :: τsbh :: τps :: Γ)
     (StartAndExtSmAux.drvBase (.fst (.var (.succ (.succ .zero)))))
     (.var .zero) (.fst (.snd (.var (.succ .zero))))
+  have hoa := size_startAux_guardOpkAvailableE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
+    (decT := decT) (encT := encT) qStart nPrins (Γ := τuj :: τsbh :: τps :: Γ)
+    (StartAndExtSmAux.drvInstMeta (.fst (.var (.succ (.succ .zero)))))
+    (StartAndExtSmAux.drvConsumedOpks (.fst (.var (.succ (.succ .zero)))))
+    (.var .zero) (.fst (.snd (.var (.succ .zero))))
   have hcc := size_startAux_guardCorrOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) nPrins (Γ := τuj :: τsbh :: τps :: Γ)
     (StartAndExtSmAux.drvCorrPrins (.fst (.var (.succ (.succ .zero))))) (.fst (.var .zero))
@@ -516,11 +538,12 @@ private theorem size_startAux_bhE2EGuardE (qStart nPrins nBundles nOpks nSends :
   unfold StartAndExtSmAux.bhE2EGuardE
   dsimp only [v, Ext.wk, τps, τsbh, τuj, M3Interfaces.e2eMirrorSendEntryTy,
     M3Interfaces.e2eModelInstTy, M3Interfaces.e2eMirrorBaseTy, e2eDrvStateTy]
-    at hs0 hs1 hfb hcp hcc ⊢
-  simp only [StartAndExtSmAux.drvInsts, StartAndExtSmAux.drvBase, StartAndExtSmAux.drvCorrPrins,
+    at hs0 hs1 hfb hcp hoa hcc ⊢
+  simp only [StartAndExtSmAux.drvInsts, StartAndExtSmAux.drvInstMeta,
+    StartAndExtSmAux.drvConsumedOpks, StartAndExtSmAux.drvBase, StartAndExtSmAux.drvCorrPrins,
     StartAndExtSmAux.mbSends, StartAndExtSmAux.mbBundles, StartAndExtSmAux.miSid,
     StartAndExtSmAux.miHdr, PqxdhSimTypes.hdrEkA, eLet, eCaseOpt, eAny, eFind,
-    size_e2ePureOp, E2EPureOp.opSize, Expr.size] at hs0 hs1 hfb hcp hcc ⊢
+    size_e2ePureOp, E2EPureOp.opSize, Expr.size] at hs0 hs1 hfb hcp hoa hcc ⊢
   omega
 
 private theorem size_initFixedSpkBobE {Γ}
@@ -629,7 +652,7 @@ private theorem size_finishStartSpkGenE (qStart nPrins nBundles nOpks nSends : �
     (StartAndExtSmAux.finishStartSpkGenE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       qStart nPrins nBundles nOpks nSends bModeE σE argsE).size ≤
       bModeE.size + σE.size + argsE.size +
-        4 * bits qStart + 2 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 1550 := by
+        5 * bits qStart + 3 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 1800 := by
   let τp : Ty (e2eSig ℓ) :=
     .prod (.prod (.opt .bool) (e2eDrvStateTy S ℓ))
           (.prod (sidT S) (.prod keyIndRT (.prod keyIndRT BV256)))
@@ -660,7 +683,7 @@ private theorem size_finishStartSpkGenE (qStart nPrins nBundles nOpks nSends : �
   unfold StartAndExtSmAux.finishStartSpkGenE
   dsimp only [v, Ext.wk]
   simp only [StartAndExtSmAux.drvSetInstsAndMetaE, StartAndExtSmAux.drvBase,
-    StartAndExtSmAux.drvCorrPrins, StartAndExtSmAux.drvRevSpks,
+    StartAndExtSmAux.drvCorrPrins, StartAndExtSmAux.drvRevAndConsumed,
     StartAndExtSmAux.drvInsts, StartAndExtSmAux.drvInstMeta,
     eLet, eCaseOpt, size_v, Expr.size] at hg hsl hsn1 hsn2 ⊢
   omega
@@ -676,7 +699,7 @@ theorem size_finishStartSpkC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eS
       (decT := decT) (encT := encT) I₀ qStart nPrins nBundles nOpks nSends
       bModeE σE sidE kr1E kr2E acE).size ≤
       bModeE.size + σE.size + sidE.size + kr1E.size + kr2E.size + acE.size +
-        4 * bits qStart + 2 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 1560 := by
+        5 * bits qStart + 3 * bits nPrins + bits nBundles + bits nOpks + bits nSends + 1810 := by
   have hg := size_finishStartSpkGenE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends
     bModeE σE (.pair sidE (.pair kr1E (.pair kr2E acE)))
@@ -852,7 +875,7 @@ theorem size_extSmStepC (qStart nCorr nPrins : ℕ) {Γ : List (Ty (e2eSig ℓ))
   dsimp only [letV, caseOptV, bindV, v, Ext.wk]
   simp only [StartAndExtSmAux.drvInsts, StartAndExtSmAux.drvInstMeta,
     StartAndExtSmAux.drvSetInstMetaE, StartAndExtSmAux.drvBase, StartAndExtSmAux.drvCorrPrins,
-    StartAndExtSmAux.drvRevSpks, StartAndExtSmAux.imBobAccepted, StartAndExtSm.isBobRecvSmQE,
+    StartAndExtSmAux.drvRevAndConsumed, StartAndExtSmAux.imBobAccepted, StartAndExtSm.isBobRecvSmQE,
     StartAndExtSm.isBobAcceptSmRE,
     eLet, eCaseOpt, eCaseSum, size_v, Comp.size, Expr.size]
     at hcl hg1 hg2 hcr1 hs1 hfl hfw hcr2 hs2 ⊢
@@ -869,7 +892,7 @@ end SizeBounds
     DrvStateGuardFreshIface ℓ S P C K decT encT where
   emptyDrvStateE := fun {_} bE =>
     E2EStateRepr.emptyDrvStateE (ℓ := ℓ) (S := S) bE
-  emptyDrvStateCost := 40
+  emptyDrvStateCost := 42
   emptyDrvStateE_cost := fun {_} bE =>
     Nat.le_of_eq (E2EStateRepr.cost_emptyDrvStateE (ℓ := ℓ) (S := S) bE)
   emptyDrvStateE_eval := fun {_} bE ρ =>
@@ -890,20 +913,19 @@ end SizeBounds
   kiQueryOkE := fun nPrins qStart {_} σE kqE =>
     E2EStateRepr.kiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) nPrins qStart σE kqE
-  kiQueryOkCost := fun nPrins qStart => 168 * nPrins + 24 * qStart + 560
+  kiQueryOkCost := fun nPrins qStart => 168 * nPrins + 80 * qStart + 680
   kiQueryOkE_cost := fun nPrins qStart {_} σE kqE =>
     le_trans
       (E2EStateRepr.cost_kiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) nPrins qStart σE kqE)
       (add_le_group3 _ _ _ _)
-  kiQueryOkE_eval := fun nPrins qStart {_} σE kqE ρ _ kq hP hσ hkq hlen hMeta => by
-    have h := E2EStateRepr.eval_kiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
+  kiQueryOkE_eval := fun nPrins qStart {_} σE kqE ρ _ _ hP hσ hkq hlen hMeta =>
+    E2EStateRepr.eval_kiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) nPrins qStart hP σE kqE ρ hσ hkq hlen hMeta
-    cases kq <;> exact h
   mirrorE := fun {_} σE kqE krE =>
     E2EStateRepr.bhE2EMirrorE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) σE kqE krE
-  mirrorCost := 800
+  mirrorCost := 1100
   mirrorE_cost := fun {_} σE kqE krE =>
     E2EStateRepr.cost_bhE2EMirrorE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) σE kqE krE
@@ -914,7 +936,7 @@ end SizeBounds
     E2EStateRepr.prepStartSpkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends σE sidE
   prepStartSpkCost := fun qStart nPrins nBundles nOpks nSends =>
-    361 * qStart + 300 * nSends + 3300 * nBundles + 112 * nPrins + 160 * nOpks + 228
+    440 * qStart + 300 * nSends + 3300 * nBundles + 155 * nPrins + 160 * nOpks + 308
   prepStartSpkE_cost := fun qStart nPrins nBundles nOpks nSends {_} σE sidE =>
     le_trans
       (E2EStateRepr.cost_prepStartSpkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
@@ -926,7 +948,7 @@ end SizeBounds
       (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends nCorr σE sidE ρ σ sid
       hσ hsid
       ⟨hBnd.prins_le, hBnd.bundles_le, hBnd.opks_le, hBnd.sends_le,
-       hBnd.corrPrins_le, hBnd.insts_le, hBnd.instMeta_le⟩ hCorrN
+       hBnd.corrPrins_le, hBnd.consumedOpks_le, hBnd.insts_le, hBnd.instMeta_le⟩ hCorrN
   drvWonE := fun qStart {_} σE bE =>
     FreshnessSim.drvWonE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) qStart σE bE

@@ -22,17 +22,18 @@ import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Compromised Identity-Key Network and Publicness Invariants
@@ -145,44 +146,44 @@ theorem cikNetOK_append_compromiseIK {tr : ExecTrace} (hcik : CikNetOK tr)
 theorem CikNetOK.preserves_sendMessage (msg : Bytes) :
     CompTrace.Preserves CikNetOK (Network.sendMessage msg) := by
   intro tr hcik
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_mk]
   exact cikNetOK_append_other hcik (NetE msg) rfl
 
 theorem CikNetOK.preserves_genRand (n : Nat) :
     CompTrace.Preserves CikNetOK (Random.genRand n) := by
   intro tr hcik
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact cikNetOK_append_other hcik (RndE n) rfl
 
 theorem CikNetOK.preserves_storeLocalState_pq (me : Participant) (st : PQXDHState) :
     CompTrace.Preserves CikNetOK (PersistentLocalState.storeLocalState me st) := by
   intro tr hcik
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact cikNetOK_append_other hcik (StE me st) rfl
 
 theorem CikNetOK.preserves_storeLocalState_tr (me : Participant) (st : TRState) :
     CompTrace.Preserves CikNetOK (PersistentLocalState.storeLocalState me st) := by
   intro tr hcik
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
   exact cikNetOK_append_other hcik (TRStE me st) rfl
 
 theorem CikNetOK.preserves_logEvent_tr (ev : TREvent) :
     CompTrace.Preserves CikNetOK (ProtocolEvent.logEvent ev) := by
   intro tr hcik
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact cikNetOK_append_other hcik (TREvE ev) rfl
 
 theorem CikNetOK.preserves_logEvent_c (ev : ComposedEvent) :
     CompTrace.Preserves CikNetOK (ProtocolEvent.logEvent ev) := by
   intro tr hcik
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact cikNetOK_append_other hcik (CEvE ev) rfl
 
@@ -190,7 +191,7 @@ theorem CikNetOK.preserves_logEvent_pq_nonCik (ev : PQXDHEvent)
     (hno : ∀ p ik, ev ≠ PQXDHEvent.CompromisedIK p ik) :
     CompTrace.Preserves CikNetOK (ProtocolEvent.logEvent ev) := by
   intro tr hcik
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact cikNetOK_append_ev_nonCik hcik hno
 
@@ -224,14 +225,14 @@ theorem CikNetOK.preserves_logSkippedKeys (s : SessionInfo) (ratchetKey : Bytes)
 
 theorem CikNetOK.preserves_dhRatchetStep (st : TRState) (peerRatchetKey : Bytes) :
     CompTrace.Preserves CikNetOK (DY.Libsignal.TripleRatchet.dhRatchetStep st peerRatchetKey) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   refine CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ => ?_
   refine CompTrace.Preserves.bind (CikNetOK.preserves_genRand 32) fun _ => ?_
   exact CompTrace.Preserves.pure _
 
 theorem CikNetOK.preserves_ensureReceiverChain (st : TRState) (peerRatchetKey : Bytes) :
     CompTrace.Preserves CikNetOK (DY.Libsignal.TripleRatchet.ensureReceiverChain st peerRatchetKey) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact CompTrace.Preserves.pure _
   · refine CompTrace.Preserves.bind (CikNetOK.preserves_dhRatchetStep st peerRatchetKey) fun ⟨_, _⟩ => ?_
@@ -257,8 +258,8 @@ theorem CikNetOK.preserves_registerCorruptIdentity (p : Participant) (skIdx : Na
   dsimp only
   split
   · refine CompTrace.bind_receiveMessage_at skIdx tr hcik fun sk hnet _ => ?_
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+    simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
     exact cikNetOK_append_irCorrupt hcik p hnet
   · exact hcik
 
@@ -299,7 +300,7 @@ theorem CikNetOK.preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : 
     (bh : BundleHandles) :
     CompTrace.Preserves CikNetOK (aliceStart a b idStateIdx regIdxB bh) := by
   intro tr hcik
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hcik
     (cikNetOK_append_other hcik (RndE 32) rfl) ?_
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -319,7 +320,7 @@ theorem CikNetOK.preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (re
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     CompTrace.Preserves CikNetOK (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr hcik
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hcik ?_
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   refine (show CompTrace.Preserves CikNetOK _ by
@@ -396,7 +397,7 @@ theorem CikNetOK.preserves_messageDecrypt (me : Participant) (stH msgH pqIdx : N
     (spqrMsgIdx : UInt32) :
     CompTrace.Preserves CikNetOK
       (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ => ?_
   refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveSignalMsg msgH) fun _ => ?_
   refine CompTrace.Preserves.bind (CikNetOK.preserves_ensureReceiverChain _ _) fun ⟨_, _, _⟩ => ?_
@@ -483,8 +484,8 @@ theorem CikNetOK.preserves_compromiseIK (p : Participant) (stateIdx : Nat) :
   intro tr hcik
   unfold DY.Libsignal.PQXDH.compromiseIK
   refine CompTrace.bind_getKey_at p stateIdx .identity tr hcik fun sk _ => ?_
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact cikNetOK_append_compromiseIK hcik p sk
 

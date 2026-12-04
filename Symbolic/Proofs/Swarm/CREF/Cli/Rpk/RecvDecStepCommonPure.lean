@@ -17,11 +17,12 @@ import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Receiver-Chain State Relation, Chain Stepping, and Trace Tail Lemmas
@@ -201,12 +202,12 @@ unseal DY.Bytes in
 private instance subKdf0Tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subLit0Tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 theorem gamma_hmac_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (k m : DY.Bytes) :
     gamma interpretation S g (DY.Libsignal.TripleRatchet.hmac k m) =
       CryptoGames.HMAC.hmacWith (sha256CompressFunction interpretation)
@@ -303,11 +304,11 @@ theorem hsk'_decTailTr_of_new_exact_tr (tr_pre : ExecTrace) (me : Participant) (
     (decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).EventLoggedAt
       (TREvent.SkippedKeyStored (st1.sessionInfo me) pk (c.index + UInt32.ofNat j)
         (kdfCk (chainKeyAt c.chainKey j)).2 c.rIdx stateIdx) (tr_pre.length + j) := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  rw [DY.Trace.EventLoggedAt_eq_1]
   unfold decTailTr; dsimp only
   have hlen := logSkippedKeysTr_length (st1.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index (n.toNat - c.index.toNat) tr_pre
   rw [at?_append_non_entry _ _ rfl,
-      at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+      at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
       at?_append_of_lt _ _ (by omega)]
   exact at?_trEntry_logSkippedKeysTr_add (st1.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index (n.toNat - c.index.toNat) tr_pre hj
 theorem at?_stEntry_decTailTr_lt (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
@@ -317,7 +318,7 @@ theorem at?_stEntry_decTailTr_lt (tr_pre : ExecTrace) (me : Participant) (stateI
       (tr_pre.at? i : Option StEntry) := by
   unfold decTailTr; dsimp only
   have hlen := logSkippedKeysTr_length (st1.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index (n.toNat - c.index.toNat) tr_pre
-  rw [at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+  rw [at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
       at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl, at?_stEntry_logSkippedKeysTr]
 theorem at?_stEntry_decTailTr_last (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
     (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
@@ -331,7 +332,7 @@ theorem at?_stEntry_decTailTr_last (tr_pre : ExecTrace) (me : Participant) (stat
   let tr_mid := tr_rcv.append (⟨TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stateIdx⟩ : TREntry)
   have hmid : tr_pre.length + (n.toNat - c.index.toNat) + 2 = tr_mid.length := by
     dsimp only [tr_mid, tr_rcv, tr_sk]
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     omega
   rw [hmid]; exact Trace.at?_append tr_mid (⟨⟨me, { st1 with recv := setRecvChain st1.recv c', spqr := spqr' }⟩⟩ : StEntry)
 theorem getLocalState_decTailTr_last (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
@@ -344,7 +345,7 @@ theorem isCurrentSnapshot_decTailTr_last (tr_pre : ExecTrace) (me : Participant)
     (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     isCurrentSnapshot (decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n)
       (tr_pre.length + (n.toNat - c.index.toNat) + 2) = true := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]; rw [at?_stEntry_decTailTr_last]; dsimp only
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]; rw [at?_stEntry_decTailTr_last]; dsimp only
   have hlen : (decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).length -
       ((tr_pre.length + (n.toNat - c.index.toNat) + 2) + 1) = 0 := by rw [decTailTr_length]; omega
   rw [hlen]; rfl
@@ -356,7 +357,7 @@ theorem someEventOnTraceB_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr
       DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
   simp only [List.any_eq_true, List.mem_range, at?_append_non_entry tr e hnone]
   refine ⟨fun ⟨i, _, hp⟩ => ⟨i, ?_, hp⟩, fun ⟨i, hi, hp⟩ =>
-    ⟨i, by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega, hp⟩⟩
+    ⟨i, by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega, hp⟩⟩
   rcases h : (tr.at? i : Option TREntry) with _ | ev
   · rw [h] at hp; cases hp
   · have := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr i; rwa [h] at this
@@ -371,12 +372,12 @@ theorem someEventOnTraceB_append_trEntry_a2 (tr : ExecTrace) (ev : TREvent) (P :
     by_cases hlt : i < tr.length
     · left; rw [at?_append_of_lt tr _ hlt] at hp; exact ⟨i, hlt, hp⟩
     · right; have heq : i = tr.length := by
-        simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hi; omega
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hi; omega
       subst heq; rwa [Trace.at?_append] at hp
   · rintro (⟨i, hi, hp⟩ | hp)
-    · refine ⟨i, by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega, ?_⟩
+    · refine ⟨i, by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega, ?_⟩
       rwa [at?_append_of_lt tr _ hi]
-    · refine ⟨tr.length, by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega, ?_⟩
+    · refine ⟨tr.length, by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega, ?_⟩
       rwa [Trace.at?_append]
 theorem skippedKeyUsedB_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
@@ -448,12 +449,12 @@ theorem eventLoggedAt_decTailTr_lt (tr_pre : ExecTrace) (me : Participant) (stat
     (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32)
     {ev : TREvent} {i : Nat} (hi : i < tr_pre.length) :
     (decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).EventLoggedAt ev i ↔ tr_pre.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_trEntry_decTailTr_lt _ _ _ _ _ _ _ _ _ _ _ _ hi]
 theorem eventLoggedAt_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (ev : TREvent) (i : Nat) : (tr.append e).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_append_non_entry tr e hnone]
 theorem trKeyShape_setRecvChain_spqr {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost}
     {st : TRState} (hks : TRKeyShape interpretation S g st) (c' : RecvChain) (spqr' : DY.Bytes) :

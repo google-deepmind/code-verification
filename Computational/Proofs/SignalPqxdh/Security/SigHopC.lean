@@ -1624,5 +1624,279 @@ theorem pqxdhKeyIndImpl_validKeyIndEc_step (useRo : Bool) (S : Setup) (P : Primi
       simp only [support_pure, Set.mem_singleton_iff] at hx; subst hx
       exact ⟨hVP, h_rev.1, hVO, hVSess⟩
 
+/-! ## B5 wire-length-guarded bundle forgery extraction and `InitPostKeyIndB5` -/
+
+@[expose] def bundleLengthsOk (bundle : PreKeyBundleInput) : Bool :=
+  bundle.ikB.length == 32 && bundle.spkB.length == 32 && bundle.pqspkB.length == 1568 &&
+    bundle.spkSig.length == 64 && bundle.pqspkSig.length == 64
+
+@[expose] def extractBundleForgeryB5 (P : Primitives)
+    (targetParty : Nat) (targetPk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (bundle : PreKeyBundleInput)
+    (prevForgery : Option (Bytes × Bytes)) : Option (Bytes × Bytes) :=
+  if bundleLengthsOk bundle then
+    extractBundleForgery P targetParty targetPk principals spkBundles bundle prevForgery
+  else
+    prevForgery
+
+@[expose] def extractBundleForgeryPrimB5 (S : Setup)
+    (targetParty : Nat) (targetPk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (bundle : PreKeyBundleInput)
+    (prevForgery : Option (Bytes × Bytes)) : OracleComp PrimBaseSpec (Option (Bytes × Bytes)) :=
+  if bundleLengthsOk bundle then
+    extractBundleForgeryPrim S targetParty targetPk principals spkBundles bundle prevForgery
+  else
+    pure prevForgery
+
+theorem primBounded_extractBundleForgeryPrimB5 (S : Setup)
+    (targetParty : Nat) (targetPk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (bundle : PreKeyBundleInput)
+    (prevForgery : Option (Bytes × Bytes)) :
+    PrimBounded (extractBundleForgeryPrimB5 S targetParty targetPk principals spkBundles bundle
+        prevForgery)
+      (S.N_dh * 2 + 2) := by
+  unfold extractBundleForgeryPrimB5
+  split_ifs
+  · exact primBounded_extractBundleForgeryPrim S targetParty targetPk principals spkBundles bundle
+      prevForgery
+  · exact primBounded_pure'
+
+theorem simulateQ_extractBundleForgeryPrimB5 (S : Setup) (P : Primitives)
+    (targetParty : Nat) (targetPk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (bundle : PreKeyBundleInput)
+    (prevForgery : Option (Bytes × Bytes))
+    (hPrin : principals.length ≤ S.N_dh) :
+    simulateQ (primBaseImpl P)
+      (extractBundleForgeryPrimB5 S targetParty targetPk principals spkBundles bundle prevForgery) =
+      pure (extractBundleForgeryB5 P targetParty targetPk principals spkBundles bundle prevForgery) := by
+  unfold extractBundleForgeryPrimB5 extractBundleForgeryB5
+  split_ifs
+  · exact simulateQ_extractBundleForgeryPrim S P targetParty targetPk principals spkBundles bundle
+      prevForgery hPrin
+  · rfl
+
+@[simp]
+theorem extractBundleForgeryB5_erasePrinSk (P : Primitives) (k : Nat) (targetPk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (bundle : PreKeyBundleInput) (prevForgery : Option (Bytes × Bytes)) :
+    extractBundleForgeryB5 P k targetPk (erasePrinSk k principals) spkBundles bundle prevForgery =
+      extractBundleForgeryB5 P k targetPk principals spkBundles bundle prevForgery := by
+  unfold extractBundleForgeryB5
+  split_ifs
+  · exact extractBundleForgery_erasePrinSk P k targetPk principals spkBundles bundle prevForgery
+  · rfl
+
+theorem extractBundleForgeryB5_valid_euf_cma
+    (P : Primitives) (targetParty : Nat) (targetPk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (bundle : PreKeyBundleInput) {mStar sigStar : Bytes}
+    (h_ext : extractBundleForgeryB5 P targetParty targetPk principals spkBundles bundle none =
+      some (mStar, sigStar)) :
+    isHonestUncorruptedPeer P principals bundle.ikB = some targetParty ∧
+    P.sigVerify targetPk mStar sigStar = true ∧
+    mStar ∉ bundleSignedMessages targetParty spkBundles := by
+  unfold extractBundleForgeryB5 at h_ext
+  split_ifs at h_ext
+  exact extractBundleForgery_valid_euf_cma P targetParty targetPk principals spkBundles bundle h_ext
+
+theorem cleanPeers_cons_of_extractBundleForgeryB5_eq_none
+    (S : Setup) (P : Primitives) (k : Nat) (sk : Bytes)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (opkEntries : List ((Nat × Nat × Nat) × OpkEntry))
+    (peers : List Bytes) (bundle : PreKeyBundleInput)
+    (hLen : bundleLengthsOk bundle = true)
+    (hPrin : ValidPrincipals S principals)
+    (hk : ∃ e, (k, e) ∈ principals ∧ e.secIKAsign = sk ∧ e.ikSignPk = P.sigPkGen sk ∧
+        e.corrupted = false)
+    (hClean : CleanPeers S P k principals peers)
+    (hfg : extractBundleForgeryB5 P k (P.sigPkGen sk) principals spkBundles bundle none = none)
+    (h_sig_ec :
+        P.sigVerify (resolveSigPk P principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig =
+        true)
+    (h_sig_kem :
+        P.sigVerify (resolveSigPk P principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig
+        = true)
+    (h_fresh : (isHonestUncorruptedPeer P principals bundle.ikB).isSome = true)
+    (h_bad : !(let (spkHon, _, pqspkHon) :=
+      checkBundleProvenance P principals spkBundles opkEntries bundle; spkHon && pqspkHon) = true) :
+    CleanPeers S P k principals (bundle.ikB :: peers) := by
+  unfold extractBundleForgeryB5 at hfg
+  simp only [hLen, ↓reduceIte] at hfg
+  exact cleanPeers_cons_of_extractBundleForgery_eq_none S P k sk principals spkBundles opkEntries
+    peers bundle hPrin hk hClean hfg h_sig_ec h_sig_kem h_fresh h_bad
+
+theorem sigVerify_length_eq_64_of_cwf {P : Primitives}
+    (hP : CryptoWellFormedPrimitivesδ P) {pk msg sig : Bytes}
+    (hv : P.sigVerify pk msg sig = true) : sig.length = 64 := by
+  rw [hP.sigVerify_eq_xeddsaVerifyRef] at hv
+  unfold xeddsaVerifyRef at hv
+  simp only [Bool.and_eq_true, beq_iff_eq] at hv
+  split_ifs at hv with hif
+  exact hif.1.2
+
+theorem bundleLengthsOk_of_kosk_kem_sig {P : Primitives}
+    (hP : CryptoWellFormedPrimitivesδ P)
+    (principals : List (Nat × PrincipalEntry))
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (opkEntries : List ((Nat × Nat × Nat) × OpkEntry))
+    (advKeys : List (Bytes × Bytes))
+    (bundle : PreKeyBundleInput) (kemCoins sigPk : Bytes)
+    (hIk : ∀ kv ∈ principals, ∃ sk, kv.2.ikAPk = P.x25519Base sk)
+    (hSpk : ∀ kv ∈ spkBundles, ∃ sk, kv.2.spkPk = P.x25519Base sk)
+    (hAdv : ∀ kv ∈ advKeys, ∃ sk, kv.2 = P.x25519Base sk)
+    (hKosk : koskBundleOk P principals spkBundles opkEntries advKeys bundle = true)
+    (hKem : (P.kemEncaps bundle.pqspkB kemCoins).isSome = true)
+    (hSigEc : P.sigVerify sigPk (encodeEC bundle.spkB) bundle.spkSig = true)
+    (hSigKem : P.sigVerify sigPk (encodeKEM bundle.pqspkB) bundle.pqspkSig = true) :
+    bundleLengthsOk bundle = true := by
+  unfold koskBundleOk at hKosk
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at hKosk
+  have hIkLen : bundle.ikB.length = 32 := by
+    rcases hKosk.1.1 with hGame | hReg
+    · unfold isGameIdKey findHonestPrincipal at hGame
+      rcases Option.isSome_iff_exists.mp hGame with ⟨kv, hfind⟩
+      have hkv := List.mem_of_find?_eq_some hfind
+      have hpow : (P.pow8 bundle.ikB == P.pow8 kv.2.ikAPk) = true :=
+        List.find?_some (p := fun x : Nat × PrincipalEntry => P.pow8 bundle.ikB == P.pow8 x.2.ikAPk) hfind
+      rcases hIk kv hkv with ⟨sk, hsk⟩
+      exact hP.pow8_base_len bundle.ikB sk (by rw [← hsk]; exact beq_iff_eq.mp hpow)
+    · unfold isAdvRegistered at hReg
+      rw [List.any_eq_true] at hReg
+      rcases hReg with ⟨kv, hkv, hpow⟩
+      rcases hAdv kv hkv with ⟨sk, hsk⟩
+      exact hP.pow8_base_len bundle.ikB sk (by rw [← hsk]; exact beq_iff_eq.mp hpow)
+  have hSpkLen : bundle.spkB.length = 32 := by
+    rcases hKosk.1.2 with hGame | hReg
+    · unfold isGameSpk at hGame
+      rw [List.any_eq_true] at hGame
+      rcases hGame with ⟨kv, hkv, hpow⟩
+      rcases hSpk kv hkv with ⟨sk, hsk⟩
+      exact hP.pow8_base_len bundle.spkB sk (by rw [← hsk]; exact (beq_iff_eq.mp hpow).symm)
+    · unfold isAdvRegistered at hReg
+      rw [List.any_eq_true] at hReg
+      rcases hReg with ⟨kv, hkv, hpow⟩
+      rcases hAdv kv hkv with ⟨sk, hsk⟩
+      exact hP.pow8_base_len bundle.spkB sk (by rw [← hsk]; exact beq_iff_eq.mp hpow)
+  have hPqLen : bundle.pqspkB.length = 1568 := by
+    by_contra hne
+    rw [hP.kemEncaps_len_reject bundle.pqspkB kemCoins hne] at hKem
+    cases hKem
+  have hSig1Len := sigVerify_length_eq_64_of_cwf hP hSigEc
+  have hSig2Len := sigVerify_length_eq_64_of_cwf hP hSigKem
+  unfold bundleLengthsOk
+  simp [hIkLen, hSpkLen, hPqLen, hSig1Len, hSig2Len]
+
+@[expose] def InitPostKeyIndB5 {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput) (st st' :
+    KeyIndState S) : Prop :=
+  st'.principals = st.principals ∧ st'.spkBundles = st.spkBundles ∧
+  (badPeersKeyInd st' = badPeersKeyInd st ∨
+   (∃ opkEntries kemCoins, badPeersKeyInd st' = bundle.ikB :: badPeersKeyInd st ∧
+     koskBundleOk P st.principals st.spkBundles opkEntries st.advKeys bundle = true ∧
+     (P.kemEncaps bundle.pqspkB kemCoins).isSome = true ∧
+     P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig =
+         true ∧
+     P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig
+         = true ∧
+     (isHonestUncorruptedPeer P st.principals bundle.ikB).isSome = true ∧
+     !(let (spkHon, _, pqspkHon) :=
+       checkBundleProvenance P st.principals st.spkBundles opkEntries bundle; spkHon &&
+           pqspkHon) = true))
+
+theorem initPostKeyIndB5_refl {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput) (st :
+    KeyIndState S) :
+    InitPostKeyIndB5 P bundle st st :=
+  ⟨rfl, rfl, Or.inl rfl⟩
+
+theorem initPostKeyIndB5_cons_session {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput)
+    (st : KeyIndState S) (sess : KeyIndInitiatorEntry S) (roCache' : List (Bytes × DRKey))
+    (kemCoins : Bytes)
+    (h_peer : sess.peerIkPk = bundle.ikB)
+    (h_fresh : sess.fresh = (isHonestUncorruptedPeer P st.principals bundle.ikB).isSome)
+    (h_spk : sess.spkHonest =
+        (checkBundleProvenance P st.principals st.spkBundles st.opkEntries bundle).1)
+    (h_pqspk : sess.pqspkHonest =
+        (checkBundleProvenance P st.principals st.spkBundles st.opkEntries bundle).2.2)
+    (h_kosk : (!koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle) = false)
+    (h_kem : (P.kemEncaps bundle.pqspkB kemCoins).isSome = true)
+    (h_sig :
+        (!(P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB)
+        bundle.spkSig &&
+       P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB)
+           bundle.pqspkSig)) = false) :
+    InitPostKeyIndB5 P bundle st { st with
+                                   sessions := sess :: st.sessions, roCache := roCache' } := by
+  refine ⟨rfl, rfl, ?_⟩
+  unfold badPeersKeyInd
+  dsimp only
+  rw [List.filter_cons]
+  by_cases hbad : (sess.fresh && (!sess.spkHonest || !sess.pqspkHonest)) = true
+  · right
+    have hmap : List.map (fun s => s.peerIkPk)
+        (if (sess.fresh && (!sess.spkHonest || !sess.pqspkHonest)) = true then
+          sess :: List.filter (fun s => s.fresh && (!s.spkHonest || !s.pqspkHonest)) st.sessions
+        else List.filter (fun s => s.fresh && (!s.spkHonest || !s.pqspkHonest)) st.sessions) =
+        bundle.ikB :: List.map (fun s => s.peerIkPk)
+          (List.filter (fun s => s.fresh && (!s.spkHonest || !s.pqspkHonest)) st.sessions) := by
+      simp [hbad, h_peer]
+    simp only [Bool.not_eq_false'] at h_kosk
+    simp only [Bool.not_eq_false', Bool.and_eq_true] at h_sig
+    simp only [Bool.and_eq_true, h_fresh, h_spk, h_pqspk, ← Bool.not_and] at hbad
+    exact ⟨st.opkEntries, kemCoins, hmap, h_kosk, h_kem, h_sig.1, h_sig.2, hbad.1,
+      by simpa using hbad.2⟩
+  · left
+    simp [hbad]
+
+theorem runKeyIndInitiate_pres_b5 (useRo : Bool) (S : Setup) (P : Primitives)
+    (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (st : KeyIndState S) :
+    SatisfiesAt (InitPostKeyIndB5 P bundle st) st (runKeyIndInitiate useRo S P sid u bundle) := by
+  have h0 := initPostKeyIndB5_refl P bundle st
+  unfold runKeyIndInitiate
+  apply SatisfiesAt.get_bind
+  apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
+  split
+  · apply SatisfiesAt.ite_return _ _ _ _ h0; intro h_kosk
+    apply SatisfiesAt.liftM_bind; intro _
+    apply SatisfiesAt.liftM_bind; intro kemCoins
+    apply SatisfiesAt.ite_return _ _ _ _ h0; intro h_sig
+    cases h_kem : P.kemEncaps bundle.pqspkB kemCoins with
+    | none => exact SatisfiesAt.pure _ _ _ h0
+    | some val =>
+      rcases val with ⟨ss, kemCt⟩
+      have h_kem_some : (P.kemEncaps bundle.pqspkB kemCoins).isSome = true := by simp [h_kem]
+      apply SatisfiesAt.liftM_bind; intro _
+      dsimp only
+      split
+      · rw [pure_bind]
+        refine SatisfiesAt.set_of_pres _ _ _ (initPostKeyIndB5_cons_session P bundle st _ _ kemCoins
+            rfl rfl rfl rfl h_kosk h_kem_some h_sig) ?_
+        intro x hx; split at hx <;> simp at hx <;> rw [hx]
+      · apply SatisfiesAt.liftM_bind; intro _
+        refine SatisfiesAt.set_of_pres _ _ _ (initPostKeyIndB5_cons_session P bundle st _ _ kemCoins
+            rfl rfl rfl rfl h_kosk h_kem_some h_sig) ?_
+        intro x hx; split at hx <;> simp at hx <;> rw [hx]
+  · exact SatisfiesAt.pure _ _ _ h0
+
+theorem pqxdhKeyIndImpl_initiateOPK_pres_b5 (useRo : Bool) (S : Setup) (P : Primitives)
+    (u : Fin S.N_id) (i : Fin S.N_send_opk) (b : PreKeyBundleInput) (st : KeyIndState S) :
+    SatisfiesAt (InitPostKeyIndB5 P b st) st (pqxdhKeyIndImpl useRo S P (.initiateOPK u i b)) :=
+  SatisfiesAt.get_bind _ st (SatisfiesAt.ite_return _ st _ _ (initPostKeyIndB5_refl P b st)
+    (fun _ => runKeyIndInitiate_pres_b5 useRo S P (.sendOPK u i) u b st))
+
+theorem pqxdhKeyIndImpl_initiateNoOPK_pres_b5 (useRo : Bool) (S : Setup) (P : Primitives)
+    (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (b : PreKeyBundleInput) (st : KeyIndState S) :
+    SatisfiesAt (InitPostKeyIndB5 P b st) st (pqxdhKeyIndImpl useRo S P (.initiateNoOPK u i b)) :=
+  SatisfiesAt.get_bind _ st (SatisfiesAt.ite_return _ st _ _ (initPostKeyIndB5_refl P b st)
+    (fun _ => runKeyIndInitiate_pres_b5 useRo S P (.sendNoOPK u i) u b st))
 
 end SignalPqxdh.Security

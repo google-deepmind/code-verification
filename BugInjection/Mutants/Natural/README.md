@@ -1,0 +1,71 @@
+# Natural Bug-Injection Mutants
+
+Alongside the two historical `libsignal` bugs ([`../../Historical/README.md`](../../Historical/README.md))
+and the 17 white-box specification-audit mutants ([`../Synthetic/README.md`](../Synthetic/README.md)),
+this directory tracks **46 spec-blind natural mutants** registered in [`bugs.toml`](bugs.toml)
+(with AGPL-3.0-only Rust diffs in
+[`third_party/libsignal/bug-injection/patches/natural/`](../../../third_party/libsignal/bug-injection/patches/natural/)).
+
+Unlike the white-box synthetic probes, every natural mutant was constructed **spec-blind** against
+`libsignal-protocol` (`v0.108.2`, under `#![deny(unsafe_code)]` with zero `rustc` warnings) from 15
+real security vulnerabilities fixed in `signalapp/libsignal` between 2024 and 2026, without
+consulting our Lean specifications or `libsignal-cli` wrapper. All 46 mutants—including all 34
+outside the Symbolic disproof set—are registered here so the denominator is complete and every
+non-disproved mutant carries an auditable justification in [`TRIAGE.md`](TRIAGE.md). For a
+searchable, filterable HTML catalog covering all 46 mutants, their diffs, and the 15 Stage-1 real
+upstream vulnerabilities, see
+[`docs/BugInjection/natural/index.html`](../../../docs/BugInjection/natural/index.html)
+(see [`docs/BugInjection/README.md`](../../../docs/BugInjection/README.md) for local viewing
+instructions).
+
+---
+
+## Headline Triage Summary Across All 46 Natural Mutants
+
+Evaluating all 46 natural mutants against `libsignal v0.105.4` (`cliElfBytes`),
+[`SignalSessionSecure`](../../../Symbolic/Specifications/Security/Binary.lean)
+([`Symbolic/Theorems/Security.lean`](../../../Symbolic/Theorems/Security.lean)), and the
+`Computational` abstract word-RAM headlines `libsignal_cli_pq_binary_correct` /
+`libsignal_cli_pq_secure_elf_binary`
+([`Computational/Theorems/Main.lean`](../../../Computational/Theorems/Main.lean)) partitions the
+corpus into three categories:
+
+| Category / Scope Justification | Count | % of All 46 | % of 25 CLI-Reachable | Mutant Numbers (`nsb-syn-XX`) |
+|---|---:|---:|---:|---|
+| **1. In-Scope `Symbolic` Disproofs (`¬ SignalSessionSecure`, 12/12 proved)** | **12** | **26.1%** | **48.0%** | `02, 03, 05, 08, 18, 19, 20, 22, 25, 31, 33, 39` |
+| **2. Specification Revision Exposed (`spec_revision_needed`)** | **1** | **2.2%** | **4.0%** | `26` *(hardcoded `device = 1` in [`CliSetup.lean`](../../../Symbolic/Specifications/Refinement/CliSetup.lean) & [`SmDir.lean`](../../../LibsignalBinary/Specifications/SignalSession/SmDir.lean))* |
+| **3a. Out of `Symbolic` Scope — Caught by `Computational` (`CliPqxdhElfCorrect`)** | **9** | **19.6%** | **36.0%** | `01, 16, 17, 38` *(SPQR)*; `21, 37` *(`SIGABRT` totality)*; `06, 34, 35` *(preconditions)* |
+| **3b. Out of `Symbolic` Scope — Single-Session Boundary (`DEV-C-PREV` / `BobCallAllowed`)** | **1** | **2.2%** | **4.0%** | `30` *(requires `previous_sessions ≠ []`)* |
+| **3c. Out of `Symbolic` Scope — Timing Side-Channels (`DEV-SM18`)** | **2** | **4.3%** | **8.0%** | `23, 24` *(identical process exit/stdio; timing only)* |
+| **3d. Out of `Symbolic` Scope — Neutralized by `libsignal-cli` Wrapper (`No-Op`)** | **10** | **21.7%** | — | `09, 10, 29` *(`Stores::commit` rollback on `Err`)*; `04, 07, 14, 32, 40, 44, 46` *(CLI invariants)* |
+| **3e. Out of `Symbolic` Scope — Uncalled Library APIs (`Dead` in `libsignal-cli`)** | **5** | **10.9%** | — | `11, 13, 15, 28, 36` |
+| **3f. Out of `Symbolic` Scope — Post-`v0.105.4` `Tahini` Additions (`v0.106–v0.108`)** | **6** | **13.0%** | — | `12, 27, 41, 42, 43, 45` |
+| **Subtotal: Out of `Symbolic` Scope (Rows 3a–3f)** | **33** | **71.7%** | **48.0%** | 33 mutants with explicit justifications in [`TRIAGE.md`](TRIAGE.md) |
+| **Combined `Symbolic ∪ Computational` Caught (Rows 1 + 3a)** | **21** | **45.7%** | **84.0%** | **`21 / 23` (`91.3%`)** of non-side-channel CLI-reachable mutants (`10` both, `2` `Symbolic`-only `05, 08`, `9` `Computational`-only) |
+| **Total Natural Mutants** | **46** | **100.0%** | **100.0%** | `nsb-syn-01` .. `nsb-syn-46` |
+
+See [`TRIAGE.md`](TRIAGE.md) for the complete 46-mutant triage matrix, per-mutant plain-language
+explanations, and scope justifications for all 34 mutants outside the 12-bug Symbolic disproof set.
+
+---
+
+## Proved In-Scope `Symbolic` Mutants (`12 / 12` Proved)
+
+Every proved natural mutant refutes `SignalSessionSecure mutantCliElfBytes` with `0 sorry` and
+standard Lean axioms only. Each folder holds `README.md`, `witness.json`, `Witness.lean`,
+`NonVacuity.lean`, and `DisproofSymbolic.lean`.
+
+| Folder | Mutant (`scope = "in_scope"`) | Patch (AGPL-3.0-only) | Witness & Non-Vacuity | Disproof | Spec Refutation |
+|---|---|---|---|---|---|
+| [`Bug02`](Bug02/README.md) | `natural-02-pqxdh-missing-discontinuity-prefix` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/02-pqxdh-missing-discontinuity-prefix/v0.105.4.diff) | [`witness.json`](Bug02/witness.json) · [`Witness.lean`](Bug02/Witness.lean) · [`NonVacuity.lean`](Bug02/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug02/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural02PqxdhMissingDiscontinuityPrefix/Top.lean) |
+| [`Bug03`](Bug03/README.md) | `natural-03-pqxdh-canonicality-wrong-key` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/03-pqxdh-canonicality-wrong-key/v0.105.4.diff) | [`witness.json`](Bug03/witness.json) · [`Witness.lean`](Bug03/Witness.lean) · [`NonVacuity.lean`](Bug03/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug03/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural03PqxdhCanonicalityWrongKey/Top.lean) |
+| [`Bug05`](Bug05/README.md) | `natural-05-kem-ciphertext-prefix-slice` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/05-kem-ciphertext-prefix-slice/v0.105.4.diff) | [`witness.json`](Bug05/witness.json) · [`Witness.lean`](Bug05/Witness.lean) · [`NonVacuity.lean`](Bug05/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug05/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural05KemCiphertextPrefixSlice/Top.lean) |
+| [`Bug08`](Bug08/README.md) | `natural-08-prekey-version-lt-bound` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/08-prekey-version-lt-bound/v0.105.4.diff) | [`witness.json`](Bug08/witness.json) · [`Witness.lean`](Bug08/Witness.lean) · [`NonVacuity.lean`](Bug08/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug08/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural08PrekeyVersionLtBound/Top.lean) |
+| [`Bug18`](Bug18/README.md) | `natural-18-chain-key-hmac-swapped-key-and-seed` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/18-chain-key-hmac-swapped-key-and-seed/v0.105.4.diff) | [`witness.json`](Bug18/witness.json) · [`Witness.lean`](Bug18/Witness.lean) · [`NonVacuity.lean`](Bug18/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug18/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural18ChainKeyHmacSwappedKeyAndSeed/Top.lean) |
+| [`Bug19`](Bug19/README.md) | `natural-19-root-key-create-chain-omits-prior-root-salt` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/19-root-key-create-chain-omits-prior-root-salt/v0.105.4.diff) | [`witness.json`](Bug19/witness.json) · [`Witness.lean`](Bug19/Witness.lean) · [`NonVacuity.lean`](Bug19/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug19/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural19RootKeyCreateChainOmitsPriorRootSalt/Top.lean) |
+| [`Bug20`](Bug20/README.md) | `natural-20-skipped-message-key-find-without-remove` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/20-skipped-message-key-find-without-remove/v0.105.4.diff) | [`witness.json`](Bug20/witness.json) · [`Witness.lean`](Bug20/Witness.lean) · [`NonVacuity.lean`](Bug20/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug20/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural20SkippedMessageKeyFindWithoutRemove/Top.lean) |
+| [`Bug22`](Bug22/README.md) | `natural-22-consume-message-key-off-by-one-chain-update` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/22-consume-message-key-off-by-one-chain-update/v0.105.4.diff) | [`witness.json`](Bug22/witness.json) · [`Witness.lean`](Bug22/Witness.lean) · [`NonVacuity.lean`](Bug22/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug22/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural22ConsumeMessageKeyOffByOneChainUpdate/Top.lean) |
+| [`Bug25`](Bug25/README.md) | `natural-25-signal-message-mac-omits-version-byte` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/25-signal-message-mac-omits-version-byte/v0.105.4.diff) | [`witness.json`](Bug25/witness.json) · [`Witness.lean`](Bug25/Witness.lean) · [`NonVacuity.lean`](Bug25/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug25/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural25SignalMessageMacOmitsVersionByte/Top.lean) |
+| [`Bug31`](Bug31/README.md) | `natural-31-pqxdh-otpk-identity-key-dh` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/31-pqxdh-otpk-identity-key-dh/v0.105.4.diff) | [`witness.json`](Bug31/witness.json) · [`Witness.lean`](Bug31/Witness.lean) · [`NonVacuity.lean`](Bug31/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug31/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural31PqxdhOtpkIdentityKeyDh/Top.lean) |
+| [`Bug33`](Bug33/README.md) | `natural-33-prekey-omitted-otpk-removal` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/33-prekey-omitted-otpk-removal/v0.105.4.diff) | [`witness.json`](Bug33/witness.json) · [`Witness.lean`](Bug33/Witness.lean) · [`NonVacuity.lean`](Bug33/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug33/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural33PrekeyOmittedOtpkRemoval/Top.lean) |
+| [`Bug39`](Bug39/README.md) | `natural-39-signal-message-version-low-nibble-mask` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/natural/39-signal-message-version-low-nibble-mask/v0.105.4.diff) | [`witness.json`](Bug39/witness.json) · [`Witness.lean`](Bug39/Witness.lean) · [`NonVacuity.lean`](Bug39/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug39/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/Natural39SignalMessageVersionLowNibbleMask/Top.lean) |

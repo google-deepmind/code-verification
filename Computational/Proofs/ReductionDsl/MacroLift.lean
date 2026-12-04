@@ -9,9 +9,9 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 public import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 
 /-!
 # Monadic Macro Compiler for `ReductionDsl`
@@ -965,29 +965,25 @@ theorem guardRed_gRedBounded {P : Prop} [Decidable P]
       (dfltAIn.size + 3) + (dfltR.size + 3) + (dfltOut.size + 1) ≤ reductionSizeBudget)
     (hQueriesPos : P → realR.totalQueries wTag wSamp q ≤ qOut)
     (hO : OpsSizeHonest O)
-    (hS : SampSizeHonest I.smp) :
+    (hS : SampSizeHonest I.smp)
+    (hSig : SigIoCapSound S) (hNoTbl : OpsNoTbl O) (hIo : IoHonest O I C) :
     GRedBounded (guardRed P realR dfltAIn dfltR dfltOut) wTag wSamp q qOut costBudget := by
   unfold guardRed
   split_ifs with hP
   · exact gRedBounded_of_bounds realR wTag wSamp q qOut costBudget
-      (hCostPos hP) (hSizePos hP) (hQueriesPos hP) hO hS
+      (hCostPos hP) (hSizePos hP) (hQueriesPos hP) hO hS hSig hNoTbl hIo
   · apply gRedBounded_of_bounds
     · rw [dummyRed_totalCost]; exact hCostNeg
     · rw [dummyRed_size]; exact Nat.le_trans hSizeNeg (Nat.le_add_right _ _)
     · rw [dummyRed_totalQueries]; exact Nat.zero_le qOut
     · exact hO
     · exact hS
+    · exact hSig
+    · exact hNoTbl
+    · exact hIo
 
-private theorem comp_one_le_cost {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) : 1 ≤ c.cost := by
-  cases c with
-  | sample _ a | query _ a =>
-    have := CryptoVerification.E2E.Costed.Expr.one_le_cost a
-    simp only [Comp.cost]; omega
-  | _ =>
-    simp only [Comp.cost]; omega
-
-/-- Construct `GTwoStageBounded` from static cost, AST size, query, and size-honesty bounds. -/
+/-- Construct `GTwoStageBounded` from static cost, AST size, query, and size-honesty bounds and the
+table I/O-honesty hypotheses. -/
 theorem gTwoStageBounded_of_bounds {S : Sig} {O : Ops S} {ι κ : Type}
     {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
     {C : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
@@ -998,113 +994,21 @@ theorem gTwoStageBounded_of_bounds {S : Sig} {O : Ops S} {ι κ : Type}
     (hSize : R.size ≤ reductionSizeBudget + 2 ^ 12 * ReductionDsl.bits costBudget)
     (hQueries : R.totalQueries wTag wSamp q ≤ qOut)
     (hO : OpsSizeHonest O)
-    (hS : SampSizeHonest I.smp) :
+    (hS : SampSizeHonest I.smp)
+    (hSig : SigIoCapSound S) (hNoTbl : OpsNoTbl O) (hIo : IoHonest O I C) :
     GTwoStageBounded R wTag wSamp q qOut costBudget := by
   refine ⟨hCost, hSize, hQueries,
     CryptoVerification.E2E.Costed.costedOpsSizeHonest_of_opsSizeHonest hO,
     CryptoVerification.E2E.Costed.costedSampSizeHonest_of_sampSizeHonest hS,
+    hSig, hNoTbl, fun B => R.time_le_timeBudget_of_ioHonest hIo hCost _,
     fun B hA A hfit x hx dflt => ?_⟩
-  let widthB := 2 * (costBudget + 2 * q + 1) * (B + 1)
-  have hWidthRing : widthB = (2 * costBudget + 4 * q + 2) * B + (2 * costBudget + 4 * q + 2) := by
-    dsimp only [widthB]; ring
   have hA' : ∀ v : aOut.denote, aOut.Fits B v :=
     fun v => (CryptoVerification.E2E.Costed.costedFits_iff_fits B aOut v).1 (hA v)
   have hx' : rIn.Fits B x := (CryptoVerification.E2E.Costed.costedFits_iff_fits B rIn x).1 hx
-  have hnq : R.nq q ≤ costBudget :=
-    le_trans (CryptoVerification.E2E.Costed.TwoStageCostedReduction.nq_le_totalCost R q) hCost
-  have hInitOne : 1 ≤ R.init.cost := comp_one_le_cost R.init
-  have hFinOne : 1 ≤ R.finish.cost := comp_one_le_cost R.finish
-  have hBudgetGe2 : 2 ≤ costBudget := by
-    have := hCost
-    dsimp only [TwoStageCostedReduction.totalCost] at this
-    omega
-  have hPreCost :
-      q * R.handlePre.cost ≤
-        q * max I.uCost (max R.handlePre.cost R.handlePost.cost + C.codecCost) :=
-    Nat.mul_le_mul_left q
-      (le_trans (le_trans (le_max_left _ _) (Nat.le_add_right _ _)) (le_max_right _ _))
-  have hPostCost :
-      q * R.handlePost.cost ≤
-        q * max I.uCost (max R.handlePre.cost R.handlePost.cost + C.codecCost) :=
-    Nat.mul_le_mul_left q
-      (le_trans (le_trans (le_max_right _ _) (Nat.le_add_right _ _)) (le_max_right _ _))
-  have hResCost : R.resume.cost ≤ max R.chDone.cost R.resume.cost := le_max_right _ _
-  have hPreNq : q * R.handlePre.nq ≤ q * max R.handlePre.nq R.handlePost.nq :=
-    Nat.mul_le_mul_left q (le_max_left _ _)
-  have hPostNq : q * R.handlePost.nq ≤ q * max R.handlePre.nq R.handlePost.nq :=
-    Nat.mul_le_mul_left q (le_max_right _ _)
-  have hResNq : R.resume.nq ≤ max R.chDone.nq R.resume.nq := le_max_right _ _
-  have hSumCost :
-      R.init.cost + q * R.handlePre.cost + R.resume.cost + q * R.handlePost.cost + R.finish.cost ≤
-        2 * costBudget := by
-    have := hCost
-    dsimp only [TwoStageCostedReduction.totalCost] at this
-    omega
-  have hSumNq1 : R.init.nq + q * R.handlePre.nq + R.resume.nq + R.finish.nq ≤ costBudget := by
-    have := hnq
-    dsimp only [TwoStageCostedReduction.nq, TwoStageCostedReduction.totalQueries, Comp.nq]
-      at hPreNq hResNq this ⊢
-    omega
-  have hSumNqPost : q * R.handlePost.nq ≤ costBudget := by
-    have := hnq
-    dsimp only [TwoStageCostedReduction.nq, TwoStageCostedReduction.totalQueries, Comp.nq]
-      at hPostNq this ⊢
-    omega
-  have hCoeffB :
-      R.init.nq + q * R.handlePre.nq + R.resume.nq + R.finish.nq + q * R.handlePost.nq +
-        2 * q + 3 ≤ 2 * costBudget + 4 * q + 2 := by
-    cases q with
-    | zero => simp only [Nat.zero_mul, mul_zero, add_zero] at hSumNq1 ⊢; omega
-    | succ _ => omega
-  dsimp only
-  intro cm hcm
-  obtain ⟨hChFits, hMidFits⟩ := R.fits_eval1_when hO hS B B B hA' A hfit q B x hx' dflt cm hcm
-  have hB1_le :
-      B + R.init.cost + R.init.nq * B + q * (B + R.handlePre.cost + R.handlePre.nq * B) ≤
-        widthB := by
-    have hL :
-        B + R.init.cost + R.init.nq * B + q * (B + R.handlePre.cost + R.handlePre.nq * B) =
-          (R.init.nq + q * R.handlePre.nq + q + 1) * B + (R.init.cost + q * R.handlePre.cost) := by
-      ring
-    have hMul := Nat.mul_le_mul_right B (show R.init.nq + q * R.handlePre.nq + q + 1 ≤
-      2 * costBudget + 4 * q + 2 by omega)
-    omega
-  refine ⟨?_, ?_, fun y hy z hz => ?_⟩
-  · refine (CryptoVerification.E2E.Costed.costedFits_iff_fits widthB ch cm.1).2
-      (Ty.fits_mono ?_ ch cm.1 hChFits)
-    have hL :
-        B + B + q * B + R.totalCost q + R.nq q * B = (R.nq q + q + 2) * B + R.totalCost q := by
-      ring
-    have hMul := Nat.mul_le_mul_right B (show R.nq q + q + 2 ≤ 2 * costBudget + 4 * q + 2 by omega)
-    omega
-  · cases hcm2 : cm.2 with
-    | done a s =>
-      rw [hcm2] at hMidFits
-      exact (CryptoVerification.E2E.Costed.costedFits_iff_fits widthB R.σ s).2
-        (Ty.fits_mono hB1_le R.σ s hMidFits)
-    | paused t c p s k =>
-      rw [hcm2] at hMidFits
-      exact ⟨(CryptoVerification.E2E.Costed.costedFits_iff_fits widthB ch c).2
-          (Ty.fits_mono hB1_le ch c hMidFits.1),
-        (CryptoVerification.E2E.Costed.costedFits_iff_fits widthB R.π p).2
-          (Ty.fits_mono hB1_le R.π p hMidFits.2.1),
-        (CryptoVerification.E2E.Costed.costedFits_iff_fits widthB R.σ s).2
-          (Ty.fits_mono hB1_le R.σ s hMidFits.2.2.1)⟩
-  · have hy' : rIn2.Fits B y := (CryptoVerification.E2E.Costed.costedFits_iff_fits B rIn2 y).1 hy
-    have hz' := R.fits_eval2_when hO hS B B B hA' cm.2 _ hMidFits y B hy' q dflt z hz
-    refine (CryptoVerification.E2E.Costed.costedFits_iff_fits widthB out z).2
-      (Ty.fits_mono ?_ out z hz')
-    have hL :
-        B + R.init.cost + R.init.nq * B + q * (B + R.handlePre.cost + R.handlePre.nq * B) +
-          B + B + q * B + (R.resume.cost + q * R.handlePost.cost + R.finish.cost) +
-          (R.resume.nq + q * R.handlePost.nq + R.finish.nq) * B =
-          (R.init.nq + q * R.handlePre.nq + R.resume.nq + R.finish.nq + q * R.handlePost.nq +
-            2 * q + 3) * B +
-          (R.init.cost + q * R.handlePre.cost + R.resume.cost + q * R.handlePost.cost +
-            R.finish.cost) := by
-      ring
-    have hMul := Nat.mul_le_mul_right B hCoeffB
-    omega
+  refine R.runFits_of_bounds hCost hO hS hA' hfit hx' dflt ?_
+  have hEq : 2 * costBudget * (B + 1) + 2 * (q + 1) * B + (2 * q * B + 4 * q + 2) =
+      2 * (costBudget + 2 * q + 1) * (B + 1) := by ring
+  omega
 
 /-- Adapter expressions reshaping source/target two-stage reduction boundary types and game codecs. -/
 structure TwoStageRedAdapters (fSort : S₁.Base → Ty S₂) (O₂ : Ops S₂)
@@ -1324,19 +1228,23 @@ theorem guardTwoStageRed_gTwoStageBounded {P : Prop} [Decidable P]
         (dfltR.size + 3) + (dfltR.size + 3) + (dfltOut.size + 1) ≤ reductionSizeBudget)
     (hQueriesPos : P → realR.totalQueries wTag wSamp q ≤ qOut)
     (hO : OpsSizeHonest O)
-    (hS : SampSizeHonest I.smp) :
+    (hS : SampSizeHonest I.smp)
+    (hSig : SigIoCapSound S) (hNoTbl : OpsNoTbl O) (hIo : IoHonest O I C) :
     GTwoStageBounded (guardTwoStageRed P realR dfltAIn dfltR dfltCh dfltOut)
       wTag wSamp q qOut costBudget := by
   unfold guardTwoStageRed
   split_ifs with hP
   · exact gTwoStageBounded_of_bounds realR wTag wSamp q qOut costBudget
-      (hCostPos hP) (hSizePos hP) (hQueriesPos hP) hO hS
+      (hCostPos hP) (hSizePos hP) (hQueriesPos hP) hO hS hSig hNoTbl hIo
   · apply gTwoStageBounded_of_bounds
     · rw [dummyTwoStageRed_totalCost]; exact hCostNeg
     · rw [dummyTwoStageRed_size]; exact Nat.le_trans hSizeNeg (Nat.le_add_right _ _)
     · rw [dummyTwoStageRed_totalQueries]; exact Nat.zero_le qOut
     · exact hO
     · exact hS
+    · exact hSig
+    · exact hNoTbl
+    · exact hIo
 
 end CompileRed
 

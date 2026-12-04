@@ -1,0 +1,14 @@
+{
+  "slice_id": "s3_arm64_mlkem",
+  "challenge_module": "LibsignalBinary.Proofs.Crypto.MlKem.ValidatePk",
+  "solution_module": "LibsignalBinary.Proofs.Crypto.MlKem.ValidatePk",
+  "theorem_names": [
+    "LibsignalBinary.Proofs.Crypto.MlKem.ValidatePk.validate_pk_bytes_atom_ok",
+    "LibsignalBinary.Proofs.Crypto.MlKem.ValidatePk.validate_pk_bytes_sym_ok"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

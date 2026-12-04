@@ -15,7 +15,6 @@ public import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch -- proof-setup: allo
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Msg
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbState
 import LibsignalBinary.Proofs.SpqrV1Sync.InSyncParty
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # SPQR V1 Top-Level `send` and `recv` on Honest Serialized States

@@ -1,0 +1,22 @@
+diff --git a/rust/protocol/src/ratchet.rs b/rust/protocol/src/ratchet.rs
+index b1fcd46..0ff9c2d 100644
+--- a/rust/protocol/src/ratchet.rs
++++ b/rust/protocol/src/ratchet.rs
+@@ -84,7 +84,7 @@ fn initialize_initiator_session<R: Rng + CryptoRng>(
+         auth_key: &pqr_key,
+         version: spqr::Version::V1,
+         direction: spqr::Direction::A2B,
+-        min_version: spqr::Version::V1, // Require that all clients speak SPQR
++        min_version: spqr::Version::V0,
+         chain_params: spqr_chain_params(parameters.self_session()),
+     })
+     .map_err(|e| {
+@@ -147,7 +147,7 @@ fn initialize_recipient_session(
+         auth_key: &pqr_key,
+         version: spqr::Version::V1,
+         direction: spqr::Direction::B2A,
+-        min_version: spqr::Version::V1, // Require that all clients speak SPQR
++        min_version: spqr::Version::V0,
+         chain_params: spqr_chain_params(parameters.self_session()),
+     })
+     .map_err(|e| {

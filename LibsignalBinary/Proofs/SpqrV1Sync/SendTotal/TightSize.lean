@@ -26,7 +26,6 @@ import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecMsg
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidSendClosed
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidRecvEk
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidRecvCt
-import ProofLib.BV.WidthNorm
 
 /-!
 # SPQR V1 Tight State-Size Invariants (`RecvSmallTight`, `DecWFTight`, `BOkTight`)

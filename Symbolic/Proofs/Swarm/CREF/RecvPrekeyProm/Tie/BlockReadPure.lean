@@ -21,6 +21,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.MessageKeyCurrentInv
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistDecAvail
 import Symbolic.Proofs.Swarm.CREF.TROpen
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Promoted Prekey Receive Block Inversion, Snapshot Uniqueness, and Clean-Read Extraction
@@ -94,7 +95,7 @@ private theorem prom_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b :
     have hnone : (tr.at? b : Option PromHStE) = none := by
       simp only [Trace.at?, hge, ↓reduceDIte]
     rw [hnone] at hb; cases hb
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hca
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hca
   rw [ha] at hca
   have hmem : b ∈ List.range' (a + 1) (tr.length - (a + 1)) :=
     List.mem_range'_1.mpr ⟨by omega, by omega⟩
@@ -175,7 +176,7 @@ private theorem prom_hist_idx_of_current {tr : ExecTrace} {p : Participant} {i :
     have := Trace.at?_eq_some_implies_length_le (EntryT := PromHStE) tr i
     rw [hat] at this; exact this
   by_contra hne
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur
   rw [hat] at hcur
   simp only [List.all_eq_true] at hcur
   have hj := hcur (tr.length - 1) (List.mem_range'_1.mpr ⟨by omega, by omega⟩)

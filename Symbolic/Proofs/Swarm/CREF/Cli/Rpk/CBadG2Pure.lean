@@ -27,15 +27,15 @@ import Symbolic.Proofs.Swarm.CREF.CBadG2.Stamps
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecordsBridgePure
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.ReadFaithful
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # `CBadSigmaFrame` Transfer for `CleanBy` and `RecvCollision`
@@ -56,7 +56,7 @@ cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet (parseTrSignalMsg)
 open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt VisStampsLt TraceEntriesLt
-  stampsLt_parseTrSignalMsg traceEntriesLt_of_reachable)
+  stampsLt_kemEncap_pack stampsLt_parseTrSignalMsg traceEntriesLt_of_reachable)
 
 /-! ## `RecvCollision` Invariance and Transfer -/
 
@@ -213,8 +213,8 @@ private theorem cbadG2_alice_ne_bob_of_modelRun {r : ProtocolSetup} {ms : List M
     unfold setupRandoms
     rw [Symbolic.Swarm.CREF.CliPure.setupTrace_eq_self r hEq]
     simp [newRandoms, newIndices, setupTr1, List.range', DY.Trace.at?,
-      Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1,
-      Symbolic.DYBridge.DY.Trace.length_eq_2, Symbolic.DYBridge.DY.Trace.at_eq_2,
+      DY.Trace.append_eq_1, DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2, DY.Trace.at_eq_2,
       RndE, EvE, NetE, StE]
     rfl
   rw [h1] at hlen
@@ -295,6 +295,40 @@ theorem cbadG2_readCollision_transfer_back {τ : List MachineEvent}
       obtain ⟨b, t, hb, ht, hc⟩ := hRd
       exact ⟨b, t, hb, ht, cbadG2_recvCollision_transfer hga hst'
         (cbadG2_stampsLt_getMessageSentAt hst' ht) hc⟩
+    case bobStart =>
+      obtain ⟨hsh, b, p, ek, ct, msg, he, hp, hek, hct, hmsg, eTerm, ct_b, ss_b,
+        hct_eq, he_len, hct_p, henc, hdec⟩ := hRd
+      have hct_st : StampsLt interpretation S g n ct := cbadG2_stampsLt_getMessageSentAt hst' hct
+      dsimp only at hct_eq
+      rw [hct_eq, Symbolic.Swarm.CREF.Stage1Kyber.kemEncap_fst_eq_pack] at hct_st
+      have he_st : StampsLt interpretation S g n eTerm :=
+        ((stampsLt_kemEncap_pack interpretation S g n ⟨r.pqpkPubTerm, eTerm⟩).mp hct_st).2
+      have hγe : gamma interpretation S g₁ eTerm = gamma interpretation S g eTerm :=
+        cbadG2_gamma_eq hga he_st
+      rw [hγe] at he_len henc
+      exact ⟨hsh, b, p, ek, ct, msg, he, hp, hek, hct, hmsg, eTerm, ct_b, ss_b,
+        hct_eq, he_len, hct_p, henc, hdec⟩
+
+theorem cbadG2_getMessageSentAt_of_at? {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
+    (h : (tr.at? i : Option DY.Network.ExecEntryT) = some ⟨b⟩) : tr.getMessageSentAt i = some b := by
+  simp only [DY.Trace.getMessageSentAt_eq_1]; rw [h]
+
+theorem cbadG2_not_kyberMismatchOn_transfer {who : List Participant} {τ : List MachineEvent}
+    {p : PreKeyFields} {x : PreKeyRep}
+    (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
+    (hmp : MatchedPrefix interpretation r S who g ms τ)
+    (hct_ak : x.ct.AttackerKnows (runTraceMoves r ms))
+    (hnkm : ¬ KyberMismatchOn interpretation r S g p x) :
+    ¬ KyberMismatchOn interpretation r S g₁ p x := by
+  rintro ⟨eTerm, ct_b, ss_b, hct_eq, he_len, hct_p, henc, hdec⟩
+  have hga := cbadG2_gammaAgree_of_sigmaFrame interpretation S hfr
+  have hst := cbadG2_stamps_of_matched hmp (Nat.le_refl _)
+  have hct_st := hst.knows hct_ak
+  rw [hct_eq, Symbolic.Swarm.CREF.Stage1Kyber.kemEncap_fst_eq_pack] at hct_st
+  have he_st := ((stampsLt_kemEncap_pack interpretation S g _ ⟨r.pqpkPubTerm, eTerm⟩).mp hct_st).2
+  have hγe := cbadG2_gamma_eq hga he_st
+  rw [hγe] at he_len henc
+  exact hnkm ⟨eTerm, ct_b, ss_b, hct_eq, he_len, hct_p, henc, hdec⟩
 
 /-- Transfers `CleanBy` from `g` to `g₁` across a `CBadSigmaFrame` at `(runTraceMoves r ms).length`. -/
 theorem cbadG2_cleanBy_transfer {who : List Participant} {ok : Nat → Bool} {τ : List MachineEvent}

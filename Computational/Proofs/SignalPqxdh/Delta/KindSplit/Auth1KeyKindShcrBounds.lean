@@ -14,13 +14,15 @@ import Computational.Proofs.ReductionDsl.KindedCost
 import Computational.Proofs.ReductionDsl.KindedDispatch
 import Computational.Proofs.ReductionDsl.Soundness
 import Computational.Proofs.SignalPqxdh.AtomicLift
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrFix
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostShcr
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostShcrPost
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 
 /-!
 # Cost, Query, Block, and Per-Kind Bounds for One-Key Auth `shcr`
@@ -33,6 +35,8 @@ two-stage shadow-indexed reduction `shcrAuth1KeyKindProg`.
 namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrBounds
 
 public section
+
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ioHonest_auth_prim)
 
 set_option autoImplicit false
 
@@ -69,9 +73,9 @@ open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs (
 
 theorem shcrAuth1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     (shcrAuth1KeyKindProg S b).totalCost b.q_total ≤ stepCostBudget S b := by
-  have hInit : (shcrKindInitC S (AuthKindFuels.ofBudget S b)).cost ≤
+  have hInit : (shcrKindInitC S b).cost ≤
       1200 + 8 * Nat.log 2 S.N_dh + 8 * Nat.log 2 S.N_sess_tot :=
-    (shcrKindInitC_cost_le S (AuthKindFuels.ofBudget S b)).trans (by omega)
+    (shcrKindInitC_cost_le S b).trans (by omega)
   have hPre := shcrKindHandlePreC_cost_le S (AuthKindFuels.ofBudget S b)
   have hPost := shcrKindHandlePostC_cost_le S (AuthKindFuels.ofBudget S b)
   have hDone := shcrKindChDoneC_cost_le S (AuthKindFuels.ofBudget S b)
@@ -82,18 +86,20 @@ theorem shcrAuth1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryB
   have hKon1 : (AuthKindFuels.ofBudget S b).K_on1 ≤ b.q_total := ofBudget_K_on1_le S b
   have hKro : (AuthKindFuels.ofBudget S b).K_ro ≤ b.q_total := AuthKindFuels.K_ro_le_q_total S b
   have hMdh : min (AuthKindFuels.ofBudget S b).K_on S.N_dh ≤ min b.q_total S.N_dh := by omega
-  change (shcrKindInitC S (AuthKindFuels.ofBudget S b)).cost +
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le _ _)
+  change (shcrKindInitC S b).cost +
       b.q_total * max 1 (max (shcrKindHandlePreC S (AuthKindFuels.ofBudget S b)).cost
         (shcrKindHandlePostC S (AuthKindFuels.ofBudget S b)).cost + 32) +
       max (shcrKindChDoneC S (AuthKindFuels.ofBudget S b)).cost
         (shcrKindResumeC S (AuthKindFuels.ofBudget S b)).cost +
       (shcrKindFinishC S (AuthKindFuels.ofBudget S b)).cost ≤
-    2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) +
+    498016 * (b.q_total + 1) * (b.q_total + 1) +
       2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
       2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
       2 ^ 11 * (min b.q_total S.N_dh) ^ 2 +
       2 ^ 8 * min b.q_total S.N_dh * min b.q_total S.N_sess_tot
-  generalize (shcrKindInitC S (AuthKindFuels.ofBudget S b)).cost = cInit at hInit ⊢
+  generalize (shcrKindInitC S b).cost = cInit at hInit ⊢
   generalize (shcrKindHandlePreC S (AuthKindFuels.ofBudget S b)).cost = cPre at hPre ⊢
   generalize (shcrKindHandlePostC S (AuthKindFuels.ofBudget S b)).cost = cPost at hPost ⊢
   generalize (shcrKindChDoneC S (AuthKindFuels.ofBudget S b)).cost = cDone at hDone ⊢
@@ -109,9 +115,9 @@ theorem shcrAuth1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryB
   generalize Nat.log 2 S.N_dh = lDh at hInit ⊢
   generalize Nat.log 2 S.N_sess_tot = lSess at hInit ⊢
   have hMax1 : max 1 (max cPre cPost + 32) ≤
-      72612 + 15297 * b.q_total + 3200 * mDh := by omega
+      189812 + 15297 * b.q_total + 3200 * mDh := by omega
   have hMulH := Nat.mul_le_mul_left b.q_total hMax1
-  have hMaxDR : max cDone cRes ≤ 42800 + 15297 * b.q_total := by omega
+  have hMaxDR : max cDone cRes ≤ 140100 + 15297 * b.q_total := by omega
   have hLog : 8 * lDh + 8 * lSess ≤ 2 ^ 10 * (b.q_total + 1) * (lDh + lSess) := by nlinarith
   have hSessNonneg : 0 ≤ 2 ^ 8 * mDh * mSess := Nat.zero_le _
   nlinarith
@@ -119,14 +125,14 @@ theorem shcrAuth1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryB
 theorem shcrAuth1KeyKindProg_q_prim (S : Setup) (b : QueryBudget) :
     (shcrAuth1KeyKindProg S b).totalQueries authPrimIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b := by
-  have hInit := shcrKindInitC_queries_prim_le S (AuthKindFuels.ofBudget S b)
+  have hInit := shcrKindInitC_queries_prim_le S b
   have hPre := shcrKindHandlePreC_queries_prim_le S (AuthKindFuels.ofBudget S b)
   have hPost := shcrKindHandlePostC_queries_prim_le S (AuthKindFuels.ofBudget S b)
   have hDone := shcrKindChDoneC_queries_prim_le S (AuthKindFuels.ofBudget S b)
   have hRes := shcrKindResumeC_queries_prim_le S (AuthKindFuels.ofBudget S b)
   have hFin := shcrKindFinishC_queries_prim_le S (AuthKindFuels.ofBudget S b)
   have hKon : (AuthKindFuels.ofBudget S b).K_on ≤ b.q_total := ofBudget_K_on_le S b
-  change (shcrKindInitC S (AuthKindFuels.ofBudget S b)).queries
+  change (shcrKindInitC S b).queries
         authPrimIfacePrimQueryWeight samplerZeroQueryWeight +
       b.q_total * max
         ((shcrKindHandlePreC S (AuthKindFuels.ofBudget S b)).queries
@@ -141,7 +147,7 @@ theorem shcrAuth1KeyKindProg_q_prim (S : Setup) (b : QueryBudget) :
       (shcrKindFinishC S (AuthKindFuels.ofBudget S b)).queries
         authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
     16 * (b.q_total + 1) * (5 * S.N_dh + S.N_sess_tot + 12)
-  generalize (shcrKindInitC S (AuthKindFuels.ofBudget S b)).queries
+  generalize (shcrKindInitC S b).queries
     authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qInit at hInit ⊢
   generalize (shcrKindHandlePreC S (AuthKindFuels.ofBudget S b)).queries
     authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qPre at hPre ⊢
@@ -163,7 +169,9 @@ theorem shcrAuth1KeyKindProg_blocks (S : Setup) (b : QueryBudget) (ℓ : Nat) :
   gred2BlockBounded_atomic_of_totalCost_le pqAtomicSamplers_sizeHonest
     one_le_authPTag_qCost one_le_pqAtomicSamplers_sCost S b ℓ (shcrAuth1KeyKindProg S b)
     (shcrAuth1KeyKindProg_totalCost_le_stepCostBudget S b)
-    (shcrAuth1KeyKindProg_size_le S b)
+    (shcrAuth1KeyKindProg_size_le S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_prim S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b)
+    (Auth1KeyKindShcrFix.shcrAuth1KeyKindProg_fix S b)
 
 private theorem bits_succ_le (k : ℕ) : _root_.ReductionDsl.bits (k + 1) ≤ k + 1 :=
   Nat.succ_le_of_lt (Nat.log_lt_self 2 (Nat.add_one_ne_zero k))
@@ -174,7 +182,7 @@ theorem shcrAuth1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   let F := AuthKindFuels.ofBudget S b
   refine twoStageCostBoundedByKind_fin2_of_armCosts (shcrAuth1KeyKindProg S b)
     authQueryKind (authKindCounts b)
-    (c0 := 45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+    (c0 := 162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
       (2080 + 8500 * _root_.ReductionDsl.bits F.K_cap))
     (c1 := 1650 + 4420 * _root_.ReductionDsl.bits F.K_cap)
     (fun s q hq => (shcrKindHandlePreC_costAt_kind0_le S F s q hq).trans_eq
@@ -184,9 +192,9 @@ theorem shcrAuth1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
     (fun s q hq => (shcrKindHandlePreC_costAt_kind1_le S F s q hq).trans (by omega))
     (fun s q hq => (shcrKindHandlePostC_costAt_kind1_le S F s q hq).trans (by omega))
     ?_
-  have hInit : (shcrKindInitC S F).cost ≤
+  have hInit : (shcrKindInitC S b).cost ≤
       1200 + 8 * Nat.log 2 S.N_dh + 8 * Nat.log 2 S.N_sess_tot :=
-    (shcrKindInitC_cost_le S F).trans (by omega)
+    (shcrKindInitC_cost_le S b).trans (by omega)
   have hDone := shcrKindChDoneC_cost_le S F
   have hRes := shcrKindResumeC_cost_le S F
   have hFin := shcrKindFinishC_cost_le S F
@@ -200,19 +208,21 @@ theorem shcrAuth1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
       19100 * (F.M_on + 1) ^ 2 := avl_split_budget_twoStage_le F.M_on F.M_off
   have hBitsLe : _root_.ReductionDsl.bits F.K_cap ≤ F.M_off + 2 * F.M_on + 1 :=
     bits_succ_le (F.M_off + 2 * F.M_on)
-  change (shcrKindInitC S F).cost +
-      F.M_on * max 1 (45000 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le _ _ _)
+  change (shcrKindInitC S b).cost +
+      F.M_on * max 1 (162200 + 6000 * F.K_on + 3200 * min F.K_on S.N_dh + 797 * F.K_ro +
         (2080 + 8500 * _root_.ReductionDsl.bits F.K_cap) + 32) +
       F.M_off * max 1 (1650 + 4420 * _root_.ReductionDsl.bits F.K_cap + 32) +
       max (shcrKindChDoneC S F).cost (shcrKindResumeC S F).cost +
       (shcrKindFinishC S F).cost ≤
-    2 ^ 16 * (F.M_on + 1) * (F.M_on + 1) +
+    498016 * (F.M_on + 1) * (F.M_on + 1) +
       2 ^ 15 * (F.M_on + 1) * (F.M_dh + F.M_sess) +
       2 ^ 10 * (F.M_on + F.M_off + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
       2 ^ 13 * (F.M_off + F.M_on) * (_root_.ReductionDsl.bits F.K_cap + 4) +
       2 ^ 13 * F.M_off * F.M_on +
       2 ^ 11 * F.M_dh ^ 2 + 2 ^ 8 * F.M_dh * F.M_sess
-  generalize (shcrKindInitC S F).cost = cInit at hInit ⊢
+  generalize (shcrKindInitC S b).cost = cInit at hInit ⊢
   generalize (shcrKindChDoneC S F).cost = cDone at hDone ⊢
   generalize (shcrKindResumeC S F).cost = cRes at hRes ⊢
   generalize (shcrKindFinishC S F).cost = cFin at hFin ⊢
@@ -230,15 +240,15 @@ theorem shcrAuth1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   clear F
   rw [Nat.add_comm (8500 * bCap) 2100] at hRes hAvl
   rw [Nat.add_comm (4420 * bCap) 1750] at hAvl
-  have hMax0 : max 1 (45000 + 6000 * kOn + 3200 * kMdh + 797 * kRo +
+  have hMax0 : max 1 (162200 + 6000 * kOn + 3200 * kMdh + 797 * kRo +
       (2080 + 8500 * bCap) + 32) ≤
-      (45012 + 6797 * mOn + 3200 * mDh + 797 * mOff) + (2100 + 8500 * bCap) := by omega
+      (162212 + 6797 * mOn + 3200 * mDh + 797 * mOff) + (2100 + 8500 * bCap) := by omega
   have hMax1 : max 1 (1650 + 4420 * bCap + 32) ≤ 1750 + 4420 * bCap := by omega
   have hMaxDR : max cDone cRes ≤
-      21200 + 6797 * mOn + 797 * mOff + (2100 + 8500 * bCap) := by omega
+      118500 + 6797 * mOn + 797 * mOff + (2100 + 8500 * bCap) := by omega
   have hMul0 := Nat.mul_le_mul_left mOn hMax0
   have hMul1 := Nat.mul_le_mul_left mOff hMax1
-  generalize max 1 (45000 + 6000 * kOn + 3200 * kMdh + 797 * kRo +
+  generalize max 1 (162200 + 6000 * kOn + 3200 * kMdh + 797 * kRo +
     (2080 + 8500 * bCap) + 32) = mArm0 at hMul0 ⊢
   generalize max 1 (1650 + 4420 * bCap + 32) = mArm1 at hMul1 ⊢
   generalize max cDone cRes = mDR at hMaxDR ⊢

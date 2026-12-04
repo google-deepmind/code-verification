@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
 import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthStatements
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrapBase

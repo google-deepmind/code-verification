@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperTMinusFS -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperCKA -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgeShifted -- proof-setup: allow-public-import
-import ProofLib.BV.WidthNorm
 import Computational.Proofs.ReductionDsl.Notation
 import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperTMinusSim
 import Computational.Proofs.SpecLemmas.Reductions.ReductionDsl.Core

@@ -15,7 +15,7 @@ public import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds -- proof-setup: al
 public import Symbolic.Proofs.Refinement.RecordBytesBridge -- proof-setup: allow-public-import
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatementDefs
 public import Symbolic.Proofs.Swarm.SHARED.SpqrBytesDefs
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.DecCryptoAPure
@@ -105,7 +105,7 @@ unseal DY.Bytes in
 private instance subSpqrInitAux (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_spqrInit_aux (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (k d : DY.Bytes) :
@@ -206,7 +206,7 @@ theorem rpkTie_stateRel_init {interpretation : ExternInterpretation}
     {b : HwBytes} {p : PreKeyFields}
     (hp : parsePreKeyWire b = some p)
     {ms : List Move} {x : PreKeyRep} (hx : x ∈ preKeyRepresentations interpretation r S g ms b)
-    (hnk : ¬ KyberMismatch interpretation r p)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
     {keys : PQXDH.HandshakeKeys} (hkeys : TR.bobKeys r p x = some keys)
     {st0 : SessionState HwBytes}
     (hinv : AcceptSt0ModelInvs interpretation r p st0)

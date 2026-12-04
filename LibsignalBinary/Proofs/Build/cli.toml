@@ -1,0 +1,80 @@
+# Translation configuration for `libsignal-cli` `cli` subsystem (`rust-obj2lean`).
+
+obj_name = "libsignal_cli"
+title = "`libsignal-cli` CLI/handshake/ratchet/I-O wave"
+target = "aarch64-unknown-linux-musl"
+namespace_prefix = "LibsignalBinary.Generated.Cli"
+hashed_inputs = [
+  "cli.toml",
+  "build_atoms.sh",
+  "../../../scripts/cli-elf-stock",
+  "../../../third_party/libsignal/libsignal-session/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/Cargo.lock",
+  "../../../third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock",
+  "../../../third_party/libsignal/libsignal-session/src/lib.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/cli/src/lib.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/src/main.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/src/coins.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/src/public.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/src/stores.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/io/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/cli/io/src/lib.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/ratchet/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/cli/ratchet/src/lib.rs",
+  "../../../third_party/libsignal/libsignal-session/cli/handshake/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/cli/handshake/src/lib.rs",
+]
+build_script = "build_atoms.sh"
+c_archives = ["build/libwave_cli.a"]
+license_header = [
+  "Machine code in this file is compiled from the Signal Messenger `libsignal` project",
+  "(https://github.com/signalapp/libsignal) at tag v0.105.4, via the wrapper workspace",
+  "`third_party/libsignal/libsignal-session`. It is therefore a derived work of libsignal:",
+  "",
+  "  Copyright 2020-2026 Signal Messenger, LLC.",
+  "  SPDX-License-Identifier: AGPL-3.0-only",
+  "",
+  "The wrapper crates copy no upstream source; see `third_party/libsignal/README.md`.",
+]
+
+[atoms]
+atoms_file = "GeneratedLean/CliAtoms.lean"
+prefix = "lsCli"
+exports = [
+  "_RINvNtCs2kXltWtc1W_4core9panicking13assert_failedhhECsc0EQJte0mPO_21libsignal_cli_ratchet",
+  "_RNvCs4gLz47EVBAN_16libsignal_cli_io10read_stdin",
+  "_RNvCs4gLz47EVBAN_16libsignal_cli_io10write_file",
+  "_RNvCs4gLz47EVBAN_16libsignal_cli_io12write_stdout",
+  "_RNvCs4gLz47EVBAN_16libsignal_cli_io9read_file",
+  "_RNvCsc0EQJte0mPO_21libsignal_cli_ratchet14decrypt_signal",
+  "_RNvCsc0EQJte0mPO_21libsignal_cli_ratchet7encrypt",
+  "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER",
+  "_RNvCsluRIhIFoUaA_23libsignal_cli_handshake14decrypt_prekey",
+  "_RNvCsluRIhIFoUaA_23libsignal_cli_handshake8initiate",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecTNtNtB7_6string6StringINtNtB7_3vec3VechEEE8grow_oneCs1I412x8Eqqt_13libsignal_cli",
+  "_RNvXCsc0EQJte0mPO_21libsignal_cli_ratchetNtB2_5CoinsNtCsCC5MGTixzh_9rand_core7RngCore10fill_bytes",
+  "_RNvXCsc0EQJte0mPO_21libsignal_cli_ratchetNtB2_5CoinsNtCsCC5MGTixzh_9rand_core7RngCore8next_u32",
+  "_RNvXs0_NtCsgkHwHkA7nyL_3log13___private_apiNtB5_12GlobalLoggerNtB7_3Log3log",
+  "_RNvXs4_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_13IdentityFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16IdentityKeyStore12get_identity",
+  "_RNvXs4_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_13IdentityFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16IdentityKeyStore13save_identity",
+  "_RNvXs4_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_13IdentityFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16IdentityKeyStore19is_trusted_identity",
+  "_RNvXs4_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_13IdentityFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16IdentityKeyStore21get_identity_key_pair",
+  "_RNvXs4_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_13IdentityFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16IdentityKeyStore25get_local_registration_id",
+  "_RNvXs5_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_12SessionFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits12SessionStore12load_session",
+  "_RNvXs5_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_12SessionFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits12SessionStore13store_session",
+  "_RNvXs6_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_17SignedPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits17SignedPreKeyStore18get_signed_pre_key",
+  "_RNvXs6_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_17SignedPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits17SignedPreKeyStore19save_signed_pre_key",
+  "_RNvXs7_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_18OneTimePreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits11PreKeyStore11get_pre_key",
+  "_RNvXs7_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_18OneTimePreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits11PreKeyStore12save_pre_key",
+  "_RNvXs7_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_18OneTimePreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits11PreKeyStore14remove_pre_key",
+  "_RNvXs8_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_16KyberPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16KyberPreKeyStore17get_kyber_pre_key",
+  "_RNvXs8_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_16KyberPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16KyberPreKeyStore18save_kyber_pre_key",
+  "_RNvXs8_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_16KyberPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16KyberPreKeyStore23mark_kyber_pre_key_used",
+  "_RNvXs_CsdsoXup5iQRd_3hexNtB4_15BytesToHexCharsNtNtNtNtCs2kXltWtc1W_4core4iter6traits8iterator8Iterator4next",
+  "_RNvXs_CsdsoXup5iQRd_3hexNtB4_15BytesToHexCharsNtNtNtNtCs2kXltWtc1W_4core4iter6traits8iterator8Iterator9size_hint",
+  "main",
+  "signal_session_coins_fill",
+]
+bind_strong_exports = false
+cone_only = true

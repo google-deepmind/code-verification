@@ -1,0 +1,47 @@
+diff --git a/rust/protocol/src/identity_key.rs b/rust/protocol/src/identity_key.rs
+index 6dfc712..c5fbf29 100644
+--- a/rust/protocol/src/identity_key.rs
++++ b/rust/protocol/src/identity_key.rs
+@@ -13,10 +13,6 @@ use rand::{CryptoRng, Rng};
+ 
+ use crate::{KeyPair, PrivateKey, PublicKey, Result, SignalProtocolError, proto};
+ 
+-// Used for domain separation between alternate-identity signatures and other key-to-key signatures.
+-const ALTERNATE_IDENTITY_SIGNATURE_PREFIX_1: &[u8] = &[0xFF; 32];
+-const ALTERNATE_IDENTITY_SIGNATURE_PREFIX_2: &[u8] = b"Signal_PNI_Signature";
+-
+ /// A public key that represents the identity of a user.
+ ///
+ /// Wrapper for [`PublicKey`].
+@@ -59,14 +55,7 @@ impl IdentityKey {
+     ///
+     /// `signature` must be calculated from [`IdentityKeyPair::sign_alternate_identity`].
+     pub fn verify_alternate_identity(&self, other: &IdentityKey, signature: &[u8]) -> Result<bool> {
+-        Ok(self.public_key.verify_signature_for_multipart_message(
+-            &[
+-                ALTERNATE_IDENTITY_SIGNATURE_PREFIX_1,
+-                ALTERNATE_IDENTITY_SIGNATURE_PREFIX_2,
+-                &other.serialize(),
+-            ],
+-            signature,
+-        ))
++        Ok(self.public_key.verify_signature(&other.serialize(), signature))
+     }
+ 
+     /// Do two (identity key, protocol address) pairs map to the same account
+@@ -167,14 +156,7 @@ impl IdentityKeyPair {
+         other: &IdentityKey,
+         rng: &mut R,
+     ) -> Result<Box<[u8]>> {
+-        Ok(self.private_key.calculate_signature_for_multipart_message(
+-            &[
+-                ALTERNATE_IDENTITY_SIGNATURE_PREFIX_1,
+-                ALTERNATE_IDENTITY_SIGNATURE_PREFIX_2,
+-                &other.serialize(),
+-            ],
+-            rng,
+-        )?)
++        Ok(self.private_key.calculate_signature(&other.serialize(), rng)?)
+     }
+ }
+ 

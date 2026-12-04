@@ -76,6 +76,7 @@ mod tests {
             mem_init: vec![],
             mem_watch: vec![],
             skip_sail: None,
+            skip_unicorn: None,
         };
 
         let st = run_unicorn(&tc).expect("Unicorn execution succeeds");

@@ -10,21 +10,24 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Game.GenericGame
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Specifications.Game.BinaryHarnessNative
 
 /-!
 # The model interface `Σ_model^H` and the `KeyInd` experiment over a chosen handshake
 
-**Trusted: the statement.** Read with `Computational/Specifications/Game/GenericGame.lean` and
-`Computational/Specifications/Reductions/Pqxdh/StatementPqReds.lean`. See
+**Trusted: the statement.** Read with `Computational/Specifications/Game/GenericGame.lean`,
+`Computational/Specifications/Game/BinaryHarnessNative.lean`, and
+`Computational/Specifications/Composition/HeadlineAbstract.lean`. See
 `Computational/docs/TRUSTED_BASE.md`.
 
-Lemma 3 (`ModelSecure`, `Computational/Specifications/Composition/StatementModel.lean`) is stated
-over an arbitrary handshake, represented as a `KeyInd` oracle handler
+This file defines the `KeyInd` game over an arbitrary `KeyInd` oracle handler
 `ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp)`
-(the paper's `H`). This file defines the `KeyInd` game over `ki` and the composed-game interface
-`modelIface` (`Σ_model^H`), which runs `ki` followed by the byte-level Double Ratchet + SPQR
-session model on `GhostState Bytes`.
+(the paper's `H`) and the composed-game interface `modelIface` (`Σ_model^H`), which runs `ki`
+followed by the byte-level Double Ratchet + SPQR session model on `GhostState Bytes`. Promoted
+Lemma 3 (`ModelSecureAbstract`, `Computational/Specifications/Composition/HeadlineAbstract.lean`)
+instantiates `modelIface` at the real one-key handshake `pqxdhKeyIndImpl1KeyReal S P` (while legacy
+`ModelSecure` in `Computational/Proofs/LegacySpec/Composition/StatementModel.lean` quantifies over
+an arbitrary `ki`).
 -/
 
 @[expose] public section
@@ -69,9 +72,10 @@ noncomputable def KeyIndAdvantageForHandshake (S : SignalPqxdh.Setup) (P : Signa
 
 /-- Model-state E2E driver over `BHE2EDrvState S ℓ` parameterized by the handshake handler `ki`:
 forwards `KeyInd` queries allowed by `bhDrvKiQueryOk` (refusing `corruptIK u` while `u` responds to
-a promoted no-OPK instance via `bhNoOpkRespPromoted`) and mirrors responses via `bhE2EMirror`,
-promotes sessions on `startDR` via `compositionLocalStart ki`, and steps promoted instances via
-`bhE2EStepLocalSm`. -/
+a promoted no-OPK instance via `bhNoOpkRespPromoted` and `acceptOPK u j o _` when `(u, j, o)` is
+already allocated to a promoted instance via `bhOpkRespPromoted`, combined in
+`bhKiRefusedByInstMeta`) and mirrors responses via `bhE2EMirror`, promotes sessions on `startDR`
+via `compositionLocalStart ki`, and steps promoted instances via `bhE2EStepLocalSm`. -/
 def bhE2EDrvImplWith {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (P : SignalPqxdh.Primitives)
     (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
@@ -85,7 +89,7 @@ def bhE2EDrvImplWith {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     let σ ← get
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← liftM ((ki kq).run σ.st)

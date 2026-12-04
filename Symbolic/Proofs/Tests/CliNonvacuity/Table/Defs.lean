@@ -200,7 +200,7 @@ inductive NodeSkel where
     else ([], false)
   | .kemSS p e =>
     if (bOf e).length = 32 then (((i kyberEncapsSymbol [bOf p, bOf e]).getD []).drop 1568, true)
-    else (S.kemDecap (bOf p) (bOf e), false)
+    else ([], false)
   | .vk s => (S.vk (bOf s), false)
   | .sig s n m => (S.sign (bOf s) (bOf n) (bOf m), false)
   | .sInit a p => (S.init (bOf a) (bOf p), false)

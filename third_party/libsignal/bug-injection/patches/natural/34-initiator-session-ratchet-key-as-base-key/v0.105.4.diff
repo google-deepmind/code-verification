@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/ratchet.rs b/rust/protocol/src/ratchet.rs
+index b1fcd46..0a9cb21 100644
+--- a/rust/protocol/src/ratchet.rs
++++ b/rust/protocol/src/ratchet.rs
+@@ -100,7 +100,7 @@ fn initialize_initiator_session<R: Rng + CryptoRng>(
+         local_identity,
+         parameters.their_identity_key(),
+         &sending_chain_root_key,
+-        &parameters.our_ephemeral_key_pair().public_key,
++        &sending_ratchet_key.public_key,
+         pqr_state,
+     )
+     .with_receiver_chain(parameters.their_ratchet_key(), &chain_key)

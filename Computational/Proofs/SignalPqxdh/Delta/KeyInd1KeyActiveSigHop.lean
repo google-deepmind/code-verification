@@ -73,7 +73,8 @@ open SignalPqxdh.Security (keyInd1KeyAdvG0 keyInd1KeyAdvG0_1 keyInd1KeyAdvG1 key
   pqxdhKeyIndCachedImpl_commutes_cache pqxdhKeyIndImpl_other_pres cacheKeyIndAdvKeys CommutesRel
   SpksPreserved HasKeyIndState clearFgTargetSign clearPrincipalsTargetSign
   length_clearPrincipalsTargetSign any_idx_clearPrincipalsTargetSign embedPrim
-  extractBundleForgeryPrim isHonestUncorruptedPeerPrim simulateQ_isHonestUncorruptedPeerPrim
+  extractBundleForgeryPrim bundleLengthsOk extractBundleForgeryPrimB5 sig1KeyStepB5
+  sig1Key_step_coupling_b5 isHonestUncorruptedPeerPrim simulateQ_isHonestUncorruptedPeerPrim
   simulateQ_extractBundleForgeryPrim findHonestPrincipal_of_isHonestUncorruptedPeer_eq_some
   simulateQ_unifSigDdh_run simulateQ_primSigDdhQ_run simulateQ_embedPrim_sigDdh_run
   simulateQ_embedGdhSigDdh_run runWithSigDdhStep_pure runWithSigDdhStep_query_inl
@@ -790,26 +791,30 @@ private theorem simulateQ_extractBundleForgeryActivePrim_none {S : Setup} (P : P
     simulateQ (primBaseImpl P)
       (extractBundleForgeryActivePrim S none targetPk principals spkBundles bundle prevForgery) =
     simulateQ (primBaseImpl P)
-      (extractBundleForgeryPrim S S.N_id targetPk principals spkBundles bundle prevForgery) := by
-  unfold extractBundleForgeryActivePrim extractBundleForgeryPrim
-  simp only [simulateQ_bind, simulateQ_isHonestUncorruptedPeerPrim S P principals bundle.ikB hLen, pure_bind]
-  congr 1; ext v1; congr 1; ext v2; simp only [simulateQ_pure]; congr 1
-  cases prevForgery with
-  | some _ => rfl
-  | none =>
-    cases hPeer : isHonestUncorruptedPeer P principals bundle.ikB with
-    | none => rfl
-    | some k =>
-      rcases findHonestPrincipal_of_isHonestUncorruptedPeer_eq_some P principals bundle.ikB hPeer with ⟨e, _, hm, _⟩
-      simp [beq_eq_false_iff_ne.mpr (Nat.ne_of_lt (hLt (k, e) hm))]
+      (extractBundleForgeryPrimB5 S S.N_id targetPk principals spkBundles bundle prevForgery) := by
+  unfold extractBundleForgeryActivePrim extractBundleForgeryPrimB5 extractBundleForgeryPrim bundleLengthsOk
+  split_ifs with hOk
+  · simp only [simulateQ_bind, simulateQ_isHonestUncorruptedPeerPrim S P principals bundle.ikB hLen, pure_bind]
+    congr 1; ext v1; congr 1; ext v2; simp only [simulateQ_pure]; congr 1
+    cases prevForgery with
+    | some _ => rfl
+    | none =>
+      cases hPeer : isHonestUncorruptedPeer P principals bundle.ikB with
+      | none => rfl
+      | some k =>
+        rcases findHonestPrincipal_of_isHonestUncorruptedPeer_eq_some P principals bundle.ikB hPeer with ⟨e, _, hm, _⟩
+        simp [beq_eq_false_iff_ne.mpr (Nat.ne_of_lt (hLt (k, e) hm))]
+  · rfl
 
 private theorem extractBundleForgeryActivePrim_some_eq {S : Setup} (k0 : ℕ) (targetPk : Bytes)
     (principals : List (Nat × PrincipalEntry)) (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
     (bundle : PreKeyBundleInput) (prevForgery : Option (Bytes × Bytes)) :
     extractBundleForgeryActivePrim S (some k0) targetPk principals spkBundles bundle prevForgery =
-      extractBundleForgeryPrim S k0 targetPk principals spkBundles bundle prevForgery := by
-  unfold extractBundleForgeryActivePrim extractBundleForgeryPrim
-  congr 1; ext peer?; congr 1; ext v1; congr 1; ext v2; cases prevForgery <;> cases peer? <;> rfl
+      extractBundleForgeryPrimB5 S k0 targetPk principals spkBundles bundle prevForgery := by
+  unfold extractBundleForgeryActivePrim extractBundleForgeryPrimB5 extractBundleForgeryPrim bundleLengthsOk
+  split_ifs with hOk
+  · congr 1; ext peer?; congr 1; ext v1; congr 1; ext v2; cases prevForgery <;> cases peer? <;> rfl
+  · rfl
 
 private theorem sig1KeyTargetGenSpk_eq_static {S : Setup} (b : QueryBudget) (ord kIdx maxLen rem : ℕ)
     (u : Fin S.N_id) (j : Fin S.N_recv) (stA : Sig1KeyActiveSimState S)
@@ -818,9 +823,9 @@ private theorem sig1KeyTargetGenSpk_eq_static {S : Setup} (b : QueryBudget) (ord
     (hMin : min (rem + 1) (stA.inner.signBudget + sigBudgetSlack S b) ≤ stA.inner.signBudget) :
     (do let (out, inner') ← sig1KeyTargetGenSpk S u j stA.inner; return (out, { stA with inner := inner' })) =
     Prod.map id (fromStaticSimStateB b stA.resolvedPrin? ord) <$>
-      sig1KeyStep S maxLen (.genSPK u j) (toStaticSimStateB b kIdx stA) := by
+      sig1KeyStepB5 S maxLen (.genSPK u j) (toStaticSimStateB b kIdx stA) := by
   rcases stA with ⟨tp, ⟨fg, tP, tPk, sb, forg⟩⟩; dsimp only at hOrd hFg hMin; subst tP forg
-  unfold sig1KeyTargetGenSpk sig1KeyStep toStaticSimStateB fromStaticSimStateB; dsimp only
+  unfold sig1KeyTargetGenSpk sig1KeyStepB5 sig1KeyStep toStaticSimStateB fromStaticSimStateB; dsimp only
   simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hEq]
   cases fg.base.spkBundles.any (fun (k, _) => k == (u.val, j.val)) with
   | true => simp
@@ -861,12 +866,12 @@ private theorem simulateQ_sig1KeyActiveStep_non_initPrin {S : Setup} (b : QueryB
     (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk) (sig1KeyActiveStep S maxLen gq stA)).run msgs =
       (fun res => ((res.1.1, fromStaticSimStateB b stA.resolvedPrin? ord res.1.2), res.2)) <$>
       (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-        (sig1KeyStep S maxLen gq (toStaticSimStateB b kIdx stA))).run msgs := by
+        (sig1KeyStepB5 S maxLen gq (toStaticSimStateB b kIdx stA))).run msgs := by
   intro kIdx
   have hExtEq : ∀ bnd,
       simulateQ (primBaseImpl P) (extractBundleForgeryActivePrim S stA.resolvedPrin? stA.inner.targetPk
           stA.inner.fg.base.principals stA.inner.fg.base.spkBundles bnd none) =
-      simulateQ (primBaseImpl P) (extractBundleForgeryPrim S kIdx stA.inner.targetPk
+      simulateQ (primBaseImpl P) (extractBundleForgeryPrimB5 S kIdx stA.inner.targetPk
           stA.inner.fg.base.principals stA.inner.fg.base.spkBundles bnd none) := fun bnd => by
     rcases hTp with hN | ⟨k0, _, hS⟩
     · simp only [hN, kIdx, Option.getD_none]
@@ -888,12 +893,12 @@ private theorem simulateQ_sig1KeyActiveStep_non_initPrin {S : Setup} (b : QueryB
       rw [hLHS]; exact sig1KeyTargetGenSpk_eq_static b ord kIdx maxLen rem u j stA hOrd hFg hEq hMin
     | false =>
       rcases stA with ⟨tp, ⟨fg, tP, tPk, sb, forg⟩⟩; dsimp only at hOrd hFg hMatch; subst tP forg
-      unfold sig1KeyActiveStep sig1KeyStep toStaticSimStateB fromStaticSimStateB
+      unfold sig1KeyActiveStep sig1KeyStepB5 sig1KeyStep toStaticSimStateB fromStaticSimStateB
       simp [hMatch, hEq, map_eq_bind_pure_comp]
   | initiateOPK u i bnd | initiateNoOPK u i bnd =>
     have hEB := hExtEq bnd
     rcases stA with ⟨tp, ⟨fg, tP, tPk, sb, forg⟩⟩; dsimp only at hOrd hFg hEB; subst tP forg
-    unfold sig1KeyActiveStep sig1KeyStep toStaticSimStateB fromStaticSimStateB; dsimp only
+    unfold sig1KeyActiveStep sig1KeyStepB5 toStaticSimStateB fromStaticSimStateB; dsimp only
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, StateT.run_bind,
       simulateQ_embedPrim_sigDdh_run, map_bind, bind_map_left, hEB]
     congr 1; ext forg'; cases forg'.isSome <;>
@@ -902,7 +907,7 @@ private theorem simulateQ_sig1KeyActiveStep_non_initPrin {S : Setup} (b : QueryB
   | revealSessionKey _ | roQuery _ | revealDhSecrets | registerKey _ | revealSpkSk _ _ =>
     refine simulateQ_map_fromStaticB b P sk stA.resolvedPrin? ord msgs ?_
     rcases stA with ⟨tp, ⟨fg, tP, tPk, sb, forg⟩⟩; dsimp only at hOrd hFg; subst tP forg
-    unfold sig1KeyActiveStep sig1KeyStep toStaticSimStateB fromStaticSimStateB; simp [map_eq_bind_pure_comp]
+    unfold sig1KeyActiveStep sig1KeyStepB5 sig1KeyStep toStaticSimStateB fromStaticSimStateB; simp [map_eq_bind_pure_comp]
 
 private theorem fg1KeyActivePreInitPrin_eq_static {S : Setup} (P : Primitives) (ord kIdx : ℕ)
     (sk : Bytes) (u : Fin S.N_id) (hst : KeyIndFgCutoffState S)
@@ -946,22 +951,22 @@ private theorem sig1KeyActiveStep_initPrin_eq_static {S : Setup} (b : QueryBudge
         tp' = if u.val == kIdx then some u.val else stA.resolvedPrin?)) :
     sig1KeyActiveStep S maxLen (.initPrin u) stA =
       Prod.map id (fromStaticSimStateB b tp' ord) <$>
-        sig1KeyStep S maxLen (.initPrin u) (toStaticSimStateB b kIdx stA) := by
+        sig1KeyStepB5 S maxLen (.initPrin u) (toStaticSimStateB b kIdx stA) := by
   rcases stA with ⟨tp, ⟨fg, tP, tPk, sb, forg⟩⟩; dsimp only at hOrd hFg hCond; subst tP forg
-  unfold sig1KeyActiveStep sig1KeyStep toStaticSimStateB fromStaticSimStateB; dsimp only
+  unfold sig1KeyActiveStep sig1KeyStepB5 sig1KeyStep toStaticSimStateB fromStaticSimStateB; dsimp only
   simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   rcases hCond with ⟨hAny, rfl⟩ | ⟨hAnyF, hEqB, rfl⟩
   · simp [hAny]
   · simp [hAnyF, hEqB, map_eq_bind_pure_comp, bind_assoc]
 
-private theorem sig1KeyStep_signBudget_mem_support {S : Setup} (P : Primitives) (sk : Bytes)
+private theorem sig1KeyStepB5_signBudget_mem_support {S : Setup} (P : Primitives) (sk : Bytes)
     (maxLen : ℕ) (gq : KeyIndQuery S) (stS : Sig1KeySimState S) (msgs : List Bytes)
     {res : (KeyIndResponse × Sig1KeySimState S) × List Bytes}
     (hMem : res ∈ support ((simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-      (sig1KeyStep S maxLen gq stS)).run msgs)) :
+      (sig1KeyStepB5 S maxLen gq stS)).run msgs)) :
     res.1.2.signBudget = stS.signBudget ∨
       (1 ≤ stS.signBudget ∧ res.1.2.signBudget + 1 = stS.signBudget) := by
-  unfold sig1KeyStep at hMem
+  unfold sig1KeyStepB5 at hMem
   cases hFg : stS.forgery.isSome with
   | true =>
     rw [hFg] at hMem
@@ -970,8 +975,22 @@ private theorem sig1KeyStep_signBudget_mem_support {S : Setup} (P : Primitives) 
   | false =>
     rw [hFg] at hMem; simp only [Bool.false_eq_true, ↓reduceIte] at hMem
     cases gq with
+    | initiateOPK u i bnd | initiateNoOPK u i bnd =>
+      simp only [simulateQ_bind, StateT.run_bind, MonadAttach.mem_support_bind] at hMem
+      rcases hMem with ⟨⟨forgery', msgs1⟩, _, hMem2⟩
+      cases hFs : forgery'.isSome with
+      | true =>
+        rw [hFs] at hMem2
+        simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hMem2
+        subst hMem2; exact Or.inl rfl
+      | false =>
+        rw [hFs] at hMem2
+        simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind, StateT.run_bind,
+          simulateQ_pure, StateT.run_pure, MonadAttach.mem_support_bind, support_pure,
+          Set.mem_singleton_iff] at hMem2
+        rcases hMem2 with ⟨⟨_, _⟩, _, hEq⟩; subst hEq; exact Or.inl rfl
     | initPrin u =>
-      dsimp only at hMem
+      unfold sig1KeyStep at hMem; rw [hFg] at hMem; simp only [Bool.false_eq_true, ↓reduceIte] at hMem
       cases hAny : stS.fg.base.principals.any (fun x => x.1 == u.val) with
       | true =>
         rw [hAny] at hMem
@@ -984,7 +1003,7 @@ private theorem sig1KeyStep_signBudget_mem_support {S : Setup} (P : Primitives) 
           Set.mem_singleton_iff] at hMem
         rcases hMem with ⟨_, _, _, _, hEq⟩; subst hEq; exact Or.inl rfl
     | genSPK u j =>
-      dsimp only at hMem
+      unfold sig1KeyStep at hMem; rw [hFg] at hMem; simp only [Bool.false_eq_true, ↓reduceIte] at hMem
       cases hTgt : (u.val == stS.targetParty) with
       | false =>
         rw [hTgt] at hMem
@@ -1019,22 +1038,9 @@ private theorem sig1KeyStep_signBudget_mem_support {S : Setup} (P : Primitives) 
                 MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hMem
               rcases hMem with ⟨_, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, hEq⟩
               subst hEq; exact Or.inr ⟨by omega, rfl⟩
-    | initiateOPK u i bnd | initiateNoOPK u i bnd =>
-      simp only [simulateQ_bind, StateT.run_bind, MonadAttach.mem_support_bind] at hMem
-      rcases hMem with ⟨⟨forgery', msgs1⟩, _, hMem2⟩
-      cases hFs : forgery'.isSome with
-      | true =>
-        rw [hFs] at hMem2
-        simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hMem2
-        subst hMem2; exact Or.inl rfl
-      | false =>
-        rw [hFs] at hMem2
-        simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind, StateT.run_bind,
-          simulateQ_pure, StateT.run_pure, MonadAttach.mem_support_bind, support_pure,
-          Set.mem_singleton_iff] at hMem2
-        rcases hMem2 with ⟨⟨_, _⟩, _, hEq⟩; subst hEq; exact Or.inl rfl
     | corruptIK _ | genOPK _ _ _ | acceptOPK _ _ _ _ | acceptNoOPK _ _ _ _ | testSession _
     | revealSessionKey _ | roQuery _ | revealDhSecrets | registerKey _ | revealSpkSk _ _ =>
+      unfold sig1KeyStep at hMem; rw [hFg] at hMem; simp only [Bool.false_eq_true, ↓reduceIte] at hMem
       simp only [simulateQ_bind, StateT.run_bind, simulateQ_pure, StateT.run_pure,
         MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hMem
       rcases hMem with ⟨⟨_, _⟩, _, hEq⟩; subst hEq; exact Or.inl rfl
@@ -1049,7 +1055,7 @@ private theorem apply_static_coupling {S : Setup} (b : QueryBudget) (P : Primiti
     (hm2 : (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk) (sig1KeyActiveStep S b.q_total gq stA)).run msgs =
       (fun res => ((res.1.1, fromStaticSimStateB b tp' ord res.1.2), res.2)) <$>
       (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-        (sig1KeyStep S b.q_total gq (toStaticSimStateB b kIdx stA))).run msgs)
+        (sig1KeyStepB5 S b.q_total gq (toStaticSimStateB b kIdx stA))).run msgs)
     (hRelS : Sig1KeyRel S b P hP kIdx uSk sk huSk hvSk (rem + 1) hst (toStaticSimStateB b kIdx stA) msgs)
     (k1 : KeyIndResponse × KeyIndFgCutoffState S → ProbComp Bool)
     (k2 : (KeyIndResponse × Sig1KeyActiveSimState S) × List Bytes → ProbComp Bool)
@@ -1067,11 +1073,11 @@ private theorem apply_static_coupling {S : Setup} (b : QueryBudget) (P : Primiti
         (sig1KeyActiveStep S b.q_total gq stA)).run msgs >>= k2] {true} := by
   let mS := (pqxdhKeyInd1KeyFgPreImpl kIdx (some sk) S P gq).run hst
   let mR := (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-    (sig1KeyStep S b.q_total gq (toStaticSimStateB b kIdx stA))).run msgs
+    (sig1KeyStepB5 S b.q_total gq (toStaticSimStateB b kIdx stA))).run msgs
   let kR : (KeyIndResponse × Sig1KeySimState S) × List Bytes → ProbComp Bool :=
     fun res => k2 ((res.1.1, fromStaticSimStateB b tp' ord res.1.2), res.2)
   rw [hm1, evalDist_bind_withSupp_eq mS k1, hm2, bind_map_left, evalDist_bind_withSuppR_eq mR kR]
-  refine sig1Key_step_coupling S b P hP kIdx uSk sk huSk hvSk gq rem hst (toStaticSimStateB b kIdx stA) msgs
+  refine sig1Key_step_coupling_b5 S b P hP kIdx uSk sk huSk hvSk gq rem hst (toStaticSimStateB b kIdx stA) msgs
     hRelS (withSupp mS k1) (withSuppR mR kR)
     (fun r hst' hSafe => ?_)
     (fun r stS' msgs' hWon => ?_)
@@ -1084,7 +1090,7 @@ private theorem apply_static_coupling {S : Setup} (b : QueryBudget) (P : Primiti
     · simp
   · unfold withSuppR; split_ifs with hy
     · unfold withSupp; split_ifs with hx
-      · have hBudStep := sig1KeyStep_signBudget_mem_support P sk b.q_total gq
+      · have hBudStep := sig1KeyStepB5_signBudget_mem_support P sk b.q_total gq
           (toStaticSimStateB b kIdx stA) msgs hy
         dsimp only [toStaticSimStateB] at hBudStep
         have hGeSlack : sigBudgetSlack S b ≤ stS'.signBudget := by omega

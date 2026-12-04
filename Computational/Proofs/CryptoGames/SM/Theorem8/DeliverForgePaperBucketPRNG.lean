@@ -11746,7 +11746,7 @@ private theorem T1_gatedSucc_le [DecidableEq T] [DecidableEq I] [DecidableEq M] 
     · intro P; cases P <;> exact hr0
     · intro e'; rw [hcL0, hcR0]; exact Or.inl ⟨rfl, rfl⟩
 
-private theorem T1_step [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+theorem T1_step [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
     [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -11768,7 +11768,7 @@ private theorem T1_step [DecidableEq T] [DecidableEq I] [DecidableEq M] [Decidab
   rw [T1_gate_split] at h
   simpa [Bool.or_eq_true] using h
 
-private theorem T1_sum_lcEq_add_none_le [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
+theorem T1_sum_lcEq_add_none_le [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [Inhabited E] [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
     [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -11781,7 +11781,7 @@ private theorem T1_sum_lcEq_add_none_le [DecidableEq T] [DecidableEq I] [Decidab
       𝒟[localAuthDFPaperBucketMain cka prng fs lam Δcka qep tL par A] {true} :=
   sum_localAuthDFPaperBucketMainLcEq_add_none_le cka prng fs lam Δcka qep tL par a b A
 
-private theorem T1_telescope [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
+theorem T1_telescope [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
     (prng : PRFPRNG KR Sig I K) (B : ℕ → PRFPRNG.Adversary Sig I K) (L : ℕ → ℝ≥0∞) (a k : ℕ)
     (hStep : ∀ t, a ≤ t → t < a + k →
       𝒟[PRFPRNG.branch prng true (B t)] {true} ≤
@@ -11792,7 +11792,7 @@ private theorem T1_telescope [DecidableEq I] [SampleableType KR] [SampleableType
       𝒟[PRFPRNG.branch prng true (B (a + k))] {true} :=
   prng_ico_telescope_with_loss prng B L a k hStep
 
-private theorem T1_top [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+theorem T1_top [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
     [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)

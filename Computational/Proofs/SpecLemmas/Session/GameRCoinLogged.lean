@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import ToMathlib.MeasureTheory.Measure.Bool
 import Mathlib.Tactic.Ring
 import VCVio.OracleComp.SimSemantics.SimulateQ

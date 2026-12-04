@@ -36,18 +36,18 @@ import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 public import Symbolic.Tests.ModelNonVacuity
 import Symbolic.Proofs.Tests.Shared.Composed.PrunedSpecLemmas
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 /-!
 # Shared Honest Session Traces for `DY.Libsignal.Composed`
@@ -100,11 +100,11 @@ abbrev pqskB : Bytes := rnd 16 64
 abbrev pqNonce : Bytes := rnd 17 64
 
 private theorem nil_len : (Trace.nil : ExecTrace).length = 0 :=
-  Symbolic.DYBridge.DY.Trace.length_eq_1
+  DY.Trace.length_eq_1
 
 private theorem append_len {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem le_append_of_le {E : Type} [ExecTraceTypes.Has E] {t1 t2 : ExecTrace}
     (h : t1 ≤ t2) (e : E) : t1 ≤ t2.append e :=
@@ -123,30 +123,30 @@ private theorem at?_append_self_proj {E1 E2 : Type} [ExecTraceTypes.Has E1] [Exe
     (tr : ExecTrace) (e : E1) :
     ((tr.append e).at? tr.length : Option E2) =
       TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1]
+  rw [DY.Trace.append_eq_1]
   have hlt : tr.length < (tr.snoc (TraceEntryHas.inj e)).length := by
-    simp only [Symbolic.DYBridge.DY.Trace.length_eq_2, Nat.lt_succ_self]
-  simp only [Trace.at?, hlt, ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2]
+    simp only [DY.Trace.length_eq_2, Nat.lt_succ_self]
+  simp only [Trace.at?, hlt, ↓reduceDIte, DY.Trace.at_eq_2]
 
 private theorem at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
     ((tr.append e).at? i : Option E2) = tr.at? i := by
-  rw [Symbolic.DYBridge.DY.Trace.append_eq_1]
+  rw [DY.Trace.append_eq_1]
   have hi' : i < (tr.snoc (TraceEntryHas.inj e)).length := by
-    rw [Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
+    rw [DY.Trace.length_eq_2]; omega
   have hne : i ≠ tr.length := by omega
-  simp only [Trace.at?, hi, hi', ↓reduceDIte, Symbolic.DYBridge.DY.Trace.at_eq_2, hne]
+  simp only [Trace.at?, hi, hi', ↓reduceDIte, DY.Trace.at_eq_2, hne]
 
 private theorem eventLoggedAt_of_at? {Ev : Type}
     [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
     {tr : ExecTrace} {ev : Ev} {i : Nat}
     (h : tr.at? i = some ({ ev := ev } : ProtocolEvent.ExecEntryT Ev)) :
     tr.EventLoggedAt ev i := by
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]; exact h
+  rw [DY.Trace.EventLoggedAt_eq_1]; exact h
 
 private theorem messageSentAt_of_at? {tr : ExecTrace} {b : Bytes} {i : Nat}
     (h : tr.at? i = some (NetE b)) : tr.MessageSentAt b i := by
-  rw [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1]; exact h
+  rw [DY.Trace.MessageSentAt_eq_1]; exact h
 
 private theorem someEventB_nil (p : PQXDHEvent → Bool) :
     (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) Trace.nil p = false := by
@@ -191,10 +191,10 @@ private theorem skipTr_zero (tr : ExecTrace) (s : SessionInfo) (pk : Bytes) (c :
 private theorem x25519LowOrder_dhPk (sk : Bytes) :
     TripleRatchet.x25519LowOrder (dhPk sk) = false := by
   have hv : (dhPk sk).view? X25519.Variant.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none X25519.Variant.SubF
+    DY.BytesView.view?_pack_eq_none X25519.Variant.SubF
       ({ sk := sk } : DiffieHellman.DhPk.SubF Bytes)
   have hl0 : (dhPk sk).view? Literal.Literal.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Literal.Literal.SubF
+    DY.BytesView.view?_pack_eq_none Literal.Literal.SubF
       ({ sk := sk } : DiffieHellman.DhPk.SubF Bytes)
   have hl : Literal.bytesToLiteral (dhPk sk) = none := by
     dsimp only [Literal.bytesToLiteral, Literal.CanMkLiteral.bytesToLiteral]; rw [hl0]
@@ -204,7 +204,7 @@ private theorem x25519LowOrder_dhPk (sk : Bytes) :
 private theorem isCanonicalKey_dhPk (sk : Bytes) :
     PQXDH.isCanonicalKey (dhPk sk) = true := by
   have hv : (dhPk sk).view? X25519.Variant.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none X25519.Variant.SubF
+    DY.BytesView.view?_pack_eq_none X25519.Variant.SubF
       ({ sk := sk } : DiffieHellman.DhPk.SubF Bytes)
   have hl : PQXDH.x25519LowOrder (dhPk sk) = false := x25519LowOrder_dhPk sk
   unfold PQXDH.isCanonicalKey
@@ -213,19 +213,19 @@ private theorem isCanonicalKey_dhPk (sk : Bytes) :
 private theorem bytesToLiteral_spqrSendMsg (st coins : Bytes) :
     Literal.bytesToLiteral (Spqr.spqrSend st coins).2.2 = none := by
   have hl0 : ((Spqr.spqrSend st coins).2.2).view? Literal.Literal.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Literal.Literal.SubF
+    DY.BytesView.view?_pack_eq_none Literal.Literal.SubF
       ({ st := st, coins := coins } : Spqr.SendMsg.SubF Bytes)
   dsimp only [Literal.bytesToLiteral, Literal.CanMkLiteral.bytesToLiteral]
   rw [hl0]
 
 private theorem recvSt_not_init (st msg : Bytes) :
     (recvSt st msg).view? Spqr.InitState.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF
+  DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF
     ({ st := st, msg := msg } : Spqr.RecvState.SubF Bytes)
 
 private theorem spqrSend_st_not_init (st coins : Bytes) :
     (Spqr.spqrSend st coins).1.view? Spqr.InitState.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF
+  DY.BytesView.view?_pack_eq_none Spqr.InitState.SubF
     ({ st := st, coins := coins } : Spqr.SendState.SubF Bytes)
 
 private theorem isCurrentSnapshot_append_self (tr : ExecTrace) (me : Participant) (st : TRState)
@@ -1022,7 +1022,7 @@ theorem t8_aliceDone_at :
       (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none
         o1.ek o1.ct keys1) 27 := by
   have h := t5_aliceDone_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.1 h
 
 theorem t11_aliceDone_at :
@@ -1030,7 +1030,7 @@ theorem t11_aliceDone_at :
       (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none
         o1.ek o1.ct keys1) 27 := by
   have h := t8_aliceDone_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.1 h
 
 theorem wTr_aliceDone_at :
@@ -1038,7 +1038,7 @@ theorem wTr_aliceDone_at :
       (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none
         o1.ek o1.ct keys1) 27 := by
   have h := t5_aliceDone_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.2.1 h
 
 theorem wTr_aliceDone :
@@ -1057,7 +1057,7 @@ theorem t5_initSession_at :
 theorem wTr_initSession_at :
     wTr.EventLoggedAt (TREvent.InitSession "alice" "bob" (dhPk dhsA) (dhPk spkB)) 28 := by
   have h := t5_initSession_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.2.1 h
 
 theorem t5_handshakeSessionA_at :
@@ -1071,7 +1071,7 @@ theorem t5_handshakeSessionA_at :
 theorem wTr_handshakeSessionA_at :
     wTr.EventLoggedAt (ComposedEvent.HandshakeSession (stA0.sessionInfo "alice") 27) 29 := by
   have h := t5_handshakeSessionA_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.2.1 h
 
 theorem wTr_handshakeSessionA :
@@ -1101,7 +1101,7 @@ theorem t11_bobDone_at :
       (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none
         o1.ek o1.ct keys1) 47 := by
   have h := t8_bobDone_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.1 h
 
 theorem wTr_bobDone_at :
@@ -1109,7 +1109,7 @@ theorem wTr_bobDone_at :
       (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none
         o1.ek o1.ct keys1) 47 := by
   have h := t8_bobDone_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.2.2.1 h
 
 theorem wTr_bobDone :
@@ -1126,7 +1126,7 @@ theorem t8_handshakeSessionB_at :
 theorem wTr_handshakeSessionB_at :
     wTr.EventLoggedAt (ComposedEvent.HandshakeSession (stB0'.sessionInfo "bob") 47) 50 := by
   have h := t8_handshakeSessionB_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.2.2.1 h
 
 theorem wTr_handshakeSessionB :
@@ -1151,7 +1151,7 @@ theorem t12_exposedCKr_at :
 theorem wTr_exposedCKr_at :
     wTr.EventLoggedAt (TREvent.ExposedCKr (stA4.sessionInfo "alice") keys1.ck 0 1) 72 := by
   have h := t12_exposedCKr_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.2.2.2.2 h
 
 theorem wTr_exposedCKr :
@@ -1164,7 +1164,7 @@ theorem t12_ck_sent_at : t12.MessageSentAt keys1.ck 73 := by
 
 theorem wTr_ck_sent_at : wTr.MessageSentAt keys1.ck 73 := by
   have h := t12_ck_sent_at
-  rw [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1] at h ⊢
+  rw [DY.Trace.MessageSentAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.2.2.2.2 h
 
 theorem t13_exposedCKs_at :
@@ -1179,7 +1179,7 @@ theorem t13_exposedCKs_at :
 theorem wTr_exposedCKs_at :
     wTr.EventLoggedAt (TREvent.ExposedCKs (stA4.sessionInfo "alice") stA4.cks 0 3) 74 := by
   have h := t13_exposedCKs_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.1 h
 
 theorem wTr_exposedCKs :
@@ -1192,7 +1192,7 @@ theorem t13_cks_sent_at : t13.MessageSentAt stA4.cks 75 := by
 
 theorem wTr_cks_sent_at : wTr.MessageSentAt stA4.cks 75 := by
   have h := t13_cks_sent_at
-  rw [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1] at h ⊢
+  rw [DY.Trace.MessageSentAt_eq_1] at h ⊢
   exact at?_mono wTr_le_facts.2.2.2.2.1 h
 
 /-! ### No PQXDH compromise on `wTr` and its prefixes -/
@@ -1240,11 +1240,11 @@ private theorem evIdx_append_non {E : Type} [ExecTraceTypes.Has E] (tr : ExecTra
   unfold evIdx
   rw [append_len, List.range_succ, List.filter_append,
     List.filter_cons_of_neg (by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_self_proj, hnone]
+      simp only [DY.Trace.getEventAt_eq_1, at?_append_self_proj, hnone]
       decide),
     List.filter_nil, List.append_nil]
   exact List.filter_congr fun i hi => by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+    simp only [DY.Trace.getEventAt_eq_1,
       at?_append_of_lt tr x (List.mem_range.mp hi)]
 
 private theorem evIdx_append_ev (tr : ExecTrace) (ev : PQXDHEvent) (p : PQXDHEvent → Bool) :
@@ -1253,17 +1253,17 @@ private theorem evIdx_append_ev (tr : ExecTrace) (ev : PQXDHEvent) (p : PQXDHEve
   rw [append_len, List.range_succ, List.filter_append]
   cases hp : p ev
   · rw [List.filter_cons_of_neg (by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]
+        simp only [DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]
         decide),
       List.filter_nil, List.append_nil]
     exact List.filter_congr fun i hi => by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+      simp only [DY.Trace.getEventAt_eq_1,
         at?_append_of_lt tr (EvP ev) (List.mem_range.mp hi)]
   · rw [List.filter_cons_of_pos (by
-        simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]),
+        simp only [DY.Trace.getEventAt_eq_1, Trace.at?_append, hp]),
       List.filter_nil]
     exact congrArg (· ++ [tr.length]) (List.filter_congr fun i hi => by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1,
+      simp only [DY.Trace.getEventAt_eq_1,
         at?_append_of_lt tr (EvP ev) (List.mem_range.mp hi)])
 
 private theorem evIdx_encTr (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState)
@@ -1288,7 +1288,7 @@ private theorem evIdx_eq_nil_of_le {t1 t2 : ExecTrace} {p : PQXDHEvent → Bool}
     (hle : t1 ≤ t2) (h2 : evIdx t2 p = []) : evIdx t1 p = [] := by
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro i hi
-  simp only [evIdx, List.mem_filter, List.mem_range, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at hi
+  simp only [evIdx, List.mem_filter, List.mem_range, DY.Trace.getEventAt_eq_1] at hi
   cases hat : (t1.at? i : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with
   | none => rw [hat] at hi; exact Bool.noConfusion hi.2
   | some ev =>
@@ -1594,7 +1594,7 @@ theorem wTrOpk_aliceDone_at :
       (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB)
         (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 31 := by
   have h := t5Opk_aliceDone_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono t5Opk_le_wTrOpk h
 
 theorem wTrOpk_aliceDone :
@@ -1613,7 +1613,7 @@ theorem t5Opk_handshakeSessionA_at :
 theorem wTrOpk_handshakeSessionA_at :
     wTrOpk.EventLoggedAt (ComposedEvent.HandshakeSession (stA0Opk.sessionInfo "alice") 31) 33 := by
   have h := t5Opk_handshakeSessionA_at
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at h ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   exact at?_mono t5Opk_le_wTrOpk h
 
 theorem t5Opk_stA0Opk_at : t5Opk.at? 34 = some (StT "alice" stA0Opk) := by

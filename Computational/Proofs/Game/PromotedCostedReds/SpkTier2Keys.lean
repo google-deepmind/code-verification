@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSpkModel
+public import Computational.Proofs.LegacySpec.Session.StatementSpkModel  -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Lift -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.TablesHonest
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
@@ -480,11 +480,12 @@ theorem cost_wireKeyE {Γ : List (Ty ASig)} (W n : ℕ) (cE : Expr AOps Γ (B 32
     (decT := decT) (lam := lam) (Γ := .nat :: B 32 :: Γ) n
   have hb32 : bits (32 : ℕ) ≤ 6 := by decide
   have hb64 : bits (2 ^ 64) ≤ 65 := by decide
-  change cE.cost +
-      ((1 + (bits (32 : ℕ) + 1)) +
-        ((bits W + 1 + 1) +
-          max 1 (1 + ((1 + (packChunksFoldVar0E n).cost + 1) + bits (2 ^ 64)) + 1 + 1) + 1) + 1) +
-      1 ≤ cE.cost + bits W + 231 * n + 5 * bits n + bits (8 * n) + 95
+  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
+  have hl := cost_tier2PureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    (decT := decT) (lam := lam) (Γ := B 32 :: Γ) (.bytesLen 32) .v0
+  simp only [AtomicPureOp.cost, h32, ReductionDsl.Expr.cost, Expr.v0] at hl
+  dsimp only [wireKeyE]
+  simp only [ReductionDsl.Expr.cost, Expr.v0] at hp ⊢
   omega
 
 @[expose] def spkWireKeyE {Γ : List (Ty ASig)} (cE : Expr AOps Γ (B 32)) : Expr AOps Γ (.opt .nat) :=

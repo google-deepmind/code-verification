@@ -4,15 +4,19 @@
   "theorem_names": [
     "SignalPqxdh.Security.headlineδ",
     "CryptoVerification.E2E.session_secure",
-    "CryptoVerification.E2E.model_secure_costed",
+    "CryptoVerification.E2E.model_secure_abstract",
     "CryptoVerification.E2E.kyber1024_kem_delta_correct",
     "CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct",
-    "CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_elf_binary"
+    "CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_elf_binary_any_kem",
+    "CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_elf_binary",
+    "CryptoVerification.LibsignalCli.libsignal_cli_pq_concrete_secure_clause1",
+    "CryptoVerification.LibsignalCli.libsignal_cli_pq_attack_breaks_clause1",
+    "CryptoVerification.LibsignalCli.libsignal_cli_pq_concrete_secure_clause2",
+    "CryptoVerification.LibsignalCli.libsignal_cli_pq_attack_breaks_clause2"
   ],
   "permitted_axioms": [
     "propext",
     "Quot.sound",
     "Classical.choice"
-  ],
-  "enable_nanoda": false
+  ]
 }

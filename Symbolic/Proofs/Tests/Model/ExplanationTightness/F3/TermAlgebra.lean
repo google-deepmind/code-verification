@@ -13,7 +13,7 @@ public import Symbolic.Specifications.Security.Model
 import DY.Bytes.Basic
 import Symbolic.Specifications.Model.EquationalTheory.Kem
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 import Init.Data.String
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Spqr
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
@@ -103,14 +103,14 @@ theorem hkdfBlock1_ne_hkdfBlock2 (p₁ i₁ p₂ i₂ : Bytes) :
   intro h
   have hr := (concat_inj (hmac_inj h).2).2
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hr
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hr
+  exact DY.BytesView.pack_ne_pack_of_proj_none hr
 
 theorem hkdfBlock1_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
     hkdfBlock1 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
   intro h
   have hr := (concat_inj (hmac_inj h).2).2
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hr
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hr
+  exact DY.BytesView.pack_ne_pack_of_proj_none hr
 
 theorem hkdfBlock2_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
     hkdfBlock2 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
@@ -205,37 +205,37 @@ theorem hkdfBlock1_ne_kdfCk_fst (p i ck : Bytes) : hkdfBlock1 p i ≠ (kdfCk ck)
   intro h
   obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem hkdfBlock1_ne_kdfCk_snd (p i ck : Bytes) : hkdfBlock1 p i ≠ (kdfCk ck).2 := by
   intro h
   obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem hkdfBlock2_ne_kdfCk_fst (p i ck : Bytes) : hkdfBlock2 p i ≠ (kdfCk ck).1 := by
   intro h
   obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem hkdfBlock2_ne_kdfCk_snd (p i ck : Bytes) : hkdfBlock2 p i ≠ (kdfCk ck).2 := by
   intro h
   obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem hkdfBlock3_ne_kdfCk_fst (p i ck : Bytes) : hkdfBlock3 p i ≠ (kdfCk ck).1 := by
   intro h
   obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem hkdfBlock3_ne_kdfCk_snd (p i ck : Bytes) : hkdfBlock3 p i ≠ (kdfCk ck).2 := by
   intro h
   obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem createChain_snd_ne_kdfCk_fst (rk pk sk ck : Bytes) :
     (createChain rk pk sk).2 ≠ (kdfCk ck).1 :=
@@ -458,18 +458,18 @@ unseal Bytes
 
 theorem view_concat_kemEncap_snd (pk e : Bytes) :
     (kemEncap pk e).2.view? Concat.Concat.SubF = none := by
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Concat.Concat.SubF ({ pk := pk, entropy := e } : PQKem.SharedSecret.SubF Bytes)
+  exact DY.BytesView.view?_pack_eq_none Concat.Concat.SubF ({ pk := pk, entropy := e } : PQKem.SharedSecret.SubF Bytes)
 
 theorem view_concat_kemRejKey (sk ct : Bytes) :
     (kemRejKey sk ct).view? Concat.Concat.SubF = none := by
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none Concat.Concat.SubF ({ sk := sk, cipher := ct } : PQKem.RejKey.SubF Bytes)
+  exact DY.BytesView.view?_pack_eq_none Concat.Concat.SubF ({ sk := sk, cipher := ct } : PQKem.RejKey.SubF Bytes)
 
 theorem kemRejKey_ne_sharedSecret_pack (sk ct : Bytes) (ss : PQKem.SharedSecret.SubF Bytes) :
     kemRejKey sk ct ≠ ss.pack := by
   intro h
   have hv := congrArg (fun b : Bytes => b.view? PQKem.RejKey.SubF) h
   have hnone : ss.pack.view? PQKem.RejKey.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none PQKem.RejKey.SubF ss
+    DY.BytesView.view?_pack_eq_none PQKem.RejKey.SubF ss
   simp only [kemRejKey, CanPQKem.kemRejKey, BytesView.view_pack, hnone] at hv
   cases hv
 
@@ -578,7 +578,7 @@ unseal Bytes
 
 theorem view_variant_dhPk (sk : Bytes) :
     (dhPk sk).view? X25519.Variant.SubF = none := by
-  exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none X25519.Variant.SubF ({ sk := sk } : DiffieHellman.DhPk.SubF Bytes)
+  exact DY.BytesView.view?_pack_eq_none X25519.Variant.SubF ({ sk := sk } : DiffieHellman.DhPk.SubF Bytes)
 
 end ViewVariantDhPk
 

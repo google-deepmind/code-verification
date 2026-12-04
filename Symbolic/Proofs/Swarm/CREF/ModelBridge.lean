@@ -23,16 +23,16 @@ import DY.Actions.Random
 public import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.StateFaithfulMoves
 import Symbolic.Proofs.Swarm.CREF.TRView
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Composed Model-Run and Faithfulness Extension Lemmas
@@ -102,11 +102,8 @@ private theorem b5_run_bind_snd {α β : Type} (x : Traceful α) (f : α → Tra
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
-      | none => (x.run tr).2.val := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => (x.run tr).2.val :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd x f tr
 
 theorem b5_run_bind_pure_val {α : Type} (x : Traceful α) (tr : ExecTrace) :
     ((x >>= fun _ => pure ()).run tr).2.val = (x.run tr).2.val := by
@@ -438,8 +435,8 @@ theorem matchedPrefix_snoc_hidden {interpretation : ExternInterpretation}
 theorem b5_attackerSend_next (msg : DY.Bytes) (tr : ExecTrace) :
     (Move.attackerSend msg).next tr = tr.append (Network.ExecEntryT.mk msg) := by
   dsimp only [Move.next, Move.act]
-  rw [b5_run_bind_pure_val, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [b5_run_bind_pure_val, DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, Traceful.run_mk]
 
 theorem vis_attackerSend_nil (msg : DY.Bytes) (tr : ExecTrace) :
     (Move.attackerSend msg).vis tr = [] := by
@@ -451,10 +448,10 @@ theorem vis_attackerSend_nil (msg : DY.Bytes) (tr : ExecTrace) :
   subst hj
   constructor
   · apply pqExposureAt_of_getEventAt_none
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_length]
+    simp only [DY.Trace.getEventAt_eq_1, at?_append_length]
     rfl
   · apply trExposureAt_of_getEventAt_none
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_length]
+    simp only [DY.Trace.getEventAt_eq_1, at?_append_length]
     rfl
 
 theorem eventIdx_attackerSend_none (p : PQXDHEvent → Bool) (msg : DY.Bytes) (tr : ExecTrace) :
@@ -462,7 +459,7 @@ theorem eventIdx_attackerSend_none (p : PQXDHEvent → Bool) (msg : DY.Bytes) (t
   unfold eventIdx
   rw [b5_attackerSend_next, newIndices_append (Nat.le_refl _), newIndices_self, List.nil_append]
   have hnone : ((tr.append (Network.ExecEntryT.mk msg)).getEventAt PQXDHEvent tr.length) = none := by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, at?_append_length]
+    simp only [DY.Trace.getEventAt_eq_1, at?_append_length]
     rfl
   simp [hnone]
 

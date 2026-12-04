@@ -711,6 +711,20 @@ private theorem fgRecvShadowB_sim (S : Setup) (b : QueryBudget) (opk : Bool)
   refine eq_and_inv_letV_l dropSaux P _ _ _ _ _ sim_l rfl ?_
   refine eq_and_inv_letV_l dropSaux P _ _ _ _ _ saux_l rfl ?_
   refine eq_and_inv_letV_l dropSaux P _ _ _ _ _ x_l rfl ?_
+  refine eq_and_inv_iteC dropSaux P _ _ _ _ _ _ _ _
+    (by
+      dsimp only [Expr.eval]
+      congr 1
+      refine congrArg₂ Bool.and ?_ ?_ <;>
+        simp only [eval_natEq, Expr.eval_bytesLen, pmHdr, hdIkAPk, hdEkAPk,
+          v, Expr.eval, Ext.refl_wk, Var.vz, Env.get, hx])
+    (eq_and_inv_retC_val dropSaux P _ _ _ _ (.inl (), (sim_l, saux_l))
+      (by simp only [aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
+      (by simp only [dropSaux, aNone, v, Expr.eval, hsim])
+      (by
+        dsimp only [P]
+        rw [hs_emb, hsaux_emb, putSauxAtom_self]
+        exact hInv.bump_unchanged t hroom)) ?_
   refine eq_and_inv_letV_val dropSaux P _ _ _ _ _ _ sim'_l rfl
     (by simp only [sim'_l, newResp_l, v, Expr.eval, hsim, hx]) ?_
   refine eq_and_inv_letV_val dropSaux P _ _ _ _ _ _ sim_l.1 rfl rfl ?_

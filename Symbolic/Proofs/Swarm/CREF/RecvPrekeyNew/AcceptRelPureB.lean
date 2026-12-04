@@ -30,16 +30,16 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.ReadFaithful
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptRelPureA
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.Fail
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.OpkRelC -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
 
@@ -215,13 +215,13 @@ theorem rpk_roleSnapshots_accept {interpretation : ExternInterpretation} {r : Pr
 
 theorem rpkRel_attackerKnows_of_at? {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
     (h : tr.at? i = some (Symbolic.Swarm.CREF.TR.NetE b)) : b.AttackerKnows tr := by
-  have hs : tr.getMessageSentAt i = some b := by simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; rw [h]
+  have hs : tr.getMessageSentAt i = some b := by simp only [DY.Trace.getMessageSentAt_eq_1]; rw [h]
   exact DY.Trace.MessageSentAt_implies_AttackerKnows tr b i
     ((DY.Trace.MessageSentAt_eq_getMessageSentAt b i tr).mpr hs)
 
 theorem rpkRel_getMessageSentAt_of_at? {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
     (h : tr.at? i = some (Symbolic.Swarm.CREF.TR.NetE b)) : tr.getMessageSentAt i = some b := by
-  simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]; rw [h]
+  simp only [DY.Trace.getMessageSentAt_eq_1]; rw [h]
 
 theorem rpk_rep_of_readFaithful {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms₀ pre post : List Move} {acc : List MachineEvent}
@@ -289,39 +289,68 @@ theorem rpk_rep_of_readFaithful {interpretation : ExternInterpretation} {r : Pro
   exact ⟨rpkRel_attackerKnows_of_at? w.hek, rpkRel_attackerKnows_of_at? w.hct,
     rpkRel_attackerKnows_of_at? w.hmsg, hok_read.2.2.2⟩
 
-theorem rpk_not_kyberMismatch_of_not_collisionAt {interpretation : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
-    {sent accepted : List HwBytes} {g₀ : Ghost} {ms₀ pre δ' : List Move} {acc : List MachineEvent}
-    {b d pt : HwBytes} {pf : PreKeyFields} {x : PreKeyRep}
-    (hexpl : ExplainsMoves interpretation r S who ok g₀ (ms₀ ++ (pre ++ δ'))
-      (acc ++ [.recv b, .rng d, .accept pt]))
-    (hB : XplBlock interpretation r S who g₀ ms₀ (pre ++ δ') acc [.recv b, .rng d, .accept pt])
+theorem rpk_not_kyberMismatchOn_of_clean {interpretation : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
+    {g : Ghost} {ms₀ pre post : List Move} {acc : List MachineEvent}
+    {b d pt : HwBytes} {kh : PQXDH.BobKeyHandles} {regA : Nat}
+    {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
+    {pf : PreKeyFields}
+    (hB : XplBlock interpretation r S who g ms₀
+      (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post) acc
+      [.recv b, .rng d, .accept pt])
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
+    (hpost : MovesFrom InvisibleNoEffect
+      ((Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown).next
+        (runMoves pre (runTraceMoves r ms₀)).1) post)
+    (w : BobStartOk (runTraceMoves r (ms₀ ++ pre)) r.bob r.alice kh regA mh pqIdx spqrMsgIdx)
     (hparse : parsePreKeyWire b = some pf)
-    (hfresh : ∀ q, parsePreKeyWire b = some q → q.baseKey.take 33 ∉ accepted)
-    (hbook₀ : CBook interpretation r S g₀ ms₀ sent accepted acc)
-    (hrep : x ∈ preKeyRepresentations interpretation r S g₀ (ms₀ ++ pre) b)
-    (hcol : ¬ CollisionAt interpretation r S who ok (acc ++ [.recv b, .rng d, .accept pt])) :
-    ¬ KyberMismatch interpretation r pf := by
+    (hnrc : ¬ ReadCollision interpretation r S g
+      (ms₀ ++ (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post))
+      (acc ++ [.recv b, .rng d, .accept pt])) :
+    ¬ KyberMismatchOn interpretation r S g pf ⟨w.ek, w.ct, w.raw⟩ := by
   intro hkm
-  have hpre_f2 : List.Forall₂ (EventMatchesEntry interpretation r S g₀) acc
+  let m := Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown
+  obtain ⟨hpreV, _⟩ := rpkRel_invisible_nil pre (runTraceMoves r ms₀) hpre
+  obtain ⟨hpostV, _⟩ := rpkRel_invisible_nil post (m.next (runMoves pre (runTraceMoves r ms₀)).1) hpost
+  have htr_pre : runTraceMoves r (ms₀ ++ pre) = (runMoves pre (runTraceMoves r ms₀)).1 :=
+    TR.runTrace_append r ms₀ pre
+  have hm_vis : List.Forall₂ (EventMatchesEntry interpretation r S g)
+      [.recv b, .rng d, .accept pt] (m.vis (runTraceMoves r (ms₀ ++ pre))) := by
+    have hm := hB.matched
+    rw [b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd, hpostV,
+      List.append_nil, ← htr_pre] at hm
+    exact hm
+  obtain ⟨v₀, vrng, hhead_match, _, hvis_eq⟩ := List.forall₂_cons_left_iff.mp hm_vis
+  have hshown : 0 < shown := by
+    by_contra h0
+    have h0' : shown = 0 := by omega
+    have hexp : ∀ u ∈ exposures (runTraceMoves r (ms₀ ++ pre))
+        ((Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx 0).next (runTraceMoves r (ms₀ ++ pre))),
+        u.kind ≠ .recv := by
+      intro u hu; rw [xpl_exposures_kind hu]; simp
+    have hv₀_mem : v₀ ∈ (Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx 0).vis
+        (runTraceMoves r (ms₀ ++ pre)) := by
+      have : (Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx 0).vis
+          (runTraceMoves r (ms₀ ++ pre)) = v₀ :: vrng := by simpa [m, h0'] using hvis_eq
+      rw [this]; exact List.mem_cons_self
+    rw [xpl_vis_eq] at hv₀_mem
+    exact hexp v₀ hv₀_mem hhead_match.1.symm
+  have htk : (ms₀ ++ (pre ++ m :: post)).take (ms₀.length + pre.length) = ms₀ ++ pre := by
+    rw [← List.append_assoc]; exact List.take_left' (by simp)
+  have hm_at : (ms₀ ++ (pre ++ m :: post))[ms₀.length + pre.length]? = some m := by
+    rw [← List.append_assoc, List.getElem?_append_right (by simp)]; simp
+  have hpre_f2 : List.Forall₂ (EventMatchesEntry interpretation r S g) acc
       (runVis r (ms₀ ++ pre)) := by
-    rw [TR.runVis_append, (rpkRel_invisible_nil pre (runTraceMoves r ms₀) hpre).1, List.append_nil]
+    rw [TR.runVis_append, hpreV, List.append_nil]
     exact hB.pre.2.2.2.2.2
-  have hexpl_pre : ExplainsMoves interpretation r S who ok g₀ (ms₀ ++ pre) acc := by
-    have hexpl' : ExplainsMoves interpretation r S who ok g₀ ((ms₀ ++ pre) ++ δ')
-        (acc ++ [.recv b, .rng d, .accept pt]) := by
-      simpa only [List.append_assoc] using hexpl
-    exact explains_prefix hpre_f2.length_eq hexpl'
-  have hnkb : ¬ KnownBaseKey interpretation r S g₀ (ms₀ ++ pre) pf := by
-    rintro ⟨ek, hek, heq⟩
-    rw [XplQuiet.quiet_bobDoneBaseKeys (b2_quietPre hpre)] at hek
-    exact hfresh pf hparse (heq ▸ hbook₀.2.2.2 ek hek)
-  apply hcol
-  rcases b with _ | ⟨tag, body⟩
-  · cases hparse
-  · exact ⟨acc, .recv (tag :: body), [.rng d, .accept pt], g₀, ms₀ ++ pre, rfl, hexpl_pre,
-      ⟨pt, rfl⟩, .inr ⟨pf, hparse, by simp [hnkb]; exact ⟨⟨x, hrep⟩, .inl hkm⟩⟩⟩
+  apply hnrc
+  refine ⟨ms₀.length + pre.length, acc, .recv b, [.rng d, .accept pt], m, rfl, hm_at, ?_, ⟨pt, rfl⟩, ?_⟩
+  · rw [htk]; exact hpre_f2
+  · rw [htk]
+    exact ⟨hshown, b, pf, w.ek, w.ct, w.raw, rfl, hparse,
+      rpkRel_getMessageSentAt_of_at? w.hek,
+      rpkRel_getMessageSentAt_of_at? w.hct,
+      rpkRel_getMessageSentAt_of_at? w.hmsg, hkm⟩
 
 theorem rpkRel_clearStuckWrap_prekeyPath?_imp {tr : ExecTrace} {m : Move} {promote : Bool}
     (hp : (Sanitize.clearStuckWrap tr m).prekeyPath? = some promote) :

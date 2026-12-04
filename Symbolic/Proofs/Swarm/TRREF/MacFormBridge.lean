@@ -11,6 +11,7 @@ module
 
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.SHARED.SpqrBytesDefs
+import Symbolic.Proofs.Swarm.SHARED.HookAuthPure
 
 /-!
 # SPQR HMAC Form Bridge
@@ -114,45 +115,8 @@ theorem spqrAuthApiWithMac_spqrSemOf_eq_hookAuth (F : ShaCompress) {mac : HookAu
     verifyHdrErrorWithMac_fun_spqrSemOf_eq_hookAuth hlen,
     verifyCtErrorWithMac_fun_spqrSemOf_eq_hookAuth hlen]
 
-private def spqrDepsOfAuth (auth : AuthApi) (K : MlKem) : SpqrApiDeps where
-  V1StatePB := V1State
-  decodeState := fun bs =>
-    match Proto.decodeState bs with
-    | .ok st => .ok (pqRatchetStateToPb st)
-    | .error _ => .error ()
-  encodeState := fun st =>
-    Proto.encodeState (pbToPqRatchetState st)
-  States := States spqrPolyApi auth
-  statesFromPb := fun pb =>
-    liftStatesResult (States.from_pb spqrPolyApi auth pb)
-  statesIntoPb := States.into_pb
-  MessageV1 := Message spqrPolyApi
-  statesSend := fun st tape =>
-    match st.send K tape with
-    | .ok (sOut, tape') => (.ok (sOut.msg, sOut.key, sOut.state), tape')
-    | .error (.err e) => (.error (.err e), tape)
-    | .error (.panic _) => (.error (.panic .v1), tape)
-  statesRecv := fun st msg =>
-    match st.recv K msg with
-    | .ok rOut => .ok (rOut.key, rOut.state)
-    | .error (.err e) => .error (.err e)
-    | .error (.panic _) => .error (.panic .v1)
-  msgSerialize := Message.serialize
-  msgDeserialize := fun ep rem =>
-    match Message.deserialize spqrPolyApi ep rem with
-    | .ok m => .ok m
-    | .error e => .error (.err e)
-  msgEpoch := Message.epoch
-  initV1Inner := fun dir authKey =>
-    match dir with
-    | .a2b =>
-      match States.init_a spqrPolyApi auth authKey with
-      | .ok st => .ok st.into_pb
-      | .error _ => .error .v1
-    | .b2a =>
-      match States.init_b spqrPolyApi auth authKey with
-      | .ok st => .ok st.into_pb
-      | .error _ => .error .v1
+private abbrev spqrDepsOfAuth (auth : AuthApi) (K : MlKem) : SpqrApiDeps :=
+  _root_.Symbolic.Swarm.SHARED.HookAuth.spqrDepsOfAuth auth K
 
 private theorem spqrDepsWithMac_spqrSemOf_eq_ofAuth (F : ShaCompress) (K : MlKem)
     (mac : HookAuth.HmacFn) :

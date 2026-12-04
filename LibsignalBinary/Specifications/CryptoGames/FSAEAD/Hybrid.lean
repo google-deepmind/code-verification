@@ -14,9 +14,8 @@ public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Construction
 /-!
 # Hybrid games for ACD19 Thm 5: shared state and non-encrypting oracles
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use only `isLookaheadHop` from this
-file: read it. Everything else here is checked by Lean. See
-`Computational/docs/TRUSTED_BASE.md`.
+**Checked by Lean.** No promoted theorem of `Computational/Theorems/` or `Symbolic/Theorems/`
+unfolds definitions from this file. See `Computational/docs/TRUSTED_BASE.md`.
 
 Shared hybrid state (`Slot`, `HState`, `HSt`, `Params`, `Kind`, `SpecialOps`), state combinators
 (`onH`, `getH`, `modifyH`, `sampleH`), lazy chain generation (`chainFrom`, `genStep`, `genN`,

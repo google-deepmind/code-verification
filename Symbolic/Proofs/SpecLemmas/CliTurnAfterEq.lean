@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 
 /-!

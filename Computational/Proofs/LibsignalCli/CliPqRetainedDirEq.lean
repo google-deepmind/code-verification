@@ -2414,14 +2414,21 @@ theorem bhDrvKeyInd_step_proj {S : SignalPqxdh.Setup} {l : Nat} {W : PEParams}
   | acceptOPK k j o hdr =>
     unfold bhDrvKeyInd
     dsimp only
-    have hbase : (projCliDrv cds).toModelDriverBase = cds.toModelDriverBase := rfl
-    by_cases hok : bhDrvAcceptIkOk cds.toModelDriverBase hdr = true
-    · have h1 := hLiftKeyInd (.acceptOPK k j o hdr)
+    have hbase : (projCliDrv cds).toModelDriverBase = cds.toModelDriverState.toModelDriverBase := rfl
+    have hmeta : (projCliDrv cds).instMeta = cds.toModelDriverState.instMeta := rfl
+    by_cases href : (!bhDrvAcceptIkOk cds.toModelDriverState.toModelDriverBase hdr ||
+        bhOpkRespPromoted cds.toModelDriverState.instMeta k j o) = true
+    · unfold bhLiftCli
+      simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
+        pure_bind, bind_assoc, hbase, hmeta, href, ↓reduceIte, map_pure, Prod.map_apply, id_eq,
+        support_pure, Set.mem_singleton_iff]
+      exact ⟨trivial, fun z hz => by subst hz; exact hInv⟩
+    · simp only [Bool.not_eq_true] at href
+      have h1 := hLiftKeyInd (.acceptOPK k j o hdr)
       unfold bhLiftCli at h1 ⊢
-      simpa [StateT.run_bind, StateT.run_get, pure_bind, hbase, hok] using h1
-    · simp only [Bool.not_eq_true] at hok
-      unfold bhLiftCli
-      simp [hok, projCliDrv, hInv]
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, hbase, hmeta, href,
+        Bool.false_eq_true, ↓reduceIte]
+      exact h1
   | acceptNoOPK k j l hdr =>
     unfold bhDrvKeyInd
     dsimp only
@@ -2495,6 +2502,7 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
           ∃ k0, st.spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) =
             some (k0, respSpkEntry))
         (opkOpt : Option (Nat × SignalPqxdh.Bytes))
+        (st' : SignalPqxdh.KeyIndState S) (hst'_spk : st'.spkBundles = st.spkBundles)
         (spkSk : SignalPqxdh.Bytes),
         let mDir : CliDrvM S l (Option Nat) := do
           let some meA := mkMeEStrict u_init.val initPrinEntry.secIKA0 | return none
@@ -2517,7 +2525,7 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
           let bi := { bi0 with gs := gs }
           let im0 : ModelDriverInstanceMeta S :=
             { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-          StateT.lift (set st)
+          StateT.lift (set st')
           set { cds with bhInsts := cds.bhInsts ++ [bi], instMeta := cds.instMeta ++ [im0],
                          instGs := cds.instGs ++ [gsDir] }
           return some cds.bhInsts.length
@@ -2540,7 +2548,7 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
           let bi := { bi0 with gs := gs }
           let im0 : ModelDriverInstanceMeta S :=
             { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-          StateT.lift (set st)
+          StateT.lift (set st')
           set { projCliDrv cds with bhInsts := (projCliDrv cds).bhInsts ++ [bi],
                                     instMeta := (projCliDrv cds).instMeta ++ [im0] }
           return some (projCliDrv cds).bhInsts.length
@@ -2548,9 +2556,10 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
           (mProj.run (projCliDrv cds)).run kst ∧
         ∀ z ∈ support ((mDir.run cds).run kst), CliRetainedStateInv W z.1.2 z.2 := by
       intro st hspk_st t_init t_dr u_init initPrinEntry respPrinEntry respSpkEntry hfind_spk
-        opkOpt spkSk mDir mProj
-      have hInv_st : CliRetainedStateInv W cds st :=
-        cliRetainedStateInv_of_spkLookup hInv rfl rfl hspk_st
+        opkOpt st' hst'_spk spkSk mDir mProj
+      have hInv_st : CliRetainedStateInv W cds st' :=
+        cliRetainedStateInv_of_spkLookup hInv rfl rfl (fun idx₀ sigPair h => by
+          rw [hst'_spk]; exact hspk_st idx₀ sigPair h)
       dsimp only [mDir, mProj]
       rcases mkMeEStrict u_init.val initPrinEntry.secIKA0 with _ | meA
       · simp [hInv]
@@ -2650,7 +2659,8 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
                     have higs_end : (cds.instGs ++ [gsDir])[cds.bhInsts.length]? = some gsDir := by
                       rw [← hInv_st.1, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
                     have hsig_new : ∃ sigPair,
-                        spkLookup (u_resp.val, j_resp.val) st.spkBundles = some sigPair := by
+                        spkLookup (u_resp.val, j_resp.val) st'.spkBundles = some sigPair := by
+                      rw [hst'_spk]
                       rcases hfind_spk with hf | ⟨k0, hf⟩ <;>
                         exact ⟨(respSpkEntry.spkSig, respSpkEntry.pqspkSig),
                           by unfold spkLookup; rw [hf]; rfl⟩
@@ -2667,7 +2677,8 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
                         have hA : CliPartyDirInv W biDummy (cliPqSigsOf st biDummy) .A stA0 :=
                           hinit_inv stA0 hinit
                         exact hA
-                      | B => exact Or.inl rfl
+                      | B =>
+                        exact Or.inl (by unfold cliPartyStateB0; simp only [cliPqSigsOf, hst'_spk]; rfl)
                   · cases hp : i - cds.bhInsts.length with
                     | zero => omega
                     | succ n => simp [hp] at hi
@@ -2714,7 +2725,7 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
               | none =>
                 dsimp only
                 exact (finishStart st hspk₂ t_init t_dr u_init initPrinEntry respPrinEntry
-                  respSpkEntry (Or.inr ⟨k0, hf_spk⟩) none spkSk).1
+                  respSpkEntry (Or.inr ⟨k0, hf_spk⟩) none st rfl spkSk).1
               | some opkId =>
                 dsimp only
                 rcases hf_opk : st.opkEntries.find?
@@ -2722,8 +2733,15 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
                   _ | ⟨_, oe⟩ <;> rw [hf_opk]
                 · dsimp only; simp only [StateT.run_pure, map_pure, Prod.map_apply, id_eq]
                 · dsimp only
-                  exact (finishStart st hspk₂ t_init t_dr u_init initPrinEntry respPrinEntry
-                    respSpkEntry (Or.inr ⟨k0, hf_spk⟩) (some (opkId.toNat, oe.opkSk)) spkSk).1
+                  cases hcon : oe.consumed
+                  · simp only [Bool.not_false, ↓reduceIte]
+                    exact (finishStart st hspk₂ t_init t_dr u_init initPrinEntry respPrinEntry
+                      respSpkEntry (Or.inr ⟨k0, hf_spk⟩) (some (opkId.toNat, oe.opkSk))
+                      { st with opkEntries := st.opkEntries.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+                          if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+                          else (idx, e)) } rfl spkSk).1
+                  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
+                      map_pure, Prod.map_apply, id_eq]
     · intro z hz
       rw [mem_support_bind_iff] at hz
       obtain ⟨⟨r₁, kst₁⟩, h₁, hz⟩ := hz
@@ -2769,7 +2787,7 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
               cases hopk : hdr.opkId? <;> rw [hopk] at hz
               · dsimp only at hz
                 exact (finishStart st hspk₂ t_init t_dr u_init initPrinEntry respPrinEntry
-                  respSpkEntry (Or.inr ⟨k0, hf_spk⟩) none spkSk).2 z hz
+                  respSpkEntry (Or.inr ⟨k0, hf_spk⟩) none st rfl spkSk).2 z hz
               · rename_i opkId
                 dsimp only at hz
                 rcases hf_opk : st.opkEntries.find?
@@ -2778,8 +2796,16 @@ theorem cliDrvStart_step_proj {S : SignalPqxdh.Setup} {l : Nat}
                 · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
                   subst hz; exact hInv
                 · dsimp only at hz
-                  exact (finishStart st hspk₂ t_init t_dr u_init initPrinEntry respPrinEntry
-                    respSpkEntry (Or.inr ⟨k0, hf_spk⟩) (some (opkId.toNat, oe.opkSk)) spkSk).2 z hz
+                  cases hcon : oe.consumed
+                  · simp only [hcon, Bool.not_false, ↓reduceIte] at hz
+                    exact (finishStart st hspk₂ t_init t_dr u_init initPrinEntry respPrinEntry
+                      respSpkEntry (Or.inr ⟨k0, hf_spk⟩) (some (opkId.toNat, oe.opkSk))
+                      { st with opkEntries := st.opkEntries.map (fun (idx, (e : SignalPqxdh.OpkEntry)) =>
+                          if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true })
+                          else (idx, e)) } rfl spkSk).2 z hz
+                  · simp only [hcon, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
+                      support_pure, Set.mem_singleton_iff] at hz
+                    subst hz; exact hInv
 
 private theorem bhAlignTransForBob_mapSt {St₁ St₂ Msg : Type} (φ : St₁ → St₂)
     (bobAcc : Bool) (regId : BitVec 32) (hdr : SignalPqxdh.HandshakeHdr) (c : Bytes)

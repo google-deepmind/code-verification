@@ -33,8 +33,6 @@ import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Erasure
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecAdd
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecMsg
 import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
-import ProofLib.BV.WidthNorm
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # SPQR V1 Reachable-State Invariant and Message-Length Bound

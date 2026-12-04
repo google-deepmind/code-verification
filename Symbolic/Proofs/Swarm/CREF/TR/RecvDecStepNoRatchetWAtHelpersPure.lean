@@ -32,15 +32,15 @@ import Symbolic.Proofs.Swarm.CREF.TR.NoTrWireU -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvCol -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.TR.SpqrSemDef -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Sem
 
@@ -75,7 +75,7 @@ theorem knows_setupPublic (r₀ : ProtocolSetup) (hNe : r₀.alice ≠ r₀.bob)
   let f (T : ExecTrace) : List DY.Bytes :=
     (newIndices Trace.nil T).filterMap fun k => T.getMessageSentAt k
   have hnil : f Trace.nil = [] := by
-    simp [f, newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1]
+    simp [f, newIndices, DY.Trace.length_eq_1]
   have happ : ∀ {E : Type} [ExecTraceTypes.Has E] (T : ExecTrace) (e : E),
       f (T.append e) = f T ++
         (match ((T.append e).at? T.length : Option Network.ExecEntryT) with
@@ -83,19 +83,19 @@ theorem knows_setupPublic (r₀ : ProtocolSetup) (hNe : r₀.alice ≠ r₀.bob)
          | some entry => [entry.msg]) := by
     intro E _ T e
     have hidx : newIndices Trace.nil (T.append e) = newIndices Trace.nil T ++ [T.length] := by
-      simp [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1,
-        Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2,
+      simp [newIndices, DY.Trace.length_eq_1,
+        DY.Trace.append_eq_1, DY.Trace.length_eq_2,
         List.range'_concat]
     have hpre : List.filterMap (fun k => (T.append e).getMessageSentAt k) (newIndices Trace.nil T) =
         f T := by
       apply List.filterMap_congr
       intro k hk
       have hlt : k < T.length := by
-        simp [newIndices, Symbolic.DYBridge.DY.Trace.length_eq_1, List.mem_range'] at hk
+        simp [newIndices, DY.Trace.length_eq_1, List.mem_range'] at hk
         omega
-      simp only [Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+      simp only [DY.Trace.getMessageSentAt_eq_1,
         Symbolic.Swarm.CREF.TR.at?_append_of_lt T e hlt]
-    have hlast := Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1 T.length (T.append e)
+    have hlast := DY.Trace.getMessageSentAt_eq_1 T.length (T.append e)
     dsimp only [f]
     rw [hidx, List.filterMap_append, hpre]
     cases hproj : ((T.append e).at? T.length : Option Network.ExecEntryT) <;>

@@ -16,6 +16,7 @@ import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrapBase
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyShallowSims -- proof-setup: allow-public-import
 public import Computational.Specifications.Assumptions.Assumptions
 public import Computational.Specifications.Pqxdh.Security.Auth.Game
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline
 
 /-!
 # One-key split-key hash collision reduction
@@ -38,6 +39,15 @@ open FgGapDh
     (A : AuthAdversary S) : KemShCrAdv where
   State := AuthShCrFinishState S
   choosePk := choosePkAuthPrimAt1Key S b (idx / S.N_send_tot) (idx % S.N_send_tot) A
+  findCollision := findCollisionAuthPrim1Key S b
+  q_prim := primQueryBudget S b
+
+/-- Fixed-target one-key `KemShCr` reduction indexed directly by a (flat SPK bundle, send slot)
+pair; `shcrReductionAuthAt1Key S b idx` is this at `(idx / N_send_tot, idx % N_send_tot)`. -/
+@[expose] def shcrReductionAuthAtPair1Key (S : Setup) (b : QueryBudget) (bIdx sIdx : ℕ)
+    (A : AuthAdversary S) : KemShCrAdv where
+  State := AuthShCrFinishState S
+  choosePk := choosePkAuthPrimAt1Key S b bIdx sIdx A
   findCollision := findCollisionAuthPrim1Key S b
   q_prim := primQueryBudget S b
 

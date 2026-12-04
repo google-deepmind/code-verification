@@ -39,16 +39,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepSkippedG1LeavesPure
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Cached Skipped-Key Whisper Decrypt Tie Core
@@ -275,7 +275,7 @@ theorem a2b_tieB_skip_core
       rcases hNeOrSrk with hCntNe | hSrkNe
       · exact hCntNe (hctr_k.symm.trans hctr_eq.symm)
       · have hpk_eq : msg.ratchetKey = pk_k :=
-          hRIdxFun _ _ _ _ _ _ _ _ _ _ _ (by rwa [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]) hlog_k
+          hRIdxFun _ _ _ _ _ _ _ _ _ _ _ (by rwa [DY.Trace.EventLoggedAt_eq_1]) hlog_k
         apply hSrkNe
         rw [hpk_k, ← hpk_eq, hrk_m]; rfl
     rw [htr]

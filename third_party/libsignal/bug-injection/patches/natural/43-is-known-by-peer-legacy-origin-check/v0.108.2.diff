@@ -1,0 +1,32 @@
+diff --git a/rust/protocol/src/state/session.rs b/rust/protocol/src/state/session.rs
+index 229f4bd3f..2abb4c707 100644
+--- a/rust/protocol/src/state/session.rs
++++ b/rust/protocol/src/state/session.rs
+@@ -196,24 +196,10 @@ impl SessionState {
+ 
+     /// Whether the remote peer is aware of this session.
+     ///
+-    /// True once the peer has responded, which is exactly when the session's
+-    /// unacknowledged pre-key is cleared. This is equivalent to "origin is not
+-    /// `LocalNew`" for Tahini-created sessions, and is additionally correct for
+-    /// migrated pre-Tahini sessions whose stored origin reads as `Legacy` but
+-    /// which still carry a pending pre-key (locally initiated, no response yet).
+-    ///
+-    // This predicate doesn't really belong on `SessionState` — it's Tahini
+-    // policy, and Tahini policy lives in tahini.rs. It's here, and keyed on
+-    // `pending_pre_key` rather than on `origin()`, because migrated pre-Tahini
+-    // sessions store their origin as `Legacy` regardless of which side
+-    // initiated, so origin alone can't tell us whether the peer has
+-    // acknowledged. The pending pre-key can. The pure-Tahini form would be
+-    // `self.origin() != SessionOrigin::LocalNew` (which is why `LocalAcked` is
+-    // a distinct origin state — to make that form meaningful), living in
+-    // tahini.rs. If the migrated-Legacy case stops mattering — or if some
+-    // other approach makes it irrelevant here — feel free to move this.
++    /// True once the peer has responded, which is when a locally-initiated
++    /// session transitions out of `LocalNew`.
+     pub(crate) fn is_known_by_peer(&self) -> bool {
+-        self.session.pending_pre_key.is_none()
++        self.origin() != SessionOrigin::LocalNew
+     }
+ 
+     pub(crate) fn session_version(&self) -> Result<u32, InvalidSessionError> {

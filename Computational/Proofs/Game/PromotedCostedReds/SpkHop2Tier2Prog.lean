@@ -19,6 +19,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon -- 
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 import VCVio.EvalDist.EvalDistEq
 import VCVio.OracleComp.Constructions.SampleableType.Measure
@@ -1124,6 +1125,9 @@ theorem hop2PrgRedKTier2_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     Empty.elim (fun _ => 0) q 0 (spkTier2Budget q qep' ℓ) ?_ ?_ ?_
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (show ReductionDsl.SampSizeHonest (coinOnlyIface ℓ Pt).smp from atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   · unfold hop2PrgRedKTier2; split_ifs with h
     · have hi := cost_hop2InitBodyTier2C (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
       have hs := cost_hop2StepTier2C (ℓ := ℓ) C K Dh encPt encT decT lam h.1 h.2
@@ -1188,6 +1192,9 @@ theorem hop2PrfRedKTier2_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (fun _ => 1) (fun _ => 0) q q (spkTier2Budget q qep' ℓ) ?_ ?_ ?_
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (show ReductionDsl.SampSizeHonest (extractPtPrfIface ℓ Pt).smp from atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   · unfold hop2PrfRedKTier2; split_ifs with h
     · have hi0 := cost_hop2InitBodyTier2C (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
       have hi : (hop2InitPrfTier2C (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤ 66520 := by

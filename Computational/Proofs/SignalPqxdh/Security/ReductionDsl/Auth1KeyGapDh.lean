@@ -275,13 +275,13 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
   bindV (rootPatchC K (.fst (.fst (v dr))) (v posR) (fsRootL (v sim))) fun rkOut =>
   bindV (.queryPrimC .chainKdfSeed (.snd (.fst (v rkOut)))) fun mkSeed =>
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
-  bindV (.queryPrimC (.spqrInitSend 32 32)
+  bindV (.queryPrimC (.spqrInitSend 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
   caseOptV (v sp?) (.ret (.pair aNone (v sim))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>
-  bindV (.queryPrimC (.aeadEnc 158 32 32) (.pair (v mk) (.pair (v ad)
+  bindV (.queryPrimC (.aeadEnc 8318 authMaxMsgLen authMaxWireLen) (.pair (v mk) (.pair (v ad)
       (.ite (v fresh) (.ite (stSecb (v st)) (v m1) (v m0)) (v m0))))) fun ct =>
   letV (.pair (hdMk (peIkAPk (.snd (v uE))) (v ekPk) (buSpkId (v bu)) (optFst (buOpkB (v bu)))
       (buPqspkId (v bu)) (.snd (v sc))) (.pair (v ephPk) (.pair (.snd (.snd (v sp))) (v ct))))

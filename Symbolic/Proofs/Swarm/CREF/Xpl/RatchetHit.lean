@@ -21,13 +21,15 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Xpl.NoRatchet
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # DH-Ratcheting Decrypt Inversion
@@ -65,7 +67,7 @@ unseal DY.Bytes in
 private instance subRandomRH (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem rh_gamma_randTerm32 (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ts : Nat) :
@@ -86,9 +88,9 @@ private theorem rh_at?_append_length {E E2 : Type} [ExecTraceTypes.Has E] [ExecT
     (tr : ExecTrace) (e : E) :
     ((tr.append e).at? tr.length : Option E2) =
       (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) := by
-  have hlt : tr.length < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  have hlt : tr.length < (tr.append e).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   simp only [Trace.at?, hlt, ↓reduceDIte]
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+  simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
 private def rh_receivedAt (tr : ExecTrace) (i : Nat) : Option DY.Bytes :=
   match tr.getEventAt TREvent i with
@@ -109,8 +111,8 @@ private theorem rh_mem_newIndices {tr0 tr : ExecTrace} {i : Nat} :
 private theorem rh_newIndices_append {E : Type} [ExecTraceTypes.Has E]
     {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (e : E) :
     newIndices tr0 (tr.append e) = newIndices tr0 tr ++ [tr.length] := by
-  simp only [newIndices, Symbolic.DYBridge.DY.Trace.append_eq_1,
-    Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [newIndices, DY.Trace.append_eq_1,
+    DY.Trace.length_eq_2]
   rw [show tr.length + 1 - tr0.length = (tr.length - tr0.length) + 1 by omega, List.range'_concat]
   congr 2; omega
 
@@ -125,57 +127,32 @@ private theorem rh_receivedPlaintext_append_of_proj {E : Type} [ExecTraceTypes.H
   have hcongr : (newIndices tr0 tr).findSome? (rh_receivedAt (tr.append e)) =
       (newIndices tr0 tr).findSome? (rh_receivedAt tr) := by
     refine rh_findSome?_congr fun i hi => ?_
-    simp only [rh_receivedAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, rh_at?_append_lt tr e (rh_mem_newIndices.mp hi).2]
+    simp only [rh_receivedAt, DY.Trace.getEventAt_eq_1, rh_at?_append_lt tr e (rh_mem_newIndices.mp hi).2]
   have hnone : rh_receivedAt (tr.append e) tr.length = none := by
-    simp only [rh_receivedAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, rh_at?_append_length, hproj]
+    simp only [rh_receivedAt, DY.Trace.getEventAt_eq_1, rh_at?_append_length, hproj]
   rw [hcongr, List.findSome?_singleton, hnone, Option.or_none]
 
 private theorem rh_receiveMessage_fst (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).1 = tr.getMessageSentAt idx := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1, DY.Trace.getMessageSentAt_eq_1]
   rw [run_bind_fst, Traceful.run_mk]
-  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem rh_receiveMessage_snd (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   rw [run_bind_snd, Traceful.run_mk]
-  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem rh_receiveSignalMsg_snd (msgIdx : Nat) (tr : ExecTrace) :
-    ((receiveSignalMsg msgIdx).run tr).2.val = tr := by
-  unfold receiveSignalMsg
-  rw [run_bind_snd, rh_receiveMessage_snd]
-  rcases ((DY.Network.receiveMessage msgIdx).run tr).1 with _ | raw
-  · rfl
-  · dsimp only
-    rcases parseTrSignalMsg raw with _ | msg
-    · (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
-    · dsimp only
-      by_cases hv : msg.version = messageVersion <;> simp only [_root_.guard, hv, ↓reduceIte] <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+    ((receiveSignalMsg msgIdx).run tr).2.val = tr :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.receiveSignalMsg_snd msgIdx tr
 
 private theorem rh_receiveSignalMsg_some_iff {msgIdx : Nat} {tr : ExecTrace} {msg : TRSignalMsg} :
     ((receiveSignalMsg msgIdx).run tr).1 = some msg ↔
       ∃ t, tr.getMessageSentAt msgIdx = some t ∧
-        parseTrSignalMsg t = some msg ∧ msg.version = messageVersion := by
-  unfold receiveSignalMsg
-  rw [run_bind_fst, rh_receiveMessage_fst, rh_receiveMessage_snd]
-  constructor
-  · intro h
-    rcases hmsg : tr.getMessageSentAt msgIdx with _ | t
-    · rw [hmsg] at h; cases h
-    · rw [hmsg] at h; dsimp only at h
-      rcases hp : parseTrSignalMsg t with _ | m
-      · rw [hp] at h; dsimp only at h; rw [Traceful.run_failure] at h; cases h
-      · rw [hp] at h; dsimp only at h
-        by_cases hv : m.version = messageVersion
-        · simp only [_root_.guard, hv, ↓reduceIte, run_bind_fst, Traceful.run_pure] at h
-          injection h with h; subst h
-          exact ⟨t, rfl, hp, hv⟩
-        · simp only [_root_.guard, hv, ↓reduceIte, run_bind_fst, Traceful.run_failure] at h; cases h
-  · rintro ⟨t, hmsg, hp, hv⟩
-    rw [hmsg]; dsimp only; rw [hp]; dsimp only
-    simp only [_root_.guard, hv, ↓reduceIte, run_bind_fst, Traceful.run_pure]
+        parseTrSignalMsg t = some msg ∧ msg.version = messageVersion :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.receiveSignalMsg_some_iff
 
 private theorem rh_verifyMacAndDecrypt_snd (st : TRState) (msg : TRSignalMsg)
     (pqSalt seed : DY.Bytes) (tr : ExecTrace) :
@@ -284,7 +261,7 @@ theorem ratchet_of_rng
   have hpt_eq := hpt0
   unfold Move.next Move.act at hpt0
   rw [run_bind_pure_val] at hpt0
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hpt0
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hpt0
   rw [run_bind_snd, getLocalState_snd] at hpt0
   rcases hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 with _ | st
   · rw [hst, rh_receivedPlaintext_self] at hpt0; cases hpt0
@@ -314,17 +291,17 @@ theorem ratchet_of_rng
             · rw [hspqr] at hpt0; dsimp only at hpt0
               let tr_k := tr_r.append (⟨key⟩ : Network.ExecEntryT)
               have hsm1 : ((DY.Network.sendMessage key).run tr_r).1 = some tr_r.length := by
-                simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-                  Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+                simp only [DY.Network.sendMessage_eq_1,
+                  DY.appendEntry_eq_1, Traceful.run_mk]
               have hsm2 : ((DY.Network.sendMessage key).run tr_r).2.val = tr_k := by
-                simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-                  Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+                simp only [DY.Network.sendMessage_eq_1,
+                  DY.appendEntry_eq_1, Traceful.run_mk]
                 rfl
               have hpt_k : receivedPlaintext tr tr_k = none := by
                 dsimp only [tr_k]
                 rw [rh_receivedPlaintext_append_of_proj
-                  (by dsimp only [tr_r]; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-                        Symbolic.DYBridge.DY.Trace.length_eq_2]; omega) _ rfl, hpt_r]
+                  (by dsimp only [tr_r]; simp only [DY.Trace.append_eq_1,
+                        DY.Trace.length_eq_2]; omega) _ rfl, hpt_r]
               rw [run_bind_snd, hsm1, hsm2] at hpt0; dsimp only at hpt0
               rw [run_bind_snd, rh_receiveMessage_snd] at hpt0
               rcases hpq : ((DY.Network.receiveMessage pqIdx).run tr_k).1 with _ | pqSalt
@@ -332,7 +309,7 @@ theorem ratchet_of_rng
               · rw [hpq] at hpt0; dsimp only at hpt0
                 have hpq_at : (tr_k.at? pqIdx : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
                   rw [rh_receiveMessage_fst] at hpq
-                  simpa only [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1] using
+                  simpa only [DY.Trace.MessageSentAt_eq_1] using
                     (Trace.MessageSentAt_eq_getMessageSentAt pqSalt pqIdx tr_k).mpr hpq
                 rw [run_bind_snd, rh_verifyMacAndDecrypt_snd] at hpt0
                 rcases hv : ((verifyMacAndDecrypt st1 msg pqSalt seed).run tr_k).1 with _ | ptTerm
@@ -362,7 +339,7 @@ theorem ratchet_of_rng
                     hmac_eq, hdec, hpt_next, hnr_next⟩
         · have hens_none : ((ensureReceiverChain st msg.ratchetKey).run tr).1 = none ∧
               ((ensureReceiverChain st msg.ratchetKey).run tr).2.val = tr := by
-            simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor TRState.toDRState; dsimp only
+            sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor TRState.toDRState; dsimp only
             rw [hfind]; simp [hlow, Traceful.run_failure]
           rw [run_bind_snd, hens_none.1, hens_none.2, rh_receivedPlaintext_self] at hpt0
           cases hpt0
@@ -379,11 +356,11 @@ theorem ratchet_of_rng
           · rw [hspqr] at hpt0; dsimp only at hpt0
             let tr_k := tr.append (⟨key⟩ : Network.ExecEntryT)
             have hsm1 : ((DY.Network.sendMessage key).run tr).1 = some tr.length := by
-              simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-                Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+              simp only [DY.Network.sendMessage_eq_1,
+                DY.appendEntry_eq_1, Traceful.run_mk]
             have hsm2 : ((DY.Network.sendMessage key).run tr).2.val = tr_k := by
-              simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-                Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+              simp only [DY.Network.sendMessage_eq_1,
+                DY.appendEntry_eq_1, Traceful.run_mk]
               rfl
             have hpt_k : receivedPlaintext tr tr_k = none := by
               dsimp only [tr_k]
@@ -395,7 +372,7 @@ theorem ratchet_of_rng
             · rw [hpq] at hpt0; dsimp only at hpt0
               have hpq_at : (tr_k.at? pqIdx : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
                 rw [rh_receiveMessage_fst] at hpq
-                simpa only [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1] using
+                simpa only [DY.Trace.MessageSentAt_eq_1] using
                   (Trace.MessageSentAt_eq_getMessageSentAt pqSalt pqIdx tr_k).mpr hpq
               rw [run_bind_snd, rh_verifyMacAndDecrypt_snd] at hpt0
               rcases hv : ((verifyMacAndDecrypt st msg pqSalt seed).run tr_k).1 with _ | ptTerm

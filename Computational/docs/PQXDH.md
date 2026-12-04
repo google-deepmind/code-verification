@@ -10,20 +10,37 @@ libsignal paths:
 | Recipient (Bob) | `process_prekey` → `pqxdh_accept`, `initialize_bob_session` |
 | Recipient, first message | `message_decrypt_prekey` |
 
-The model-level headline `SignalPqxdh.Security.headlineδ` (statement `PqxdhCorrectAndSecureδ`, in
-`Computational/Theorems/Lemmas.lean`) proves functional correctness and one-key random-oracle
-key indistinguishability (`PqxdhKeyIndSecureδ`, under `GapSigEufCma`, `KemShCr`, and `GapDhWithSign`),
-and one-key first-message authentication and payload privacy (`PqxdhAuth1KeySecureδ` in
-`Computational/Specifications/Pqxdh/Security/Auth/Headline.lean`, game `Auth1KeyAdvantage` in
-`Computational/Specifications/Pqxdh/Security/Auth/Game.lean`, under `GapSigEufCma`, `KemShCr`, `GapDhWithSign`, `PrfChainKey`, `PrfMsgKeys`, `AeadIndCpa`, and `PrfHmac`;
-[DEV-C5](DEVIATIONS.md#dev-c5)); standalone statements and proofs of two-key `KeyInd` and `Auth`/`FirstMsg`
-(`Pqxdh2KeyKeyIndSecureδ`, `PqxdhAuthSecureδ`, `Pqxdh2KeySecureδ`, `Pqxdh2KeyCorrectAndSecureδ` in
-`Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`) live in `Computational/Proofs/` outside
-the trusted base. The statements about the compiled code are about the `libsignal-cli` AArch64 ELF in
-PQXDH mode: Lemma 4 `libsignal_cli_pq_binary_correct` and the Main Theorem
-`libsignal_cli_pq_secure_elf_binary`, stated directly on the ELF, in
-`Computational/Theorems/Main.lean`; see [README.md](README.md) and
-[TRUSTED_BASE.md](TRUSTED_BASE.md). The deviations from libsignal and from the papers are the
+The promoted model-level headline is the clean modular, reduction-free abstract word-RAM theorem
+`SignalPqxdh.Security.headlineδ : SignalPqxdh.Security.Abstract.PqxdhCorrectAndSecure`
+(`Computational/Theorems/Lemmas.lean`, statement in
+`Computational/Specifications/Pqxdh/Security/HeadlineClean.lean`, proved unconditionally with
+`0 sorry` and `std3`-only axioms via `Computational/Proofs/WordRAM/Abstract/CleanHeadlineProofs.lean`).
+It supersedes the quarantined monolithic `PqxdhCorrectAndSecureAbstractδ`
+(`Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineAbstract.lean`, with kernel-checked
+`↔` equivalence in `HeadlineEquiv.lean`), intermediate Form-1 `PqxdhCorrectAndSecureRAMδ`
+(`Computational/Proofs/IntermediateSpecs/Pqxdh/HeadlineRAM.lean`), and the earlier
+`ReductionDsl`-form `PqxdhCorrectAndSecureδ` (statement under `Computational/Proofs/LegacySpec/`,
+proved by untrusted `headlineδ_proof` in `Computational/Proofs/SignalPqxdh/Delta/Statements.lean`),
+establishing functional correctness (`PqxdhCorrect`), one-key random-oracle key indistinguishability
+(`PqxdhKeyIndSecure`, under `InSecGapSig`, `InSecKemShCr`, and `InSecGapDh`), and one-key
+first-message authentication and payload privacy (`PqxdhAuth1KeySecure`, game `Auth1KeyAdvantage` in
+`Computational/Specifications/Pqxdh/Security/Auth/Game.lean`, under `InSecGapSig`, `InSecKemShCr`,
+`InSecGapDh`, `InSecPrfCk`, `InSecPrfMsgKeys`, `InSecAeadCpa`, and `InSecPrfHmac`;
+[DEV-C5](DEVIATIONS.md#dev-c5)). Standalone statements and proofs of two-key `KeyInd` and
+`Auth`/`FirstMsg` (`Pqxdh2KeyKeyIndSecureδ`, `PqxdhAuthSecureδ`, `Pqxdh2KeySecureδ`,
+`Pqxdh2KeyCorrectAndSecureδ` in `Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`)
+live in `Computational/Proofs/` outside the trusted base. The statements about the compiled code are
+about the `libsignal-cli` AArch64 ELF in PQXDH mode (`Computational/Theorems/Main.lean`, `CliElfLib`):
+Lemma 4 `libsignal_cli_pq_binary_correct : CliPqxdhBinaryCorrect cliElfBytes` (proved; no
+`.OutOfMemory` excuse) and the clean direct-style, L4-decoupled, `keygen`-backed Main Theorem
+`libsignal_cli_pq_secure_elf_binary : CliBinaryKeygenSecure cliElfBytes`
+(`Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean`, proved; Clause 1 in the
+standard model via `InSecKeyInd1KeyRealMPrim`, Clause 2 conditional on the shared-RO hypothesis
+`KeyIndRoSoundMPrimAt ... ε_ro`, [DEV-CLI16](DEVIATIONS.md#dev-cli16); accompanied by the four
+concrete `(t, ε) → (t', ε')` / contrapositive refutation corollaries in
+`Computational/Specifications/LibsignalCli/ConcreteProfiles.lean`), stated
+directly on the ELF (`Program.pureMem`, zero overrides/hooks/patches); see [README.md](README.md)
+and [TRUSTED_BASE.md](TRUSTED_BASE.md). The deviations from libsignal and from the papers are the
 `DEV-PQ*` entries of [DEVIATIONS.md](DEVIATIONS.md).
 
 ## 1. libsignal source facts
@@ -39,7 +56,11 @@ Re-checked on 2026-10-07 at the commit above:
 * Bundle checks in `process_prekey_bundle` (`session.rs:207-230`), in this order: identity
   trusted (store hook); `XEdDSA.verify(IK_B, SPK_B.serialize(), σ_SPK)`;
   `XEdDSA.verify(IK_B, PQSPK_B.serialize(), σ_PQSPK)`. Same key, no domain-separation tag; the two
-  messages are distinguished only by length and leading type byte (`0x05` vs `0x08`).
+  messages are distinguished only by length and leading type byte (`0x05` vs `0x08`). Note that
+  standalone Lemma 1 (`Pqxdh/Game.lean`, `Auth/Game.lean`) verifies against canonical
+  `resolveSigPk` on `pow8`-equivalent torsion-shifted `bundle.ikB` ([DEV-PQ33](DEVIATIONS.md#dev-pq33)),
+  whereas Lemma 4 / `PqxdhCorrect` use raw wire `bundle.ikB` and Lemma 3 / Main CLI reject all
+  `pow8`-twins `bundle.ikB ≠ entry.ikAPk` ([DEV-C15](DEVIATIONS.md#dev-c15)).
 * `their_ratchet_key = SPK_B` (passed twice, `session.rs:249-250`).
 * The first message's 8-byte MAC covers `IK_sender ‖ IK_receiver ‖ inner SignalMessage`; the KEM
   ciphertext and PQSPK are **not** authenticated by it. v0.105.4 is therefore in the regime of
@@ -55,7 +76,7 @@ random-oracle game under `GapSigEufCma`, `KemShCr`, and `GapDhWithSign` uses the
 activity-bounded `pqxdhKeyIndBoundActive S b.q_on ≤ pqxdhKeyIndBound S` (`pqxdhKeyIndBoundActive_le`,
 with equality once $b.\mathrm{q\_on} \ge S.N_{\text{dh}}$), together with `kemDecapsFailureTerm` (defined in
 `Bound.lean`, added by `pqxdhKeyIndAdvantageBoundActiveδ` in
-`Computational/Specifications/Pqxdh/Security/HeadlineDelta.lean`)) and
+`Computational/Proofs/LegacySpec/Pqxdh/Security/HeadlineDelta.lean`)) and
 `Computational/Specifications/Pqxdh/Security/Auth/Game.lean` (Terms 5b–10, `pqxdhAuthBound`, used by
 Lemma 1's one-key `PqxdhAuth1KeySecureδ` and by the standalone two-key `PqxdhAuthSecureδ` proof),
 evaluated symbolically in the assumption advantages at `deploymentSetup`: $S.N_{\text{id}} = 2^{20}$
@@ -85,9 +106,9 @@ clamped X25519 keys):
 ¹ **Footnote on Term 2 (`(S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1)) / 2 ^ 251`)**: Term 2 bounds the probability of a subgroup public-key collision across the $\binom{S.N_{\text{dh}}}{2}$ unordered pairs of honestly clamped X25519 keys (lower triangle) or an initiator `dh2` collision across the $\binom{S.N_{\text{send\_tot}}}{2}$ unordered pairs of initiator ephemeral slots (upper triangle), multiplying each unordered pair by `ec_coll_bound` $= 2^{-250}$ ($2^{-251}$ per pair would be false for real X25519; the $2^{251}$ denominator comes from the $\binom{N}{2} = N(N-1)/2$ unordered-pair factor). In standalone `Auth` (where initiator `dh2` is not separately tracked), the `N_dh(N_dh - 1) / 2^251` contribution already suffices and is bounded above by Term 2. Similarly, Term 4 sums `kem_coll_bound` $= 2^{-255}$ over the $\binom{S.N_{\text{spk\_tot}}}{2}$ unordered bundle pairs to give `S.N_spk_tot * (S.N_spk_tot - 1) / 2 ^ 256`. In Lemma 1's active bound `pqxdhKeyIndBoundActive S b.q_on`, Terms 2 and 4 take the active forms `(n_dh * (n_dh - 1) + n_send * (n_send - 1)) / 2 ^ 251` and `(n_spk * (n_spk - 1)) / 2 ^ 256` with $n_{\mathrm{dh}} = \min(b.\mathrm{q\_on}, S.N_{\text{dh}})$, $n_{\mathrm{send}} = \min(b.\mathrm{q\_on}, S.N_{\text{send\_tot}})$, and $n_{\mathrm{spk}} = \min(b.\mathrm{q\_on}, S.N_{\text{spk\_tot}})$. `kem_coll_bound` is a modelling hypothesis (`_hKemColl` on `kyber1024KemKeyGen` in `CliPqxdhSecurityFor`, and on the universally quantified `kemKeyGen` in Lemma 1 and `CliPqxdhSecurityForAnyKem`), not a fact stated by FIPS 203 (libsignal uses round-3 Kyber, [DEV-PQ2](DEVIATIONS.md#dev-pq2)). In Kyber the public key depends only on the 32-byte seed `d`, through $G = $ SHA3-512, so $\Pr[\mathit{pk} = t]$ is the number of `d` mapping to $t$ divided by $2^{256}$. If $G$ is modelled as a random function, two distinct `d` give the same public key with probability $1 - e^{-1/2} \approx 0.39$, and then a $2^{-256}$ bound would fail, while a three-way collision has probability $\approx 2^{-258.6}$, so $2^{-255}$ holds almost surely. The hypothesis can make the results say nothing about real Kyber, but cannot make them unsound. (Pointed out in Sam Schlesinger's review; the bound was weakened from $2^{-256}$ to $2^{-255}$ for this reason.)
 
 **Why the computational terms at `deploymentSetup` and high query budgets ($b.\mathrm{q\_total} = 2^{40}$) are asymptotic/qualitative, whereas realistic query budgets ($b.\mathrm{q\_on}, b.\mathrm{q\_total} \ll 2^{30}$) give concrete bit-security numbers.**
-Under Lemma 1 (`Computational/Specifications/Pqxdh/Security/Headline.lean`, `HeadlineDelta.lean`, `Bound.lean`, and `CostedBudgets.lean`),
-the one-key `KeyInd` bound `pqxdhKeyIndBoundActive S b.q_on` replaces passive setup totals (across both the reduction coefficients and the X25519/Kyber collision terms) with active online-query caps $n_{\mathrm{id}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{id}})$, $n_{\mathrm{spk}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{spk\_tot}})$, $n_{\mathrm{opk}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{opk\_tot}})$, $n_{\mathrm{send}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{send\_tot}})$, $n_{\mathrm{send\_opk}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{send\_opk\_tot}})$, and $n_{\mathrm{dh}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{dh}})$ (bounded above by `pqxdhKeyIndBound S` via `pqxdhKeyIndBoundActive_le`, with equality once $b.\mathrm{q\_on} \ge S.N_{\mathrm{dh}}$). Each reduction $R_i(A)$ adds at most `stepCostBudget S b = 2 ^ 16 * (b.q_total + 1) ^ 2 + 2 ^ 15 * (b.q_total + 1) * (M_dh + M_sess) + 2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) + 2 ^ 11 * M_dh ^ 2 + 2 ^ 8 * M_dh * M_sess` syntactic `ReductionDsl`
-steps (where $M_{\mathrm{dh}} = \min(b.\mathrm{q\_total}, S.N_{\mathrm{dh}})$ and $M_{\mathrm{sess}} = \min(b.\mathrm{q\_total}, S.N_{\mathrm{sess\_tot}})$), making at
+Under promoted Lemma 1 (`Computational/Specifications/Pqxdh/Security/HeadlineClean.lean`,
+`AbstractInSec.lean`, `BoundsNative.lean`, and `Bound.lean`; and legacy `Computational/Proofs/LegacySpec/Pqxdh/Security/{Headline,HeadlineDelta,CostedBudgets}.lean`),
+the one-key `KeyInd` bound `pqxdhKeyIndBoundActive S b.q_on` replaces passive setup totals (across both the reduction coefficients and the X25519/Kyber collision terms) with active online-query caps $n_{\mathrm{id}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{id}})$, $n_{\mathrm{spk}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{spk\_tot}})$, $n_{\mathrm{opk}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{opk\_tot}})$, $n_{\mathrm{send}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{send\_tot}})$, $n_{\mathrm{send\_opk}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{send\_opk\_tot}})$, and $n_{\mathrm{dh}} = \min(b.\mathrm{q\_on}, S.N_{\mathrm{dh}})$ (bounded above by `pqxdhKeyIndBound S` via `pqxdhKeyIndBoundActive_le`, with equality once $b.\mathrm{q\_on} \ge S.N_{\mathrm{dh}}$). In the abstract word-RAM statement, `pqxdhTimeH` uses `min (stepCostBudgetRAM S b) (stepCostBudgetSplitRAM S b q_off)` so offline random-oracle queries scale near-linearly in time (while the unsplit quadratic `pqxdhAddrBudget` used for `RAMWidthOK` currently enforces $w \ge 178$ at `deploymentSetup` with $q_{\mathrm{ro}} = 2^{64}$ and hits the $w \le 192$ ceiling at $q_{\mathrm{ro}} \ge 2^{71}$–$2^{72}$). For the uniform budget `stepCostBudgetRAM S b` (matching legacy `stepCostBudget S b`), each reduction adds at most `2 ^ 16 * (b.q_total + 1) ^ 2 + 2 ^ 15 * (b.q_total + 1) * (M_dh + M_sess) + 2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) + 2 ^ 11 * M_dh ^ 2 + 2 ^ 8 * M_dh * M_sess` abstract cost units (where $M_{\mathrm{dh}} = \min(b.\mathrm{q\_total}, S.N_{\mathrm{dh}})$ and $M_{\mathrm{sess}} = \min(b.\mathrm{q\_total}, S.N_{\mathrm{sess\_tot}})$), making at
 most $q_{\mathrm{sig}} \le 2 \cdot \min(S.N_{\mathrm{spk\_tot}}, S.N_{\mathrm{recv}}) = 64$ signing
 queries ($2 \cdot S.N_{\mathrm{spk\_tot}} = 2^{26}$ in standalone two-key `Auth`),
 $q_{\mathrm{ddh}} \le \mathrm{gdhQueryBudget}(S, b) = \min\bigl(4 \cdot b.\mathrm{q\_total}^2,\, 4 M_{\mathrm{ro}} M^{\mathrm{on}}_{\mathrm{sess}} + 2 M^{\mathrm{on}}_{\mathrm{sess}}(M^{\mathrm{on}}_{\mathrm{sess}} - 1)\bigr) + b.\mathrm{q\_total} + S.N_{\mathrm{dh}} + S.N_{\mathrm{sess\_tot}}$
@@ -101,7 +122,20 @@ $t' \approx 2^{96.00}$ sits roughly $30$ bits below the $\sim 2^{126}$-step thre
 discrete logarithm on Curve25519 ($p \approx 2^{252}$) succeeds with probability $1$, Pollard's rho
 gives the conjectured best-known-attack hardness estimate
 $\varepsilon_{\text{GapDH}}(t_{\text{grp}}) \approx (t_{\text{grp}}^2 + q_{\mathrm{ddh}}) / 2^{252}$
-(a heuristic generic-attack estimate, not a proven standard-model bound).
+for an **unclamped** prime-order-$\ell$ DDH oracle (a heuristic generic-attack estimate, not a
+proven standard-model bound).
+**Important caveat on current `isValidDhTripleRef` (M2, Wave A unclamped-DDH fix in progress):**
+the current `isValidDhTripleRef` (`LibsignalBinary/Specifications/SignalPqxdh/Model.lean:718-732`)
+tests membership in the RFC 7748 *clamped* `x25519Base` image ($k \in [2^{251}, 2^{252} - 1]$),
+leaving a contiguous complement $[-\delta, +\delta] \bmod \ell$ of size
+$2\delta + 1 \approx 2^{125.38}$ ($\delta = \ell - 2^{252} \approx 2^{124.38}$). Querying
+$(u(Q), u([8]B), u([8]Q))$ acts as a membership oracle for $[-\delta, +\delta] \bmod \ell$, enabling
+a 126-query binary-search key-recovery attack against `GapDhWithSign` and `GapSigEufCma` with
+advantage $\approx (q_{\mathrm{ddh}} - 126) / 2^{126.62}$ — **125.4 bits weaker** in $q_{\mathrm{ddh}}$
+than $q_{\mathrm{ddh}} / 2^{252}$ (making `deploymentSetup` vacuous on $q_{\mathrm{ddh}}$ alone;
+Main Clause 1 is unaffected). The planned Wave A M2 fix (`swarat/wa-m2-unclamped-ddh`) redefines
+`isValidDhTripleRef` to unclamped prime-order-$\ell$ subgroup DDH, closing the clamped-image hole
+and restoring full $\sim 126$-bit `GapDhWithSign`/`GapSigEufCma` strength.
 Because `GapDhWithSign` is a standard-model assumption over a concrete primitive record `P` (adversaries
 can evaluate X25519 locally in $t'$ steps, not only via `primSpec`), setting $t_{\text{grp}} \propto t'$
 at $b.\mathrm{q\_total} = 2^{40}$ ($t' \approx 2^{96.00}$) gives $(t')^2 / 2^{252} \approx 2^{-59.99}$ and makes Term 5
@@ -112,9 +146,8 @@ at $b.\mathrm{q\_total} = 2^{40}$ ($t' \approx 2^{96.00}$) gives $(t')^2 / 2^{25
 **Standard-model Curve25519 accounting, within Lemma 1's one-key ROM game (`KeyInd1KeyRoAdvantage` / `HkdfRO`, $t' \ll 2^{120}$).**
 Here "standard-model" refers only to Curve25519 runtime accounting ($t_{\text{grp}} \le t'$, without
 generic-group restrictions on X25519); Lemma 1 itself still bounds the one-key random-oracle game
-`KeyInd1KeyRoAdvantage` (`HkdfRO`), not a ROM-free handshake game. With the active-count bound `pqxdhKeyIndBoundActive S b.q_on` and dynamic $M_* = \min(b.\mathrm{q\_total}, S.N_*)$ table clamping in `stepCostBudget`, `bhAdapterCostBudget`, and `bhE2ECostBudget`, both `deploymentSetup` at moderate query budgets ($b.\mathrm{q\_total} \le 2^{24}$) and enterprise/team setups give concrete non-vacuous Curve25519 Gap-DH margins against $t \le 2^{64}$ adversaries in Lemma 1 (`KeyInd1KeyRoAdvantage`) and Clause 2 of `CliPqxdhSecurityFor` (which additionally carries $+ 2 \cdot \varepsilon_{\mathrm{ro}}$ under
-the `KeyIndRoGap` premise, [DEV-CLI16](DEVIATIONS.md#dev-cli16), where $\varepsilon_{\mathrm{ro}}$ is not
-bounded in Lean; see [`READING_THE_THEOREMS.md`](READING_THE_THEOREMS.md) §3). The MAC-forgery supremum
+`KeyInd1KeyRoAdvantage` (`HkdfRO`), not a ROM-free handshake game. With the active-count bound `pqxdhKeyIndBoundActive S b.q_on` and dynamic $M_* = \min(b.\mathrm{q\_total}, S.N_*)$ table clamping in `stepCostBudget`, `bhAdapterCostBudget`, and `bhE2ECostBudget`, both `deploymentSetup` at moderate query budgets ($b.\mathrm{q\_total} \le 2^{24}$) and enterprise/team setups give concrete non-vacuous Curve25519 Gap-DH margins (once the M2 unclamped-DDH fix lands) against $t \le 2^{64}$ adversaries in Lemma 1 (`KeyInd1KeyRoAdvantage`) and Clause 2 of `CliPqxdhSecurityForAbstractAt` (which additionally carries $+ 2 \cdot \varepsilon_{\mathrm{ro}}$ under
+the opaque `KeyIndRoSoundMPrimAt` premise, [DEV-CLI16](DEVIATIONS.md#dev-cli16), where $\varepsilon_{\mathrm{ro}} = 0$ does *not* hold even in an idealized ROM under the current separate-oracle definition — Wave B shared-RO fix planned; see [`READING_THE_THEOREMS.md`](READING_THE_THEOREMS.md) §3). The MAC-forgery supremum
 `macForgeryProb` and the five companion session forgery and spurious-step suprema (`eps0IdealUnit`,
 `epoch0ChainForgeryTerm`, `spuriousStepTerm`, `forgedEpochStartSpuriousStepTerm`, and
 `spkSwapSpuriousStepTerm`) restrict `c < 2^32` and `ser.length < 2^32`, keeping all six non-vacuous

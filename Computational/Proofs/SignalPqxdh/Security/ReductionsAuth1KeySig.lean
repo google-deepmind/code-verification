@@ -52,7 +52,7 @@ structure SigAuth1KeySimState (S : Setup) where
     (st : SigAuth1KeySimState S) :
     OracleComp GdhSignSimSpec (AuthResponse × SigAuth1KeySimState S) := do
   let forgery' ← SignalPqxdh.Security.embedPrim (spec := sigAndDdhSpec)
-    (extractBundleForgeryPrim S st.targetParty st.targetPk
+    (extractBundleForgeryPrimB5 S st.targetParty st.targetPk
       st.fg.sim.base.principals st.fg.sim.base.spkBundles bundle st.forgery)
   if forgery'.isSome then
     return (.noneResp, { st with forgery := forgery' })

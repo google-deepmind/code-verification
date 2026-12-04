@@ -31,8 +31,8 @@ import Symbolic.Proofs.Swarm.CREF.TR.HonestPqNoTrWire
 import Symbolic.Proofs.Swarm.CREF.TR.PureRecvEval
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
 
 /-!
@@ -144,18 +144,8 @@ theorem spqrRecv_step_bridge_of_not_empty_pending_pure
 private theorem ratchetKey_attackerKnows_of_parseTrSignalMsg_step
     {tr : ExecTrace} {t : DY.Bytes} {msg : TRSignalMsg}
     (ht : t.AttackerKnows tr) (hparse : parseTrSignalMsg t = some msg) :
-    msg.ratchetKey.AttackerKnows tr := by
-  have hsp := Concat.attacker_knows_split t (t.length - Trunc.trunc8Length) tr ht
-  unfold parseTrSignalMsg at hparse
-  rcases hsplit : Concat.split t (t.length - Trunc.trunc8Length) with _ | ⟨w, m⟩
-  · rw [hsplit] at hparse; cases hparse
-  · rw [hsplit] at hsp hparse; dsimp only [Bind.bind, Option.bind] at hparse
-    rcases hwf : DY.TrWire.trWireMsgFields? w with _ | x
-    · rw [hwf] at hparse; cases hparse
-    · rw [hwf] at hparse; injection hparse with hmsg; subst hmsg
-      rw [DY.TrWire.trWireMsg_of_fields? hwf] at hsp
-      exact (DY.TrWire.attacker_knows_trWireMsg_args x.version x.senderRatchetKey x.counter
-        x.previousCounter x.ciphertext x.pqRatchet x.encodingVariation tr hsp.1).1
+    msg.ratchetKey.AttackerKnows tr :=
+  _root_.Symbolic.Swarm.CREF.CliPure.TR.G1.ratchetKey_attackerKnows_of_parseTrSignalMsg_step ht hparse
 
 theorem spqrRecv_step_bridge_ratchetDH_rkSwap_nw_pure
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation) (r₀ : ProtocolSetup)
@@ -368,7 +358,7 @@ theorem pureTRRecordStateInv_updateFreshAt {interpretation : ExternInterpretatio
   obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hat, hused, hrused, hk2, hsrk, hfind⟩ := hsk c hc k hk
   have hat' : ((runTraceMoves r₀ ms).at? skIdx : Option (ProtocolEvent.ExecEntryT TREvent)) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo p) pk ⟨k.1⟩ seed rIdx srcIdx⟩ := by
-    rwa [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+    rwa [← DY.Trace.EventLoggedAt_eq_1]
   have hev : FreshSigma.StampsLt interpretation S g ts seed ∧ FreshSigma.StampsLt interpretation S g ts pk :=
     FreshSigma.traceEntriesLt_at?_tr htr hat'
   refine ⟨pk, rIdx, srcIdx, skIdx, seed, hat, hused, hrused, ?_, ?_, hfind⟩

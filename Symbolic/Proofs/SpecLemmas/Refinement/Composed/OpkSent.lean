@@ -23,17 +23,17 @@ import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 public import Mathlib.Tactic.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Public Network Availability of Stored One-Time Prekeys
@@ -67,7 +67,7 @@ open Symbolic.Swarm.COMPOSED.CompTrace
 
 theorem opkNetOK_nil : OpkNetOK (Trace.nil : ExecTrace) := by
   intro _ _ _ h
-  simp only [PQXDHStoredAt, DY.Trace.at?, Symbolic.DYBridge.DY.Trace.nil_length_not_lt,
+  simp only [PQXDHStoredAt, DY.Trace.at?, DY.Trace.nil_length_not_lt,
     ↓reduceDIte, reduceCtorEq] at h
 
 theorem opkNetOK_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace}
@@ -110,16 +110,16 @@ theorem OpkNetOK.preserves_storeLocalState_pq (me : Participant) (st : PQXDHStat
     (hk : st.kind ≠ .oneTimePrekey) :
     CompTrace.Preserves OpkNetOK (PersistentLocalState.storeLocalState me st) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact opkNetOK_append_pqSt hok me st hk
 
 theorem OpkNetOK.preserves_logEvent_pq (ev : PQXDHEvent) :
     CompTrace.Preserves OpkNetOK (ProtocolEvent.logEvent ev) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact opkNetOK_append_other hok (PQEvE ev) rfl
 
@@ -128,39 +128,39 @@ theorem OpkNetOK.preserves_logEvent_pq (ev : PQXDHEvent) :
 theorem OpkNetOK.preserves_sendMessage (msg : Bytes) :
     CompTrace.Preserves OpkNetOK (Network.sendMessage msg) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact opkNetOK_append_other hok (NetE msg) rfl
 
 theorem OpkNetOK.preserves_genRand (n : Nat) :
     CompTrace.Preserves OpkNetOK (Random.genRand n) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.Random.genRand_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact opkNetOK_append_other hok (RndE n) rfl
 
 theorem OpkNetOK.preserves_storeLocalState_tr (me : Participant) (st : TRState) :
     CompTrace.Preserves OpkNetOK (PersistentLocalState.storeLocalState me st) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact opkNetOK_append_other hok (TRStE me st) rfl
 
 theorem OpkNetOK.preserves_logEvent_tr (ev : TREvent) :
     CompTrace.Preserves OpkNetOK (ProtocolEvent.logEvent ev) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact opkNetOK_append_other hok (TREvE ev) rfl
 
 theorem OpkNetOK.preserves_logEvent_c (ev : ComposedEvent) :
     CompTrace.Preserves OpkNetOK (ProtocolEvent.logEvent ev) := by
   intro _ hok
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_bind,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_bind,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact opkNetOK_append_other hok (CEvE ev) rfl
 
@@ -451,12 +451,12 @@ theorem OpkNetOK.preserves_genOneTimePrekey (b : Participant) :
     CompTrace.Preserves OpkNetOK (genOneTimePrekey b) := by
   intro tr hok
   unfold DY.Libsignal.PQXDH.genOneTimePrekey
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1,
-    Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.Random.genRand_eq_1,
+    DY.ProtocolEvent.logEvent_eq_1,
+    DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact opkNetOK_append_opk_net
     (opkNetOK_append_other (opkNetOK_append_other hok (RndE 32) rfl) (PQEvE _) rfl) b _
@@ -466,9 +466,9 @@ theorem OpkNetOK.preserves_compromiseIK (p : Participant) (stateIdx : Nat) :
   intro tr hok
   unfold DY.Libsignal.PQXDH.compromiseIK
   refine CompTrace.bind_getKey_at p stateIdx .identity tr hok fun sk _ => ?_
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1,
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact opkNetOK_append_other (opkNetOK_append_other hok (PQEvE _) rfl) (NetE sk) rfl
 

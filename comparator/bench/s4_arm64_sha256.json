@@ -1,0 +1,18 @@
+{
+  "slice_id": "s4_arm64_sha256",
+  "challenge_module": "LibsignalBinary.Proofs.Crypto.Hmac.LibcruxHmac",
+  "solution_module": "LibsignalBinary.Proofs.Crypto.Hmac.LibcruxHmac",
+  "theorem_names": [
+    "LibsignalBinary.Proofs.Crypto.Sha2.HaclApi.hacl_hash_256_atom_ok",
+    "LibsignalBinary.Proofs.Crypto.Sha2.HaclApi.hacl_hash_256_sym_ok",
+    "LibsignalBinary.Proofs.Crypto.Hmac.LibcruxHmac.libcrux_hmac_sha256_atom_ok",
+    "LibsignalBinary.Proofs.Crypto.Hmac.LibcruxHmac.libcrux_hmac_sha256_sym_ok",
+    "LibsignalBinary.Proofs.Crypto.Hmac.LibcruxHmac.libcrux_hmac_sha256_in_runtime_ctx",
+    "LibsignalBinary.Proofs.Crypto.Hmac.LibcruxHmac.libcrux_hmac_sha256_vec_in_runtime_ctx"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

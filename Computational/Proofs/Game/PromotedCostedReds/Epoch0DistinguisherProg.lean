@@ -19,6 +19,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge -
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 public import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 
 /-!
@@ -925,6 +926,9 @@ theorem epoch0Red_gRedBounded_of_clamp {qep' : ℕ}
     (Nat.le_of_eq (epoch0Red_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem epoch0Red_gRedBounded_of_le {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
@@ -936,6 +940,9 @@ theorem epoch0Red_gRedBounded_of_le {qep' : ℕ}
     (Nat.le_of_eq (epoch0Red_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 /-- `GRedBounded` for `epoch0Red` at `ratchetCostBudget q qep` under `qep ≤ q + 10`. -/
 theorem epoch0Red_gRedBounded (hqep : qep ≤ q + 10) :

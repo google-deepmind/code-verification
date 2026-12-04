@@ -48,21 +48,21 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.RatchetDHRkSwapPeelTR
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.Comparse.Basic
-import Symbolic.DYBridge.DY.Comparse
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.Comparse.Basic
+import DyLeanLemmas.DY.Comparse
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 
 /-!
 # Ratchet-Key Replacement Witnesses for Non-`TermShapeId` Ratchet Keys
@@ -100,32 +100,32 @@ unseal DY.Bytes in
 private instance subLit0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subConcat0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhPkRKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhRKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKdf0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 /-! ## `rkWrapVariant` and `gamma` preservation -/
 
@@ -370,13 +370,13 @@ theorem attackerKnows_rkWrapVariant (rk₀ : DY.Bytes) {k_c : DY.Bytes} {tr : Ex
 unseal DY.Bytes in
 private theorem view_variant_litOf_none (bs : HwBytes) :
     (litOf bs).view? DY.X25519.Variant.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none
+  DY.BytesView.view?_pack_eq_none
     (F1 := DY.Literal.Literal.SubF) DY.X25519.Variant.SubF { lit := _ }
 
 unseal DY.Bytes in
 private theorem view_variant_dhPk_none (sk : DY.Bytes) :
     (dhPk sk).view? DY.X25519.Variant.SubF = none :=
-  Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none
+  DY.BytesView.view?_pack_eq_none
     (F1 := DY.DiffieHellman.DhPk.SubF) DY.X25519.Variant.SubF { sk := sk }
 
 private theorem gamma_litOf_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (bs : HwBytes) :
@@ -522,33 +522,23 @@ unseal DY.Bytes in
 private instance subTrunc0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 private theorem recvSeed_eq_some_kdfExtract_rks {st : TRState} {msg : TRSignalMsg} {seed : DY.Bytes}
-    (hseed : recvSeed st msg = some seed) : ∃ ck : DY.Bytes, seed = KdfExtract.kdfExtract ck (litByte 0x01) := by
-  unfold recvSeed at hseed; split at hseed <;> [skip; cases hseed]
-  split at hseed <;> [cases hseed; skip]
-  simp only [Option.map_eq_some_iff] at hseed; obtain ⟨⟨s, c'⟩, hcmk, rfl⟩ := hseed
-  unfold consumeMessageKey at hcmk
-  split at hcmk <;> [cases hcmk; (split at hcmk <;> [cases hcmk; (split at hcmk <;> [cases hcmk; skip])])]
-  injection hcmk with hcmk; injection hcmk with h1 _; exact ⟨_, h1.symm⟩
+    (hseed : recvSeed st msg = some seed) : ∃ ck : DY.Bytes, seed = KdfExtract.kdfExtract ck (litByte 0x01) :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.recvSeed_eq_some_kdfExtract hseed
 
-unseal DY.Bytes in
 private theorem literal_ne_concat_rks (b : ByteArray) (l r : DY.Bytes) :
     Literal.literalToBytes b ≠ Concat.concat l r :=
-  fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none
-    (F1 := DY.Literal.Literal.SubF) (F2 := DY.Concat.Concat.SubF) h
+  _root_.Symbolic.Swarm.CREF.TR.G1.literal_ne_concat b l r
 
-unseal DY.Bytes in
 private theorem literal_ne_kdfExtract_rks (b : ByteArray) (s i : DY.Bytes) :
     Literal.literalToBytes b ≠ KdfExtract.kdfExtract s i :=
-  fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none
-    (F1 := DY.Literal.Literal.SubF) (F2 := DY.KdfExtract.KdfExtract.SubF) h
+  _root_.Symbolic.Swarm.CREF.TR.G1.literal_ne_kdfExtract b s i
 
-unseal DY.Bytes in
 private theorem concat_ne_kdfExtract_rks (l r s i : DY.Bytes) :
     Concat.concat l r ≠ KdfExtract.kdfExtract s i :=
-  fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none
+  fun h => DY.BytesView.pack_ne_pack_of_proj_none
     (F1 := DY.Concat.Concat.SubF) (F2 := DY.KdfExtract.KdfExtract.SubF) h
 
 private theorem seed_attackerKnows_of_trMsgKeys_macKey_attackerKnows
@@ -583,8 +573,7 @@ private theorem seed_attackerKnows_of_trMsgKeys_macKey_attackerKnows
 unseal DY.Bytes in
 private theorem trWireMsg_pack_ne_literal_rks (x : TrWire.TrWireMsg.SubF DY.Bytes) (b : ByteArray) :
     x.pack ≠ Literal.literalToBytes b :=
-  fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none
-    (F1 := DY.TrWire.TrWireMsg.SubF) (F2 := DY.Literal.Literal.SubF) h
+  _root_.Symbolic.Swarm.CREF.TR.G1.trWireMsg_pack_ne_literal_rk x b
 
 unseal DY.Bytes in
 private theorem trWireMsg_pack_inj_rks {x y : TrWire.TrWireMsg.SubF DY.Bytes} (h : x.pack = y.pack) : x = y := by
@@ -596,12 +585,8 @@ private theorem trWireMsg_pack_inj_rks {x y : TrWire.TrWireMsg.SubF DY.Bytes} (h
 
 unseal DY.Bytes in
 private theorem kdfExtract_inj_rks {s₁ i₁ s₂ i₂ : DY.Bytes}
-    (h : KdfExtract.kdfExtract s₁ i₁ = KdfExtract.kdfExtract s₂ i₂) : s₁ = s₂ ∧ i₁ = i₂ := by
-  have h1 := DY.BytesView.view_pack (SubF := DY.KdfExtract.KdfExtract.SubF) { salt := s₁, ikm := i₁ }
-  have h2 := DY.BytesView.view_pack (SubF := DY.KdfExtract.KdfExtract.SubF) { salt := s₂, ikm := i₂ }
-  change DY.Bytes.view? (KdfExtract.kdfExtract s₁ i₁) _ = _ at h1
-  change DY.Bytes.view? (KdfExtract.kdfExtract s₂ i₂) _ = _ at h2
-  rw [h, h2] at h1; injection h1 with h1; cases h1; exact ⟨rfl, rfl⟩
+    (h : KdfExtract.kdfExtract s₁ i₁ = KdfExtract.kdfExtract s₂ i₂) : s₁ = s₂ ∧ i₁ = i₂ :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.kdfExtract_inj_rk h
 
 set_option maxHeartbeats 400000 in
 /-- From `AuthenticDecryptRep`, concludes either `mkSeed.AttackerKnows` or
@@ -660,7 +645,7 @@ private theorem dh_ne_literal_rks (pk sk : DY.Bytes) (b : ByteArray) :
     · dsimp only; split <;> exact ⟨_, DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) _⟩
   obtain ⟨v, hv⟩ := hdh
   have h2 : DY.Bytes.view? (Literal.literalToBytes b) DY.DiffieHellman.Dh.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none
+    DY.BytesView.view?_pack_eq_none
       (F1 := DY.Literal.Literal.SubF) DY.DiffieHellman.Dh.SubF { lit := b }
   rw [h, h2] at hv; contradiction
 
@@ -676,28 +661,19 @@ private theorem dh_ne_concat_rks (pk sk l r : DY.Bytes) :
     · dsimp only; split <;> exact ⟨_, DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) _⟩
   obtain ⟨v, hv⟩ := hdh
   have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none
+    DY.BytesView.view?_pack_eq_none
       (F1 := DY.Concat.Concat.SubF) DY.DiffieHellman.Dh.SubF { lhs := l, rhs := r }
   rw [h, h2] at hv; contradiction
 
 unseal DY.Bytes in
 private theorem kdfExtract_ne_randTerm_rks (s i : DY.Bytes) (t n : Nat) :
     KdfExtract.kdfExtract s i ≠ randTerm t n :=
-  fun h => Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none
+  fun h => DY.BytesView.pack_ne_pack_of_proj_none
     (F1 := DY.KdfExtract.KdfExtract.SubF) (F2 := DY.Random.SubF) h
 
 private theorem pqxdhLabel_ne_whisperRatchet_rks :
-    DY.Libsignal.PQXDH.pqxdhLabel ≠ lit "WhisperRatchet" := by
-  intro h
-  have h1 : DY.Libsignal.PQXDH.pqxdhLabel.length = 46 := by
-    unfold DY.Libsignal.PQXDH.pqxdhLabel lit
-    rw [Literal.length_literalToBytes, String.toUTF8_eq_toByteArray]
-    decide
-  have h2 : (lit "WhisperRatchet").length = 14 := by
-    unfold lit
-    rw [Literal.length_literalToBytes, String.toUTF8_eq_toByteArray]
-    decide
-  rw [h, h2] at h1; cases h1
+    DY.Libsignal.PQXDH.pqxdhLabel ≠ lit "WhisperRatchet" :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.pqxdhLabel_ne_whisperRatchet_rk
 
 unseal DY.Bytes in
 private theorem kdfRkSafeS_peel_litByte_exact {T : ExecTrace} {ck : DY.Bytes} {b : UInt8}
@@ -724,7 +700,7 @@ private theorem kdfRkSafeS_peel_litByte_exact {T : ExecTrace} {ck : DY.Bytes} {b
     exact False.elim (literal_ne_concat_rks _ _ _ (kdfExtract_inj_rks (hx.trans heq)).2)
   | _ =>
     try dsimp only [dhPk, DY.PQKem.kemPk, Concat.concat, DY.SymEnc.symEnc] at hview
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _] at hview
+    rw [DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _] at hview
     cases hview
 
 private theorem kdfRkSafeS_peel_chainKeyAt_exact {T : ExecTrace} :
@@ -793,7 +769,7 @@ private theorem kdfRkSafeS_peel_createChain_snd_exact
       exact False.elim (pqxdhLabel_ne_whisperRatchet_rks hlbl.symm)
   | _ =>
     try dsimp only [dhPk, DY.PQKem.kemPk, Concat.concat, DY.SymEnc.symEnc] at hview
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _] at hview
+    rw [DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF _] at hview
     cases hview
 
 /-- Produces the replacement witness `(theirPk_c, seed_c)` directly from

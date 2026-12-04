@@ -1,0 +1,74 @@
+{
+  "bug_id": "natural-02-pqxdh-missing-discontinuity-prefix",
+  "impl_subdir": "N02PqxdhMissingDiscontinuityPrefix",
+  "spec_ident": "n02Spec",
+  "valid_thm": "n02Spec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.Natural02PqxdhMissingDiscontinuityPrefix.ImplTraceReal",
+  "calls": {
+    "100": {
+      "run_thm": "n02RunK0",
+      "real_inp_expr": "n02FastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf n02KgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n02FastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n02KgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n02FastKgInpA",
+        "n02KgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "n02RunK1",
+      "real_inp_expr": "n02FastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf n02KgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n02FastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n02KgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n02FastKgInpB",
+        "n02KgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "n02Run0",
+      "real_inp_expr": "n02FastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf n02Files0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n02FastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "n02Files0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n02FastInp0",
+        "n02Files0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "n02Run1",
+      "real_inp_expr": "n02FastInp1",
+      "real_out_expr": ".exited 0 n02FastOut1 (filesOf n02Files1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "n02FastInp1",
+      "default_fast_stdout": "n02FastOut1",
+      "default_out_files": "n02Files1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "n02FastInp1",
+        "n02FastOut1",
+        "n02Files1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

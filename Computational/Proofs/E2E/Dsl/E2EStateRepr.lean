@@ -35,7 +35,8 @@ open CryptoGames.LibsignalSession (Crypto PublicKey GhostState)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E (Bytes ModelDriverBase ModelDriverInstanceMeta BHModelInst
   BHE2EDrvState bhDrvSessionInitPrin? bhInitRegId bhDrvAcceptIkOk bhDrvInitiateIkOk
-  bhDrvKiQueryOk bhNoOpkRespPromoted bhBaseMirror bhE2EMirror bhBaseOpkOk bhE2EGuard
+  bhDrvKiQueryOk bhNoOpkRespPromoted bhOpkRespPromoted bhKiRefusedByInstMeta bhOpkAvailable
+  bhBaseMirror bhE2EMirror bhBaseOpkOk bhE2EGuard
   bhE2EDrvWon bhE2EInstIkACorr)
 open CryptoVerification.E2E.Costed (e2eSig PB PU32 U32 BV256 FinT IdKey
   bundleT bundleV bundleOfV hdrT hdrV hdrOfV sidT sidV sidOfV
@@ -187,11 +188,13 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
     | none => simp [e2eModelInstEnc, e2eModelInstDec]
     | some g => simp [e2eModelInstEnc, e2eModelInstDec, hgs g rfl]
 
-/-- `ReductionDsl` representation of `BHE2EDrvState S ℓ`. -/
+/-- `ReductionDsl` representation of `BHE2EDrvState S ℓ`:
+`(base, (corrPrins, ((revealedSpks, consumedOpks), (insts, (instMeta, (st, (b, paused)))))))`. -/
 @[expose, reducible] def e2eDrvStateTy (S : SignalPqxdh.Setup) (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .prod (e2eMirrorBaseTy S ℓ)
     (.prod (.list (FinT S.N_id))
-      (.prod (.list (.prod (FinT S.N_id) (FinT S.N_recv)))
+      (.prod (.prod (.list (.prod (FinT S.N_id) (FinT S.N_recv)))
+                    (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))))
         (.prod (.list (e2eModelInstTy S ℓ))
           (.prod (.list (e2eInstMetaTy S ℓ))
             (.prod (e2eKeyIndStateTy ℓ S)
@@ -201,7 +204,7 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
     (e2eDrvStateTy S ℓ).denote :=
   (e2eMirrorBaseEnc σ.toModelDriverBase,
    (σ.corrPrins,
-    (σ.revealedSpks,
+    ((σ.revealedSpks, σ.consumedOpks),
      (σ.insts.map e2eModelInstEnc,
       (σ.instMeta.map e2eInstMetaEnc,
        (e2eKeyIndStateToVal σ.st,
@@ -211,7 +214,8 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
     (v : (e2eDrvStateTy S ℓ).denote) : BHE2EDrvState S ℓ :=
   { toModelDriverBase := e2eMirrorBaseDec v.1
     corrPrins := v.2.1
-    revealedSpks := v.2.2.1
+    revealedSpks := v.2.2.1.1
+    consumedOpks := v.2.2.1.2
     insts := v.2.2.2.1.map e2eModelInstDec
     instMeta := v.2.2.2.2.1.map e2eInstMetaDec
     st := e2eValToKeyIndState v.2.2.2.2.2.1
@@ -230,6 +234,10 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
 @[simp] theorem e2eDrvStateDec_revealedSpks {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (σ : BHE2EDrvState S ℓ) :
     (e2eDrvStateDec (e2eDrvStateEnc σ)).revealedSpks = σ.revealedSpks := rfl
+
+@[simp] theorem e2eDrvStateDec_consumedOpks {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    (σ : BHE2EDrvState S ℓ) :
+    (e2eDrvStateDec (e2eDrvStateEnc σ)).consumedOpks = σ.consumedOpks := rfl
 
 @[simp] theorem e2eDrvStateDec_instMeta {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (σ : BHE2EDrvState S ℓ) :
@@ -270,15 +278,15 @@ theorem e2eModelInstDec_e2eModelInstEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ
   rw [h1]
   rcases hs : σ.sends.find? (fun x => x.1 == sid) with _ | ⟨_, bnd, hdr⟩
   · simp [hs]
-  · simp only [hs, h2 hdr.ekAPk, e2eDrvStateDec_corrPrins]
-    rfl
+  · simp only [hs, h2 hdr.ekAPk, e2eDrvStateDec_corrPrins,
+      e2eDrvStateDec_instMeta, e2eDrvStateDec_consumedOpks]
 
 theorem e2eDrvStateDec_e2eDrvStateEnc_of_gs {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (σ : BHE2EDrvState S ℓ)
     (hgs : ∀ d ∈ σ.insts, ∀ gs ∈ d.gs, e2eGsDec (e2eGsEnc gs) = gs) :
     e2eDrvStateDec (e2eDrvStateEnc σ) = σ := by
   cases σ with
-  | mk base corr advRev insts metaL st b paused =>
+  | mk base corr advRev consOpks insts metaL st b paused =>
     have hinst : (insts.map e2eModelInstEnc).map e2eModelInstDec = insts := by
       rw [List.map_map]
       exact (List.map_congr_left fun d hd =>
@@ -296,6 +304,7 @@ structure DrvMirrorBounded {S : SignalPqxdh.Setup} {ℓ : ℕ}
   opks_le : σ.opks.length ≤ nOpks
   sends_le : σ.sends.length ≤ nSends
   corrPrins_le : σ.corrPrins.length ≤ nCorr
+  consumedOpks_le : σ.consumedOpks.length ≤ nCorr
   insts_le : σ.insts.length ≤ qStart
   instMeta_le : σ.instMeta.length ≤ qStart
 
@@ -308,7 +317,7 @@ theorem DrvMirrorBounded.empty {S : SignalPqxdh.Setup} {ℓ : ℕ}
     DrvMirrorBounded nPrins nBundles nOpks nSends nCorr qStart
       ({ st := SignalPqxdh.KeyIndState.empty S false, b := b } : BHE2EDrvState S ℓ) :=
   ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
-   Nat.zero_le _, Nat.zero_le _⟩
+   Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
 
 theorem DrvMirrorBounded.bhE2EMirror {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {nPrins nBundles nOpks nSends nCorr qStart : ℕ} {σ : BHE2EDrvState S ℓ}
@@ -316,7 +325,7 @@ theorem DrvMirrorBounded.bhE2EMirror {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (kq : SignalPqxdh.KeyIndQuery S) (kr : SignalPqxdh.KeyIndResponse) :
     DrvMirrorBounded (nPrins + 1) (nBundles + 1) (nOpks + 1) (nSends + 1) (nCorr + 1) qStart
       (CryptoVerification.E2E.bhE2EMirror σ kq kr) := by
-  obtain ⟨hp, hb, ho, hs, hc, hi, hm⟩ := h
+  obtain ⟨hp, hb, ho, hs, hc, hco, hi, hm⟩ := h
   have hbase :
       (CryptoVerification.E2E.bhBaseMirror σ.toModelDriverBase kq kr).prins.length ≤ nPrins + 1 ∧
       (CryptoVerification.E2E.bhBaseMirror σ.toModelDriverBase kq kr).bundles.length ≤
@@ -330,7 +339,12 @@ theorem DrvMirrorBounded.bhE2EMirror {S : SignalPqxdh.Setup} {ℓ : ℕ}
     unfold CryptoVerification.E2E.bhE2EMirror
     dsimp only
     split <;> (try simp only [List.length_cons]) <;> omega
-  exact ⟨hbase.1, hbase.2.1, hbase.2.2.1, hbase.2.2.2, hcorr, hi, hm⟩
+  have hcons :
+      (CryptoVerification.E2E.bhE2EMirror σ kq kr).consumedOpks.length ≤ nCorr + 1 := by
+    unfold CryptoVerification.E2E.bhE2EMirror
+    dsimp only
+    split <;> (try simp only [List.length_cons]) <;> omega
+  exact ⟨hbase.1, hbase.2.1, hbase.2.2.1, hbase.2.2.2, hcorr, hcons, hi, hm⟩
 
 theorem DrvQueryBounded.bhE2EMirror {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {qMir qStart : ℕ} {σ : BHE2EDrvState S ℓ}
@@ -383,8 +397,14 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : Ops (e2eSig ℓ)}
 @[expose] def drvBase {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) : Expr O Γ (e2eMirrorBaseTy S ℓ) := .fst σ
 @[expose] def drvCorrPrins {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
     Expr O Γ (.list (FinT S.N_id)) := .fst (.snd σ)
+@[expose] def drvRevAndConsumed {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
+    Expr O Γ (.prod (.list (.prod (FinT S.N_id) (FinT S.N_recv)))
+      (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk))))) := .fst (.snd (.snd σ))
 @[expose] def drvRevSpks {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
-    Expr O Γ (.list (.prod (FinT S.N_id) (FinT S.N_recv))) := .fst (.snd (.snd σ))
+    Expr O Γ (.list (.prod (FinT S.N_id) (FinT S.N_recv))) := .fst (.fst (.snd (.snd σ)))
+@[expose] def drvConsumedOpks {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
+    Expr O Γ (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))) :=
+  .snd (.fst (.snd (.snd σ)))
 @[expose] def drvInsts {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
     Expr O Γ (.list (e2eModelInstTy S ℓ)) := .fst (.snd (.snd (.snd σ)))
 @[expose] def drvInstMeta {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ)) :
@@ -400,21 +420,21 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : Ops (e2eSig ℓ)}
     (insts : Expr O Γ (.list (e2eModelInstTy S ℓ))) : Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ insts) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p)))
         (.pair (.snd (v p)) (.snd (.snd (.snd (.snd (.fst (v p)))))))))
 
 @[expose] def drvSetInstMetaE {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     (metaL : Expr O Γ (.list (e2eInstMetaTy S ℓ))) : Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ metaL) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p))) (.pair (drvInsts (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p))) (.pair (drvInsts (.fst (v p)))
         (.pair (.snd (v p)) (.snd (.snd (.snd (.snd (.snd (.fst (v p)))))))))))
 
 @[expose] def drvSetStE {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     (st : Expr O Γ (e2eKeyIndStateTy ℓ S)) : Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ st) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p))) (.pair (drvInsts (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p))) (.pair (drvInsts (.fst (v p)))
         (.pair (drvInstMeta (.fst (v p)))
           (.pair (.snd (v p)) (.snd (.snd (.snd (.snd (.snd (.snd (.fst (v p)))))))))))))
 
@@ -422,7 +442,7 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : Ops (e2eSig ℓ)}
     Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ bE) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p))) (.pair (drvInsts (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p))) (.pair (drvInsts (.fst (v p)))
         (.pair (drvInstMeta (.fst (v p))) (.pair (drvSt (.fst (v p)))
           (.pair (.snd (v p)) (drvPaused (.fst (v p)))))))))
 
@@ -430,13 +450,13 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : Ops (e2eSig ℓ)}
     Expr O Γ (e2eDrvStateTy S ℓ) :=
   eLet (.pair σ pE) fun p =>
     .pair (drvBase (.fst (v p))) (.pair (drvCorrPrins (.fst (v p)))
-      (.pair (drvRevSpks (.fst (v p))) (.pair (drvInsts (.fst (v p)))
+      (.pair (drvRevAndConsumed (.fst (v p))) (.pair (drvInsts (.fst (v p)))
         (.pair (drvInstMeta (.fst (v p))) (.pair (drvSt (.fst (v p)))
           (.pair (drvB (.fst (v p))) (.snd (v p))))))))
 
 @[expose] def emptyDrvStateE {Γ} (bE : Expr O Γ .bool) : Expr O Γ (e2eDrvStateTy S ℓ) :=
   .pair (.pair .nil (.pair .nil (.pair .nil .nil)))
-    (.pair .nil (.pair .nil (.pair .nil (.pair .nil
+    (.pair .nil (.pair (.pair .nil .nil) (.pair .nil (.pair .nil
       (.pair (.pair (.bool false) (.pair .nil (.pair .nil (.pair .nil (.pair .nil
           (.pair .nil (.pair .nil (.pair .nil (.pair .nil (.pair .nil .nil))))))))))
         (.pair bE (.bool false)))))))
@@ -446,15 +466,15 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : Ops (e2eSig ℓ)}
       e2eDrvStateEnc ({ b := bE.eval ρ } : BHE2EDrvState S ℓ) := rfl
 
 @[simp] theorem exprCostUB_emptyDrvStateE {Γ} (bE : Expr O Γ .bool) :
-    exprCostUB (emptyDrvStateE (S := S) bE) = exprCostUB bE + 40 := by
+    exprCostUB (emptyDrvStateE (S := S) bE) = exprCostUB bE + 42 := by
   simp only [emptyDrvStateE, exprCostUB, Nat.reduceAdd]; omega
 
 @[simp] theorem cost_emptyDrvStateE {Γ} (bE : Expr O Γ .bool) :
-    (emptyDrvStateE (S := S) bE).cost = bE.cost + 40 := by
+    (emptyDrvStateE (S := S) bE).cost = bE.cost + 42 := by
   simp only [emptyDrvStateE, Expr.cost, Nat.reduceAdd]; omega
 
 @[simp] theorem size_emptyDrvStateE {Γ} (bE : Expr O Γ .bool) :
-    (emptyDrvStateE (S := S) bE).size = bE.size + 40 := by
+    (emptyDrvStateE (S := S) bE).size = bE.size + 42 := by
   simp only [emptyDrvStateE, Expr.size, Nat.reduceAdd]; omega
 
 theorem eval_miSetGsE {Γ} (dE : Expr O Γ (e2eModelInstTy S ℓ))
@@ -470,7 +490,7 @@ theorem eval_drvSetInstsE {Γ} (σE : Expr O Γ (e2eDrvStateTy S ℓ))
     {σ : BHE2EDrvState S ℓ} {insts : List (BHModelInst S ℓ)}
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) (hi : instsE.eval ρ = insts.map e2eModelInstEnc) :
     (drvSetInstsE σE instsE).eval ρ = e2eDrvStateEnc { σ with insts := insts } := by
-  simp [drvSetInstsE, drvBase, drvCorrPrins, drvRevSpks,
+  simp [drvSetInstsE, drvBase, drvCorrPrins, drvRevAndConsumed,
     e2eDrvStateEnc, eLet, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hσ, hi]
 
 theorem eval_drvSetInstMetaE {Γ} (σE : Expr O Γ (e2eDrvStateTy S ℓ))
@@ -478,7 +498,7 @@ theorem eval_drvSetInstMetaE {Γ} (σE : Expr O Γ (e2eDrvStateTy S ℓ))
     {σ : BHE2EDrvState S ℓ} {metaL : List (ModelDriverInstanceMeta S)}
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) (hm : metaE.eval ρ = metaL.map e2eInstMetaEnc) :
     (drvSetInstMetaE σE metaE).eval ρ = e2eDrvStateEnc { σ with instMeta := metaL } := by
-  simp [drvSetInstMetaE, drvBase, drvCorrPrins, drvRevSpks, drvInsts,
+  simp [drvSetInstMetaE, drvBase, drvCorrPrins, drvRevAndConsumed, drvInsts,
     e2eDrvStateEnc, eLet, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hσ, hm]
 
 theorem eval_drvSetStE {Γ} (σE : Expr O Γ (e2eDrvStateTy S ℓ))
@@ -486,21 +506,21 @@ theorem eval_drvSetStE {Γ} (σE : Expr O Γ (e2eDrvStateTy S ℓ))
     {σ : BHE2EDrvState S ℓ} {st : SignalPqxdh.KeyIndState S}
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) (hst : stE.eval ρ = e2eKeyIndStateToVal st) :
     (drvSetStE σE stE).eval ρ = e2eDrvStateEnc { σ with st := st } := by
-  simp [drvSetStE, drvBase, drvCorrPrins, drvRevSpks, drvInsts, drvInstMeta,
+  simp [drvSetStE, drvBase, drvCorrPrins, drvRevAndConsumed, drvInsts, drvInstMeta,
     e2eDrvStateEnc, eLet, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hσ, hst]
 
 theorem eval_drvSetBE {Γ} (σE : Expr O Γ (e2eDrvStateTy S ℓ))
     (bE : Expr O Γ .bool) (ρ : Env Γ) {σ : BHE2EDrvState S ℓ}
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) :
     (drvSetBE σE bE).eval ρ = e2eDrvStateEnc { σ with b := bE.eval ρ } := by
-  simp [drvSetBE, drvBase, drvCorrPrins, drvRevSpks, drvInsts, drvInstMeta, drvSt, drvPaused,
+  simp [drvSetBE, drvBase, drvCorrPrins, drvRevAndConsumed, drvInsts, drvInstMeta, drvSt, drvPaused,
     e2eDrvStateEnc, eLet, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hσ]
 
 theorem eval_drvSetPausedE {Γ} (σE : Expr O Γ (e2eDrvStateTy S ℓ))
     (pE : Expr O Γ .bool) (ρ : Env Γ) {σ : BHE2EDrvState S ℓ}
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) :
     (drvSetPausedE σE pE).eval ρ = e2eDrvStateEnc { σ with paused := pE.eval ρ } := by
-  simp [drvSetPausedE, drvBase, drvCorrPrins, drvRevSpks, drvInsts, drvInstMeta, drvSt, drvB,
+  simp [drvSetPausedE, drvBase, drvCorrPrins, drvRevAndConsumed, drvInsts, drvInstMeta, drvSt, drvB,
     e2eDrvStateEnc, eLet, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hσ]
 
 @[expose] def sumL? {α β : Type} : α ⊕ β → Option α
@@ -953,6 +973,8 @@ attribute [local irreducible] e2eSidEqE
 @[expose] def krAsCorrResp? {Γ} (kr : E2EExpr Γ keyIndRT) := optSumLeft? (krR3 kr)
 @[expose] def krAsBundleResp? {Γ} (kr : E2EExpr Γ keyIndRT) := optSumLeft? (krR4 kr)
 @[expose] def krAsHdrResp? {Γ} (kr : E2EExpr Γ keyIndRT) := optSumLeft? (krR5 kr)
+@[expose] def krAsAcceptFreshResp? {Γ} (kr : E2EExpr Γ keyIndRT) := optSumLeft? (krR7 kr)
+@[expose] def krAsDrKeyResp? {Γ} (kr : E2EExpr Γ keyIndRT) := optSumLeft? (krR8 kr)
 @[expose] def krAsSpkSkResp? {Γ} (kr : E2EExpr Γ keyIndRT) := optSumRight? (krR9 kr)
 
 private theorem eval_kqAsInitPrin? {Γ} (kqE : E2EExpr Γ (keyIndQT S)) (ρ : Env Γ) :
@@ -1100,6 +1122,25 @@ private theorem eval_krAsHdrResp? {Γ} (krE : E2EExpr Γ keyIndRT) (ρ : Env Γ)
   set r := keyIndRdec (krE.eval ρ)
   have hr : krE.eval ρ = keyIndRenc r := (keyIndRenc_keyIndRdec (krE.eval ρ)).symm
   simp only [krAsHdrResp?, krR5, krR4, krR3, krR2, krR1,
+    eval_optSumLeft?, eval_optSumRight?, eval_sumRight?, hr, keyIndRdec_keyIndRenc]
+  cases r <;> rfl
+
+private theorem eval_krAsAcceptFreshResp? {Γ} (krE : E2EExpr Γ keyIndRT) (ρ : Env Γ) :
+    (krAsAcceptFreshResp? krE).eval ρ =
+      match keyIndRdec (krE.eval ρ) with | .acceptFreshResp => some () | _ => none := by
+  set r := keyIndRdec (krE.eval ρ)
+  have hr : krE.eval ρ = keyIndRenc r := (keyIndRenc_keyIndRdec (krE.eval ρ)).symm
+  simp only [krAsAcceptFreshResp?, krR7, krR6, krR5, krR4, krR3, krR2, krR1,
+    eval_optSumLeft?, eval_optSumRight?, eval_sumRight?, hr, keyIndRdec_keyIndRenc]
+  cases r <;> rfl
+
+private theorem eval_krAsDrKeyResp? {Γ} (krE : E2EExpr Γ keyIndRT) (ρ : Env Γ) :
+    (krAsDrKeyResp? krE).eval ρ =
+      match keyIndRdec (krE.eval ρ) with
+      | .drKeyResp dk => some (CryptoVerification.E2E.Costed.drKeyV dk) | _ => none := by
+  set r := keyIndRdec (krE.eval ρ)
+  have hr : krE.eval ρ = keyIndRenc r := (keyIndRenc_keyIndRdec (krE.eval ρ)).symm
+  simp only [krAsDrKeyResp?, krR8, krR7, krR6, krR5, krR4, krR3, krR2, krR1,
     eval_optSumLeft?, eval_optSumRight?, eval_sumRight?, hr, keyIndRdec_keyIndRenc]
   cases r <;> rfl
 
@@ -1431,6 +1472,86 @@ theorem size_bhNoOpkRespPromotedE (qStart : ℕ) {Γ}
 
 attribute [local irreducible] bhNoOpkRespPromotedE
 
+@[expose] def bhOpkRespPromotedE (qStart : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (uE : E2EExpr Γ (FinT S.N_id))
+    (jE : E2EExpr Γ (FinT S.N_recv))
+    (oE : E2EExpr Γ (FinT S.N_opk)) : E2EExpr Γ .bool :=
+  eLet (.pair metaE (.pair uE (.pair jE (e2ePureOp (.finVal S.N_opk) oE)))) fun p =>
+    eAny qStart (.fst (v p)) fun im =>
+      .and
+        (.and
+          (eCaseOpt (imRespPrin (v im))
+            (.bool false)
+            (fun rp => e2ePureOp (.finEq S.N_id) (.pair (v rp) (.fst (.snd (v p))))))
+          (eCaseOpt (imRespSpkIdx (v im))
+            (.bool false)
+            (fun rs => e2ePureOp (.finEq S.N_recv) (.pair (v rs) (.fst (.snd (.snd (v p))))))))
+        (eCaseOpt (imOpkId (v im))
+          (.bool false)
+          (fun opkId => .eqN (e2ePureOp .pu32ToNat (v opkId)) (.snd (.snd (.snd (v p))))))
+
+theorem eval_bhOpkRespPromotedE (qStart : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (uE : E2EExpr Γ (FinT S.N_id))
+    (jE : E2EExpr Γ (FinT S.N_recv))
+    (oE : E2EExpr Γ (FinT S.N_opk)) (ρ : Env Γ)
+    {instMeta : List (ModelDriverInstanceMeta S)}
+    {u : Fin S.N_id} {j : Fin S.N_recv} {o : Fin S.N_opk}
+    (hm : metaE.eval ρ = instMeta.map (e2eInstMetaEnc (ℓ := ℓ)))
+    (hu : uE.eval ρ = u) (hj : jE.eval ρ = j) (ho : oE.eval ρ = o)
+    (hlen : instMeta.length ≤ qStart) :
+    (bhOpkRespPromotedE qStart metaE uE jE oE).eval ρ = bhOpkRespPromoted instMeta u j o := by
+  have hmap_len : (instMeta.map (e2eInstMetaEnc (ℓ := ℓ))).length ≤ qStart := by
+    simpa [List.length_map] using hlen
+  simp only [bhOpkRespPromotedE, bhOpkRespPromoted, eLet, eAny, eCaseOpt,
+    imRespPrin, imRespSpkIdx, imOpkId, v, Ext.wk, Ext.refl, Ext.step,
+    Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, hm, hu, hj, ho,
+    List.take_of_length_le hmap_len, List.any_map]
+  apply List.any_congr rfl
+  intro im
+  rcases im with ⟨_, _, _ | rp, _ | rs, _ | opk⟩ <;> rfl
+
+theorem exprCostUB_bhOpkRespPromotedE (qStart : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (uE : E2EExpr Γ (FinT S.N_id))
+    (jE : E2EExpr Γ (FinT S.N_recv))
+    (oE : E2EExpr Γ (FinT S.N_opk)) :
+    exprCostUB (bhOpkRespPromotedE qStart metaE uE jE oE) ≤
+      exprCostUB metaE + exprCostUB uE + exprCostUB jE + exprCostUB oE + 80 * qStart + 24 := by
+  unfold bhOpkRespPromotedE
+  simp only [eLet, eAny, eCaseOpt, imRespPrin, imRespSpkIdx, imOpkId,
+    v, Ext.wk, Ext.refl, Ext.step, exprCostUB, exprCostUB_v0,
+    PqxdhSimTypes.exprCostUB_e2ePureOp, E2EPureOp.cost, Nat.reduceAdd]
+  omega
+
+theorem cost_bhOpkRespPromotedE (qStart : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (uE : E2EExpr Γ (FinT S.N_id))
+    (jE : E2EExpr Γ (FinT S.N_recv))
+    (oE : E2EExpr Γ (FinT S.N_opk)) :
+    (bhOpkRespPromotedE qStart metaE uE jE oE).cost ≤
+      metaE.cost + uE.cost + jE.cost + oE.cost + 80 * qStart + 24 := by
+  unfold bhOpkRespPromotedE
+  simp only [eLet, eAny, eCaseOpt, imRespPrin, imRespSpkIdx, imOpkId,
+    v, Ext.wk, Ext.refl, Ext.step, Expr.cost, Expr.v0,
+    cost_e2ePureOp, E2EPureOp.cost, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
+  omega
+
+theorem size_bhOpkRespPromotedE (qStart : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (uE : E2EExpr Γ (FinT S.N_id))
+    (jE : E2EExpr Γ (FinT S.N_recv))
+    (oE : E2EExpr Γ (FinT S.N_opk)) :
+    (bhOpkRespPromotedE qStart metaE uE jE oE).size ≤
+      metaE.size + uE.size + jE.size + oE.size + bits qStart + 88 := by
+  unfold bhOpkRespPromotedE
+  simp only [eLet, eAny, eCaseOpt, imRespPrin, imRespSpkIdx, imOpkId,
+    Expr.size, Expr.v0, size_v, size_e2ePureOp, E2EPureOp.opSize, Nat.reduceAdd]
+  omega
+
+attribute [local irreducible] bhOpkRespPromotedE
+
 /-- Driver-state `KeyIndQuery` admissibility filter over `e2eDrvStateTy S ℓ`. -/
 @[expose] def kiQueryOkE (nPrins qStart : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (kqE : E2EExpr Γ (keyIndQT S)) : E2EExpr Γ .bool :=
@@ -1438,7 +1559,10 @@ attribute [local irreducible] bhNoOpkRespPromotedE
     .and
       (bhDrvKiQueryOkE nPrins (drvBase (.fst (v p))) (.snd (v p)))
       (eCaseOpt (kqAsCorruptIK? (.snd (v p)))
-        (.bool true)
+        (eCaseOpt (kqAsAcceptOPK? (.snd (v p)))
+          (.bool true)
+          (fun ujoh => .not (bhOpkRespPromotedE qStart (drvInstMeta (.fst (v p)))
+            (.fst (v ujoh)) (.fst (.snd (v ujoh))) (.fst (.snd (.snd (v ujoh)))))))
         (fun u => .not (bhNoOpkRespPromotedE qStart (drvInstMeta (.fst (v p))) (v u))))
 
 theorem eval_kiQueryOkE (nPrins qStart : ℕ)
@@ -1449,71 +1573,100 @@ theorem eval_kiQueryOkE (nPrins qStart : ℕ)
     (hlen : σ.prins.length ≤ nPrins) (hMeta : σ.instMeta.length ≤ qStart) :
     (kiQueryOkE nPrins qStart σE kqE).eval ρ =
       (bhDrvKiQueryOk P σ.toModelDriverBase kq &&
-        !(match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false)) := by
+        !bhKiRefusedByInstMeta σ.instMeta kq) := by
   set ρ1 : Env ((e2eDrvStateTy S ℓ).prod (keyIndQT S) :: Γ) :=
     .cons (σE.eval ρ, kqE.eval ρ) ρ
   simp only [kiQueryOkE, eLet, Expr.eval]
   rw [eval_bhDrvKiQueryOkE nPrins hP _ _ ρ1
     (by simp [ρ1, drvBase, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hσ, e2eDrvStateEnc]) hlen]
   simp only [eCaseOpt, Expr.eval]
-  rw [eval_kqAsCorruptIK?]
+  rw [eval_kqAsCorruptIK?, eval_kqAsAcceptOPK?]
   simp only [ρ1, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hkq, keyIndQdec_keyIndQenc]
   cases kq with
   | corruptIK u =>
-    simp only [Expr.eval, v, Ext.wk, Ext.refl, Ext.step, Env.get]
+    simp only [bhKiRefusedByInstMeta, Expr.eval, v, Ext.wk, Ext.refl, Ext.step, Env.get]
     rw [eval_bhNoOpkRespPromotedE qStart _ _ _
       (by simp [drvInstMeta, Expr.eval, Env.get, hσ, e2eDrvStateEnc]) (u := u) rfl hMeta]
+  | acceptOPK u j o hdr =>
+    simp only [bhKiRefusedByInstMeta, Expr.eval, v, Ext.wk, Ext.refl, Ext.step, Env.get]
+    rw [eval_bhOpkRespPromotedE qStart _ _ _ _ _
+      (by simp [drvInstMeta, Expr.eval, Env.get, hσ, e2eDrvStateEnc])
+      (u := u) rfl (j := j) rfl (o := o) rfl hMeta]
   | _ =>
-    simp
+    simp [bhKiRefusedByInstMeta]
 
 theorem exprCostUB_kiQueryOkE (nPrins qStart : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (kqE : E2EExpr Γ (keyIndQT S)) :
     exprCostUB (kiQueryOkE nPrins qStart σE kqE) ≤
-      exprCostUB σE + exprCostUB kqE + 416 * nPrins + 24 * qStart + 660 := by
+      exprCostUB σE + exprCostUB kqE + 416 * nPrins + 104 * qStart + 820 := by
   let Δ0 := (e2eDrvStateTy S ℓ).prod (keyIndQT S) :: Γ
+  let accT : Ty (e2eSig ℓ) :=
+    (FinT S.N_id).prod ((FinT S.N_recv).prod ((FinT S.N_opk).prod hdrT))
   have h1 := exprCostUB_bhDrvKiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := Δ0) nPrins
     (drvBase (.fst (.var .zero))) (.snd (.var .zero))
   have h2 := exprCostUB_bhNoOpkRespPromotedE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := FinT S.N_id :: Δ0) qStart
     (drvInstMeta (.fst (.var (.succ .zero)))) (.var .zero)
-  simp only [drvBase, drvInstMeta, exprCostUB, Nat.reduceAdd] at h1 h2
+  have h3 := exprCostUB_bhOpkRespPromotedE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
+    (decT := decT) (encT := encT) (Γ := accT :: Δ0) qStart
+    (drvInstMeta (.fst (.var (.succ .zero))))
+    (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.fst (.snd (.snd (.var .zero))))
+  simp only [drvBase, drvInstMeta, exprCostUB, Nat.reduceAdd] at h1 h2 h3
   unfold kiQueryOkE
-  simp only [drvBase, drvInstMeta, kqAsCorruptIK?, kqR1, exprCostUB_optSumLeft?, exprCostUB_sumRight?,
+  simp only [drvBase, drvInstMeta, kqAsCorruptIK?, kqAsAcceptOPK?,
+    kqR1, kqR2, kqR3, kqR4, kqR5, kqR6,
+    exprCostUB_optSumLeft?, exprCostUB_optSumRight?, exprCostUB_sumRight?,
     eLet, eCaseOpt, v, Ext.wk, Ext.refl, Ext.step, exprCostUB, exprCostUB_v0, Nat.reduceAdd]
   omega
 
 theorem cost_kiQueryOkE (nPrins qStart : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (kqE : E2EExpr Γ (keyIndQT S)) :
     (kiQueryOkE nPrins qStart σE kqE).cost ≤
-      σE.cost + kqE.cost + 168 * nPrins + 24 * qStart + 560 := by
+      σE.cost + kqE.cost + 168 * nPrins + 80 * qStart + 680 := by
   let Δ0 := (e2eDrvStateTy S ℓ).prod (keyIndQT S) :: Γ
+  let accT : Ty (e2eSig ℓ) :=
+    (FinT S.N_id).prod ((FinT S.N_recv).prod ((FinT S.N_opk).prod hdrT))
   have h1 := cost_bhDrvKiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := Δ0) nPrins
     (drvBase (.fst (.var .zero))) (.snd (.var .zero))
   have h2 := cost_bhNoOpkRespPromotedE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := FinT S.N_id :: Δ0) qStart
     (drvInstMeta (.fst (.var (.succ .zero)))) (.var .zero)
-  simp only [drvBase, drvInstMeta, Expr.cost, Nat.reduceAdd] at h1 h2
+  have h3 := cost_bhOpkRespPromotedE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
+    (decT := decT) (encT := encT) (Γ := accT :: Δ0) qStart
+    (drvInstMeta (.fst (.var (.succ .zero))))
+    (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.fst (.snd (.snd (.var .zero))))
+  simp only [drvBase, drvInstMeta, Expr.cost, Nat.reduceAdd] at h1 h2 h3
   unfold kiQueryOkE
-  simp only [drvBase, drvInstMeta, kqAsCorruptIK?, kqR1, cost_optSumLeft?, cost_sumRight?,
+  simp only [drvBase, drvInstMeta, kqAsCorruptIK?, kqAsAcceptOPK?,
+    kqR1, kqR2, kqR3, kqR4, kqR5, kqR6,
+    cost_optSumLeft?, cost_optSumRight?, cost_sumRight?,
     eLet, eCaseOpt, v, Ext.wk, Ext.refl, Ext.step, Expr.cost, Expr.v0, Nat.reduceAdd]
   omega
 
 theorem size_kiQueryOkE (nPrins qStart : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (kqE : E2EExpr Γ (keyIndQT S)) :
     (kiQueryOkE nPrins qStart σE kqE).size ≤
-      σE.size + kqE.size + 3 * bits nPrins + bits qStart + 720 := by
+      σE.size + kqE.size + 3 * bits nPrins + 2 * bits qStart + 920 := by
   let Δ0 := (e2eDrvStateTy S ℓ).prod (keyIndQT S) :: Γ
+  let accT : Ty (e2eSig ℓ) :=
+    (FinT S.N_id).prod ((FinT S.N_recv).prod ((FinT S.N_opk).prod hdrT))
   have h1 := size_bhDrvKiQueryOkE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := Δ0) nPrins
     (drvBase (.fst (.var .zero))) (.snd (.var .zero))
   have h2 := size_bhNoOpkRespPromotedE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := FinT S.N_id :: Δ0) qStart
     (drvInstMeta (.fst (.var (.succ .zero)))) (.var .zero)
-  simp only [drvBase, drvInstMeta, Expr.size, Nat.reduceAdd] at h1 h2
+  have h3 := size_bhOpkRespPromotedE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
+    (decT := decT) (encT := encT) (Γ := accT :: Δ0) qStart
+    (drvInstMeta (.fst (.var (.succ .zero))))
+    (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.fst (.snd (.snd (.var .zero))))
+  simp only [drvBase, drvInstMeta, Expr.size, Nat.reduceAdd] at h1 h2 h3
   unfold kiQueryOkE
-  simp only [drvBase, drvInstMeta, kqAsCorruptIK?, kqR1, size_optSumLeft?, size_sumRight?,
+  simp only [drvBase, drvInstMeta, kqAsCorruptIK?, kqAsAcceptOPK?,
+    kqR1, kqR2, kqR3, kqR4, kqR5, kqR6,
+    size_optSumLeft?, size_optSumRight?, size_sumRight?,
     eLet, eCaseOpt, v, Ext.wk, Ext.refl, Ext.step, Expr.size, Expr.v0, Nat.reduceAdd]
   omega
 
@@ -1665,10 +1818,20 @@ attribute [local irreducible] bhBaseMirrorE
           (drvCorrPrins (.fst (v p)))
           (fun uc => .cons (.fst (v uc)) (drvCorrPrins (.fst (v p)))))
         (.pair
-          (eCaseOpt (optZipE (kqAsRevealSpkSk? (.fst (.snd (v p))))
-                             (krAsSpkSkResp? (.snd (.snd (v p)))))
-            (drvRevSpks (.fst (v p)))
-            (fun us => .cons (.fst (v us)) (drvRevSpks (.fst (v p)))))
+          (.pair
+            (eCaseOpt (optZipE (kqAsRevealSpkSk? (.fst (.snd (v p))))
+                               (krAsSpkSkResp? (.snd (.snd (v p)))))
+              (drvRevSpks (.fst (v p)))
+              (fun us => .cons (.fst (v us)) (drvRevSpks (.fst (v p)))))
+            (eCaseOpt (kqAsAcceptOPK? (.fst (.snd (v p))))
+              (drvConsumedOpks (.fst (v p)))
+              (fun ujoh =>
+                .ite (orE (isSomeE (krAsAcceptFreshResp? (.snd (.snd (v p)))))
+                          (isSomeE (krAsDrKeyResp? (.snd (.snd (v p))))))
+                  (.cons (.pair (.fst (v ujoh))
+                           (.pair (.fst (.snd (v ujoh))) (.fst (.snd (.snd (v ujoh))))))
+                         (drvConsumedOpks (.fst (v p))))
+                  (drvConsumedOpks (.fst (v p))))))
           (.snd (.snd (.snd (.fst (v p)))))))
 
 theorem eval_bhE2EMirrorE {Γ} (σE : E2EExpr Γ (e2eDrvStateTy S ℓ))
@@ -1682,20 +1845,28 @@ theorem eval_bhE2EMirrorE {Γ} (σE : E2EExpr Γ (e2eDrvStateTy S ℓ))
       kqE.eval ρ := rfl
   have hr1 : (Expr.snd (.snd (v (O := e2eOps ℓ P C K decT encT) (.zero : Var Δ _)))).eval ρ1 =
       krE.eval ρ := rfl
-  simp only [bhE2EMirrorE, eLet, eCaseOpt, Expr.eval, eval_optZipE, eval_isSomeE]
+  simp only [bhE2EMirrorE, eLet, eCaseOpt, Expr.eval, eval_optZipE, eval_isSomeE, eval_orE]
   rw [eval_bhBaseMirrorE (ds := σ.toModelDriverBase) _ _ _ _
         (by simp [ρ1, drvBase, v, Ext.wk, Ext.refl, Expr.eval, Env.get, hσ, e2eDrvStateEnc]),
       eval_kqAsCorruptIK?, eval_krAsCorrResp?,
-      eval_kqAsRevealSpkSk?, eval_krAsSpkSkResp?, hq1, hr1]
+      eval_kqAsRevealSpkSk?, eval_krAsSpkSkResp?,
+      eval_kqAsAcceptOPK?, hq1, hr1]
   cases keyIndQdec (kqE.eval ρ) with
   | corruptIK u =>
     cases keyIndRdec (krE.eval ρ) <;> simp [bhE2EMirror, drvCorrPrins, drvRevSpks,
-      e2eDrvStateEnc, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, Env.get, hσ]
+      drvConsumedOpks, e2eDrvStateEnc, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, Env.get, hσ]
   | revealSpkSk u j =>
     cases keyIndRdec (krE.eval ρ) <;> simp [bhE2EMirror, drvCorrPrins, drvRevSpks,
-      e2eDrvStateEnc, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, Env.get, hσ]
+      drvConsumedOpks, e2eDrvStateEnc, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, Env.get, hσ]
+  | acceptOPK u j o hdr =>
+    simp only [Expr.eval, eval_orE, eval_isSomeE]
+    rw [eval_krAsAcceptFreshResp?, eval_krAsDrKeyResp?]
+    simp only [v, Ext.wk, Ext.refl, Ext.step, Expr.eval, Env.get, ρ1]
+    cases keyIndRdec (krE.eval ρ) <;>
+      simp [bhE2EMirror, drvCorrPrins, drvRevSpks, drvConsumedOpks, e2eDrvStateEnc,
+        v, Ext.wk, Ext.refl, Ext.step, Expr.eval, Env.get, hσ]
   | _ =>
-    simp [bhE2EMirror, drvCorrPrins, drvRevSpks, e2eDrvStateEnc,
+    simp [bhE2EMirror, drvCorrPrins, drvRevSpks, drvConsumedOpks, e2eDrvStateEnc,
       v, Ext.wk, Ext.refl, Ext.step, Expr.eval, Env.get, hσ]
 
 theorem eval_bhE2EMirrorE_enc {Γ} (σE : E2EExpr Γ (e2eDrvStateTy S ℓ))
@@ -1709,57 +1880,57 @@ theorem eval_bhE2EMirrorE_enc {Γ} (σE : E2EExpr Γ (e2eDrvStateTy S ℓ))
 theorem exprCostUB_bhE2EMirrorE {Γ} (σE : E2EExpr Γ (e2eDrvStateTy S ℓ))
     (kqE : E2EExpr Γ (keyIndQT S)) (krE : E2EExpr Γ keyIndRT) :
     exprCostUB (bhE2EMirrorE σE kqE krE) ≤
-      exprCostUB σE + exprCostUB kqE + exprCostUB krE + 1000 := by
+      exprCostUB σE + exprCostUB kqE + exprCostUB krE + 1400 := by
   let Δ := (e2eDrvStateTy S ℓ).prod ((keyIndQT S).prod keyIndRT) :: Γ
   have hBase := exprCostUB_bhBaseMirrorE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := Δ)
     (.fst (.fst (.var .zero))) (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero)))
   simp only [exprCostUB, Nat.reduceAdd] at hBase
   unfold bhE2EMirrorE
-  simp only [kqAsCorruptIK?, kqAsRevealSpkSk?,
+  simp only [kqAsCorruptIK?, kqAsRevealSpkSk?, kqAsAcceptOPK?,
     kqR1, kqR2, kqR3, kqR4, kqR5, kqR6, kqR7, kqR8, kqR9, kqR10, kqR11, kqR12,
-    krAsCorrResp?, krAsSpkSkResp?,
+    krAsCorrResp?, krAsSpkSkResp?, krAsAcceptFreshResp?, krAsDrKeyResp?,
     krR1, krR2, krR3, krR4, krR5, krR6, krR7, krR8, krR9,
     exprCostUB_sumRight?, exprCostUB_optSumLeft?, exprCostUB_optSumRight?, exprCostUB_optZipE,
-    isSomeE, drvCorrPrins, drvRevSpks, drvBase, v, Ext.wk, Ext.refl, Ext.step,
-    eLet, eCaseOpt, exprCostUB, exprCostUB_v0, Nat.reduceAdd]
+    orE, isSomeE, drvCorrPrins, drvRevSpks, drvConsumedOpks, drvBase,
+    v, Ext.wk, Ext.refl, Ext.step, eLet, eCaseOpt, exprCostUB, exprCostUB_v0, Nat.reduceAdd]
   omega
 
 theorem cost_bhE2EMirrorE {Γ} (σE : E2EExpr Γ (e2eDrvStateTy S ℓ))
     (kqE : E2EExpr Γ (keyIndQT S)) (krE : E2EExpr Γ keyIndRT) :
-    (bhE2EMirrorE σE kqE krE).cost ≤ σE.cost + kqE.cost + krE.cost + 800 := by
+    (bhE2EMirrorE σE kqE krE).cost ≤ σE.cost + kqE.cost + krE.cost + 1100 := by
   let Δ := (e2eDrvStateTy S ℓ).prod ((keyIndQT S).prod keyIndRT) :: Γ
   have hBase := cost_bhBaseMirrorE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := Δ)
     (.fst (.fst (.var .zero))) (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero)))
   simp only [Expr.cost, Nat.reduceAdd] at hBase
   unfold bhE2EMirrorE
-  simp only [kqAsCorruptIK?, kqAsRevealSpkSk?,
+  simp only [kqAsCorruptIK?, kqAsRevealSpkSk?, kqAsAcceptOPK?,
     kqR1, kqR2, kqR3, kqR4, kqR5, kqR6, kqR7, kqR8, kqR9, kqR10, kqR11, kqR12,
-    krAsCorrResp?, krAsSpkSkResp?,
+    krAsCorrResp?, krAsSpkSkResp?, krAsAcceptFreshResp?, krAsDrKeyResp?,
     krR1, krR2, krR3, krR4, krR5, krR6, krR7, krR8, krR9,
     cost_sumRight?, cost_optSumLeft?, cost_optSumRight?, cost_optZipE,
-    isSomeE, drvCorrPrins, drvRevSpks, drvBase,
+    orE, isSomeE, drvCorrPrins, drvRevSpks, drvConsumedOpks, drvBase,
     eLet, eCaseOpt, v, Ext.wk, Ext.refl, Ext.step, Expr.cost, Expr.v0,
     Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
   omega
 
 theorem size_bhE2EMirrorE {Γ} (σE : E2EExpr Γ (e2eDrvStateTy S ℓ))
     (kqE : E2EExpr Γ (keyIndQT S)) (krE : E2EExpr Γ keyIndRT) :
-    (bhE2EMirrorE σE kqE krE).size ≤ σE.size + kqE.size + krE.size + 1000 := by
+    (bhE2EMirrorE σE kqE krE).size ≤ σE.size + kqE.size + krE.size + 1400 := by
   let Δ := (e2eDrvStateTy S ℓ).prod ((keyIndQT S).prod keyIndRT) :: Γ
   have hBase := size_bhBaseMirrorE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := Δ)
     (.fst (.fst (.var .zero))) (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero)))
   simp only [Expr.size, Nat.reduceAdd] at hBase
   unfold bhE2EMirrorE
-  simp only [kqAsCorruptIK?, kqAsRevealSpkSk?,
+  simp only [kqAsCorruptIK?, kqAsRevealSpkSk?, kqAsAcceptOPK?,
     kqR1, kqR2, kqR3, kqR4, kqR5, kqR6, kqR7, kqR8, kqR9, kqR10, kqR11, kqR12,
-    krAsCorrResp?, krAsSpkSkResp?,
+    krAsCorrResp?, krAsSpkSkResp?, krAsAcceptFreshResp?, krAsDrKeyResp?,
     krR1, krR2, krR3, krR4, krR5, krR6, krR7, krR8, krR9,
     size_sumRight?, size_optSumLeft?, size_optSumRight?, size_optZipE,
-    isSomeE, drvCorrPrins, drvRevSpks, drvBase, v, Ext.wk, Ext.refl, Ext.step,
-    eLet, eCaseOpt, Expr.size, Expr.v0, Nat.reduceAdd]
+    orE, isSomeE, drvCorrPrins, drvRevSpks, drvConsumedOpks, drvBase,
+    v, Ext.wk, Ext.refl, Ext.step, eLet, eCaseOpt, Expr.size, Expr.v0, Nat.reduceAdd]
   omega
 
 attribute [local irreducible] bhE2EMirrorE
@@ -1934,10 +2105,70 @@ private theorem eval_guardCorrOkE (nCorr : ℕ) {Γ}
   rw [List.take_of_length_le hlen, List.contains_eq_any_beq]
   rcases bnd.opkB? with _ | ⟨_, _⟩ <;> rfl
 
+@[expose] def guardOpkAvailableE (qStart nCons : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (consE : E2EExpr Γ (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))))
+    (ujE : E2EExpr Γ (.prod (FinT S.N_id) (FinT S.N_recv)))
+    (bndE : E2EExpr Γ bundleT) : E2EExpr Γ .bool :=
+  eLet (.pair metaE (.pair consE (.pair ujE (bndOpkB bndE)))) fun p =>
+    eCaseOpt (.snd (.snd (.snd (v p))))
+      (.bool true)
+      (fun opk =>
+        .and
+          (.not (eAny qStart (.fst (v p)) fun im =>
+            .and
+              (.and
+                (eCaseOpt (imRespPrin (v im))
+                  (.bool false)
+                  (fun rp => e2ePureOp (.finEq S.N_id) (.pair (v rp) (.fst (.fst (.snd (.snd (v p))))))))
+                (eCaseOpt (imRespSpkIdx (v im))
+                  (.bool false)
+                  (fun rs => e2ePureOp (.finEq S.N_recv) (.pair (v rs) (.snd (.fst (.snd (.snd (v p)))))))))
+              (eCaseOpt (imOpkId (v im))
+                (.bool false)
+                (fun oid => e2ePureOp .pu32Eq (.pair (v oid) (.fst (v opk)))))))
+          (.not (eAny nCons (.fst (.snd (v p))) fun c =>
+            .and
+              (.and
+                (e2ePureOp (.finEq S.N_id) (.pair (.fst (v c)) (.fst (.fst (.snd (.snd (v p)))))))
+                (e2ePureOp (.finEq S.N_recv) (.pair (.fst (.snd (v c))) (.snd (.fst (.snd (.snd (v p))))))))
+              (.eqN (e2ePureOp (.finVal S.N_opk) (.snd (.snd (v c))))
+                    (e2ePureOp .pu32ToNat (.fst (v opk)))))))
+
+private theorem eval_guardOpkAvailableE (qStart nCons : ℕ) {Γ}
+    (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
+    (consE : E2EExpr Γ (.list (.prod (FinT S.N_id) (.prod (FinT S.N_recv) (FinT S.N_opk)))))
+    (ujE : E2EExpr Γ (.prod (FinT S.N_id) (FinT S.N_recv)))
+    (bndE : E2EExpr Γ bundleT) (ρ : Env Γ)
+    {instMeta : List (ModelDriverInstanceMeta S)}
+    {consumedOpks : List (Fin S.N_id × Fin S.N_recv × Fin S.N_opk)}
+    {uj : Fin S.N_id × Fin S.N_recv} {bnd : SignalPqxdh.PreKeyBundleInput}
+    (hm : metaE.eval ρ = instMeta.map (e2eInstMetaEnc (ℓ := ℓ)))
+    (hco : consE.eval ρ = consumedOpks) (huj : ujE.eval ρ = uj)
+    (hbnd : bndE.eval ρ = bundleV bnd)
+    (hMeta : instMeta.length ≤ qStart) (hCons : consumedOpks.length ≤ nCons) :
+    (guardOpkAvailableE qStart nCons metaE consE ujE bndE).eval ρ =
+      bhOpkAvailable instMeta consumedOpks uj.1 uj.2 bnd := by
+  have hmap_len : (instMeta.map (e2eInstMetaEnc (ℓ := ℓ))).length ≤ qStart := by
+    simpa [List.length_map] using hMeta
+  simp only [guardOpkAvailableE, bhOpkAvailable, eLet, eCaseOpt, eAny, bndOpkB, bundleV,
+    imRespPrin, imRespSpkIdx, imOpkId, v, Ext.wk, Ext.refl, Ext.step,
+    Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, hm, hco, huj, hbnd]
+  rcases bnd.opkB? with _ | ⟨opkId, opkPk⟩
+  · rfl
+  · simp only [List.take_of_length_le hmap_len, List.take_of_length_le hCons, List.any_map]
+    refine congrArg₂ (· && ·) (congrArg (!·) ?_) (congrArg (!·) ?_)
+    · apply List.any_congr rfl
+      intro im
+      rcases im with ⟨_, _, _ | rp, _ | rs, _ | oid⟩ <;> rfl
+    · apply List.any_congr rfl
+      rintro ⟨u', j', o⟩
+      rfl
+
 private theorem eval_and_eq {Γ : List (Ty (e2eSig ℓ))} (a b : E2EExpr Γ .bool) (ρ : Env Γ) :
     (Expr.and a b).eval ρ = (a.eval ρ && b.eval ρ) := rfl
 
-attribute [local irreducible] guardFindBundleE guardCheckPrinOpkE guardCorrOkE
+attribute [local irreducible] guardFindBundleE guardCheckPrinOpkE guardCorrOkE guardOpkAvailableE
 
 /-- Session-promotion guard `bhE2EGuard` over `e2eDrvStateTy S ℓ`. -/
 @[expose] def bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
@@ -1961,8 +2192,10 @@ attribute [local irreducible] guardFindBundleE guardCheckPrinOpkE guardCorrOkE
                 (.fst (.snd (v sbh))) (.snd (.snd (v sbh))))
               .none
               (fun uj =>
-                .ite (.and (guardCheckPrinOpkE nPrins nOpks (drvBase (.fst (v ps)))
+                .ite (.and (.and (guardCheckPrinOpkE nPrins nOpks (drvBase (.fst (v ps)))
                         (v uj) (.fst (.snd (v sbh))))
+                      (guardOpkAvailableE qStart nPrins (drvInstMeta (.fst (v ps)))
+                        (drvConsumedOpks (.fst (v ps))) (v uj) (.fst (.snd (v sbh)))))
                       (guardCorrOkE nPrins (drvCorrPrins (.fst (v ps))) (.fst (v uj))
                         (.fst (.snd (v sbh)))))
                   (.some (.pair (.snd (.snd (v sbh))) (.pair (.fst (.snd (v sbh))) (v uj))))
@@ -2001,9 +2234,10 @@ private theorem eval_eFind_eq {Γ : List (Ty (e2eSig ℓ))} {α : Ty (e2eSig ℓ
 theorem eval_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) (ρ : Env Γ)
     {σ : BHE2EDrvState S ℓ} (hσ : σE.eval ρ = e2eDrvStateEnc σ)
-    (hInsts : σ.insts.length ≤ qStart) (hPrins : σ.prins.length ≤ nPrins)
-    (hBundles : σ.bundles.length ≤ nBundles) (hOpks : σ.opks.length ≤ nOpks)
-    (hSends : σ.sends.length ≤ nSends) (hCorr : σ.corrPrins.length ≤ nPrins) :
+    (hInsts : σ.insts.length ≤ qStart) (hMeta : σ.instMeta.length ≤ qStart)
+    (hPrins : σ.prins.length ≤ nPrins) (hBundles : σ.bundles.length ≤ nBundles)
+    (hOpks : σ.opks.length ≤ nOpks) (hSends : σ.sends.length ≤ nSends)
+    (hCorr : σ.corrPrins.length ≤ nPrins) (hCons : σ.consumedOpks.length ≤ nPrins) :
     (bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE).eval ρ =
       (bhE2EGuard σ (sidOfV (sidE.eval ρ))).map
         (fun (hdr, bnd, uj) => (hdrV hdr, (bundleV bnd, uj))) := by
@@ -2081,11 +2315,17 @@ theorem eval_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
           rw [eval_ite_cond]
           have hPrins0 : σ.toModelDriverBase.prins.length ≤ nPrins := hPrins
           have hOpks0 : σ.toModelDriverBase.opks.length ≤ nOpks := hOpks
-          rw [eval_and_eq,
+          rw [eval_and_eq, eval_and_eq,
             eval_guardCheckPrinOpkE (ds := σ.toModelDriverBase) (uj := (u, j)) (bnd := bnd)
               nPrins nOpks (drvBase (.fst (.var (.succ (.succ .zero)))))
               (.var .zero) (.fst (.snd (.var (.succ .zero)))) (.cons (u, j) ρ1)
               rfl rfl rfl hPrins0 hOpks0,
+            eval_guardOpkAvailableE (instMeta := σ.instMeta) (consumedOpks := σ.consumedOpks)
+              (uj := (u, j)) (bnd := bnd) qStart nPrins
+              (drvInstMeta (.fst (.var (.succ (.succ .zero)))))
+              (drvConsumedOpks (.fst (.var (.succ (.succ .zero)))))
+              (.var .zero) (.fst (.snd (.var (.succ .zero)))) (.cons (u, j) ρ1)
+              rfl rfl rfl rfl hMeta hCons,
             eval_guardCorrOkE (corr := σ.corrPrins) (u := u) (bnd := bnd)
               (Γ := (FinT S.N_id).prod (FinT S.N_recv) :: e2eMirrorSendEntryTy S ℓ ::
                 (e2eDrvStateTy S ℓ).prod (sidT S) :: Γ)
@@ -2093,11 +2333,12 @@ theorem eval_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
               (.fst (.var .zero)) (.fst (.snd (.var (.succ .zero)))) (.cons (u, j) ρ1)
               rfl rfl rfl hCorr]
           have hPrinsEq : σ.toModelDriverBase.prins = σ.prins := rfl
-          rw [hPrinsEq, Bool.and_assoc]
+          rw [hPrinsEq]
           cases hchk :
-            ((σ.prins.any fun (u', pk) => u' == u && pk == bnd.ikB) &&
-              (bhBaseOpkOk σ.toModelDriverBase u j bnd &&
-                (bnd.opkB?.isSome || !σ.corrPrins.contains u)))
+            (((σ.prins.any fun (u', pk) => u' == u && pk == bnd.ikB) &&
+              bhBaseOpkOk σ.toModelDriverBase u j bnd) &&
+              bhOpkAvailable σ.instMeta σ.consumedOpks u j bnd &&
+              (bnd.opkB?.isSome || !σ.corrPrins.contains u))
           · rfl
           · simp only [cond, ↓reduceIte, Option.map, Expr.eval, Env.get, hhdr1, hbnd1]
       · rfl
@@ -2106,8 +2347,8 @@ theorem eval_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
 theorem exprCostUB_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     exprCostUB (bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE) ≤
-      exprCostUB σE + exprCostUB sidE + 1800 * qStart + 900 * nSends + 3400 * nBundles +
-        144 * nPrins + 220 * nOpks + 440 := by
+      exprCostUB σE + exprCostUB sidE + 1900 * qStart + 900 * nSends + 3400 * nBundles +
+        240 * nPrins + 220 * nOpks + 520 := by
   let Δ0 := (e2eDrvStateTy S ℓ).prod (sidT S) :: Γ
   let Δ1 := e2eModelInstTy S ℓ :: Δ0
   let Δ2 := e2eMirrorSendEntryTy S ℓ :: Δ0
@@ -2124,8 +2365,9 @@ theorem exprCostUB_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (.fst (.var .zero)) (.fst (.fst (.snd (.var .zero))))
     (.snd (.fst (.snd (.var .zero)))) (.snd (.snd (.var .zero)))
   simp only [exprCostUB, Nat.reduceAdd] at hs1 hs2 hopk
-  unfold bhE2EGuardE guardFindBundleE guardCheckPrinOpkE guardCorrOkE
-  simp only [drvInsts, drvBase, drvCorrPrins, mbSends, mbBundles, mbPrins, miSid, miHdr,
+  unfold bhE2EGuardE guardFindBundleE guardCheckPrinOpkE guardOpkAvailableE guardCorrOkE
+  simp only [drvInsts, drvInstMeta, drvConsumedOpks, drvBase, drvCorrPrins,
+    mbSends, mbBundles, mbPrins, miSid, miHdr, imRespPrin, imRespSpkIdx, imOpkId,
     bndSpkB, bndPqB, bndIkB, bndOpkB, hdrEkA, hdrSpkId, hdrPqId, optMapE,
     eLet, eCaseOpt, eAny, eFind, v, Ext.wk, Ext.refl, Ext.step,
     exprCostUB, exprCostUB_v0,
@@ -2149,8 +2391,8 @@ theorem exprCostUB_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
 theorem cost_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE).cost ≤
-      σE.cost + sidE.cost + 361 * qStart + 300 * nSends + 3300 * nBundles +
-        112 * nPrins + 160 * nOpks + 220 := by
+      σE.cost + sidE.cost + 440 * qStart + 300 * nSends + 3300 * nBundles +
+        155 * nPrins + 160 * nOpks + 300 := by
   let Δ0 := (e2eDrvStateTy S ℓ).prod (sidT S) :: Γ
   let Δ1 := e2eModelInstTy S ℓ :: Δ0
   let Δ2 := e2eMirrorSendEntryTy S ℓ :: Δ0
@@ -2167,8 +2409,9 @@ theorem cost_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (.fst (.var .zero)) (.fst (.fst (.snd (.var .zero))))
     (.snd (.fst (.snd (.var .zero)))) (.snd (.snd (.var .zero)))
   simp only [Expr.cost, Nat.reduceAdd] at hs1 hs2 hopk
-  unfold bhE2EGuardE guardFindBundleE guardCheckPrinOpkE guardCorrOkE
-  simp only [drvInsts, drvBase, drvCorrPrins, mbSends, mbBundles, mbPrins, miSid, miHdr,
+  unfold bhE2EGuardE guardFindBundleE guardCheckPrinOpkE guardOpkAvailableE guardCorrOkE
+  simp only [drvInsts, drvInstMeta, drvConsumedOpks, drvBase, drvCorrPrins,
+    mbSends, mbBundles, mbPrins, miSid, miHdr, imRespPrin, imRespSpkIdx, imOpkId,
     bndSpkB, bndPqB, bndIkB, bndOpkB, hdrEkA, hdrSpkId, hdrPqId, optMapE,
     eLet, eCaseOpt, eAny, eFind, v, Ext.wk, Ext.refl, Ext.step,
     Expr.cost, cost_e2ePureOp, E2EPureOp.cost, pnat32_val, pnat1568_val,
@@ -2192,8 +2435,8 @@ theorem cost_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
 theorem size_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE).size ≤
-      σE.size + sidE.size + 2 * bits qStart + 2 * bits nPrins +
-        bits nBundles + bits nOpks + bits nSends + 2100 := by
+      σE.size + sidE.size + 3 * bits qStart + 3 * bits nPrins +
+        bits nBundles + bits nOpks + bits nSends + 2400 := by
   let Δ0 := (e2eDrvStateTy S ℓ).prod (sidT S) :: Γ
   let Δ1 := e2eModelInstTy S ℓ :: Δ0
   let Δ2 := e2eMirrorSendEntryTy S ℓ :: Δ0
@@ -2210,8 +2453,9 @@ theorem size_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (.fst (.var .zero)) (.fst (.fst (.snd (.var .zero))))
     (.snd (.fst (.snd (.var .zero)))) (.snd (.snd (.var .zero)))
   simp only [Expr.size, Nat.reduceAdd] at hs1 hs2 hopk
-  unfold bhE2EGuardE guardFindBundleE guardCheckPrinOpkE guardCorrOkE
-  simp only [drvInsts, drvBase, drvCorrPrins, mbSends, mbBundles, mbPrins, miSid, miHdr,
+  unfold bhE2EGuardE guardFindBundleE guardCheckPrinOpkE guardOpkAvailableE guardCorrOkE
+  simp only [drvInsts, drvInstMeta, drvConsumedOpks, drvBase, drvCorrPrins,
+    mbSends, mbBundles, mbPrins, miSid, miHdr, imRespPrin, imRespSpkIdx, imOpkId,
     bndSpkB, bndPqB, bndIkB, bndOpkB, hdrEkA, hdrSpkId, hdrPqId, optMapE,
     eLet, eCaseOpt, eAny, eFind, v, Ext.wk, Ext.refl, Ext.step,
     Expr.size, size_e2ePureOp, E2EPureOp.opSize, Nat.reduceAdd]
@@ -2228,14 +2472,15 @@ attribute [local irreducible] bhE2EGuardE
 theorem eval_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) (ρ : Env Γ)
     {σ : BHE2EDrvState S ℓ} (hσ : σE.eval ρ = e2eDrvStateEnc σ)
-    (hInsts : σ.insts.length ≤ qStart) (hPrins : σ.prins.length ≤ nPrins)
-    (hBundles : σ.bundles.length ≤ nBundles) (hOpks : σ.opks.length ≤ nOpks)
-    (hSends : σ.sends.length ≤ nSends) (hCorr : σ.corrPrins.length ≤ nPrins) :
+    (hInsts : σ.insts.length ≤ qStart) (hMeta : σ.instMeta.length ≤ qStart)
+    (hPrins : σ.prins.length ≤ nPrins) (hBundles : σ.bundles.length ≤ nBundles)
+    (hOpks : σ.opks.length ≤ nOpks) (hSends : σ.sends.length ≤ nSends)
+    (hCorr : σ.corrPrins.length ≤ nPrins) (hCons : σ.consumedOpks.length ≤ nPrins) :
     (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE).eval ρ =
       (bhE2EGuard σ (sidOfV (sidE.eval ρ))).map (fun (_, _, uj) => uj) := by
   simp only [prepStartSpkE, eval_optMapE,
     eval_bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE ρ hσ
-      hInsts hPrins hBundles hOpks hSends hCorr]
+      hInsts hMeta hPrins hBundles hOpks hSends hCorr hCons]
   rcases bhE2EGuard σ (sidOfV (sidE.eval ρ)) with _ | ⟨_, _, uj⟩ <;>
     simp [v, Ext.wk, Ext.refl, Expr.eval, Env.get]
 
@@ -2248,14 +2493,14 @@ theorem eval_prepStartSpkE_mirrorBounded (qStart nPrins nBundles nOpks nSends nC
     (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE).eval ρ =
       (bhE2EGuard σ sid).map (fun (_, _, uj) => uj) := by
   rw [eval_prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE ρ hσ
-    hBnd.insts_le hBnd.prins_le hBnd.bundles_le hBnd.opks_le hBnd.sends_le
-    (hBnd.corrPrins_le.trans hCorrN), hsid, sidOfV_sidV]
+    hBnd.insts_le hBnd.instMeta_le hBnd.prins_le hBnd.bundles_le hBnd.opks_le hBnd.sends_le
+    (hBnd.corrPrins_le.trans hCorrN) (hBnd.consumedOpks_le.trans hCorrN), hsid, sidOfV_sidV]
 
 theorem exprCostUB_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     exprCostUB (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE) ≤
-      exprCostUB σE + exprCostUB sidE + 1800 * qStart + 900 * nSends + 3400 * nBundles +
-        144 * nPrins + 220 * nOpks + 448 := by
+      exprCostUB σE + exprCostUB sidE + 1900 * qStart + 900 * nSends + 3400 * nBundles +
+        240 * nPrins + 220 * nOpks + 528 := by
   have hg := exprCostUB_bhE2EGuardE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends σE sidE
   simp only [prepStartSpkE, optMapE, eCaseOpt, exprCostUB, exprCostUB_v, Nat.reduceAdd]
@@ -2264,8 +2509,8 @@ theorem exprCostUB_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ
 theorem cost_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE).cost ≤
-      σE.cost + sidE.cost + 361 * qStart + 300 * nSends + 3300 * nBundles +
-        112 * nPrins + 160 * nOpks + 228 := by
+      σE.cost + sidE.cost + 440 * qStart + 300 * nSends + 3300 * nBundles +
+        155 * nPrins + 160 * nOpks + 308 := by
   have hg := cost_bhE2EGuardE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends σE sidE
   simp only [prepStartSpkE, optMapE, eCaseOpt, v, Ext.wk, Ext.refl, Expr.cost,
@@ -2275,8 +2520,8 @@ theorem cost_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
 theorem size_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE).size ≤
-      σE.size + sidE.size + 2 * bits qStart + 2 * bits nPrins +
-        bits nBundles + bits nOpks + bits nSends + 2110 := by
+      σE.size + sidE.size + 3 * bits qStart + 3 * bits nPrins +
+        bits nBundles + bits nOpks + bits nSends + 2410 := by
   have hg := size_bhE2EGuardE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends σE sidE
   simp only [prepStartSpkE, optMapE, eCaseOpt, Expr.size, size_v, Nat.reduceAdd]

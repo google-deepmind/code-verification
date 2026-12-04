@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Historical #2: Older-Session Fallback Persists Unconfirmed Weak State (cheval26-weak-state) | libsignal Historical Bugs</title>
+  <meta name="description" content="Walkthrough of historical libsignal bug cheval26-weak-state (upstream fix cd361186, Cheval et al. 2026 §3.2.1), ported Rust diff, 7-call CLI witness trace, and 0-sorry ELF-direct disproof of SignalSessionSecure.">
+  <link rel="stylesheet" href="../synthetic/styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Historical Bugs &mdash; WeakState (<code>cd361186</code>)</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+      <div class="nav-group-label">Start Here</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+        <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+        <li><a class="nav-link" href="../synthetic/index.html"><span class="nav-num">17+5</span><span>Synthetic Mutants Catalog &rarr;</span></a></li>
+        <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved Cheval &rsquo;26 Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
+        <li><a class="nav-link active" href="weak-state.html" aria-current="page"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
+        <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
+      </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Historical bugs navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Historical Bugs</div>
+          <div class="sidebar-subtitle">2 Proved Cheval &rsquo;26 &amp; 2 Open CV2F&starf; CCS &rsquo;26</div>
+        </a>
+      </div>
+      <div class="nav-group-label">Start Here</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+        <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+        <li><a class="nav-link" href="../synthetic/index.html"><span class="nav-num">17+5</span><span>Synthetic Mutants Catalog &rarr;</span></a></li>
+        <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved Cheval &rsquo;26 Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
+        <li><a class="nav-link active" href="weak-state.html" aria-current="page"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
+        <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
+      </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="../index.html">Bug Injection</a> &rsaquo; <a href="index.html">Historical Bugs</a> &rsaquo; #2: WeakState (<code>cheval26-weak-state</code>)</div>
+        <h1>Historical #2: Older-Session Fallback Persists Unconfirmed Weak State (<code>cheval26-weak-state</code>)</h1>
+        <p class="lead">
+          When Bob receives a <code>PreKeySignalMessage</code> carrying an unfamiliar <code>base_key</code>, <code>libsignal</code> builds a candidate session from the outer PQXDH header (including a copy of Bob&rsquo;s signed pre-key private scalar as the initial ratchet key) and tries to decrypt the inner <code>SignalMessage</code> under that candidate session. Prior to upstream fix <a href="https://github.com/signalapp/libsignal/commit/cd361186fba60c83186262d91b03af608fb8c7c3" target="_blank" rel="noopener"><code>cd361186</code></a> (reported in Cheval, Jacomme, and Richards, IEEE S&amp;P 2026 &sect;3.2.1, trace B.1&ndash;B.4), if decryption failed on the new session, <code>libsignal</code> fell back to trial-decrypting the inner ciphertext against Bob&rsquo;s archived older sessions—and when an older session succeeded, persisted the newly created, unconfirmed (&ldquo;weak&rdquo;) session state to disk!
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Bug ID &amp; Upstream Fix</span>
+            <span class="meta-value"><code>cheval26-weak-state</code><br>Fix <a href="https://github.com/signalapp/libsignal/commit/cd361186fba60c83186262d91b03af608fb8c7c3" target="_blank" rel="noopener"><code>cd361186</code></a> (<code>v0.68.1</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/session_management.rs</code><br>(&amp; <code>session_cipher_legacy.rs</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Historical/WeakState/witness.json</code><br>(7 CLI calls + <code>clear</code>, S2/S1 splice)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Disproof Status</span>
+            <span class="meta-value"><span class="tag tag-verified">Refuted (0 sorry)</span><br>ELF-Direct <code>SignalSessionSecure</code></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          During <code>message_decrypt_prekey</code>, <code>process_prekey</code> promotes a fresh candidate session built from the outer PQXDH header to the current slot of Bob&rsquo;s <code>SessionRecord</code> (archiving Bob&rsquo;s prior session into <code>previous_sessions</code>), and then hands the record to <code>try_decrypt_from_record</code>. In clean <code>libsignal v0.105.4</code>, if decrypting under the newly created current session fails when <code>original_message_type</code> is <code>CiphertextMessageType::PreKey</code>, <code>try_decrypt_from_record</code> returns <code>Err(InvalidMessage)</code> immediately so the candidate session is discarded.
+        </p>
+        <p>
+          Upstream commit <code>cd361186fba60c83186262d91b03af608fb8c7c3</code> (<em>&ldquo;Don&rsquo;t bother trying to decrypt a PreKey message with older sessions&rdquo;</em>) added that early return in <code>session_cipher.rs</code> (which commit <code>5cf8b0d71</code> later split into <code>session_management.rs</code> and <code>session_cipher_legacy.rs</code>). Our ported reversal patch (<code>third_party/libsignal/bug-injection/patches/historical/cheval26-weak-state/v0.105.4.diff</code>) removes that <code>PreKey</code> early return, restoring the loop&rsquo;s fallback to Bob&rsquo;s archived sessions:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/session_management.rs (lines 433–463)</strong><span>v0.105.4.diff: reverts cd361186 in try_decrypt_from_record, allowing PreKey fallback to older sessions</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">                Err(e) =&gt; {</span><span class="code-line">                    log_failure(&quot;Current&quot;, &amp;current_state, &amp;e);</span><span class="code-line">                    errs.push(e);</span><span class="code-line diff-del">-                    match original_message_type {</span><span class="code-line diff-del">-                        CiphertextMessageType::PreKey =&gt; {</span><span class="code-line diff-del">-                            // A PreKey message creates a session and then decrypts a Whisper message</span><span class="code-line diff-del">-                            // using that session. No need to check older sessions.</span><span class="code-line diff-del">-                            log::error!(</span><span class="code-line diff-del">-                                &quot;{}&quot;,</span><span class="code-line diff-del">-                                format_decryption_failure_log(</span><span class="code-line diff-del">-                                    remote_address,</span><span class="code-line diff-del">-                                    &amp;errs,</span><span class="code-line diff-del">-                                    record,</span><span class="code-line diff-del">-                                    ciphertext,</span><span class="code-line diff-del">-                                )?</span><span class="code-line diff-del">-                            );</span><span class="code-line diff-del">-                            return Err(SignalProtocolError::InvalidMessage(</span><span class="code-line diff-del">-                                original_message_type,</span><span class="code-line diff-del">-                                &quot;decryption failed&quot;.to_owned(),</span><span class="code-line diff-del">-                            ));</span><span class="code-line diff-del">-                        }</span><span class="code-line diff-del">-                        CiphertextMessageType::Whisper =&gt; {}</span><span class="code-line diff-del">-                        CiphertextMessageType::SenderKey | CiphertextMessageType::Plaintext =&gt; {</span><span class="code-line diff-del">-                            unreachable!(&quot;should not be using Double Ratchet for these&quot;)</span><span class="code-line diff-del">-                        }</span><span class="code-line diff-del">-                    }</span><span class="code-line">                }</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Forced Storage of Weak Unconfirmed Session State (Cheval et al. &sect;3.2.1)</div>
+          <div class="callout-body">
+            <p>
+              When the outer PQXDH header belongs to a fresh or attacker-chosen handshake while the inner ciphertext decrypts under an older archived session, the mutant treats the entire receive call as successful and commits Bob&rsquo;s updated <code>SessionRecord</code> to disk—with the unauthenticated, unconfirmed candidate session still sitting in storage. Because a brand-new responder session initializes its Double Ratchet sending key from Bob&rsquo;s medium-term signed pre-key private scalar (<code>SPK_B</code>), an attacker can force Bob to retain a copy of <code>SPK_B</code> inside his session record indefinitely even after Bob rotates and deletes his signed pre-key—undermining forward secrecy if Bob&rsquo;s session storage is later compromised.
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          Our concrete witness scenario (<code>BugInjection/Historical/WeakState/witness.json</code>, <code>setup_seed = 23209</code>, <code>rng_seed = 43</code>) implements Cheval et al.&rsquo;s trace B.1&ndash;B.4 (SPQR index 1 variant) across <strong>7 <code>libsignal-cli</code> invocations</strong> (<code>ev0</code>&ndash;<code>ev6</code>) plus one local session-file deletion (<code>clear</code>, emitting no CLI event). Alice starts session S1 (<code>ek1</code> = <code>8f077b99...38</code>) and sends two 1,797-byte <code>PreKeySignalMessage</code>s (<code>"first"</code> at counter 0 / SPQR index 1, and <code>"second"</code> at counter 1). Bob receives <code>"second"</code> first, establishing S1 and caching the skipped counter-0 message key in his session file. Alice then clears her local session file, starts a brand-new session S2 (<code>ek2</code> = <code>97a85ffb...19</code> &ne; <code>ek1</code>), and sends <code>"other"</code>. Finally, an active attacker splices S2&rsquo;s 32-byte <code>base_key</code> (after <code>12 21 05</code>) and 1,568-byte <code>kyber_ciphertext</code> (after <code>42 a1 0c 08</code>) onto S1&rsquo;s first packet <code>m0</code> (preserving S1&rsquo;s inner ciphertext for <code>"first"</code>) and delivers the spliced 1,797-byte packet to Bob:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>7-Call CLI Witness Trace (BugInjection/Historical/WeakState/witness.json)</strong><span>Clean v0.105.4 rejects spliced S2/S1 packet (exit 1) &middot; Mutant falls back to S1 skipped key &amp; persists S2 (exit 0)</span></div>
+          <pre><code><span class="code-line"># Calls 0–2 (ev0–ev2): Alice initializes S1 (ek1 = 8f077b99...38) and sends two PreKey messages</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0 (starts S1)</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;first&quot;  &gt; s1_m0.bin  # exit 0 (counter 0 / SPQR idx 1, 1,797 B)</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;second&quot; &gt; s1_m1.bin  # exit 0 (counter 1, 1,797 B)</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 3 (ev3): Bob receives &quot;second&quot; first -&gt; establishes S1 &amp; caches skipped key for counter 0</span>
+<span class="code-line">$ libsignal-cli recv --party bob   &lt; s1_m1.bin               # exit 0 (&quot;second&quot;)</span>
+<span class="code-line"></span>
+<span class="code-line"># Harness step (clear): Alice deletes her local session file (emits no CLI event)</span>
+<span class="code-line"># Calls 4–5 (ev4–ev5): Alice initiates fresh session S2 (ek2 = 97a85ffb...19) and sends &quot;other&quot;</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0 (starts S2)</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;other&quot;  &gt; s2_m0.bin  # exit 0 (1,797 B, header ek2 + ct2)</span>
+<span class="code-line"></span>
+<span class="code-line"># Active attacker splices S2&#x27;s outer base_key (ek2) and kyber_ciphertext (ct2) onto s1_m0.bin</span>
+<span class="code-line"># (keeping s1_m0.bin&#x27;s inner SignalMessage ciphertext &amp; MAC for &quot;first&quot;):</span>
+<span class="code-line"># Call 6 (ev6): Bob (currently holding S1) receives the spliced 1,797 B packet:</span>
+<span class="code-line">$ libsignal-cli recv --party bob   &lt; spliced_s2hdr_s1body.bin</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (InvalidMessage: &quot;decryption failed&quot;; S1 untouched)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (decrypts &quot;first&quot; via S1 skipped key &amp; commits weak S2 state!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Call</th>
+                <th>Party &amp; Operation</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary (<code>cd361186</code> reverted)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev0..ev2</code></td>
+                <td>Alice <code>init</code> S1 (<code>ek1</code>), <code>send "first"</code> (c=0), <code>send "second"</code> (c=1)</td>
+                <td><code>exit 0</code> &times; 3</td>
+                <td><code>exit 0</code> &times; 3</td>
+              </tr>
+              <tr>
+                <td><code>ev3</code></td>
+                <td>Bob <code>recv s1_m1</code> (<code>"second"</code>)</td>
+                <td><code>exit 0</code> (stores S1 + skipped key c=0)</td>
+                <td><code>exit 0</code> (stores S1 + skipped key c=0)</td>
+              </tr>
+              <tr>
+                <td><em>clear</em>, <code>ev4..ev5</code></td>
+                <td>Alice clears session file, <code>init</code> S2 (<code>ek2 &ne; ek1</code>), <code>send "other"</code></td>
+                <td><code>exit 0</code> &times; 2</td>
+                <td><code>exit 0</code> &times; 2</td>
+              </tr>
+              <tr>
+                <td><strong><code>ev6</code></strong></td>
+                <td><strong>Bob <code>recv</code> spliced <code>(ek2, ct2)</code> + S1 inner <code>"first"</code></strong></td>
+                <td><span class="tag tag-verified">exit 1</span> Rejects on S2; no fallback</td>
+                <td><span class="tag tag-universal">exit 0</span> Falls back to S1, outputs <code>"first"</code> &amp; commits S2!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why <code>SignalSessionSecure</code> Catches It</h2>
+        <p>
+          In <code>SignalSessionSecure</code>, Bob&rsquo;s symbolic model never permits a <code>PreKeySignalMessage</code> carrying an unknown <code>base_key</code> to fall back to decrypting under an older session. On Call 6 (<code>ev6</code>), Bob&rsquo;s only recorded <code>BobDone</code> base key from Calls 0&ndash;5 is <code>ek1</code>, whereas the spliced packet carries <code>ek2 &ne; ek1</code>. Both branches of <code>SignalSessionSecure</code> therefore reject the mutant&rsquo;s <code>exit = 0</code> acceptance:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 264" role="img" aria-label="Diagram showing spliced S2 header and S1 inner ciphertext on Call 6 forced into Step.bobStart by PathFaithfulAt where S2 MAC verification fails, and closed against collision excuses via real-primitive and SPQR certificates">
+            <title>How SignalSessionSecure Catches cheval26-weak-state</title>
+            <defs>
+              <marker id="ws-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="244" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <rect x="22" y="34" width="256" height="196" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="150" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">Spliced PreKey Packet (ev6)</text>
+            <rect x="36" y="68" width="228" height="48" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+            <text x="150" y="87" text-anchor="middle" font-family="monospace" font-size="9.3" font-weight="700" fill="#1e40af">Outer PQXDH Header from S2</text>
+            <text x="150" y="104" text-anchor="middle" font-family="monospace" font-size="9.0" fill="#1e3a8a">ek2 = 97a85ffb... &ne; ek1, ct2</text>
+            <rect x="36" y="124" width="228" height="48" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="150" y="143" text-anchor="middle" font-family="monospace" font-size="9.3" font-weight="700" fill="#9f1239">Inner SignalMessage from S1</text>
+            <text x="150" y="160" text-anchor="middle" font-family="monospace" font-size="9.0" fill="#be123c">&quot;first&quot; (counter 0 / SPQR idx 1)</text>
+            <text x="150" y="196" text-anchor="middle" font-family="sans-serif" font-size="9.2" font-weight="700" fill="#9f1239">Mutant falls back to S1 skipped key</text>
+            <text x="150" y="213" text-anchor="middle" font-family="sans-serif" font-size="9.2" font-weight="700" fill="#9f1239">&rarr; exit 0 (&quot;first&quot;) &amp; stores weak S2!</text>
+
+            <path d="M 278 96 L 330 74" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#ws-red)"/>
+            <path d="M 278 168 L 330 186" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#ws-red)"/>
+
+            <rect x="336" y="24" width="460" height="98" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="566" y="46" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Gate 1A: PathFaithfulAt Forces Step.bobStart (Explains)</text>
+            <text x="566" y="66" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#065f46">ek2 &notin; bobDoneBaseKeys tr &rArr; &not; KnownBaseKeyOn</text>
+            <text x="566" y="84" text-anchor="middle" font-family="sans-serif" font-size="9.6" fill="#047857">PathFaithfulAt forbids messageDecrypt / messageDecryptSkipped</text>
+            <text x="566" y="102" text-anchor="middle" font-family="sans-serif" font-size="9.6" font-weight="700" fill="#065f46">Forced Step.bobStart derives S2 keys &rArr; S1 MAC fails (Explains FAILS)</text>
+
+            <rect x="336" y="134" width="460" height="104" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="566" y="156" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Gate 1B: Collision Closure Across All 7 Prefixes (RealBsc.lean)</text>
+            <text x="566" y="176" text-anchor="middle" font-family="sans-serif" font-size="9.6" fill="#1e3a8a">Splits prefix at ev3 (take 3) and ev6 (take 6); &not; KnownBaseKeyOn holds on both</text>
+            <text x="566" y="194" text-anchor="middle" font-family="monospace" font-size="9.2" fill="#1e3a8a">Witness x&#x2088;&#x2081; = &lang;ek2, ct2, s1_m0.inner&rang; &isin; preKeyRepresentations</text>
+            <text x="566" y="212" text-anchor="middle" font-family="sans-serif" font-size="9.6" font-weight="700" fill="#1d4ed8">Real-primitive &amp; SPQR V1 certificates close BobStartCollision &rArr; NO excuse!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 2.1:</strong> Because <code>ek2</code> does not match Bob&rsquo;s S1 base key <code>ek1</code>, <code>PathFaithfulAt</code> blocks falling back to S1&rsquo;s <code>messageDecryptSkipped</code> transition and forces a fresh <code>Step.bobStart</code> under S2&rsquo;s keys, where S1&rsquo;s inner MAC fails—while <code>RealBsc.lean</code> closes every collision excuse across all 7 prefixes.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. <code>PathFaithfulAt</code> Forbids Older-Session Fallback on Unknown Base Keys</span>
+              <span class="tag tag-verified">TraceExplanation.lean</span>
+            </div>
+            <p>
+              In <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>, <code>PathFaithfulAt</code> requires that an incoming <code>PreKeySignalMessage</code> may match <code>Step.messageDecrypt</code> or <code>Step.messageDecryptSkipped</code> <em>only</em> if its <code>base_key</code> matches an earlier <code>BobDone</code> event (<code>KnownBaseKeyOn</code>); otherwise it <strong>must</strong> match <code>Step.bobStart</code>. Because Bob has only completed S1 (<code>ek1</code>) prior to Call 6, <code>ek2 &ne; ek1</code> forces <code>Step.bobStart</code> on S2&rsquo;s keys—which derive independent root, chain, and SPQR keys that cannot authenticate S1&rsquo;s inner ciphertext, refuting <code>Explains</code>.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Prefix Decomposition &amp; Real-SPQR Collision Certificates Close All 7 Splits</span>
+              <span class="tag tag-accent">RealBsc.lean</span>
+            </div>
+            <p>
+              <code>spec_half_real_spqr</code> (<code>BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean</code>) refutes <code>CollisionAfterExplainedPrefix</code> at every one of the 7 trace positions: plaintext-collision checks close sends <code>ev1</code>, <code>ev2</code>, and <code>ev5</code>; prefix decompositions (<code>split40_real</code> at Call 3 and <code>split81_real</code> / <code>decomp81_full_real</code> at Call 6) pin the symbolic terms for S1 and S2, prove <code>&not; KnownBaseKeyOn</code> and <code>&not; ReadCollisionCliClassical</code>, and discharge <code>BobStartCollision</code> on both Bob receives via <code>noBsc_x40_real</code> and <code>noBsc_x81_real</code> under real SPQR V1 semantics (<code>withRealSpqr</code>).
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>3. Direct-ELF AArch64 Execution Reproduces All 7 Calls With Fresh Coins</span>
+              <span class="tag tag-verified">0-Hook Binary Proof</span>
+            </div>
+            <p>
+              <code>impl_half_real_elf</code> (<code>BugInjection/Proofs/Binary/WeakState/NodesPlaced.lean</code>) steps the parsed mutant ELF <code>mutantCliElfImage</code> directly through all seven calls (<code>Call0</code>&ndash;<code>Call6</code>, including Alice&rsquo;s session reset between <code>Call3</code> and <code>Call4</code>) under <code>Program.pureMem</code>, and <code>BugInjection/Proofs/Binary/Cheval26WeakStateIdx1Cli.lean</code> combines <code>spec_half_real_spqr</code>, <code>impl_half_real_elf</code>, and <code>coinsFresh_real_cheval26WeakStateIdx1Cli</code> to prove <code>&not; SignalSessionSecure mutantCliElfBytes</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Proved (0 sorry)</span></div>
+            <p>
+              Complete ELF-direct disproof <code>&not; SignalSessionSecure mutantCliElfBytes</code> in <code>BugInjection/Historical/WeakState/DisproofSymbolic.lean</code> (via spec half <code>spec_half_real_spqr</code> in <code>BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean</code> and 7-call binary half <code>impl_half_real_elf</code> in <code>BugInjection/Proofs/Binary/WeakState/NodesPlaced.lean</code>), plus kernel-checked <code>NonVacuity.lean</code>.
+            </p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational (<code>CliPqxdhBinaryCorrect</code>)</span><span class="tag tag-accent">Caught by Refinement Spec</span></div>
+            <p>
+              <code>CliSpecPqxdhNoMatchOrExcusedAbort</code> (<code>LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean</code>; cf. <code>CliSpecPqxdhNoMatch</code> in <code>PqDirNoMatch.lean</code>, proved for clean <code>cliElfBytes</code> by <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>) specifies a non-matching pre-key <code>recv</code> over an existing session via <code>pqRecvPrekeyModel X W { st with session := none } m rc</code>. Clearing <code>st.session</code> forbids older-session fallback and forces exact <code>exit = 1</code> with unchanged files on rejection (<code>OutcomeMatchesModelExceptPath</code>). Not separately compiled into a Lean mutant disproof; refuting <code>libsignal_cli_pq_secure_elf_binary</code> directly reduces to proving the hardness assumptions.
+            </p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Verified Lean Specification, Proof &amp; Rust Patch References (<code>cheval26-weak-state</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Rust patches (AGPL-3.0-only):</strong> <code>third_party/libsignal/bug-injection/patches/historical/cheval26-weak-state/v0.105.4.diff</code> (ported reversal) and <code>upstream-cd361186fba60c83186262d91b03af608fb8c7c3.diff</code> (upstream fix commit).</li>
+              <li><strong>Witness &amp; non-vacuity:</strong> <code>BugInjection/Historical/WeakState/witness.json</code>, <code>BugInjection/Historical/WeakState/Witness.lean</code> (<code>setup</code>, <code>trace</code>), and <code>BugInjection/Historical/WeakState/NonVacuity.lean</code> (<code>nonvacuous</code>).</li>
+              <li><strong>Top-level disproof:</strong> <code>BugInjection/Historical/WeakState/DisproofSymbolic.lean</code> (<code>disproof : &not; DY.Libsignal.Composed.Security.SignalSessionSecure mutantCliElfBytes</code>).</li>
+              <li><strong>Specification-level refutation:</strong> <code>spec_half_real_spqr</code>, <code>coinsFresh_real_cheval26WeakStateIdx1Cli</code>, <code>cliSetupMatchesRealPinned_satisfiable_ws1</code>, <code>not_knownBaseKeyOn_take3_real</code>, <code>not_knownBaseKeyOn_take6_real</code>, <code>noBscCliAt_16_sub_real</code> in <code>BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean</code> (and wrapper <code>BugInjection/Proofs/Binary/WeakState/Nodes.lean</code>).</li>
+              <li><strong>Binary execution proof:</strong> <code>impl_half_real_elf</code> in <code>BugInjection/Proofs/Binary/WeakState/NodesPlaced.lean</code> and carrier <code>disproof</code> in <code>BugInjection/Proofs/Binary/Cheval26WeakStateIdx1Cli.lean</code>.</li>
+              <li><strong>Trusted specification guards:</strong> <code>PathFaithfulAt</code> / <code>KnownBaseKeyOn</code> (<code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>), <code>Step.bobStart</code> (<code>Symbolic/Specifications/Refinement/ModelTraces.lean</code>), <code>NextEventCollides</code> / <code>CollisionAfterExplainedPrefix</code> (<code>Symbolic/Specifications/Refinement/Statement.lean</code>), <code>SignalSessionSecure</code> (<code>Symbolic/Specifications/Security/Binary.lean</code>), and <code>CliSpecPqxdhNoMatchOrExcusedAbort</code> / <code>CliPqxdhBinaryCorrect</code> (<code>LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean</code>; <code>CliSpecPqxdhNoMatch</code> / <code>OutcomeMatchesModelExceptPath</code> in <code>LibsignalBinary/Specifications/SignalSession/PqDirNoMatch.lean</code>).</li>
+              <li><strong>Related catalogs:</strong> Stage-1 real bug <a href="../natural/index.html#stage1-15">#15 in Natural Mutants</a>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="small-subgroup.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#1: Non-Canonical Curve25519 Base Keys (SmallSubgroup)</span></a>
+          <a class="pager-link next" href="wrong-receiver-uks.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#3: Wrong-Receiver UKS &mdash; Omitted Address Binding</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

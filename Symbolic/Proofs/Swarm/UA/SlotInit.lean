@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import DY.Trace.Basic
 import DY.Trace.Monad
@@ -23,7 +24,6 @@ import DY.ALaCarte.Basic
 import DY.EquationalTheory.Literal
 import DY.EquationalTheory.DiffieHellman
 import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendRecordInj
 import Symbolic.Proofs.Swarm.CREF.Initiate.EntryPureC
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec
@@ -34,25 +34,26 @@ import Symbolic.Proofs.Swarm.UA.Base
 import Symbolic.Proofs.Swarm.UA.PendingPreKey
 import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.InitiateDefs -- shake: keep
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
 public import Symbolic.Proofs.SpecLemmas.ProofHubsPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.RoleSnapshots
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
-# Alice `init` Slot Invariant Preservation
+# Session Initiation Slot Refinement under Break and Invert Events
 
-Proves `slot_init_ua : UASlotInitSpec`, advancing `PqTurnSim1A` and `UAInv` across Alice's
-`session_initiate` CLI call by combining the exit-`1` rejection lift with the exit-`0`
-`.aliceStart` explanation and universal `AliceRecordPendingInSession` alignment.
+Proves `slot_init_uaM {mode : UAMode} : UASlotInitSpecM mode` and its classical instantiation
+`slot_init_ua : UASlotInitSpec`, advancing `PqTurnSim1A` and `UAInvM` across Alice's
+`session_initiate` CLI call.
 -/
 
 public section
@@ -69,74 +70,61 @@ open _root_.DY.Libsignal.Composed
 open _root_.DY.Libsignal.Composed.Refinement
 open _root_.DY.Libsignal.Composed.Refinement.Cli
 open _root_.DY.Libsignal.Composed.Refinement.Cli.ParD3
-open _root_.DY.Libsignal.PQXDH (PQXDHEvent BundleHandles)
+open _root_.DY.Libsignal.PQXDH (PQXDHEvent PQXDHState BundleHandles)
 open _root_.DY.Libsignal.TripleRatchet (TREvent TRState x25519LowOrder)
 open CryptoVerification.E2E (PEParams initiateTapeLen)
 open CryptoVerification.SignalSession (Inputs bundleDir PublicBundle)
 open Symbolic.Swarm.CREF (compSemOf SemReady RoleStE initiateFullDrawLengths entropyBytes
-  CBadSigmaFrame cBadSigmaFrame_updateFreshAt IniOkBin at?_of_setupTrace
-  setupTrace_at?_4 setupTrace_at?_6 setupTrace_at?_25
-  runTrace_getMessageSentAt_25 received_setupHandles received_setupHandles_some
-  compat_of_sigma_eq_lt bundleCore_of_honestBundle attackerKnows_x25519Variant_opkPub
+  CBadSigmaFrame cBadSigmaFrame_updateFreshAt IniOkBin
+  setupTrace_at?_4 setupTrace_at?_6 setupTrace_at?_14 setupTrace_at?_15 setupTrace_at?_20
+  setupTrace_at?_21 setupTrace_at?_25 setupPublic_4 setupPublic_5 setupPublic_6 setupPublic_7
+  setupPublic_8 baseAttackerKnows_of_at?_net
+  compat_of_sigma_eq_lt bundleCore_of_honestBundle
   x25519LowOrder_x25519Variant_opkPub gamma_x25519Variant_opkPub slice_9_33_eq_ecKey
-  next_aliceStart_on_runTrace ini_forall₂_initiate_rng_34
+  ini_forall₂_initiate_rng_34
   aliceStartTrOfOut aliceStart_next_cases bundleMatches_honest rng_vis_aliceStart_35
-  kemEncapCtBytes bks_stored_of_getLocalState iniAliceStartTr getMessageSentAt_of_netMsgAt
+  kemEncapCtBytes bks_stored_of_getLocalState iniAliceStartTr iniAliceOut getMessageSentAt_of_netMsgAt
+  getMessageSentAt_of_at? ini_NetE
   TR.gamma_kemEncap_fst TR.gamma_dhPk TR.setupTrace_eq TR.setupTrace_reachable
-  TR.FreshSigma.VisStampsLt TR.FreshSigma.TraceEntriesLt
+  TR.FreshSigma.VisStampsLt TR.FreshSigma.TraceEntriesLt TR.FreshSigma.PQStEntry
   TR.FreshSigma.updateFreshAt TR.FreshSigma.updateFreshAt_self
   TR.FreshSigma.traceEntriesLt_of_reachable)
-open Symbolic.Swarm.COMPOSED.CompTrace (TRStEntry aliceOut)
+open Symbolic.Swarm.COMPOSED.CompTrace (TRStEntry PQXDHStEntry aliceOut Preserves RndE NetE
+  pqxdhStoredAt_append_other bind_aliceHandshake_at bind_bobHandshake_at)
 open Symbolic.Swarm.CREF.CliPure (IniPure.iniP_alice_st_idx_eq_4
   IniPure.AliceInitiatedV1PostPure IniPure.aliceInitiatedV1_bytes_pure)
 open Symbolic.Swarm.CREF.Cli (interpOfParams externContractsHoldCli_interpOfParams
   Slots.initiateDrawsOfCoins Slots.initiateDrawsOfCoins_lengths Slots.initiateDrawsOfCoins_nonempty
   Slots.initiateDrawsOfCoins_flatten Slots.initiateDrawsOfCoins_length Slots.recordCanonical_Q_inj)
 open Symbolic.Swarm.Coinsplit.Lift (CliLiveAtCli)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs (UAMode MatchesEventsAtM MatchesEventsM ExplainsM
+  ReadCollisionCliM UASlotInitSpecM matchesEventsAtM_nil matchesEventsAtM_rec
+  envMatchesM_to_full explainsM_iff uaInvM_iff uaSlotPostM_iff uaSlotInitSpecM_iff
+  collisionAtCliM_append explainsM_snoc_rejected)
 open Symbolic.Proofs.Swarm.UA.Defs (runOk flatEntry flatExit failedSend flatEvent flatEvents
-  callsOf SchedFits AlicePendingKeysOn AliceRecordPendingInSession UAInv UASlotPost UASlotInitSpec)
-open Symbolic.Proofs.Swarm.UA.Base (runSteps_append callsOf_append callsOf_run_call
+  callsOf SchedFits AlicePendingKeysOn AliceRecordPendingInSession UASlotInitSpec)
+open Symbolic.Proofs.Swarm.UA.Base (runSteps_append runTrace_append callsOf_append callsOf_run_call
   flatEvents_append flatEvents_run_call failedSend_runEventOf callStarts_flatEvents_length
-  collisionAtCli_append runRejected_none explains_snoc_rejected modelRunWF_of_append
-  activeBundleIds_snoc_init_ok)
+  runRejected_none modelRunWF_of_append activeBundleIds_snoc_init_ok)
 open Symbolic.Proofs.Swarm.UA.PendingPreKey (handshakeSessionValid_reachable modelRunWF_reachable
   aliceStart_ok_eq_iniAliceStartTr alicePendingKeysOn_iniAliceStartTr
-  alicePendingKeysOn_of_matchesEvents aliceRecordPendingInSession_of_no_record
+  alicePendingKeysOn_of_matchesEventsM aliceRecordPendingInSession_of_no_record
   aliceRecordPendingInSession_of_not_pending)
 open Symbolic.Proofs.Swarm.UA.SlotInitTransfer (step_le_next runSteps_le step_next_reachable
-  runSteps_reachable stepsWF_append_iff stepsStateFaithful_append_noLoad matchesEvents_snoc_run1
-  matchesEvents_snoc_run_inv gamma_randTerm_eq matchesEvents_visStampsLt ghostWF_transfer
-  matchesEvents_transfer not_readCollisionCli_snoc_noDecrypt)
+  runSteps_reachable stepsWF_append_iff stepsStateFaithful_append_noLoad matchesEventsM_snoc_run1
+  matchesEventsM_snoc_run_inv gamma_randTerm_eq matchesEventsM_visStampsLt ghostWF_transfer
+  matchesEventsM_transfer not_readCollisionCliM_snoc_noDecrypt)
 
-/-! ## `stepToMove` Bridge and `AliceOnlyInitiator` -/
+/-! ## Non-Setup Step Preservation of `AliceOnlyInitiator` -/
 
-private def StepHasMove (s : Step) : Prop :=
-  s.cls = .invisible ∨ s.cls = .party ∨ s.IsLeak
-
-private def stepToMove : Step → Move
-  | .network msg => .attackerSend msg
-  | .aliceStart a b i r h => .aliceStart a b i r h 35
-  | .bobStart b a kh r mh pq sp => .bobStart b a kh r mh pq sp 3
-  | .messageEncrypt me si cl pq => .encrypt me si cl pq none
-  | .messageEncryptAbort me si => .encryptAbort me si
-  | .messageDecrypt me si mi pq sp => .decrypt me si mi pq sp false
-  | .messageDecryptSkipped me si mi sk pq sp => .decryptSkipped me si mi sk pq sp false
-  | .exposeKey me si k => .exposeKey me si k
-  | .exposeSpqr me si => .exposeSpqr me si
-  | .exposeSkipped sk => .exposeSkipped sk
-  | .compromiseIK p si => .compromiseIK p si
-  | .compromiseSPK b si => .compromiseSPK b si
-  | .compromisePQSPK b si => .compromisePQSPK b si
-  | .compromiseOPK b si => .compromiseOPK b si
-  | _ => .reject []
-
-private theorem stepToMove_isSetup_false (s : Step) : (stepToMove s).isSetup = false := by
-  cases s <;> rfl
+private def StepNonSetup (s : Step) : Prop :=
+  (s.cls = .invisible ∨ s.cls = .party ∨ s.IsLeak) ∨ s = .breakDH ∨ s = .breakKEM ∨
+    (∃ h, s = .invertDH h) ∨ (∃ h, s = .invertKEM h)
 
 private theorem bind_pure_unit_snd {α : Type} (x : Traceful α) (tr : ExecTrace) :
     ((x >>= fun _ => pure ()).run tr).2.val = (x.run tr).2.val := by
   rw [_root_.DY.Traceful.run_bind]
-  rcases x.run tr with ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases x.run tr with ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem stepIn_next (c : _root_.DY.ReachabilityConfig)
     [i : _root_.DY.ReachabilityConfig.HasStep c reachability]
@@ -144,128 +132,97 @@ private theorem stepIn_next (c : _root_.DY.ReachabilityConfig)
     ((reachability.step (stepIn c x)).2.run tr).2.val = ((c.step x).2.run tr).2.val :=
   congrArg (fun s => (s.2.run tr).2.val) (i.pf_step x).symm
 
-private theorem stepToMove_next {s : Step} (hs : StepHasMove s) (tr : ExecTrace) :
-    (stepToMove s).next tr = s.next tr := by
-  cases s <;>
-    (try (rcases hs with h | h | h <;> cases h)) <;>
-    (dsimp only [stepToMove, Move.next, Move.act, Step.next, Step.toInput];
-     symm;
-     refine (stepIn_next _ _ tr).trans ?_;
-     exact (bind_pure_unit_snd _ tr).symm)
-
-
-private theorem runSteps_eq_runMoves_map :
-    ∀ {ss : List Step}, (∀ s ∈ ss, StepHasMove s) → ∀ (tr : ExecTrace),
-      runSteps ss tr = (runMoves (ss.map stepToMove) tr).1
-  | [], _, _ => rfl
-  | s :: ss, h, tr => by
-    rw [List.map_cons, runMoves_cons_fst, stepToMove_next (h s (.head _)) tr, runSteps]
-    exact runSteps_eq_runMoves_map (fun s' hs' => h s' (.tail _ hs')) (s.next tr)
-
-private theorem runTrace_eq_runTraceMoves (r : ProtocolSetup) {ss : List Step}
-    (h : ∀ s ∈ ss, StepHasMove s) :
-    runTrace r ss = runTraceMoves r (ss.map stepToMove) := by
-  unfold runTrace runTraceMoves
-  rw [runMoves_cons_fst]
-  have hsetup : r.setupMove.next _root_.DY.Trace.nil = setupTrace r := rfl
-  rw [hsetup]
-  exact runSteps_eq_runMoves_map h (setupTrace r)
-
-private theorem matchesEvents_stepHasMove {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+private theorem matchesEventsM_stepNonSetup {mode : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step}
     {evs : List CliEvent} {vis : List VisEntry}
-    (hme : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis) :
-    ∀ s ∈ ss, StepHasMove s := by
-  induction hme with
-  | nil hinv => exact fun s hs => Or.inl (hinv s hs)
-  | run1 hpre hrm _ ih =>
-    intro x hx
+    (hme : MatchesEventsAtM mode interp r S g initIds tr ss evs vis) :
+    ∀ s ∈ ss, StepNonSetup s := by
+  refine matchesEventsAtM_rec (P := fun _ _ ss _ _ => ∀ s ∈ ss, StepNonSetup s)
+    ?_ ?_ ?_ ?_ hme
+  · intro _ _ _ hinv s hs; exact Or.inl (Or.inl (hinv s hs))
+  · intro _ _ pre s ss' _ _ _ _ hpre hrm _ ih x hx
     rcases List.mem_append.mp hx with hx | hx
-    · exact Or.inl (hpre x hx)
+    · exact Or.inl (Or.inl (hpre x hx))
     · rcases List.mem_cons.mp hx with rfl | hx
-      · exact Or.inr (Or.inl hrm.1)
+      · exact Or.inl (Or.inr (Or.inl hrm.1))
       · exact ih x hx
-  | run0 hpre _ _ ih =>
-    intro x hx
+  · intro _ _ pre ss' _ _ _ hpre _ _ ih x hx
     rcases List.mem_append.mp hx with hx | hx
-    · exact Or.inl (hpre x hx)
+    · exact Or.inl (Or.inl (hpre x hx))
     · exact ih x hx
-  | @env _ _ _ _ _ ev _ _ _ hpre hem _ ih =>
-    intro x hx
+  · intro _ _ pre s ss' ev _ _ _ hpre hem _ ih x hx
     rcases List.mem_append.mp hx with hx | hx
-    · exact Or.inl (hpre x hx)
+    · exact Or.inl (Or.inl (hpre x hx))
     · rcases List.mem_cons.mp hx with rfl | hx
-      · cases ev with
-        | leak _ _ => exact Or.inr (Or.inr hem.2.1)
-        | breakDH | breakKEM | invertDH _ | invertKEM _ | registerCorrupt _ _ => cases hem
+      · have hem' := envMatchesM_to_full hem
+        cases ev with
+        | leak _ _ => exact Or.inl (Or.inr (Or.inr hem'.2.1))
+        | breakDH => exact Or.inr (Or.inl hem'.1)
+        | breakKEM => exact Or.inr (Or.inr (Or.inl hem'.1))
+        | invertDH _ =>
+          obtain ⟨h, rfl, -⟩ := hem'
+          exact Or.inr (Or.inr (Or.inr (Or.inl ⟨h, rfl⟩)))
+        | invertKEM _ =>
+          obtain ⟨h, rfl, -⟩ := hem'
+          exact Or.inr (Or.inr (Or.inr (Or.inr ⟨h, rfl⟩)))
+        | registerCorrupt _ _ => exact hem'.elim
       · exact ih x hx
 
 private def AliceOnlyInitiator (alice : Participant) (tr : ExecTrace) : Prop :=
-  ∀ (st : TRState) (i : Nat), (tr.at? i : Option RoleStE) = some ⟨⟨alice, st⟩⟩ →
-    st.initiator = true
-
-private theorem aliceOnlyInitiator_of_noNewSt {alice : Participant} {tr tr' : ExecTrace}
-    (hle : tr ≤ tr')
-    (hno : ∀ i, tr.length ≤ i → i < tr'.length → (tr'.at? i : Option RoleStE) = none)
-    (h : AliceOnlyInitiator alice tr) :
-    AliceOnlyInitiator alice tr' := by
-  intro st i hat
-  by_cases hi : i < tr.length
-  · rw [Symbolic.Swarm.CREF.XplSteps.xat?_le_eq hle hi] at hat
-    exact h st i hat
-  · by_cases hi' : i < tr'.length
-    · rw [hno i (Nat.le_of_not_lt hi) hi'] at hat
-      cases hat
-    · simp only [_root_.DY.Trace.at?, show ¬ i < tr'.length by omega, dite_false] at hat
-      cases hat
-
-private theorem aliceOnlyInitiator_of_xquiet {alice : Participant} {α : Type} {x : Traceful α}
-    (hq : Symbolic.Swarm.CREF.XplSteps.XQuiet x) {tr : ExecTrace}
-    (h : AliceOnlyInitiator alice tr) :
-    AliceOnlyInitiator alice (x.run tr).2.val :=
-  aliceOnlyInitiator_of_noNewSt (Symbolic.Swarm.CREF.XplSteps.xrun_le x tr)
-    (fun i hi _ => (hq tr i hi).1) h
+  (∀ (st : TRState) (i : Nat), (tr.at? i : Option RoleStE) = some ⟨⟨alice, st⟩⟩ →
+    st.initiator = true) ∧
+  (∀ (st : PQXDHState) (i : Nat), (tr.at? i : Option PQXDHStEntry) = some ⟨⟨alice, st⟩⟩ →
+    i = 4)
 
 private theorem aliceOnlyInitiator_append_non_st {E : Type} [ExecTraceTypes.Has E]
     {alice : Participant} {tr : ExecTrace} (e : E)
-    (hnone : (_root_.DY.TraceEntryHas.proj (_root_.DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+    (hnone1 : (_root_.DY.TraceEntryHas.proj (_root_.DY.TraceEntryHas.inj e : ExecTrace.Entry) :
       Option RoleStE) = none)
+    (hnone2 : (_root_.DY.TraceEntryHas.proj (_root_.DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+      Option PQXDHStEntry) = none)
     (h : AliceOnlyInitiator alice tr) :
     AliceOnlyInitiator alice (tr.append e) := by
-  refine aliceOnlyInitiator_of_noNewSt (_root_.DY.Trace.append_le tr e) (fun i hi hlt => ?_) h
-  have heq : i = tr.length := by
-    have hlen : (tr.append e).length = tr.length + 1 := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
-    omega
-  subst heq
-  exact Symbolic.Swarm.CREF.TR.at?_append_eq_of_proj tr e rfl _ hnone
+  refine ⟨fun st i hat => ?_, fun st i hat => h.2 st i (pqxdhStoredAt_append_other hnone2 hat)⟩
+  by_cases hi : i < tr.length
+  · rw [Symbolic.Swarm.CREF.XplSteps.xat?_le_eq (_root_.DY.Trace.append_le tr e) hi] at hat
+    exact h.1 st i hat
+  · by_cases hi' : i < (tr.append e).length
+    · have heq : i = tr.length := by
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hi'
+        omega
+      subst heq
+      rw [Symbolic.Swarm.CREF.TR.at?_append_eq_of_proj tr e rfl _ hnone1] at hat
+      cases hat
+    · simp only [_root_.DY.Trace.at?, show ¬ i < (tr.append e).length by omega, dite_false] at hat
+      cases hat
 
 private theorem aliceOnlyInitiator_append_st {alice p : Participant} {st₀ : TRState}
     {tr : ExecTrace} (hp : p = alice → st₀.initiator = true)
     (h : AliceOnlyInitiator alice tr) :
     AliceOnlyInitiator alice (tr.append (⟨⟨p, st₀⟩⟩ : RoleStE)) := by
-  intro st i hat
+  refine ⟨fun st i hat => ?_,
+    fun st i hat => h.2 st i (pqxdhStoredAt_append_other (e := (⟨⟨p, st₀⟩⟩ : RoleStE)) rfl hat)⟩
   rcases Symbolic.Swarm.COMPOSED.CompTrace.trStateStoredAt_append_same hat with
     ⟨_, hat₀⟩ | ⟨_, rfl, rfl⟩
-  · exact h st i hat₀
+  · exact h.1 st i hat₀
   · exact hp rfl
 
-private theorem bobStart_alice_next_eq {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move}
-    (hms : ∀ m ∈ ms, m.isSetup = false)
+private theorem bobStart_alice_next_eq {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {tr : ExecTrace}
+    (hle : setupTrace r ≤ tr) (hpq : AliceOnlyInitiator r.alice tr)
     (a : Participant) (kh : _root_.DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
     (mh : _root_.DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    let tr := runTraceMoves r ms
     (Step.bobStart r.alice a kh regIdxA mh pqIdx spqrMsgIdx).next tr = tr := by
-  intro tr
-  rw [← stepToMove_next (Or.inr (Or.inl rfl))]
-  dsimp only [stepToMove, Move.next, Move.act]
-  rw [bind_pure_unit_snd]
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.Composed.bobStart_eq_inline]
-  exact Symbolic.Swarm.COMPOSED.CompTrace.bind_bobHandshake_at
+  dsimp only [Step.next, Step.toInput]
+  refine (stepIn_next _ _ tr).trans ?_
+  dsimp only [_root_.DY.Libsignal.Composed.bobStart.reachability]
+  sym_zeta_simp [_root_.DY.Libsignal.Composed.bobStart_eq_inline]
+  exact bind_bobHandshake_at
     (Inv := fun tr' => tr' = tr) r.alice a kh regIdxA mh.ek mh.ct tr rfl
     fun _ spkSk _ _ _ _ _ _ _ _ _ hstSpk _ _ _ _ _ _ _ => by
-      have hidx : kh.spk = 4 := IniPure.iniP_alice_st_idx_eq_4 hne hms hstSpk
+      have hidx : kh.spk = 4 := hpq.2 _ kh.spk hstSpk
       rw [hidx] at hstSpk
-      have h4 := at?_of_setupTrace (ms := ms) (setupTrace_at?_4 r hne)
+      have h4 := Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_4 r hne)
       have heq := hstSpk.symm.trans h4
       cases heq
 
@@ -273,22 +230,73 @@ private def AliceTraceful (alice : Participant) {α : Type} (Q : α → Prop) (x
   ∀ tr : ExecTrace, AliceOnlyInitiator alice tr →
     AliceOnlyInitiator alice (x.run tr).2.val ∧ ∀ a, (x.run tr).1 = some a → Q a
 
-private theorem AliceTraceful.of_xquiet {alice : Participant} {α : Type} {x : Traceful α}
-    (hq : Symbolic.Swarm.CREF.XplSteps.XQuiet x) :
+private theorem AliceTraceful.of_preserves {alice : Participant} {α : Type} {x : Traceful α}
+    (hp : Preserves (AliceOnlyInitiator alice) x) :
     AliceTraceful alice (fun _ => True) x :=
-  fun _ h => ⟨aliceOnlyInitiator_of_xquiet hq h, fun _ _ => trivial⟩
+  fun tr h => ⟨hp tr h, fun _ _ => trivial⟩
+
+private theorem AliceTraceful.of_fix {alice : Participant} {α : Type} {x : Traceful α}
+    (hf : Symbolic.Swarm.CREF.XplSteps.XFix x) :
+    AliceTraceful alice (fun _ => True) x :=
+  fun tr h => ⟨by rw [hf tr]; exact h, fun _ _ => trivial⟩
+
+private theorem AliceTraceful.genRand (alice : Participant) (n : Nat) :
+    AliceTraceful alice (fun _ => True) (_root_.DY.Random.genRand n) := by
+  intro tr h
+  refine ⟨?_, fun _ _ => trivial⟩
+  simp only [DY.Random.genRand_eq_1, _root_.DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk,
+    _root_.DY.Traceful.run_pure]
+  exact aliceOnlyInitiator_append_non_st (RndE n) rfl rfl h
+
+private theorem AliceTraceful.sendMessage (alice : Participant) (m : _root_.DY.Bytes) :
+    AliceTraceful alice (fun _ => True) (_root_.DY.Network.sendMessage m) := by
+  intro tr h
+  refine ⟨?_, fun _ _ => trivial⟩
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
+  exact aliceOnlyInitiator_append_non_st (NetE m) rfl rfl h
+
+private theorem bind_pure_snd {α : Type} (x : Traceful α) (tr : ExecTrace) :
+    ((x >>= Pure.pure).run tr).2.val = (x.run tr).2.val := by
+  rw [_root_.DY.Traceful.run_bind]
+  rcases x.run tr with ⟨_ | _, _⟩
+  · rfl
+  · dsimp only; rw [_root_.DY.Traceful.run_pure]
+
+private theorem AliceTraceful.aliceHandshake (alice a b : Participant) (i r : Nat) (bh : BundleHandles) :
+    AliceTraceful alice (fun _ => True) (_root_.DY.Libsignal.PQXDH.aliceHandshake a b i r bh) := by
+  refine AliceTraceful.of_preserves fun tr h => ?_
+  rw [← bind_pure_snd]
+  exact bind_aliceHandshake_at a b i r bh tr h
+    (aliceOnlyInitiator_append_non_st (RndE 32) rfl rfl h)
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by
+      rw [_root_.DY.Traceful.run_pure]
+      exact aliceOnlyInitiator_append_non_st (RndE 32) rfl rfl
+        (aliceOnlyInitiator_append_non_st (RndE 32) rfl rfl h)
+
+private theorem AliceTraceful.bobHandshake (alice b a : Participant)
+    (kh : _root_.DY.Libsignal.PQXDH.BobKeyHandles) (r e c : Nat) :
+    AliceTraceful alice (fun _ => True) (_root_.DY.Libsignal.PQXDH.bobHandshake b a kh r e c) := by
+  refine AliceTraceful.of_preserves fun tr h => ?_
+  rw [← bind_pure_snd]
+  exact bind_bobHandshake_at b a kh r e c tr h
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by
+      rw [_root_.DY.Traceful.run_pure]; exact h
 
 private theorem AliceTraceful.pure {alice : Participant} {α : Type} {Q : α → Prop} {a : α}
     (ha : Q a) : AliceTraceful alice Q (Pure.pure a) := by
-  intro _ h
-  simp only [_root_.DY.Traceful.run_pure, Option.some.injEq]
-  exact ⟨h, fun _ hb => hb ▸ ha⟩
+  intro tr h
+  refine ⟨by rw [_root_.DY.Traceful.run_pure]; exact h, fun b hb => ?_⟩
+  rw [_root_.DY.Traceful.run_pure] at hb
+  injection hb with hba; subst hba; exact ha
 
 private theorem AliceTraceful.failure {alice : Participant} {α : Type} {Q : α → Prop} :
     AliceTraceful alice Q (failure : Traceful α) := by
-  intro _ h
-  simp only [_root_.DY.Traceful.run_failure]
-  exact ⟨h, fun _ ha => by cases ha⟩
+  intro tr h
+  refine ⟨by rw [_root_.DY.Traceful.run_failure]; exact h, fun _ ha => ?_⟩
+  rw [_root_.DY.Traceful.run_failure] at ha
+  cases ha
 
 private theorem AliceTraceful.bind {alice : Participant} {α β : Type}
     {P : α → Prop} {Q : β → Prop} {x : Traceful α} {f : α → Traceful β}
@@ -315,40 +323,44 @@ private theorem AliceTraceful.getLocalState (alice me : Participant) (idx : Nat)
       (_root_.DY.PersistentLocalState.getLocalState me idx) := by
   intro tr h
   refine ⟨by rw [Symbolic.Swarm.CREF.XplSteps.xfix_getLocalState me idx tr]; exact h, fun st hst hme => ?_⟩
-  subst hme; exact h st idx (bks_stored_of_getLocalState hst)
+  subst hme; exact h.1 st idx (bks_stored_of_getLocalState hst)
 
 private theorem AliceTraceful.storeLocalState {alice : Participant} (me : Participant)
     {st : TRState} (hst : me = alice → st.initiator = true) :
     AliceTraceful alice (fun _ => True) (_root_.DY.PersistentLocalState.storeLocalState me st) := by
-  intro _ h
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
-  exact ⟨aliceOnlyInitiator_append_st hst h, fun _ _ => trivial⟩
+  intro tr h
+  refine ⟨?_, fun _ _ => trivial⟩
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
+  exact aliceOnlyInitiator_append_st hst h
 
 private theorem AliceTraceful.logEvent_tr (alice : Participant) (ev : TREvent) :
     AliceTraceful alice (fun _ => True) (_root_.DY.ProtocolEvent.logEvent ev) := by
-  intro _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
+  intro tr h
+  refine ⟨?_, fun _ _ => trivial⟩
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
     _root_.DY.Traceful.run_mk, _root_.DY.Traceful.run_pure]
-  exact ⟨aliceOnlyInitiator_append_non_st (⟨ev⟩ : _root_.DY.ProtocolEvent.ExecEntryT TREvent) rfl h, fun _ _ => trivial⟩
+  exact aliceOnlyInitiator_append_non_st (⟨ev⟩ : _root_.DY.ProtocolEvent.ExecEntryT TREvent) rfl rfl h
 
 private theorem AliceTraceful.logEvent_pq (alice : Participant) (ev : PQXDHEvent) :
     AliceTraceful alice (fun _ => True) (_root_.DY.ProtocolEvent.logEvent ev) := by
-  intro _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
+  intro tr h
+  refine ⟨?_, fun _ _ => trivial⟩
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
     _root_.DY.Traceful.run_mk, _root_.DY.Traceful.run_pure]
-  exact ⟨aliceOnlyInitiator_append_non_st (⟨ev⟩ : _root_.DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl h, fun _ _ => trivial⟩
+  exact aliceOnlyInitiator_append_non_st (⟨ev⟩ : _root_.DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl rfl h
 
 private theorem AliceTraceful.logEvent_c (alice : Participant) (ev : ComposedEvent) :
     AliceTraceful alice (fun _ => True) (_root_.DY.ProtocolEvent.logEvent ev) := by
-  intro _ h
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
+  intro tr h
+  refine ⟨?_, fun _ _ => trivial⟩
+  simp only [DY.ProtocolEvent.logEvent_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_bind,
     _root_.DY.Traceful.run_mk, _root_.DY.Traceful.run_pure]
-  exact ⟨aliceOnlyInitiator_append_non_st (⟨ev⟩ : _root_.DY.ProtocolEvent.ExecEntryT ComposedEvent) rfl h, fun _ _ => trivial⟩
+  exact aliceOnlyInitiator_append_non_st (⟨ev⟩ : _root_.DY.ProtocolEvent.ExecEntryT ComposedEvent) rfl rfl h
 
 private theorem AliceTraceful.logSkippedKeys (alice : Participant)
     (s : _root_.DY.Libsignal.TripleRatchet.SessionInfo) (pk : _root_.DY.Bytes)
@@ -360,7 +372,7 @@ private theorem AliceTraceful.logSkippedKeys (alice : Participant)
   induction k generalizing ck n tr with
   | zero => exact h
   | succ k ih =>
-    exact ih _ _ _ (aliceOnlyInitiator_append_non_st (⟨_⟩ : _root_.DY.ProtocolEvent.ExecEntryT TREvent) rfl h)
+    exact ih _ _ _ (aliceOnlyInitiator_append_non_st (⟨_⟩ : _root_.DY.ProtocolEvent.ExecEntryT TREvent) rfl rfl h)
 
 private theorem AliceTraceful.logMessageKeyAndStore {alice : Participant} (me : Participant)
     {s : _root_.DY.Libsignal.TripleRatchet.SessionInfo}
@@ -375,117 +387,113 @@ private theorem AliceTraceful.logMessageKeyAndStore {alice : Participant} (me : 
 private theorem AliceTraceful.dhRatchetStep (alice : Participant) (st : TRState) (pk : _root_.DY.Bytes) :
     AliceTraceful alice (fun x => x.1.initiator = st.initiator)
       (_root_.DY.Libsignal.TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  refine AliceTraceful.bind (AliceTraceful.of_xquiet (Symbolic.Swarm.CREF.XplSteps.xquiet_of_fix (Symbolic.Swarm.CREF.XplSteps.xfix_guard _))) fun _ _ => ?_
-  exact AliceTraceful.bind (AliceTraceful.of_xquiet (Symbolic.Swarm.CREF.XplSteps.xquiet_genRand 32)) fun _ _ => AliceTraceful.pure rfl
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  refine AliceTraceful.bind (AliceTraceful.of_fix (Symbolic.Swarm.CREF.XplSteps.xfix_guard _)) fun _ _ => ?_
+  exact AliceTraceful.bind (AliceTraceful.genRand alice 32) fun _ _ => AliceTraceful.pure rfl
 
 private theorem AliceTraceful.ensureReceiverChain (alice : Participant) (st : TRState) (pk : _root_.DY.Bytes) :
     AliceTraceful alice (fun x => x.1.initiator = st.initiator)
       (_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; split
+  sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; split
   · exact AliceTraceful.pure rfl
   · exact AliceTraceful.bind (AliceTraceful.dhRatchetStep alice st pk) fun ⟨_, _⟩ hx => AliceTraceful.pure hx
   · exact AliceTraceful.failure
 
+private theorem aliceOnlyInitiator_stepIn (c : _root_.DY.ReachabilityConfig)
+    [_root_.DY.ReachabilityConfig.HasStep c reachability] (x : c.Input) {alice : Participant}
+    {tr : ExecTrace} (h : AliceOnlyInitiator alice ((c.step x).2.run tr).2.val) :
+    AliceOnlyInitiator alice ((reachability.step (stepIn c x)).2.run tr).2.val := by
+  rw [stepIn_next]; exact h
+
 private theorem aliceOnlyInitiator_step {r : ProtocolSetup} (hne : r.alice ≠ r.bob)
-    {ss₀ : List Step} (hss₀ : ∀ x ∈ ss₀, StepHasMove x)
-    {s : Step} (hs : StepHasMove s)
-    (h : AliceOnlyInitiator r.alice (runTrace r ss₀)) :
-    AliceOnlyInitiator r.alice (s.next (runTrace r ss₀)) := by
-  let tr := runTrace r ss₀
-  have htr_eq : tr = runTraceMoves r (ss₀.map stepToMove) := runTrace_eq_runTraceMoves r hss₀
-  have hms_setup : ∀ m ∈ ss₀.map stepToMove, m.isSetup = false := by
-    intro m hm; obtain ⟨x, _, rfl⟩ := List.mem_map.mp hm; exact stepToMove_isSetup_false x
-  let xq {α : Type} {x : Traceful α} := @AliceTraceful.of_xquiet r.alice α x
-  let xf {α : Type} {x : Traceful α} := @Symbolic.Swarm.CREF.XplSteps.xquiet_of_fix α x
+    {tr : ExecTrace} (hle : setupTrace r ≤ tr)
+    {s : Step} (hs : StepNonSetup s)
+    (h : AliceOnlyInitiator r.alice tr) :
+    AliceOnlyInitiator r.alice (s.next tr) := by
+  let xf {α : Type} {x : Traceful α} := @AliceTraceful.of_fix r.alice α x
+  let xp {α : Type} {x : Traceful α} := @AliceTraceful.of_preserves r.alice α x
   let bt {α β : Type} {Q : β → Prop} {x : Traceful α} {f : α → Traceful β} :=
     @AliceTraceful.bind_true r.alice α β Q x f
+  let gr := AliceTraceful.genRand r.alice
+  let sm := AliceTraceful.sendMessage r.alice
   let lpq := AliceTraceful.logEvent_pq r.alice
   let ltr := AliceTraceful.logEvent_tr r.alice
   let lc := AliceTraceful.logEvent_c r.alice
   cases s with
   | network msg =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
-    exact aliceOnlyInitiator_of_xquiet (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage msg) h
+    refine aliceOnlyInitiator_stepIn _ _ ?_; exact AliceTraceful.run_snd (sm msg) h
   | aliceStart a b idStateIdx regIdxB bh =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
-    refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.Composed.aliceStart_eq_inline]
-    exact bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_aliceHandshake _ _ _ _ _)) fun _ =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_genRand 32)) fun _ =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) fun _ =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) fun _ =>
-      bt (xq (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength)) fun _ =>
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.Composed.aliceStart.reachability]
+    refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; sym_zeta_simp [_root_.DY.Libsignal.Composed.aliceStart_eq_inline]
+    exact bt (AliceTraceful.aliceHandshake r.alice _ _ _ _ _) fun _ =>
+      bt (gr 32) fun _ => bt (sm _) fun _ => bt (sm _) fun _ =>
+      bt (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength) fun _ =>
       bt (lpq _) fun _ => bt (ltr _) fun _ => bt (lc _) fun _ =>
       AliceTraceful.storeLocalState a (fun _ => rfl)
   | bobStart b a kh regIdxA mh pqIdx spqrMsgIdx =>
     by_cases hb : b = r.alice
-    · subst hb
-      change AliceOnlyInitiator r.alice ((Step.bobStart r.alice a kh regIdxA mh pqIdx spqrMsgIdx).next tr)
-      rw [htr_eq, bobStart_alice_next_eq hne hms_setup]; rwa [← htr_eq]
-    · rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
-      refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.Composed.bobStart_eq_inline]
-      refine bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_bobHandshake b a kh regIdxA mh.ek mh.ct)) fun _ =>
-        bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_receiveSignalMsg mh.msg)) fun msg =>
+    · subst hb; rw [bobStart_alice_next_eq hne hle h]; exact h
+    · refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.Composed.bobStart.reachability]
+      refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; sym_zeta_simp [_root_.DY.Libsignal.Composed.bobStart_eq_inline]
+      refine bt (AliceTraceful.bobHandshake r.alice b a kh regIdxA mh.ek mh.ct) fun _ =>
+        bt (xp (Preserves.receiveSignalMsg mh.msg)) fun msg =>
         AliceTraceful.bind (AliceTraceful.ensureReceiverChain r.alice _ msg.ratchetKey) fun x _ => ?_
       rcases x with ⟨st, c, rat⟩
       have hst : b = r.alice → st.initiator = true := fun hba => absurd hba hb
       dsimp only; split
       · split
-        · refine bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) fun _ =>
-            bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage _))) fun _ =>
-            bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_verifyMacAndDecrypt _ _ _ _)) fun _ => ?_
+        · refine bt (sm _) fun _ =>
+            bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage _)) fun _ =>
+            bt (xp (Preserves.verifyMacAndDecrypt _ _ _ _)) fun _ => ?_
           split
-          · refine bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardOnTrace _))) fun _ =>
-              bt (lpq _) fun _ => bt (xq (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength)) fun _ =>
+          · refine bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardOnTrace _)) fun _ =>
+              bt (lpq _) fun _ => bt (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength) fun _ =>
               bt (lpq _) fun _ => ?_
             split
             · exact bt (ltr _) fun _ => bt (ltr _) fun _ => bt (lc _) fun _ =>
-                bt (xq (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength)) fun _ =>
+                bt (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength) fun _ =>
                 bt (AliceTraceful.logSkippedKeys r.alice _ _ _ _ _ _ _) fun _ =>
                 bt (ltr _) fun _ => AliceTraceful.logMessageKeyAndStore b hst
-            · exact bt (lc _) fun _ => bt (xq (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength)) fun _ =>
+            · exact bt (lc _) fun _ => bt (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength) fun _ =>
                 bt (AliceTraceful.logSkippedKeys r.alice _ _ _ _ _ _ _) fun _ =>
                 bt (ltr _) fun _ => AliceTraceful.logMessageKeyAndStore b hst
-          · refine bt (xq (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength)) fun _ => bt (lpq _) fun _ => ?_
+          · refine bt (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength) fun _ => bt (lpq _) fun _ => ?_
             split
             · exact bt (ltr _) fun _ => bt (ltr _) fun _ => bt (lc _) fun _ =>
-                bt (xq (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength)) fun _ =>
+                bt (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength) fun _ =>
                 bt (AliceTraceful.logSkippedKeys r.alice _ _ _ _ _ _ _) fun _ =>
                 bt (ltr _) fun _ => AliceTraceful.logMessageKeyAndStore b hst
-            · exact bt (lc _) fun _ => bt (xq (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength)) fun _ =>
+            · exact bt (lc _) fun _ => bt (xf Symbolic.Swarm.CREF.XplSteps.xfix_traceLength) fun _ =>
                 bt (AliceTraceful.logSkippedKeys r.alice _ _ _ _ _ _ _) fun _ =>
                 bt (ltr _) fun _ => AliceTraceful.logMessageKeyAndStore b hst
         · exact AliceTraceful.failure
       · exact AliceTraceful.failure
   | messageEncrypt me stateIdx coinsLen pqIdx =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.TripleRatchet.messageEncrypt.reachability]
     refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; unfold _root_.DY.Libsignal.TripleRatchet.messageEncrypt
     exact AliceTraceful.bind (AliceTraceful.getLocalState r.alice me stateIdx) fun st hst =>
-      bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guard _))) fun _ =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_genRand 32)) fun _ =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_genRand coinsLen)) fun _ =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) fun _ =>
-      bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage pqIdx))) fun _ =>
-      bt (ltr _) fun _ => bt (AliceTraceful.logMessageKeyAndStore me hst) fun _ =>
-      xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)
+      bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guard _)) fun _ =>
+      bt (gr 32) fun _ => bt (gr coinsLen) fun _ => bt (sm _) fun _ =>
+      bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage pqIdx)) fun _ =>
+      bt (ltr _) fun _ => bt (AliceTraceful.logMessageKeyAndStore me hst) fun _ => sm _
   | messageEncryptAbort me stateIdx =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.TripleRatchet.messageEncryptAbort.reachability]
     refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; unfold _root_.DY.Libsignal.TripleRatchet.messageEncryptAbort
     exact AliceTraceful.bind (AliceTraceful.getLocalState r.alice me stateIdx) fun _ _ =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_genRand 32)) fun _ => AliceTraceful.failure
+      bt (gr 32) fun _ => AliceTraceful.failure
   | messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
-    refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.TripleRatchet.messageDecrypt.reachability]
+    refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
     refine AliceTraceful.bind (AliceTraceful.getLocalState r.alice me stateIdx) fun st hst =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_receiveSignalMsg msgIdx)) fun msg =>
+      bt (xp (Preserves.receiveSignalMsg msgIdx)) fun msg =>
       AliceTraceful.bind (AliceTraceful.ensureReceiverChain r.alice st msg.ratchetKey) fun x hx => ?_
     rcases x with ⟨st', c, rat⟩
     have hst' : me = r.alice → st'.initiator = true := fun hme => hx.trans (hst hme)
     dsimp only; split
     · split
-      · refine bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) fun _ =>
-          bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage _))) fun _ =>
-          bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_verifyMacAndDecrypt _ _ _ _)) fun _ => ?_
+      · refine bt (sm _) fun _ =>
+          bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage _)) fun _ =>
+          bt (xp (Preserves.verifyMacAndDecrypt _ _ _ _)) fun _ => ?_
         split
         · exact bt (ltr _) fun _ => bt (ltr _) fun _ =>
             bt (AliceTraceful.logSkippedKeys r.alice _ _ _ _ _ _ _) fun _ =>
@@ -495,96 +503,129 @@ private theorem aliceOnlyInitiator_step {r : ProtocolSetup} (hne : r.alice ≠ r
       · exact AliceTraceful.failure
     · exact AliceTraceful.failure
   | messageDecryptSkipped me stateIdx msgIdx k pqIdx spqrMsgIdx =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability]
     refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h; unfold _root_.DY.Libsignal.TripleRatchet.messageDecryptSkipped
     refine AliceTraceful.bind (AliceTraceful.getLocalState r.alice me stateIdx) fun st hst =>
-      bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_receiveSignalMsg msgIdx)) fun _ =>
-      bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getEntry k))) fun _ => ?_
+      bt (xp (Preserves.receiveSignalMsg msgIdx)) fun _ =>
+      bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getEntry k)) fun _ => ?_
     split
-    · refine bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guard _))) fun _ =>
-        bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardTrace _))) fun _ => ?_
+    · refine bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guard _)) fun _ =>
+        bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardTrace _)) fun _ => ?_
       split
-      · exact bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) fun _ =>
-          bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage _))) fun _ =>
-          bt (xq (Symbolic.Swarm.CREF.XplSteps.xquiet_verifyMacAndDecrypt _ _ _ _)) fun _ =>
+      · exact bt (sm _) fun _ =>
+          bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage _)) fun _ =>
+          bt (xp (Preserves.verifyMacAndDecrypt _ _ _ _)) fun _ =>
           bt (ltr _) fun _ => bt (ltr _) fun _ => AliceTraceful.logMessageKeyAndStore me hst
       · exact AliceTraceful.failure
     · exact AliceTraceful.failure
   | exposeKey me stH kc =>
-    rw [← stepToMove_next hs]; clear hs; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.TripleRatchet.exposeKey.reachability]
     unfold _root_.DY.Libsignal.TripleRatchet.exposeKey; refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h
     refine AliceTraceful.bind (AliceTraceful.getLocalState r.alice me stH) fun _ _ => ?_
-    cases kc <;> try exact bt (ltr _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)
+    cases kc <;> try exact bt (ltr _) fun _ => sm _
     dsimp only; split
-    · exact bt (ltr _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)
+    · exact bt (ltr _) fun _ => sm _
     · exact AliceTraceful.failure
   | exposeSpqr me stH =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.TripleRatchet.exposeSpqr.reachability]
     unfold _root_.DY.Libsignal.TripleRatchet.exposeSpqr
     exact AliceTraceful.run_snd (AliceTraceful.bind (AliceTraceful.getLocalState r.alice me stH) fun _ _ =>
-      bt (ltr _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) h
+      bt (ltr _) fun _ => sm _) h
   | exposeSkipped evH =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.TripleRatchet.exposeSkipped.reachability]
     unfold _root_.DY.Libsignal.TripleRatchet.exposeSkipped; refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h
-    refine bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getEntry evH))) fun _ => ?_; split
-    · exact bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardTrace _))) fun _ =>
-        bt (ltr _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)
+    refine bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getEntry evH)) fun _ => ?_; split
+    · exact bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardTrace _)) fun _ => bt (ltr _) fun _ => sm _
     · exact AliceTraceful.failure
   | compromiseIK _ _ =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.PQXDH.compromiseIK.reachability]
     unfold _root_.DY.Libsignal.PQXDH.compromiseIK
-    exact AliceTraceful.run_snd (bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _))) fun _ =>
-      bt (lpq _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) h
+    exact AliceTraceful.run_snd (bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _)) fun _ =>
+      bt (lpq _) fun _ => sm _) h
   | compromiseSPK _ _ =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.PQXDH.compromiseSPK.reachability]
     unfold _root_.DY.Libsignal.PQXDH.compromiseSPK
-    exact AliceTraceful.run_snd (bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _))) fun _ =>
-      bt (lpq _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) h
+    exact AliceTraceful.run_snd (bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _)) fun _ =>
+      bt (lpq _) fun _ => sm _) h
   | compromisePQSPK _ _ =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.PQXDH.compromisePQSPK.reachability]
     unfold _root_.DY.Libsignal.PQXDH.compromisePQSPK
-    exact AliceTraceful.run_snd (bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _))) fun _ =>
-      bt (lpq _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) h
+    exact AliceTraceful.run_snd (bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _)) fun _ =>
+      bt (lpq _) fun _ => sm _) h
   | compromiseOPK _ _ =>
-    rw [← stepToMove_next hs]; dsimp only [stepToMove, Move.next, Move.act]; rw [bind_pure_unit_snd]
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.PQXDH.compromiseOPK.reachability]
     unfold _root_.DY.Libsignal.PQXDH.compromiseOPK
-    exact AliceTraceful.run_snd (bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _))) fun _ =>
-      bt (xq (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardOnTrace _))) fun _ =>
-      bt (lpq _) fun _ => xq (Symbolic.Swarm.CREF.XplSteps.xquiet_sendMessage _)) h
+    exact AliceTraceful.run_snd (bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_getKey _ _ _)) fun _ =>
+      bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardOnTrace _)) fun _ =>
+      bt (lpq _) fun _ => sm _) h
+  | breakDH =>
+    refine aliceOnlyInitiator_stepIn _ _ ?_; exact AliceTraceful.run_snd (lpq .BrokenDH) h
+  | breakKEM =>
+    refine aliceOnlyInitiator_stepIn _ _ ?_; exact AliceTraceful.run_snd (lpq .BrokenKEM) h
+  | invertDH pkIdx =>
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.PQXDH.invertDH.reachability]
+    unfold _root_.DY.Libsignal.PQXDH.invertDH
+    refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h
+    refine bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardOnTrace _)) fun _ =>
+      bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage pkIdx)) fun pk => ?_
+    rcases _root_.DY.Libsignal.PQXDH.extractDhSecretKey (_root_.DY.X25519.normalizeX25519Key pk) with _ | sk
+    · exact AliceTraceful.failure
+    · exact sm sk
+  | invertKEM pkIdx =>
+    refine aliceOnlyInitiator_stepIn _ _ ?_; dsimp only [_root_.DY.Libsignal.PQXDH.invertKEM.reachability]
+    unfold _root_.DY.Libsignal.PQXDH.invertKEM
+    refine AliceTraceful.run_snd (Q := fun _ => True) ?_ h
+    exact bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_guardOnTrace _)) fun _ =>
+      bt (xf (Symbolic.Swarm.CREF.XplSteps.xfix_receiveMessage pkIdx)) fun pk =>
+      bt (xp (Preserves.monadLiftErr (_root_.DY.PQKem.invertKemPublicKey pk))) fun sk => sm sk
   | registerIdentity _ | registerCorruptIdentity _ _ | genSignedPrekey _ _
-  | genPQPrekey _ _ | genOneTimePrekey _ | breakDH | breakKEM | invertDH _ | invertKEM _ =>
-    rcases hs with hc | hc | hc <;> cases hc
-
-private theorem aliceOnlyInitiator_nil (alice : Participant) :
-    AliceOnlyInitiator alice _root_.DY.Trace.nil := by
-  intro _ _ hat
-  simp only [_root_.DY.Trace.at?, Symbolic.DYBridge.DY.Trace.nil_length_not_lt,
-    ↓reduceDIte, reduceCtorEq] at hat
+  | genPQPrekey _ _ | genOneTimePrekey _ =>
+    rcases hs with (hc | hc | hc) | hc | hc | ⟨_, hc⟩ | ⟨_, hc⟩ <;> cases hc
 
 private theorem aliceOnlyInitiator_setupTrace (r : ProtocolSetup) (hne : r.alice ≠ r.bob) :
     AliceOnlyInitiator r.alice (setupTrace r) := by
+  refine ⟨?_, fun _ _ hat => IniPure.iniP_alice_st_idx_eq_4 hne (ms := []) (by simp) hat⟩
+  have hnil : ∀ (st : TRState) (i : Nat),
+      ((_root_.DY.Trace.nil : ExecTrace).at? i : Option RoleStE) = some ⟨⟨r.alice, st⟩⟩ →
+      st.initiator = true := by
+    intro _ i hat
+    simp only [_root_.DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte] at hat
+    cases hat
+  have happ : ∀ {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} (e : E),
+      (_root_.DY.TraceEntryHas.proj (_root_.DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option RoleStE) = none →
+      (∀ (st : TRState) (i : Nat), (tr.at? i : Option RoleStE) = some ⟨⟨r.alice, st⟩⟩ → st.initiator = true) →
+      (∀ (st : TRState) (i : Nat), ((tr.append e).at? i : Option RoleStE) = some ⟨⟨r.alice, st⟩⟩ → st.initiator = true) := by
+    intro E _ tr e hnone h st i hat
+    by_cases hi : i < tr.length
+    · rw [Symbolic.Swarm.CREF.XplSteps.xat?_le_eq (_root_.DY.Trace.append_le tr e) hi] at hat
+      exact h st i hat
+    · by_cases hi' : i < (tr.append e).length
+      · have heq : i = tr.length := by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hi'; omega
+        subst heq
+        rw [Symbolic.Swarm.CREF.TR.at?_append_eq_of_proj tr e rfl _ hnone] at hat; cases hat
+      · simp only [_root_.DY.Trace.at?, show ¬ i < (tr.append e).length by omega, dite_false] at hat; cases hat
   rw [TR.setupTrace_eq r hne]; cases r.withOpk
   · unfold Symbolic.Swarm.CREF.TR.setupTr4 Symbolic.Swarm.CREF.TR.setupTr3
       Symbolic.Swarm.CREF.TR.setupTr2 Symbolic.Swarm.CREF.TR.setupTr1
-    repeat (refine aliceOnlyInitiator_append_non_st _ rfl ?_)
-    exact aliceOnlyInitiator_nil r.alice
+    repeat (refine happ _ rfl ?_)
+    exact hnil
   · unfold Symbolic.Swarm.CREF.TR.setupTr5 Symbolic.Swarm.CREF.TR.setupTr4
       Symbolic.Swarm.CREF.TR.setupTr3 Symbolic.Swarm.CREF.TR.setupTr2 Symbolic.Swarm.CREF.TR.setupTr1
-    repeat (refine aliceOnlyInitiator_append_non_st _ rfl ?_)
-    exact aliceOnlyInitiator_nil r.alice
+    repeat (refine happ _ rfl ?_)
+    exact hnil
 
 private theorem aliceOnlyInitiator_runTrace {r : ProtocolSetup} (hne : r.alice ≠ r.bob)
-    {ss : List Step} (hss : ∀ x ∈ ss, StepHasMove x) :
+    {ss : List Step} (hss : ∀ x ∈ ss, StepNonSetup x) :
     AliceOnlyInitiator r.alice (runTrace r ss) := by
   induction ss using List.reverseRecOn with
   | nil => exact aliceOnlyInitiator_setupTrace r hne
   | append_singleton ss₀ s ih =>
     rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
-    exact aliceOnlyInitiator_step hne (fun x hx => hss x (List.mem_append_left _ hx))
+    exact aliceOnlyInitiator_step hne (runSteps_le ss₀ (setupTrace r))
       (hss s (List.mem_append_right _ (List.mem_singleton_self _)))
       (ih (fun x hx => hss x (List.mem_append_left _ hx)))
 
-/-! ## Exit-0 Explanation -/
+/-! ## Exit-0 Existential Explanation -/
 
 private theorem stepIn_isSome (c : _root_.DY.ReachabilityConfig)
     [i : _root_.DY.ReachabilityConfig.HasStep c reachability]
@@ -592,11 +633,46 @@ private theorem stepIn_isSome (c : _root_.DY.ReachabilityConfig)
     ((reachability.step (stepIn c x)).2.run tr).1.isSome = ((c.step x).2.run tr).1.isSome :=
   congrArg (fun s => ((s.2.run tr).1).isSome) (i.pf_step x).symm
 
-private theorem aliceStart_ok_and_stepView {r : ProtocolSetup} {ms : List Move} (hNe : r.alice ≠ r.bob)
-    {oi : Option Nat} {opk : Option _root_.DY.Bytes}
-    (hopk : Symbolic.Swarm.CREF.NetOpt (runTraceMoves r ms) oi opk)
+private theorem compat_of_sigma_eq_lt_le {interp' : ExternInterpretation} {r : ProtocolSetup}
+    (hNe : r.alice ≠ r.bob) {tr : ExecTrace} (hle : setupTrace r ≤ tr)
+    {S : OpaqueSymbolSemantics} {g₀ g' : Ghost} (hC₀ : GhostAndSemMatchSetup interp' r S g₀) (haddr : g'.addr = g₀.addr)
+    (hσ : ∀ i j, i < tr.length → g'.σ i j = g₀.σ i j) :
+    GhostAndSemMatchSetup interp' r S g' :=
+  compat_of_sigma_eq_lt hNe [] hC₀ haddr fun i j hi =>
+    hσ i j (Nat.lt_of_lt_of_le hi (_root_.DY.Trace.length_le _ _ hle))
+
+private theorem received_setupHandles_le (r : ProtocolSetup) {tr : ExecTrace} (hle : setupTrace r ≤ tr)
+    (hNe : r.alice ≠ r.bob) :
+    received tr [14, 15, 20, 21] =
+      [setupPublic r 4, setupPublic r 5, setupPublic r 6, setupPublic r 7] := by
+  have h14 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_14 r hNe))
+  have h15 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_15 r hNe))
+  have h20 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_20 r hNe))
+  have h21 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_21 r hNe))
+  simp [received, h14, h15, h20, h21]
+
+private theorem received_setupHandles_some_le (r : ProtocolSetup) {tr : ExecTrace} (hle : setupTrace r ≤ tr)
+    (hNe : r.alice ≠ r.bob) {j : Nat} {t : _root_.DY.Bytes} (hj : tr.getMessageSentAt j = some t) :
+    received tr ([14, 15, 20, 21] ++ (some j).toList) =
+      [setupPublic r 4, setupPublic r 5, setupPublic r 6, setupPublic r 7, t] := by
+  have h14 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_14 r hNe))
+  have h15 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_15 r hNe))
+  have h20 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_20 r hNe))
+  have h21 := getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_21 r hNe))
+  simp [received, h14, h15, h20, h21, hj]
+
+private theorem runSteps_network_singleton (tr : ExecTrace) (m : _root_.DY.Bytes) :
+    runSteps [.network m] tr = tr.append (ini_NetE m) := by
+  dsimp only [runSteps, Step.next, Step.toInput]
+  rw [stepIn_next _root_.DY.Network.reachability m tr]
+  dsimp only [_root_.DY.Network.reachability]
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, _root_.DY.Traceful.run_mk]
+
+private theorem aliceStart_ok_and_stepView {r : ProtocolSetup} {tr : ExecTrace} (hle : setupTrace r ≤ tr)
+    (hNe : r.alice ≠ r.bob) {oi : Option Nat} {opk : Option _root_.DY.Bytes}
+    (hopk : Symbolic.Swarm.CREF.NetOpt tr oi opk)
     (hlow : (opk.all fun o => !x25519LowOrder o) = true) (wrapped : Bool) :
-    let tr := runTraceMoves r ms
     let bh : BundleHandles := { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi }
     let s := Step.aliceStart r.alice r.bob 4 6 bh
     s.ok tr = true ∧
@@ -604,27 +680,27 @@ private theorem aliceStart_ok_and_stepView {r : ProtocolSetup} {ms : List Move} 
         (⟨.recv, received tr ([14, 15, 20, 21] ++ oi.toList), .bundle, none⟩ : VisEntry) ::
           (rngEntry (randTerm tr.length 32) :: kyberCoinEntries (randTerm (tr.length + 1) 32) ++
             [{ rngEntry (randTerm (tr.length + 2) 32) with anchor := some (tr.length + 5) }]) := by
-  intro tr bh s
-  have h14 := at?_of_setupTrace (ms := ms) (Symbolic.Swarm.CREF.setupTrace_at?_14 r hNe)
-  rw [Symbolic.Swarm.CREF.setupPublic_4 r hNe] at h14
-  have h15 := at?_of_setupTrace (ms := ms) (Symbolic.Swarm.CREF.setupTrace_at?_15 r hNe)
-  rw [Symbolic.Swarm.CREF.setupPublic_5 r hNe] at h15
-  have h20 := at?_of_setupTrace (ms := ms) (Symbolic.Swarm.CREF.setupTrace_at?_20 r hNe)
-  rw [Symbolic.Swarm.CREF.setupPublic_6 r hNe] at h20
-  have h21 := at?_of_setupTrace (ms := ms) (Symbolic.Swarm.CREF.setupTrace_at?_21 r hNe)
-  rw [Symbolic.Swarm.CREF.setupPublic_7 r hNe] at h21
+  intro bh s
+  have h14 := Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_14 r hNe)
+  rw [setupPublic_4 r hNe] at h14
+  have h15 := Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_15 r hNe)
+  rw [setupPublic_5 r hNe] at h15
+  have h20 := Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_20 r hNe)
+  rw [setupPublic_6 r hNe] at h20
+  have h21 := Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_21 r hNe)
+  rw [setupPublic_7 r hNe] at h21
   have hruns := Symbolic.Swarm.CREF.Runs.aliceStart
     (h := bh)
-    (at?_of_setupTrace (setupTrace_at?_4 r hNe))
-    (at?_of_setupTrace (setupTrace_at?_6 r hNe))
+    (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_4 r hNe))
+    (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle (setupTrace_at?_6 r hNe))
     h14 h15 h20 h21
     (DY.Signature.verify_sign _ _ _) (DY.Signature.verify_sign _ _ _)
     hopk (by
       simp only [x25519LowOrder, _root_.DY.X25519.normalizeX25519Key,
         DY.DiffieHellman.dhPk, _root_.DY.Literal.CanMkLiteral.bytesToLiteral]
-      rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+      rw [DY.BytesView.view?_pack_eq_none _ _]
       dsimp only
-      rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]) hlow
+      rw [DY.BytesView.view?_pack_eq_none _ _]) hlow
   have hok : s.ok tr = true := by
     unfold Step.ok
     dsimp only [s, Step.toInput]
@@ -635,10 +711,12 @@ private theorem aliceStart_ok_and_stepView {r : ProtocolSetup} {ms : List Move} 
   refine ⟨hok, ?_⟩
   unfold stepView
   simp only [hok, ↓reduceIte]
-  have hnext : s.next tr = (Move.aliceStart r.alice r.bob 4 6 bh 35).next tr :=
-    (stepToMove_next (s := s) (Or.inr (Or.inl rfl)) tr).symm
-  rw [hnext, next_aliceStart_on_runTrace hNe 35 hopk hlow,
-    Symbolic.Swarm.CREF.exposures_iniAliceStartTr, List.append_nil]
+  have hnext : s.next tr = iniAliceStartTr tr r.alice r.bob
+      (iniAliceOut tr (randTerm 0 32) (DY.DiffieHellman.dhPk (randTerm 5 32))
+        (DY.DiffieHellman.dhPk (randTerm 10 32)) (DY.PQKem.kemPk (randTerm 16 64)) opk) := by
+    dsimp only [s, Step.next, Step.toInput]
+    exact (stepIn_next _ _ tr).trans hruns.2
+  rw [hnext, Symbolic.Swarm.CREF.exposures_iniAliceStartTr, List.append_nil]
   unfold aliceVis
   rw [Symbolic.Swarm.CREF.newRandoms_iniAliceStartTr,
     Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr]
@@ -646,17 +724,17 @@ private theorem aliceStart_ok_and_stepView {r : ProtocolSetup} {ms : List Move} 
 
 private theorem opkChoice_steps {interp' : ExternInterpretation}
     (hext' : ExternContractsHoldCli interp') {r : ProtocolSetup} (hwf : ProtocolSetupWF r)
-    {S : OpaqueSymbolSemantics} {g₀ : Ghost} (hC₀ : GhostAndSemMatchSetup interp' r S g₀) (ms : List Move)
+    {S : OpaqueSymbolSemantics} {g₀ : Ghost} (hC₀ : GhostAndSemMatchSetup interp' r S g₀) {tr₀ : ExecTrace} (hle₀ : setupTrace r ≤ tr₀)
     {bundle : HwBytes} {ds : List HwBytes}
     (hhon : HonestBundle interp' r bundle) (hok : IniOkBin bundle ds) :
     ∃ (pre : List Step) (oi : Option Nat) (opk : Option _root_.DY.Bytes),
-      (pre = [] ∨ ∃ t, pre = [.network t] ∧ t.AttackerKnows (runTraceMoves r ms)) ∧
-      Symbolic.Swarm.CREF.NetOpt (runTraceMoves r (ms ++ pre.map stepToMove)) oi opk ∧
+      (pre = [] ∨ ∃ t, pre = [.network t] ∧ t.AttackerKnows tr₀) ∧
+      Symbolic.Swarm.CREF.NetOpt (runSteps pre tr₀) oi opk ∧
       (opk.all fun o => !x25519LowOrder o) = true ∧
       ∀ g' : Ghost, g'.addr = g₀.addr →
-        (∀ i j, i < (runTraceMoves r (ms ++ pre.map stepToMove)).length → g'.σ i j = g₀.σ i j) →
+        (∀ i j, i < (runSteps pre tr₀).length → g'.σ i j = g₀.σ i j) →
         PreKeyBundleLayoutMatches interp' S g' bundle
-          (received (runTraceMoves r (ms ++ pre.map stepToMove)) ([14, 15, 20, 21] ++ oi.toList)) := by
+          (received (runSteps pre tr₀) ([14, 15, 20, 21] ++ oi.toList)) := by
   have hNe : r.alice ≠ r.bob := hwf.1
   have hEq := hext'.1
   have hPubCanon := hext'.2.1
@@ -664,9 +742,8 @@ private theorem opkChoice_steps {interp' : ExternInterpretation}
   · refine ⟨[], none, none, Or.inl rfl, ?_, rfl, ?_⟩
     · simp [Symbolic.Swarm.CREF.NetOpt]
     · intro g' haddr hσ
-      have hC' := compat_of_sigma_eq_lt hNe (ms ++ []) hC₀ haddr hσ
-      rw [List.map_nil, List.append_nil, Option.toList, List.append_nil,
-        received_setupHandles r ms hNe]
+      have hC' := compat_of_sigma_eq_lt_le hNe hle₀ hC₀ haddr hσ
+      rw [runSteps, Option.toList, List.append_nil, received_setupHandles_le r hle₀ hNe]
       exact ⟨bundleCore_of_honestBundle interp' r hNe _ g' hC' bundle hhon hok.bundle_len, h0⟩
   · obtain ⟨hslice, hlen32⟩ := slice_9_33_eq_ecKey hok.bundle_len hb9
     let opkBytes := slice bundle 10 32
@@ -675,19 +752,19 @@ private theorem opkChoice_steps {interp' : ExternInterpretation}
     · rcases hHonU with ⟨hWith, huOf⟩
       by_cases hBytes : opkBytes = pubBytes interp' (secretBytes r 6)
       · refine ⟨[], some 25, some (setupPublic r 8), Or.inl rfl, ?_, ?_, ?_⟩
-        · simp only [Symbolic.Swarm.CREF.NetOpt, List.map_nil, List.append_nil]
-          exact at?_of_setupTrace (setupTrace_at?_25 r hNe hWith)
-        · simp only [Option.all, Symbolic.Swarm.CREF.setupPublic_8 r hNe hWith,
+        · simp only [Symbolic.Swarm.CREF.NetOpt, runSteps]
+          exact Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle₀ (setupTrace_at?_25 r hNe hWith)
+        · simp only [Option.all, setupPublic_8 r hNe hWith,
             x25519LowOrder, _root_.DY.X25519.normalizeX25519Key,
             DY.DiffieHellman.dhPk, _root_.DY.Literal.CanMkLiteral.bytesToLiteral]
-          rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+          rw [DY.BytesView.view?_pack_eq_none _ _]
           dsimp only
-          rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _]
+          rw [DY.BytesView.view?_pack_eq_none _ _]
           rfl
         · intro g' haddr hσ
-          have hC' := compat_of_sigma_eq_lt hNe (ms ++ []) hC₀ haddr hσ
-          rw [List.map_nil, received_setupHandles_some r (ms ++ []) hNe
-            (runTrace_getMessageSentAt_25 r (ms ++ []) hNe hWith)]
+          have hC' := compat_of_sigma_eq_lt_le hNe hle₀ hC₀ haddr hσ
+          rw [runSteps, received_setupHandles_some_le r hle₀ hNe
+            (getMessageSentAt_of_at? (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle₀ (setupTrace_at?_25 r hNe hWith)))]
           refine ⟨bundleCore_of_honestBundle interp' r hNe _ g' hC' bundle hhon hok.bundle_len,
             h1, ?_⟩
           rw [Symbolic.Swarm.CREF.gamma_setupPublic_8 interp' r hNe hWith _ g' hC', ← hBytes]
@@ -695,26 +772,27 @@ private theorem opkChoice_steps {interp' : ExternInterpretation}
       · let opkTerm := DY.X25519.x25519Variant (setupPublic r 8)
           (_root_.DY.Libsignal.Refinement.keyVariation opkBytes)
         let pre : List Step := [.network opkTerm]
-        have hknows : opkTerm.AttackerKnows (runTraceMoves r ms) :=
-          attackerKnows_x25519Variant_opkPub r ms hNe hWith
-            (_root_.DY.Libsignal.Refinement.keyVariation opkBytes)
-        have hsent :
-            (runTraceMoves r (ms ++ pre.map stepToMove)).getMessageSentAt (runTraceMoves r ms).length =
-              some opkTerm := by
-          dsimp only [pre, List.map, stepToMove]
-          rw [Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc]
-          exact Symbolic.Swarm.CREF.getMessageSentAt_attackerSend _ _
-        refine ⟨pre, some (runTraceMoves r ms).length, some opkTerm,
+        have hopk8 : (setupPublic r 8).AttackerKnows tr₀ := by
+          apply DY.Bytes.AttackerKnows.prove_from_base
+          exact baseAttackerKnows_of_at?_net
+            (Symbolic.Swarm.CREF.XplSteps.xat?_le_some hle₀ (setupTrace_at?_25 r hNe hWith))
+        have hknows : opkTerm.AttackerKnows tr₀ := by
+          apply DY.Bytes.AttackerKnows.prove DY.X25519.x25519Variant.attackerKnowledge
+          exact ⟨setupPublic r 8, _root_.DY.Libsignal.Refinement.keyVariation opkBytes, 0,
+            by simp [opkTerm, DY.X25519.x25519Variant, DY.X25519.x25519TorsionVariant], hopk8⟩
+        have hle_pre : setupTrace r ≤ runSteps pre tr₀ :=
+          _root_.DY.Trace.le_trans _ _ _ hle₀ (runSteps_le pre tr₀)
+        have hsent : (runSteps pre tr₀).getMessageSentAt tr₀.length = some opkTerm := by
+          dsimp only [pre]; rw [runSteps_network_singleton]
+          exact getMessageSentAt_of_at? (Symbolic.Swarm.CREF.at?_append_self tr₀ (ini_NetE opkTerm))
+        refine ⟨pre, some tr₀.length, some opkTerm,
           Or.inr ⟨opkTerm, rfl, hknows⟩, ?_, ?_, ?_⟩
-        · dsimp only [pre, List.map, stepToMove]
-          simp only [Symbolic.Swarm.CREF.NetOpt,
-            Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc,
-            Symbolic.Swarm.Leaves.IC12Stage1MP.attackerSend_next]
-          exact Symbolic.Swarm.CREF.at?_append_self _ _
+        · dsimp only [pre, Symbolic.Swarm.CREF.NetOpt]; rw [runSteps_network_singleton]
+          exact Symbolic.Swarm.CREF.at?_append_self tr₀ (ini_NetE opkTerm)
         · simp [Option.all, opkTerm, x25519LowOrder_x25519Variant_opkPub r hNe hWith]
         · intro g' haddr hσ
-          have hC' := compat_of_sigma_eq_lt hNe (ms ++ pre.map stepToMove) hC₀ haddr hσ
-          rw [received_setupHandles_some r (ms ++ pre.map stepToMove) hNe hsent]
+          have hC' := compat_of_sigma_eq_lt_le hNe hle_pre hC₀ haddr hσ
+          rw [received_setupHandles_some_le r hle_pre hNe hsent]
           refine ⟨bundleCore_of_honestBundle interp' r hNe _ g' hC' bundle hhon hok.bundle_len,
             h1, ?_⟩
           dsimp only [opkTerm]
@@ -722,26 +800,22 @@ private theorem opkChoice_steps {interp' : ExternInterpretation}
           exact hslice
     · let opkTerm := Symbolic.Swarm.CREF.compHwLit opkBytes
       let pre : List Step := [.network opkTerm]
-      have hknows : opkTerm.AttackerKnows (runTraceMoves r ms) :=
-        Symbolic.Swarm.CREF.attackerKnows_compHwLit opkBytes (runTraceMoves r ms)
-      have hsent :
-          (runTraceMoves r (ms ++ pre.map stepToMove)).getMessageSentAt (runTraceMoves r ms).length =
-            some opkTerm := by
-        dsimp only [pre, List.map, stepToMove]
-        rw [Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc]
-        exact Symbolic.Swarm.CREF.getMessageSentAt_attackerSend _ _
-      refine ⟨pre, some (runTraceMoves r ms).length, some opkTerm,
+      have hknows : opkTerm.AttackerKnows tr₀ :=
+        Symbolic.Swarm.CREF.attackerKnows_compHwLit opkBytes tr₀
+      have hle_pre : setupTrace r ≤ runSteps pre tr₀ :=
+        _root_.DY.Trace.le_trans _ _ _ hle₀ (runSteps_le pre tr₀)
+      have hsent : (runSteps pre tr₀).getMessageSentAt tr₀.length = some opkTerm := by
+        dsimp only [pre]; rw [runSteps_network_singleton]
+        exact getMessageSentAt_of_at? (Symbolic.Swarm.CREF.at?_append_self tr₀ (ini_NetE opkTerm))
+      refine ⟨pre, some tr₀.length, some opkTerm,
         Or.inr ⟨opkTerm, rfl, hknows⟩, ?_, ?_, ?_⟩
-      · dsimp only [pre, List.map, stepToMove]
-        simp only [Symbolic.Swarm.CREF.NetOpt,
-          Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc,
-          Symbolic.Swarm.Leaves.IC12Stage1MP.attackerSend_next]
-        exact Symbolic.Swarm.CREF.at?_append_self _ _
+      · dsimp only [pre, Symbolic.Swarm.CREF.NetOpt]; rw [runSteps_network_singleton]
+        exact Symbolic.Swarm.CREF.at?_append_self tr₀ (ini_NetE opkTerm)
       · dsimp only [Option.all, opkTerm, Symbolic.Swarm.CREF.compHwLit]
         rw [hlowLit]; rfl
       · intro g' haddr hσ
-        have hC' := compat_of_sigma_eq_lt hNe (ms ++ pre.map stepToMove) hC₀ haddr hσ
-        rw [received_setupHandles_some r (ms ++ pre.map stepToMove) hNe hsent]
+        have hC' := compat_of_sigma_eq_lt_le hNe hle_pre hC₀ haddr hσ
+        rw [received_setupHandles_some_le r hle_pre hNe hsent]
         refine ⟨bundleCore_of_honestBundle interp' r hNe _ g' hC' bundle hhon hok.bundle_len,
           h1, ?_⟩
         dsimp only [opkTerm]
@@ -852,11 +926,11 @@ private theorem ghostWF_init_draws {g' : Ghost} {vis₀ : List VisEntry}
         · cases hk
         · nomatch hv_nil
 
-private theorem explains_init_exit0 {interp' : ExternInterpretation}
+private theorem explainsM_init_exit0 {mode : UAMode} {interp' : ExternInterpretation}
     (hext' : ExternContractsHoldCli interp') {r : ProtocolSetup} (hr : ProtocolSetupWF r)
     {g₀ : Ghost} {ss₀ : List Step} {vis₀ : List VisEntry} {evs_pre : List CliEvent}
-    (hex₀ : ExplainsClassical interp' r (compSemOf interp' r) g₀ ss₀ vis₀ evs_pre)
-    (hnrc₀ : ¬ ReadCollisionCliClassical interp' r (compSemOf interp' r) g₀ ss₀ evs_pre)
+    (hex₀ : ExplainsM mode interp' r (compSemOf interp' r) g₀ ss₀ vis₀ evs_pre)
+    (hnrc₀ : ¬ ReadCollisionCliM mode interp' r (compSemOf interp' r) g₀ ss₀ evs_pre)
     {ev : RunEvent} {blob : HwBytes}
     (hev_party : ev.party = r.alice)
     (hev_cmd : ev.cmd = .init (peerOf r r.alice) bundleDir)
@@ -867,28 +941,19 @@ private theorem explains_init_exit0 {interp' : ExternInterpretation}
     (hbin : IniOkBin blob (Slots.initiateDrawsOfCoins ev.coins)) :
     let S := compSemOf interp' r
     ∃ g' ss' vis',
-      ExplainsClassical interp' r S g' ss' vis' (evs_pre ++ [.run ev]) ∧
-      ¬ ReadCollisionCliClassical interp' r S g' ss' (evs_pre ++ [.run ev]) := by
+      ExplainsM mode interp' r S g' ss' vis' (evs_pre ++ [.run ev]) ∧
+      ¬ ReadCollisionCliM mode interp' r S g' ss' (evs_pre ++ [.run ev]) := by
   intro S
+  have hex₀ := (explainsM_iff (m := mode)).mp hex₀
   let ds := Slots.initiateDrawsOfCoins ev.coins
-  let ms₀ := ss₀.map stepToMove
-  have htr₀_eq : runTrace r ss₀ = runTraceMoves r ms₀ :=
-    runTrace_eq_runTraceMoves r (matchesEvents_stepHasMove hex₀.2.2.2)
+  have hle₀ : setupTrace r ≤ runTrace r ss₀ := runSteps_le ss₀ (setupTrace r)
   obtain ⟨pre, oi, opk, hpre_shape, hopk, hlow, hBM⟩ :=
-    opkChoice_steps hext' hr hex₀.1 ms₀ hhon hbin
+    opkChoice_steps hext' hr hex₀.1 hle₀ hhon hbin
   have hpre_inv : ∀ x ∈ pre, x.cls = .invisible := by
     rcases hpre_shape with rfl | ⟨t, rfl, _⟩ <;> simp [Step.cls]
-  have hpre_hm : ∀ x ∈ pre, StepHasMove x := fun x hx => Or.inl (hpre_inv x hx)
-  let ms₁ := ms₀ ++ pre.map stepToMove
-  have htr_pre_eq : runSteps pre (runTrace r ss₀) = runTraceMoves r ms₁ := by
-    rw [← Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
-    have hall : ∀ x ∈ ss₀ ++ pre, StepHasMove x := by
-      intro x hx
-      rcases List.mem_append.mp hx with hx₀ | hx₁
-      · exact matchesEvents_stepHasMove hex₀.2.2.2 x hx₀
-      · exact hpre_hm x hx₁
-    rw [runTrace_eq_runTraceMoves r hall, List.map_append]
-  let tr := runTraceMoves r ms₁
+  let tr := runSteps pre (runTrace r ss₀)
+  have hle_tr : setupTrace r ≤ tr :=
+    _root_.DY.Trace.le_trans _ _ _ hle₀ (runSteps_le pre (runTrace r ss₀))
   let ts := tr.length
   let g₁ : Ghost := { g₀ with σ := TR.FreshSigma.updateFreshAt g₀.σ ts 32 (ds.getD 0 []) }
   let g₂ : Ghost := { g₁ with σ := TR.FreshSigma.updateFreshAt g₁.σ (ts + 1) 32 (entropyBytes ds) }
@@ -915,22 +980,21 @@ private theorem explains_init_exit0 {interp' : ExternInterpretation}
     dsimp only [g', TR.FreshSigma.updateFreshAt]; split_ifs with h2
     · rfl
     · exact absurd ⟨rfl, rfl⟩ h2
-  have hlen₀_le_ts : (runTrace r ss₀).length ≤ ts := by
-    have hle := runSteps_le pre (runTrace r ss₀); rw [htr_pre_eq] at hle
-    exact _root_.DY.Trace.length_le _ _ hle
+  have hlen₀_le_ts : (runTrace r ss₀).length ≤ ts :=
+    _root_.DY.Trace.length_le _ _ (runSteps_le pre (runTrace r ss₀))
   have hfr : CBadSigmaFrame g₀ g' ts := ⟨fun i hi n => hσ_lt i n hi, rfl⟩
   have hReach_setup : (setupTrace r).Reachable reachability := hex₀.2.2.1.2.1
   have hwf₀ : StepsWF ss₀ (setupTrace r) := hex₀.2.2.1.2.2.1
   have hReach₀ : (runTrace r ss₀).Reachable reachability := runSteps_reachable ss₀ hReach_setup hwf₀
   have htr₀_lt := TR.FreshSigma.traceEntriesLt_of_reachable interp' S g₀ ts hReach₀ hlen₀_le_ts
-  have hvis₀_lt := matchesEvents_visStampsLt hex₀.2.2.2 hReach_setup hwf₀ hlen₀_le_ts htr₀_lt
+  have hvis₀_lt := matchesEventsM_visStampsLt hex₀.2.2.2 hReach_setup hwf₀ hlen₀_le_ts htr₀_lt
   have hgwf₀' : GhostWF g' vis₀ := ghostWF_transfer hfr hvis₀_lt hex₀.2.1
-  have hme₀' : MatchesEventsClassical interp' r S g' (setupTrace r) ss₀ evs_pre vis₀ :=
-    matchesEvents_transfer hfr hex₀.2.2.2 hReach_setup hwf₀ hlen₀_le_ts
-  have hC' : GhostAndSemMatchSetup interp' r S g' := compat_of_sigma_eq_lt hr.1 ms₁ hex₀.1 rfl hσ_lt
+  have hme₀' : MatchesEventsM mode interp' r S g' (setupTrace r) ss₀ evs_pre vis₀ :=
+    matchesEventsM_transfer hfr hex₀.2.2.2 hReach_setup hwf₀ hlen₀_le_ts
+  have hC' : GhostAndSemMatchSetup interp' r S g' := compat_of_sigma_eq_lt_le hr.1 hle_tr hex₀.1 rfl hσ_lt
   let bh : BundleHandles := { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi }
   let s := Step.aliceStart r.alice r.bob 4 6 bh
-  obtain ⟨hs_ok, hs_view⟩ := aliceStart_ok_and_stepView hr.1 hopk hlow (runWrapped ev)
+  obtain ⟨hs_ok, hs_view⟩ := aliceStart_ok_and_stepView hle_tr hr.1 hopk hlow (runWrapped ev)
   let inp : VisEntry := ⟨.recv, received tr ([14, 15, 20, 21] ++ oi.toList), .bundle, none⟩
   let drs : List VisEntry :=
     rngEntry (randTerm ts 32) :: kyberCoinEntries (randTerm (ts + 1) 32) ++
@@ -959,7 +1023,6 @@ private theorem explains_init_exit0 {interp' : ExternInterpretation}
   have hfor_rng : List.Forall₂ (fun p w => BytesMatchEntry interp' r S g' .rng p w) ds drs :=
     (forall₂_bytesMatchEntry_rng_iff_eventMatchesEntry interp' r S g' hdrs_lay hdrs_lay2).mpr hfor_ev
   have hrm : RunMatches interp' r S g' (runSteps pre (runTrace r ss₀)) s ev (inp :: drs) (activeBundleIds evs_pre) := by
-    rw [htr_pre_eq]
     refine ⟨rfl, by simp [s, Step.party?, hev_party], by simp [s, hev_cmd, Step.FitsCmd],
       by simp [s, Step.MatchesSetupPeer], hs_ok, ⟨[], hev_exit⟩, hs_view.symm, inp, drs, [],
       congrArg (inp :: ·) (List.append_nil drs).symm, ?_, ?_, ?_, trivial, fun _ _ => trivial⟩
@@ -970,7 +1033,7 @@ private theorem explains_init_exit0 {interp' : ExternInterpretation}
   have hwf_pre : StepsWF pre (runTrace r ss₀) := by
     rcases hpre_shape with rfl | ⟨t, rfl, hknows⟩
     · trivial
-    · exact ⟨htr₀_eq.symm ▸ hknows, trivial, trivial⟩
+    · exact ⟨hknows, trivial, trivial⟩
   have hwf_all : StepsWF (ss₀ ++ pre ++ [s]) (setupTrace r) := by
     rw [List.append_assoc, stepsWF_append_iff]; refine ⟨hwf₀, ?_⟩
     rw [stepsWF_append_iff]; exact ⟨hwf_pre, trivial, trivial, trivial⟩
@@ -983,21 +1046,22 @@ private theorem explains_init_exit0 {interp' : ExternInterpretation}
     · simp at hx_s; subst hx_s; rfl
   have hmrun' : ModelRunWF r (ss₀ ++ pre ++ [s]) := ⟨hex₀.2.2.1.1, hReach_setup, hwf_all, hsf_all⟩
   have hgwf' : GhostWF g' (vis₀ ++ (inp :: drs)) := ghostWF_init_draws hgwf₀' hbin.lens hσ0 hσ1 hσ2 inp rfl
-  have hme' : MatchesEventsClassical interp' r S g' (setupTrace r) (ss₀ ++ pre ++ [s])
+  have hme' : MatchesEventsM mode interp' r S g' (setupTrace r) (ss₀ ++ pre ++ [s])
       (evs_pre ++ [.run ev]) (vis₀ ++ (inp :: drs)) :=
-    matchesEvents_snoc_run1 hme₀' hpre_inv hrm
-  have hnrc' : ¬ ReadCollisionCliClassical interp' r S g' (ss₀ ++ pre ++ [s]) (evs_pre ++ [.run ev]) := by
+    matchesEventsM_snoc_run1 hme₀' hpre_inv hrm
+  have hnrc' : ¬ ReadCollisionCliM mode interp' r S g' (ss₀ ++ pre ++ [s]) (evs_pre ++ [.run ev]) := by
     rw [List.append_assoc]
-    refine not_readCollisionCli_snoc_noDecrypt hfr hex₀.2.2.1 hlen₀_le_ts (fun x hx => ?_) ?_ hnrc₀
+    refine not_readCollisionCliM_snoc_noDecrypt hfr hex₀.2.2.1 hlen₀_le_ts (fun x hx => ?_) ?_ hnrc₀
     · rcases List.mem_append.mp hx with hx_pre | hx_s
       · rcases hpre_shape with rfl | ⟨t, rfl, _⟩
         · cases hx_pre
         · simp at hx_pre; subst hx_pre; rfl
       · simp at hx_s; subst hx_s; rfl
     · intro _ _ hcmd; rw [hev_cmd] at hcmd; cases hcmd
-  exact ⟨g', ss₀ ++ pre ++ [s], vis₀ ++ (inp :: drs), ⟨hC', hgwf', hmrun', hme'⟩, hnrc'⟩
+  exact ⟨g', ss₀ ++ pre ++ [s], vis₀ ++ (inp :: drs),
+    (explainsM_iff (m := mode)).mpr ⟨hC', hgwf', hmrun', hme'⟩, hnrc'⟩
 
-/-! ## `AliceRecordPendingInSession` on Exit-0 `init` -/
+/-! ## Pending Session Invariant on Exit-0 `init` -/
 
 private theorem eq_of_map_length_eq_and_flatten_eq :
     ∀ {l₁ l₂ : List HwBytes},
@@ -1083,11 +1147,11 @@ private theorem draws_eq_ds_of_drawsMatch {interp' : ExternInterpretation} {r : 
     rwa [Slots.initiateDrawsOfCoins_flatten hcoins]
   exact eq_of_map_length_eq_and_flatten_prefix hlen_ds hpref_ds
 
-private theorem aliceRecordPending_init_exit0 {interp' : ExternInterpretation}
+private theorem aliceRecordPending_init_exit0M {mode : UAMode} {interp' : ExternInterpretation}
     (hext' : ExternContractsHoldCli interp') {r : ProtocolSetup} (hr : ProtocolSetupWF r)
     {g : Ghost} {ss : List Step} {vis : List VisEntry} {evs_pre : List CliEvent}
     {ev : RunEvent} {blob recState : HwBytes} {records : Participant → Option HwBytes}
-    (hex : ExplainsClassical interp' r (compSemOf interp' r) g ss vis (evs_pre ++ [.run ev]))
+    (hex : ExplainsM mode interp' r (compSemOf interp' r) g ss vis (evs_pre ++ [.run ev]))
     (hev_party : ev.party = r.alice)
     (hev_cmd : ev.cmd = .init (peerOf r r.alice) bundleDir)
     (hev_in : ev.input = blob)
@@ -1099,64 +1163,52 @@ private theorem aliceRecordPending_init_exit0 {interp' : ExternInterpretation}
     (hleak : records r.alice = some recState) :
     AliceRecordPendingInSession interp' r (compSemOf interp' r) g (runTrace r ss) records
       (activeBundleIds (evs_pre ++ [.run ev])) := by
+  have hex := (explainsM_iff (m := mode)).mp hex
   let S := compSemOf interp' r
   let ds := Slots.initiateDrawsOfCoins ev.coins
   obtain ⟨ss₁, pre, s, post, vis₁, v, rfl, rfl, hm₁, hpre_inv, hrm, hpost_inv⟩ :=
-    matchesEvents_snoc_run_inv (fun hrej => hrej [] hev_exit) evs_pre hex.2.2.2
+    matchesEventsM_snoc_run_inv (fun hrej => hrej [] hev_exit) evs_pre hex.2.2.2
   obtain ⟨_, hparty, hfits, hpeer, hs_ok, _, hv_eq, inp, drs, outs,
     hv_split, hbm_in, hdm, hom, _, _⟩ := hrm
   cases s with
   | aliceStart a b idStateIdx regIdxB bh =>
-  simp only [Step.party?, hev_party, Option.some.injEq] at hparty
-  subst hparty
-  simp only [Step.MatchesSetupPeer] at hpeer
-  subst hpeer
-  simp only [OutputsMatch, hev_exit, hev_cmd] at hom
-  subst hom
-  rw [List.append_nil] at hv_split
-  subst hv_split
+  simp only [Step.party?, hev_party, Option.some.injEq] at hparty; subst hparty
+  simp only [Step.MatchesSetupPeer] at hpeer; subst hpeer
+  simp only [OutputsMatch, hev_exit, hev_cmd] at hom; subst hom
+  rw [List.append_nil] at hv_split; subst hv_split
   let tr := runSteps pre (runSteps ss₁ (setupTrace r))
   obtain ⟨ikA', ikB', spk', pqpk', opk', _, hnext_ini⟩ := aliceStart_ok_eq_iniAliceStartTr hs_ok
   have hnext_mv : (Step.aliceStart r.alice r.bob idStateIdx regIdxB bh).next tr =
-      (Move.aliceStart r.alice r.bob idStateIdx regIdxB bh 35).next tr :=
-    (stepToMove_next (Or.inr (Or.inl rfl)) tr).symm
+      (Move.aliceStart r.alice r.bob idStateIdx regIdxB bh 35).next tr := by
+    dsimp only [Step.next, Step.toInput, Move.next, Move.act]
+    exact (stepIn_next _ _ tr).trans (bind_pure_unit_snd _ tr).symm
   have hlen_next : ((Move.aliceStart r.alice r.bob idStateIdx regIdxB bh 35).next tr).length =
       tr.length + 9 := by
     rw [← hnext_mv, hnext_ini]
     unfold iniAliceStartTr
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     dsimp only [tr]
   rcases aliceStart_next_cases r.alice r.bob idStateIdx regIdxB bh 35 tr with hmv_id | hmv_rnd |
-    ⟨ikA, ikB, vkB, spk, spkSig, pqpk, pqpkSig, opk, honest,
-      _, _, hspk_msg, hspkSig_msg, hpq_msg, hpqSig_msg, hopkH, hnext_ok⟩
+    ⟨ikA, ikB, vkB, spk, spkSig, pqpk, pqpkSig, opk, _, _, _, hspk_msg, hspkSig_msg, hpq_msg, hpqSig_msg, hopkH, hnext_ok⟩
   · rw [hmv_id] at hlen_next; omega
-  · rw [hmv_rnd] at hlen_next; simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hlen_next; omega
+  · rw [hmv_rnd] at hlen_next; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hlen_next; omega
   · let o := aliceOut tr ikA ikB spk pqpk opk
     have hdef_ini : aliceStartTrOfOut tr r.alice r.bob o = iniAliceStartTr tr r.alice r.bob o := rfl
     have hs_next : (Step.aliceStart r.alice r.bob idStateIdx regIdxB bh).next tr =
-        iniAliceStartTr tr r.alice r.bob o := by
-      rw [hnext_mv, hnext_ok, hdef_ini]
+        iniAliceStartTr tr r.alice r.bob o := by rw [hnext_mv, hnext_ok, hdef_ini]
     let inp₀ : VisEntry :=
       ⟨.recv, received tr ([bh.spk, bh.spkSig, bh.pqpk, bh.pqpkSig] ++ bh.opk.toList), .bundle, none⟩
     let drs₀ : List VisEntry :=
       rngEntry (randTerm tr.length 32) :: kyberCoinEntries (randTerm (tr.length + 1) 32) ++
         [{ rngEntry (randTerm (tr.length + 2) 32) with anchor := some (tr.length + 5) }]
     have hs_ok' : (Step.aliceStart r.alice r.bob idStateIdx regIdxB bh).ok tr = true := hs_ok
-    have hview_eq : stepView (Step.aliceStart r.alice r.bob idStateIdx regIdxB bh) tr (runWrapped ev) =
-        inp₀ :: drs₀ := by
-      unfold stepView
-      simp only [hs_ok', ↓reduceIte]
-      rw [hs_next, Symbolic.Swarm.CREF.exposures_iniAliceStartTr, List.append_nil]
-      unfold aliceVis
-      rw [Symbolic.Swarm.CREF.newRandoms_iniAliceStartTr,
-        Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr]
-      rfl
-    have hinp_drs : inp :: drs = inp₀ :: drs₀ := hv_eq.trans hview_eq
-    obtain ⟨rfl, rfl⟩ := List.cons.inj hinp_drs
+    have hview_eq : stepView (Step.aliceStart r.alice r.bob idStateIdx regIdxB bh) tr (runWrapped ev) = inp₀ :: drs₀ := by
+      unfold stepView; simp only [hs_ok', ↓reduceIte]
+      rw [hs_next, Symbolic.Swarm.CREF.exposures_iniAliceStartTr, List.append_nil]; unfold aliceVis
+      rw [Symbolic.Swarm.CREF.newRandoms_iniAliceStartTr, Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr]; rfl
+    obtain ⟨rfl, rfl⟩ := List.cons.inj (hv_eq.trans hview_eq)
     obtain ⟨pieces, _, hpref, hfor⟩ := hdm
-    have hpieces_eq : pieces = ds :=
-      draws_eq_ds_of_drawsMatch hcoins hex.2.1 hpref hfor
-    subst hpieces_eq
+    have hpieces_eq : pieces = ds := draws_eq_ds_of_drawsMatch hcoins hex.2.1 hpref hfor; subst hpieces_eq
     have hdrs₀_lay : ∀ w ∈ drs₀, w.layout ≠ .preKeySend := by
       intro w hw
       simp only [drs₀, List.cons_append, List.mem_cons, List.mem_append] at hw
@@ -1188,8 +1240,7 @@ private theorem aliceRecordPending_init_exit0 {interp' : ExternInterpretation}
         [spk, spkSig, pqpk, pqpkSig] ++ opk.toList := by
       rcases hopkH with ⟨hbh_none, rfl⟩ | ⟨idx, u, hbh_some, rfl, hu_msg⟩
       · simp [received, hbh_none, hspk_get, hspkSig_get, hpq_get, hpqSig_get]
-      · have hu_get := getMessageSentAt_of_netMsgAt hu_msg
-        simp [received, hbh_some, hspk_get, hspkSig_get, hpq_get, hpqSig_get, hu_get]
+      · simp [received, hbh_some, hspk_get, hspkSig_get, hpq_get, hpqSig_get, getMessageSentAt_of_netMsgAt hu_msg]
     simp only [inputKind, hev_cmd, hev_in, BytesMatchEntry, inp₀] at hbm_in
     have hBM : PreKeyBundleLayoutMatches interp' S g blob ([spk, spkSig, pqpk, pqpkSig] ++ opk.toList) := by
       rw [← hrec_eq]; exact hbm_in.2
@@ -1207,31 +1258,28 @@ private theorem aliceRecordPending_init_exit0 {interp' : ExternInterpretation}
     have htr_eq : tr = runTrace r (ss₁ ++ pre) :=
       (Symbolic.Proofs.Swarm.UA.Base.runTrace_append r ss₁ pre).symm
     have hReach_tr : tr.Reachable reachability := by
-      rw [htr_eq]
-      exact modelRunWF_reachable (modelRunWF_of_append hmrun_all)
-    have hall_hm : ∀ x ∈ ss₁ ++ pre, StepHasMove x := by
+      rw [htr_eq]; exact modelRunWF_reachable (modelRunWF_of_append hmrun_all)
+    have hall_ns : ∀ x ∈ ss₁ ++ pre, StepNonSetup x := by
       intro x hx
       rcases List.mem_append.mp hx with hx₁ | hx_pre
-      · exact matchesEvents_stepHasMove hm₁ x hx₁
-      · exact Or.inl (hpre_inv x hx_pre)
+      · exact matchesEventsM_stepNonSetup hm₁ x hx₁
+      · exact Or.inl (Or.inl (hpre_inv x hx_pre))
     have hrole_tr : ∀ (i : Nat) (st : TRState), (tr.at? i : Option TRStEntry) = some ⟨⟨r.alice, st⟩⟩ →
         st.initiator = true := by
-      intro i st hat
-      rw [htr_eq] at hat
-      exact aliceOnlyInitiator_runTrace hr.1 hall_hm st i hat
+      intro i st hat; rw [htr_eq] at hat
+      exact (aliceOnlyInitiator_runTrace hr.1 hall_ns).1 st i hat
     have hap_mid : AlicePendingKeysOn interp' S g r.alice
         (runTrace r (ss₁ ++ pre ++ [Step.aliceStart r.alice r.bob idStateIdx regIdxB bh]))
         (ecKey (gamma interp' S g o.ek)) (kyberKey (gamma interp' S g o.ct)) := by
       have htr_mid : runTrace r (ss₁ ++ pre ++ [Step.aliceStart r.alice r.bob idStateIdx regIdxB bh]) =
           iniAliceStartTr tr r.alice r.bob o := by
-        rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append, ← htr_eq]
-        exact hs_next
+        rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append, ← htr_eq]; exact hs_next
       rw [htr_mid]
       exact alicePendingKeysOn_iniAliceStartTr o (handshakeSessionValid_reachable hReach_tr) hrole_tr
     have hap_end : AlicePendingKeysOn interp' S g r.alice
         (runTrace r (ss₁ ++ pre ++ [Step.aliceStart r.alice r.bob idStateIdx regIdxB bh] ++ post))
         (ecKey (gamma interp' S g o.ek)) (kyberKey (gamma interp' S g o.ct)) :=
-      alicePendingKeysOn_of_matchesEvents (initIds := none) hr hex.2.2.1 (.nil hpost_inv) (by intro _ h; cases h) hap_mid
+      alicePendingKeysOn_of_matchesEventsM (m := mode) (initIds := none) hr hex.2.2.1 (matchesEventsAtM_nil hpost_inv) (by intro _ h; cases h) hap_mid
     obtain ⟨ourIdentity, theirIdentity, theirRatchetKey, baseKey, rk1, ck0,
       sendingKeyPair, ck1, opkId?, spkId, kyberPreKeyId, remoteRegId,
       hcanon₀, _, _, _, _, _, hbaseKey, _, _, _, _, _, _, _, hbids⟩ :=
@@ -1240,15 +1288,12 @@ private theorem aliceRecordPending_init_exit0 {interp' : ExternInterpretation}
       rw [← hev_in]
       exact activeBundleIds_snoc_init_ok hev_cmd hev_exit
     intro rec sess hrec hcan
-    rw [hleak, Option.some.injEq] at hrec
-    subst hrec
-    have hsess_eq := Slots.recordCanonical_Q_inj hcanon₀ hcan
-    subst hsess_eq
+    rw [hleak, Option.some.injEq] at hrec; subst hrec
+    have hsess_eq := Slots.recordCanonical_Q_inj hcanon₀ hcan; subst hsess_eq
     refine ⟨fun items kpk hp hk => ?_, fun hp_none => ?_⟩
     · simp only [Symbolic.Swarm.CREF.aliceInitiatedSessionV1,
         Symbolic.Swarm.CREF.aliceInitiatedStateV1, Option.some.injEq] at hp hk
-      subst hp hk
-      dsimp only
+      subst hp hk; dsimp only
       refine ⟨by rw [habi, ← hbids], ?_⟩
       rw [hbaseKey, ← ho_ek_bytes, ← ho_ct_bytes]
       exact hap_end
@@ -1256,12 +1301,14 @@ private theorem aliceRecordPending_init_exit0 {interp' : ExternInterpretation}
         Symbolic.Swarm.CREF.aliceInitiatedStateV1] at hp_none
   | _ => simp [Step.FitsCmd, hev_cmd] at hfits
 
-/-! ## Main Theorem -/
+/-! ## Initiation Slot Specification -/
 
-/-- Alice's `init` slot preserves `PqTurnSim1A` and `UAInv`. -/
-theorem slot_init_ua : UASlotInitSpec := by
+/-- Parametric preservation of `PqTurnSim1A` and `UAInvM` across an `init` CLI call. -/
+theorem slot_init_uaM {mode : UAMode} : UASlotInitSpecM mode := by
+  rw [uaSlotInitSpecM_iff]
   intro interp P r hext hagree hr t t_clean c inp code out files accepted evs_pre
     hsim halice hcmd hstdin hcoins hrec_none hflat hhon_files hin hRel
+  rw [uaSlotPostM_iff]
   let interp' := interpOfParams interp P
   let S := compSemOf interp' r
   let ev := runEventOf c (some (code, out))
@@ -1274,8 +1321,9 @@ theorem slot_init_ua : UASlotInitSpec := by
       hsim halice hcmd hstdin hcoins hrec_none hflat hhon_files hin hRel
   refine ⟨t_clean', accepted', hsim', ?_⟩
   intro who ok hsched hinv
+  rw [uaInvM_iff] at hinv ⊢
   rcases hinv with hcol | ⟨hlive₀, _, hex₀⟩
-  · exact Or.inl (collisionAtCli_append _ hcol)
+  · exact Or.inl (collisionAtCliM_append _ hcol)
   · right
     have hfs : failedSend ev = false := by
       by_cases h : failedSend ev = true
@@ -1288,51 +1336,47 @@ theorem slot_init_ua : UASlotInitSpec := by
     let k := (callStarts (flatEvents evs_pre)).length
     have hk_eq : k = (callsOf evs_pre).length := callStarts_flatEvents_length evs_pre
     have hcall_k : (callsOf (evs_pre ++ [.run ev]))[k]? = some (c.party, decide (code = 0)) := by
-      rw [hcalls, hk_eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-      rfl
+      rw [hcalls, hk_eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
     have hwho_k : who[k]? = some c.party := by
       obtain ⟨rest_who, hwho_eq⟩ := hsched.1
       have hmap_k := congrArg (fun l : List Participant => l[k]?) hwho_eq
       have hlt : k < ((callsOf (evs_pre ++ [.run ev])).map Prod.fst).length := by
-        rw [List.length_map, hcalls, List.length_append, List.length_singleton, hk_eq]
-        omega
+        rw [List.length_map, hcalls, List.length_append, List.length_singleton, hk_eq]; omega
       rw [List.getElem?_append_left hlt] at hmap_k
-      rw [← hmap_k, List.getElem?_map, hcall_k]
-      rfl
+      rw [← hmap_k, List.getElem?_map, hcall_k]; rfl
     have hok_k : ok k = decide (code = 0) := hsched.2 k c.party (decide (code = 0)) hcall_k
     have hflat_eq : flatEvents (evs_pre ++ [.run ev]) =
         flatEvents evs_pre ++ (cliEntryEvents c ++ cliExitEvents c code out) := by
       rw [flatEvents_append, flatEvents_run_call c code out hfs]
     have hlive' : CliLiveAtCli interp' r S who ok t_clean' accepted'
         (flatEvents (evs_pre ++ [.run ev])) := by
-      rw [hflat_eq]
-      exact hcont who ok hwho_k hlive₀ hok_k
+      rw [hflat_eq]; exact hcont who ok hwho_k hlive₀ hok_k
     obtain ⟨g₀, ss₀, vis₀, hex₀_e, hnrc₀⟩ := hex₀
     rcases hwit with ⟨rfl, rfl, rfl, hrec_clean⟩ |
       ⟨rfl, rfl, pb, recState, hparse_pb, hhon_pb, hbin_pb, hV1_pb, hleak_pb⟩
     · refine ⟨hlive', ?_, ?_⟩
       · intro g ss vis _ _
         refine aliceRecordPendingInSession_of_no_record ?_
-        unfold CliTurn.leakRecords
-        simp [hr.1, hrec_clean]
-      · have hrej : RunRejected ev := by
-          intro out' hout'
-          simp [ev, runEventOf] at hout'
+        unfold CliTurn.leakRecords; simp [hr.1, hrec_clean]
+      · have hrej : RunRejected ev := fun _ hout' => by simp [ev, runEventOf] at hout'
         have hfr : CBadSigmaFrame g₀ g₀ (runTrace r ss₀).length := ⟨fun _ _ _ => rfl, rfl⟩
-        have hnrc' : ¬ ReadCollisionCliClassical interp' r S g₀ (ss₀ ++ []) (evs_pre ++ [.run ev]) := by
-          refine not_readCollisionCli_snoc_noDecrypt hfr hex₀_e.2.2.1 (Nat.le_refl _)
+        have hnrc' : ¬ ReadCollisionCliM mode interp' r S g₀ (ss₀ ++ []) (evs_pre ++ [.run ev]) := by
+          refine not_readCollisionCliM_snoc_noDecrypt hfr
+            ((explainsM_iff (m := mode)).mp hex₀_e).2.2.1 (Nat.le_refl _)
             (by intro _ h; cases h) ?_ hnrc₀
-          intro peer _ hcmd'
-          simp [ev, runEventOf, hcmd] at hcmd'
+          intro peer _ hcmd'; simp [ev, runEventOf, hcmd] at hcmd'
         rw [List.append_nil] at hnrc'
-        exact ⟨g₀, ss₀, vis₀, explains_snoc_rejected hrej hex₀_e, hnrc'⟩
-    · have hev_in : ev.input = bundleBlob pb := by
-        simp [ev, runEventOf, runInput, hcmd, hparse_pb]
+        exact ⟨g₀, ss₀, vis₀, explainsM_snoc_rejected hrej hex₀_e, hnrc'⟩
+    · have hev_in : ev.input = bundleBlob pb := by simp [ev, runEventOf, runInput, hcmd, hparse_pb]
       refine ⟨hlive', ?_, ?_⟩
       · intro g ss vis hex_post _
-        exact aliceRecordPending_init_exit0 hext' hr hex_post
+        exact aliceRecordPending_init_exit0M hext' hr hex_post
           halice hcmd hev_in rfl hcoins hhon_pb hbin_pb hV1_pb hleak_pb
-      · exact explains_init_exit0 hext' hr hex₀_e hnrc₀
+      · exact explainsM_init_exit0 hext' hr hex₀_e hnrc₀
           halice hcmd hev_in rfl hcoins hhon_pb hbin_pb
+
+/-- Preserves `PqTurnSim1A` and `UAInv` across an `init` CLI call. -/
+theorem slot_init_ua : UASlotInitSpec :=
+  slot_init_uaM (mode := .classical)
 
 end Symbolic.Proofs.Swarm.UA.SlotInit

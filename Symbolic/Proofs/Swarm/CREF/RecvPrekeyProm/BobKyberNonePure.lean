@@ -17,6 +17,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecordBytesInj
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionApi
 public import Symbolic.Proofs.SpecLemmas.CliPureBytes -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.GhostsPure -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # `PureBobKyberNone` Record-Encoding Bridge and `hp3_of_bobKyberNone`
@@ -52,17 +53,12 @@ a `RecordRec` with `previous = []`. -/
   previous := []
 
 private theorem lenField_payload_le (tag : Nat) (b : HwBytes) :
-    b.length ≤ (CryptoVerification.E2E.Record.lenField tag b).length := by
-  unfold CryptoVerification.E2E.Record.lenField
-  simp only [List.length_append]
-  omega
+    b.length ≤ (CryptoVerification.E2E.Record.lenField tag b).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.lenField_payload_le tag b
 
 private theorem record_bytesField_payload_le (tag : Nat) (b : HwBytes) :
-    b.length ≤ (CryptoVerification.E2E.Record.bytesField tag b).length := by
-  unfold CryptoVerification.E2E.Record.bytesField
-  split_ifs with hb
-  · simp [hb]
-  · exact lenField_payload_le tag b
+    b.length ≤ (CryptoVerification.E2E.Record.bytesField tag b).length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.record_bytesField_payload_le tag b
 
 private theorem record_msgField_some_payload_le (tag : Nat) (b : HwBytes) :
     b.length ≤ (CryptoVerification.E2E.Record.msgField tag (some b)).length :=
@@ -70,14 +66,8 @@ private theorem record_msgField_some_payload_le (tag : Nat) (b : HwBytes) :
 
 private theorem flatten_map_lenField_ge {α : Type} (tag : Nat) (f : α → HwBytes)
     (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length := by
-  induction l with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.map_cons, List.flatten_cons, List.length_append]
-    rcases List.mem_cons.mp hx with rfl | hmem
-    · have := lenField_payload_le tag (f x); omega
-    · have := ih hmem; omega
+    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.flatten_map_lenField_ge tag f l x hx
 
 private theorem encReceiverChain_le_encSession (s : Session HwBytes)
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :

@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedReds -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperSim -- proof-setup: allow-public-import
-import ProofLib.SepLogic.WP.StateNorm
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.QueryTracking.SubSpec
 import Computational.Proofs.ReductionDsl.Fig8SourceCosts

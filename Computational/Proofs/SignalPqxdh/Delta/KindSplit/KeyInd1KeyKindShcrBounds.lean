@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs -- proof-setup: allow-public-import
-public import Computational.Specifications.Pqxdh.Security.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicSizeHonest
 import Computational.Proofs.ReductionDsl.KindedCost
 import Computational.Proofs.ReductionDsl.KindedDispatch
@@ -21,6 +21,8 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigKemBounds
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindFix
 
 /-!
 # Cost, Query, and Block Bounds for `shcrKeyInd1KeyKindAtomicProg`
@@ -33,6 +35,8 @@ adversary query bounds, and two-stage block-size bounds (`GRed2BlockBounded`) fo
 namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindShcrBounds
 
 public section
+
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ioHonest_keyInd_prim)
 
 set_option autoImplicit false
 
@@ -417,7 +421,8 @@ theorem shcrKeyInd1KeyKindAtomicProg_costByKind (S : Setup) (b : QueryBudget) :
           (f.M_off + f.M_on + 1) * (4420 * bits f.roCap + 1850) + (100 + 23400 * f.M_on) := by
       simp only [shcrOnlineArmBudget]; nlinarith
     refine Nat.le_trans hLHS ?_
-    unfold stepCostBudgetSplit
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _ _)
     change (1000 + 22 * Nat.log 2 S.N_dh + 11 * f.M_on) +
         (f.M_on + 1) * (42000 + 8000 * f.M_on + 16700 * f.M_dh + 15400 * f.M_sess) +
         (f.M_off + f.M_on + 1) * (4420 * bits f.roCap + 1850) + (100 + 23400 * f.M_on) ≤
@@ -476,7 +481,8 @@ theorem shcrKeyInd1KeyKindAtomicProg_cost (S : Setup) (b : QueryBudget) :
       52690 + 21260 * b.q_total + 16700 * min b.q_total S.N_dh + 15400 * min b.q_total S.N_sess_tot := by
     simp only [shcrOnlineArmBudget]; nlinarith
   have hMul := Nat.mul_le_mul_left (b.q_total + 1) hArmLe
-  unfold stepCostBudget; dsimp only
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   generalize min b.q_total S.N_dh = md at hMdhLe hArmLe hMul ⊢
   generalize min b.q_total S.N_sess_tot = ms at hMsessLe hArmLe hMul ⊢
   nlinarith
@@ -773,7 +779,8 @@ private theorem bits_fuels_le_stepCostBudget (S : Setup) (b : QueryBudget) :
   intro f
   have hBud : 6 * b.q_total + 4 ≤ stepCostBudget S b := by
     have h0 : 6 * b.q_total + 4 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) := by nlinarith
-    unfold stepCostBudget; dsimp only; omega
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _); omega
   have hSent : keyIndSentinel S b ≤ stepCostBudget S b := Nat.le_trans (keyIndSentinel_le S b) (by omega)
   have hMon : f.M_on ≤ b.q_total := Nat.min_le_right _ _
   have hMoff : f.M_off ≤ b.q_total := Nat.min_le_right _ _
@@ -1157,7 +1164,9 @@ theorem shcrKeyInd1KeyKindAtomicProg_blocks (S : Setup) (b : QueryBudget) (ℓ :
   gred2BlockBounded_atomic_of_totalCost_le (I := pqPrimIface) pqAtomicSamplers_sizeHonest
     one_le_pqPrimIface_qCost one_le_pqAtomicSamplers_sCost S b ℓ
     (shcrKeyInd1KeyKindAtomicProg S b) (shcrKeyInd1KeyKindAtomicProg_cost S b)
-    (shcrKeyInd1KeyKindAtomicProg_size_le S b)
+    (shcrKeyInd1KeyKindAtomicProg_size_le S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_keyInd_prim S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b)
+    (_root_.Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindFix.shcrKeyInd1KeyKindAtomicProg_allOpsE_pqFixOkE S b)
 
 end
 

@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
-public import Computational.Specifications.Pqxdh.Security.CostedBudgets
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeProofs
@@ -358,6 +358,11 @@ private theorem bits_1536 : bits 1536 = 11 := by decide
 private theorem bits_1568 : bits 1568 = 11 := by decide
 private theorem bits_1569 : bits 1569 = 11 := by decide
 private theorem bits_3168 : bits 3168 = 12 := by decide
+/-- The message/wire byte-width constants (named size lemmas for `omega`/`simp`). -/
+private theorem authMaxMsgLen_coe : (_root_.SignalPqxdh.authMaxMsgLen : ℕ) = 4096 := rfl
+private theorem authMaxWireLen_coe : (_root_.SignalPqxdh.authMaxWireLen : ℕ) = 8192 := rfl
+private theorem bits_4096 : bits 4096 = 13 := by decide
+private theorem bits_8192 : bits 8192 = 14 := by decide
 private theorem F_X25519_len : F_X25519.length = 32 := by decide
 
 local macro "leg_base_simp" : tactic => `(tactic|
@@ -397,6 +402,13 @@ local macro "leg_base_simp" : tactic => `(tactic|
     Expr.findBounded, Expr.anyBounded, Expr.mapBounded, Expr.litBytes, Expr.bytesAppend, Expr.bytesCons,
     Expr.bytesWiden, Expr.bytesTakeK, Expr.bytesDrop, Expr.bytesLen, Expr.bytesBeq, Expr.bytesVarint,
     Expr.u32OfNat, Expr.u32Beq])
+
+/-- Rewrites the message/wire width constants to numerals (named size lemmas). -/
+local macro "wire_simp" : tactic => `(tactic| (
+  (try simp only [authMaxMsgLen_coe, authMaxWireLen_coe, bits_4096, bits_8192, Nat.reduceAdd,
+    Nat.reduceDiv, Nat.reduceMul]);
+  (try simp (discharger := decide) only [Nat.max_eq_left, Nat.max_eq_right, Nat.reduceAdd]);
+  (try simp (discharger := omega) only [Nat.max_eq_right])))
 
 local macro "leg_cost_simp" : tactic => `(tactic| (
   leg_base_simp;
@@ -554,27 +566,41 @@ theorem a1sSendCheckLegC_atomic_bounds (S : Setup) (F : AuthKindFuels) :
     (mapComp tlAuthSigDdh (a1sSendCheckLegC S F)).size ≤
       9500 + 20 * bits F.K_on + 10 * bits (min F.K_on S.N_dh) := by
   have hc0 : (a1sSendCheckLegC S F).cost ≤ 7500 + 3500 * F.K_on + 210 * min F.K_on S.N_dh := by
-    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
+    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.bundleLenOkE,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
       SignalPqxdh.Security.ReductionDsl.AuthHs.honestPeerC]; leg_cost_simp; omega
   have hr64 : (a1sSendCheckLegC S F).queries (fun _ => 0) (sampR64W tlAuthSigDdh.hsmp) = 0 := by
     change (a1sSendCheckLegC S F).queries (fun _ => 0) r64W = 0
-    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
+    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.bundleLenOkE,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
       SignalPqxdh.Security.ReductionDsl.AuthHs.honestPeerC]; leg_q_simp
   have hddh0 : (a1sSendCheckLegC S F).queries chalIfaceDdhQueryWeight (fun _ => 0) = 0 := by
-    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
+    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.bundleLenOkE,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
       SignalPqxdh.Security.ReductionDsl.AuthHs.honestPeerC]; leg_q_simp
   have hsig0 : (a1sSendCheckLegC S F).queries chalIfaceSigQueryWeight (fun _ => 0) = 0 := by
-    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
+    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.bundleLenOkE,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
       SignalPqxdh.Security.ReductionDsl.AuthHs.honestPeerC]; leg_q_simp
   have hprim0 : (a1sSendCheckLegC S F).queries chalIfacePrimQueryWeight (fun _ => 0) ≤
       2 + 2 * min F.K_on S.N_dh := by
-    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
+    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.bundleLenOkE,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
       SignalPqxdh.Security.ReductionDsl.AuthHs.honestPeerC]; leg_q_simp; omega
   have hsz0 : (a1sSendCheckLegC S F).size ≤ 900 + 2 * bits F.K_on + bits (min F.K_on S.N_dh) := by
-    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
+    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.bundleLenOkE,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
       SignalPqxdh.Security.ReductionDsl.AuthHs.honestPeerC]; leg_size_simp; omega
   have hlit0 : compLitSize (a1sSendCheckLegC S F) ≤ 100 := by
-    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
+    simp only [a1sSendCheckLegC, extractKC, SignalPqxdh.Security.ReductionDsl.AuthHs.extractB5C,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.bundleLenOkE,
+      SignalPqxdh.Security.ReductionDsl.AuthHs.extractC,
       SignalPqxdh.Security.ReductionDsl.AuthHs.honestPeerC]; leg_litsz_simp; omega
   have hcost := mapComp_cost_two_mul_le tlAuthSigDdh (a1sSendCheckLegC S F)
   have hddh := mapComp_ddh_le (a1sSendCheckLegC S F); have hsig := mapComp_sig_le (a1sSendCheckLegC S F)
@@ -586,7 +612,7 @@ set_option maxHeartbeats 400000 in
 set_option linter.unusedSimpArgs false in
 private theorem fgSend2ShadowC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (mapComp tlAuthSigDdh (liftGdhComp (fgSend2ShadowC S F opk))).cost ≤
-      1733 * F.K_ro + 8000 * F.K_on + 10000 * min F.K_on S.N_dh + 40000 := by
+      1733 * F.K_ro + 8000 * F.K_on + 10000 * min F.K_on S.N_dh + 166000 := by
   have hsplit : (mapComp tlAuthSigDdh (liftGdhComp (fgSend2ShadowC S F opk))).cost ≤
       (mapComp tlAuthSigDdh (liftGdhComp (fgSend2ShadowC S { F with K_ro := 0 } opk))).cost +
         (1350 * F.K_ro + (383 * F.K_ro + 0)) := by
@@ -597,8 +623,9 @@ private theorem fgSend2ShadowC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bo
       | refine acost_bind_lr (rootPatchWithShadowC_atomic_cost_split F.K_ro _ _ _ _ _) ?_
       | exact Nat.le_add_right _ 0
   have hc0 : (fgSend2ShadowC S { F with K_ro := 0 } opk).cost ≤
-      19000 + 4000 * F.K_on + 5000 * min F.K_on S.N_dh := by
-    cases opk <;> (simp only [fgSend2ShadowC]; leg_cost_simp; omega)
+      82000 + 4000 * F.K_on + 5000 * min F.K_on S.N_dh := by
+    clear hsplit
+    cases opk <;> (simp only [fgSend2ShadowC]; leg_cost_simp; wire_simp; omega)
   have hr64 : (fgSend2ShadowC S { F with K_ro := 0 } opk).queries (fun _ => 0) r64W = 0 := by
     cases opk <;> (simp only [fgSend2ShadowC]; leg_q_simp)
   have hcost := mapComp_liftGdhComp_cost_le (fgSend2ShadowC S { F with K_ro := 0 } opk)
@@ -637,7 +664,7 @@ set_option maxHeartbeats 400000 in
 set_option linter.unusedSimpArgs false in
 private theorem fgRecvShadowB_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (mapComp tlAuthSigDdh (liftGdhComp (fgRecvShadowB S F opk))).cost ≤
-      1733 * F.K_ro + 5000 * F.K_on + 8000 * min F.K_on S.N_dh + 40000 := by
+      1733 * F.K_ro + 5000 * F.K_on + 8000 * min F.K_on S.N_dh + 137000 := by
   have hsplit : (mapComp tlAuthSigDdh (liftGdhComp (fgRecvShadowB S F opk))).cost ≤
       (mapComp tlAuthSigDdh (liftGdhComp (fgRecvShadowB S { F with K_ro := 0 } opk))).cost +
         (1350 * F.K_ro + (383 * F.K_ro + 0)) := by
@@ -648,8 +675,9 @@ private theorem fgRecvShadowB_cost_le (S : Setup) (F : AuthKindFuels) (opk : Boo
       | refine acost_bind_lr (rootPatchWithShadowC_atomic_cost_split F.K_ro _ _ _ _ _) ?_
       | exact Nat.le_add_right _ 0
   have hc0 : (fgRecvShadowB S { F with K_ro := 0 } opk).cost ≤
-      19000 + 2500 * F.K_on + 4000 * min F.K_on S.N_dh := by
-    cases opk <;> (simp only [fgRecvShadowB, fgRecvShadowC]; leg_cost_simp; omega)
+      67500 + 2500 * F.K_on + 4000 * min F.K_on S.N_dh := by
+    clear hsplit
+    cases opk <;> (simp only [fgRecvShadowB, fgRecvShadowC]; leg_cost_simp; wire_simp; omega)
   have hr64 : (fgRecvShadowB S { F with K_ro := 0 } opk).queries (fun _ => 0) r64W = 0 := by
     cases opk <;> (simp only [fgRecvShadowB, fgRecvShadowC]; leg_q_simp)
   have hcost := mapComp_liftGdhComp_cost_le (fgRecvShadowB S { F with K_ro := 0 } opk)
@@ -686,9 +714,9 @@ private theorem fgRecvShadowB_size_le (S : Setup) (F : AuthKindFuels) (opk : Boo
   have hsz := mapComp_liftGdhComp_size_le (fgRecvShadowB S F opk); omega
 
 @[expose] def a1g2Kind0ArmCostBound (S : Setup) (F : AuthKindFuels) : ℕ :=
-  1733 * F.K_ro + 9000 * F.K_on + 12000 * min F.K_on S.N_dh + 45000
+  1733 * F.K_ro + 9000 * F.K_on + 12000 * min F.K_on S.N_dh + 171000
 @[expose] def a1s2Kind0ArmCostBound (S : Setup) (F : AuthKindFuels) : ℕ :=
-  1733 * F.K_ro + 15000 * F.K_on + 13000 * min F.K_on S.N_dh + 55000
+  1733 * F.K_ro + 15000 * F.K_on + 13000 * min F.K_on S.N_dh + 181000
 @[expose] def authKind0ArmSizeBound (S : Setup) (F : AuthKindFuels) : ℕ :=
   105 * bits F.K_on + 25 * bits F.K_ro + 75 * bits (min F.K_on S.N_dh) + 60000
 
@@ -774,7 +802,7 @@ private theorem fgCore_send_bnd (S : Setup) (F : AuthKindFuels) (opk : Bool) {Γ
     (xE : Expr pqAtomicOps Γ authSendQAtomicTy) :
     CoreBnd (fgCoreArm_send S F opk paE simE sigBE auxE xE)
       (paE.cost + simE.cost + sigBE.cost + auxE.cost + xE.cost +
-        1733 * F.K_ro + 8000 * F.K_on + 10000 * min F.K_on S.N_dh + 40150)
+        1733 * F.K_ro + 8000 * F.K_on + 10000 * min F.K_on S.N_dh + 166150)
       (5 * F.K_ro) 0 (26 + 12 * min F.K_on S.N_dh)
       (paE.size + simE.size + sigBE.size + auxE.size + xE.size +
         46150 + 80 * bits F.K_on + 20 * bits F.K_ro + 60 * bits (min F.K_on S.N_dh)) := by
@@ -788,7 +816,7 @@ private theorem fgCore_recv_bnd (S : Setup) (F : AuthKindFuels) (opk : Bool) {Γ
     (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (xE : Expr pqAtomicOps Γ authRecvQAtomicTy) :
     CoreBnd (fgCoreArm_recv S F opk simE sigBE auxE xE)
       (simE.cost + sigBE.cost + auxE.cost + xE.cost +
-        1733 * F.K_ro + 5000 * F.K_on + 8000 * min F.K_on S.N_dh + 40150)
+        1733 * F.K_ro + 5000 * F.K_on + 8000 * min F.K_on S.N_dh + 137150)
       (5 * F.K_ro) 0 (22 + 4 * min F.K_on S.N_dh)
       (simE.size + sigBE.size + auxE.size + xE.size +
         46150 + 80 * bits F.K_on + 20 * bits F.K_ro + 20 * bits (min F.K_on S.N_dh)) := by
@@ -838,6 +866,7 @@ private theorem a1s_send_bnd (S : Setup) (F : AuthKindFuels) (opk : Bool) :
   change ArmBnd (.ite (a1sIsFrozenE (.fst .v1)) (.ret (.pair aNoneAtomicE .v1))
     (.bind (liftCs1 (a1sSendCheckLegC S F) (.pair (.fst .v1) .v0))
       (.caseSum .v0 (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v3)))) (a1sDelegateCoreArm F .v3 core)))) _ _ _ _ _
+  clear_value core
   simp only [ArmBnd, a1s2Kind0ArmCostBound, authKind0ArmSizeBound, aNoneAtomicE,
     liftCs1_cost, liftCs1_size, Comp.cost, Comp.size, Comp.queries, Nat.zero_add, Nat.add_zero, Nat.zero_max]
   refine ⟨?_,

@@ -24,17 +24,19 @@ import DY.Actions.Random
 import Mathlib.Data.List.Basic
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Non-Ratcheting Decrypt Inversion
@@ -71,22 +73,20 @@ private abbrev B4TREntry := DY.ProtocolEvent.ExecEntryT TREvent
 
 private theorem b4_length_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
 private theorem b4_at?_append_lt {E E2 : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E) {i : Nat} (hi : i < tr.length) :
-    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
-  have hi' : i < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega
-  simp only [Trace.at?, hi, hi', ↓reduceDIte]
-  rw [← Trace.at_le tr (tr.append e) i hi (Trace.append_le tr e)]
+    ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_append_of_lt tr e hi
 
 private theorem b4_at?_append_length {E E2 : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E) :
     ((tr.append e).at? tr.length : Option E2) =
       (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) := by
-  have hlt : tr.length < (tr.append e).length := by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  have hlt : tr.length < (tr.append e).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   simp only [Trace.at?, hlt, ↓reduceDIte]
-  simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.at_eq_2, ↓reduceDIte]
+  simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
 private theorem b4_at?_append_self {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     ((tr.append e).at? tr.length : Option E) = some e := by
@@ -96,7 +96,7 @@ private theorem b4_getEventAt_append_lt {E : Type} [ExecTraceTypes.Has E]
     (EventT : Type) [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
     (tr : ExecTrace) (e : E) {i : Nat} (hi : i < tr.length) :
     (tr.append e).getEventAt EventT i = tr.getEventAt EventT i := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, b4_at?_append_lt tr e hi]
+  simp only [DY.Trace.getEventAt_eq_1, b4_at?_append_lt tr e hi]
 
 private theorem b4_newRandoms_self (tr : ExecTrace) : newRandoms tr tr = [] := by
   simp [newRandoms, newIndices]
@@ -180,7 +180,7 @@ private theorem b4_receivedPlaintext_append_of_proj {E : Type} [ExecTraceTypes.H
     receivedPlaintext tr0 (tr.append e) = receivedPlaintext tr0 tr := by
   rw [b4_receivedPlaintext_append h]
   have hnone : b4_receivedAt (tr.append e) tr.length = none := by
-    simp only [b4_receivedAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, b4_at?_append_length, hproj]
+    simp only [b4_receivedAt, DY.Trace.getEventAt_eq_1, b4_at?_append_length, hproj]
   rw [hnone, Option.or_none]
 
 /-! ## `Traceful` bind and step helpers -/
@@ -189,90 +189,45 @@ private theorem b4_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Tra
     ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
-      | none => none := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => none :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_fst x f tr
 
 private theorem b4_run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
-      | none => (x.run tr).2.val := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
+      | none => (x.run tr).2.val :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd x f tr
 
 private theorem b4_run_bind_pure_val {α : Type} (m : Traceful α) (tr : ExecTrace) :
     (((m >>= fun _ => (pure () : Traceful Unit))).run tr).2.val = (m.run tr).2.val := by
-  rw [Traceful.run_bind]; rcases m.run tr with ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rw [Traceful.run_bind]; rcases m.run tr with ⟨_ | _, _⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem b4_getLocalState_snd (me : Participant) (stH : Nat) (tr : ExecTrace) :
-    ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1,
-    Symbolic.DYBridge.DY.getEntry_eq_1, _root_.guard]
-  rw [b4_run_bind_snd, b4_run_bind_fst, b4_run_bind_snd, Traceful.run_mk]
-  rcases (tr.at? stH : Option B4StEntry) with _ | ⟨⟨p, st⟩⟩
-  · rfl
-  · dsimp only; rw [Traceful.run_pure]; dsimp only
-    by_cases hp : p = me
-    · simp only [hp, ↓reduceIte, b4_run_bind_snd, Traceful.run_pure]
-    · simp only [hp, ↓reduceIte, b4_run_bind_snd, Traceful.run_failure]
+    ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr :=
+  _root_.Symbolic.Swarm.COMPOSED.CompTrace.getLocalState_tr_snd me stH tr
 
 private theorem b4_receiveMessage_fst (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).1 = tr.getMessageSentAt idx := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1, DY.Trace.getMessageSentAt_eq_1]
   rw [b4_run_bind_fst, Traceful.run_mk]
-  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem b4_receiveMessage_snd (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1, Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   rw [b4_run_bind_snd, Traceful.run_mk]
-  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+  rcases (tr.at? idx : Option Network.ExecEntryT) with _ | ⟨t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private theorem b4_receiveSignalMsg_snd (msgIdx : Nat) (tr : ExecTrace) :
-    ((receiveSignalMsg msgIdx).run tr).2.val = tr := by
-  unfold receiveSignalMsg
-  rw [b4_run_bind_snd, b4_receiveMessage_snd]
-  rcases ((DY.Network.receiveMessage msgIdx).run tr).1 with _ | raw
-  · rfl
-  · dsimp only
-    rcases parseTrSignalMsg raw with _ | msg
-    · (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
-    · dsimp only
-      by_cases hv : msg.version = messageVersion
-      · simp only [_root_.guard, hv, ↓reduceIte]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
-      · simp only [_root_.guard, hv, ↓reduceIte]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+    ((receiveSignalMsg msgIdx).run tr).2.val = tr :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.receiveSignalMsg_snd msgIdx tr
 
 private theorem b4_receiveSignalMsg_some_iff {msgIdx : Nat} {tr : ExecTrace} {msg : TRSignalMsg} :
     ((receiveSignalMsg msgIdx).run tr).1 = some msg ↔
       ∃ t, tr.getMessageSentAt msgIdx = some t ∧
-        parseTrSignalMsg t = some msg ∧ msg.version = messageVersion := by
-  unfold receiveSignalMsg
-  rw [b4_run_bind_fst, b4_receiveMessage_fst, b4_receiveMessage_snd]
-  constructor
-  · intro h
-    rcases hmsg : tr.getMessageSentAt msgIdx with _ | t
-    · rw [hmsg] at h; cases h
-    · rw [hmsg] at h; dsimp only at h
-      rcases hp : parseTrSignalMsg t with _ | m
-      · rw [hp] at h; dsimp only at h; rw [Traceful.run_failure] at h; cases h
-      · rw [hp] at h; dsimp only at h
-        by_cases hv : m.version = messageVersion
-        · simp only [_root_.guard, hv, ↓reduceIte, b4_run_bind_fst, Traceful.run_pure] at h
-          injection h with h
-          subst h
-          exact ⟨t, rfl, hp, hv⟩
-        · simp only [_root_.guard, hv, ↓reduceIte, b4_run_bind_fst, Traceful.run_failure] at h
-          cases h
-  · rintro ⟨t, hmsg, hp, hv⟩
-    rw [hmsg]; dsimp only
-    rw [hp]; dsimp only
-    simp only [_root_.guard, hv, ↓reduceIte, b4_run_bind_fst, Traceful.run_pure]
+        parseTrSignalMsg t = some msg ∧ msg.version = messageVersion :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.receiveSignalMsg_some_iff
 
 private theorem b4_verifyMacAndDecrypt_snd (st : TRState) (msg : TRSignalMsg)
     (pqSalt seed : DY.Bytes) (tr : ExecTrace) :
@@ -324,8 +279,8 @@ private theorem b4_logSkippedKeys_run (s : SessionInfo) (pk : DY.Bytes)
     have hlog : ((DY.ProtocolEvent.logEvent (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx)).run tr).1 = some () ∧
         ((DY.ProtocolEvent.logEvent (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx)).run tr).2.val =
           tr.append (⟨TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx⟩ : B4TREntry) := by
-      simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      simp [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
     rw [b4_run_bind_fst, b4_run_bind_snd, hlog.1, hlog.2]
     exact ih (kdfCk ck).1 (n + 1) _
 
@@ -364,7 +319,7 @@ private theorem b4_receivedPlaintext_logSkippedKeysTr {tr0 tr : ExecTrace}
     have hnone : b4_receivedAt
         (tr.append (⟨TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx⟩ : B4TREntry))
         tr.length = none := by
-      simp [b4_receivedAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, b4_at?_append_self]
+      simp [b4_receivedAt, DY.Trace.getEventAt_eq_1, b4_at?_append_self]
     rw [hnone, Option.or_none]
 
 private def b4_decTailTr (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
@@ -411,14 +366,14 @@ private theorem b4_receivedPlaintext_decTailTr {tr0 tr_pre : ExecTrace}
       ((tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : B4TREntry)).append
         (⟨TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stateIdx⟩ : B4TREntry))
       (tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : B4TREntry)).length = none := by
-    simp only [b4_receivedAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, b4_at?_append_self]
+    simp only [b4_receivedAt, DY.Trace.getEventAt_eq_1, b4_at?_append_self]
   rw [hmk, Option.or_none]
   rw [b4_receivedPlaintext_append (by omega)]
   have hsk : receivedPlaintext tr0 tr_sk = none := by
     rw [b4_receivedPlaintext_logSkippedKeysTr hle, hpre]
   have hrcv : b4_receivedAt (tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : B4TREntry))
       tr_sk.length = some ptTerm := by
-    simp only [b4_receivedAt, Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, b4_at?_append_self]
+    simp only [b4_receivedAt, DY.Trace.getEventAt_eq_1, b4_at?_append_self]
   dsimp only [tr_sk] at hsk hrcv
   simp only [hsk, hrcv, Option.none_or]
 
@@ -543,17 +498,17 @@ private theorem b4_dhRatchetStep_run {st : TRState} {pk : DY.Bytes}
     (tr : ExecTrace) (hlow : x25519LowOrder pk = false) :
     ((dhRatchetStep st pk).run tr).1 = some (b4_trDhRatchetState st pk tr.length) ∧
       ((dhRatchetStep st pk).run tr).2.val = tr.append (⟨32⟩ : DY.Random.ExecEntryT) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; unfold b4_trDhRatchetState
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; unfold b4_trDhRatchetState
   have hg1 : ((_root_.guard (!x25519LowOrder pk) : Traceful Unit).run tr).1 = some () := by
     simp only [_root_.guard, hlow, Bool.not_false, ↓reduceIte, Traceful.run_pure]
   have hg2 : ((_root_.guard (!x25519LowOrder pk) : Traceful Unit).run tr).2.val = tr := by
     simp only [_root_.guard, hlow, Bool.not_false, ↓reduceIte, Traceful.run_pure]
   rw [b4_run_bind_fst, b4_run_bind_snd, hg1, hg2]; dsimp only
   have hr1 : ((DY.Random.genRand 32).run tr).1 = some (randTerm tr.length 32) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; rfl
   have hr2 : ((DY.Random.genRand 32).run tr).2.val = tr.append (⟨32⟩ : DY.Random.ExecEntryT) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   rw [b4_run_bind_fst, b4_run_bind_snd, hr1, hr2]; dsimp only
   simp [Traceful.run_pure]
@@ -577,14 +532,14 @@ theorem newRandoms_decrypt_of_recvChainFor_true
       have hens1 : ((ensureReceiverChain st msg.ratchetKey).run tr).1 =
           some ((b4_trDhRatchetState st msg.ratchetKey tr.length).1,
             (b4_trDhRatchetState st msg.ratchetKey tr.length).2, true) := by
-        simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor TRState.toDRState; dsimp only
+        sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor TRState.toDRState; dsimp only
         rw [hfind]; simp only [hlow, Bool.false_eq_true, ↓reduceIte]
-        rw [b4_run_bind_fst, hd1, hd2]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+        rw [b4_run_bind_fst, hd1, hd2]; (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
       have hens2 : ((ensureReceiverChain st msg.ratchetKey).run tr).2.val =
           tr.append (⟨32⟩ : DY.Random.ExecEntryT) := by
-        simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor TRState.toDRState; dsimp only
+        sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold recvChainFor TRState.toDRState; dsimp only
         rw [hfind]; simp only [hlow, Bool.false_eq_true, ↓reduceIte]
-        rw [b4_run_bind_snd, hd1, hd2]; (simp -failIfUnchanged only [Symbolic.DYBridge.DY.Traceful.run_eq_1]; try rfl)
+        rw [b4_run_bind_snd, hd1, hd2]; (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
       let st1 := (b4_trDhRatchetState st msg.ratchetKey tr.length).1
       let c1 := (b4_trDhRatchetState st msg.ratchetKey tr.length).2
       let tr_r := tr.append (⟨32⟩ : DY.Random.ExecEntryT)
@@ -593,7 +548,7 @@ theorem newRandoms_decrypt_of_recvChainFor_true
         rw [b4_newRandoms_append_rnd (Nat.le_refl _) 32, b4_newRandoms_self, List.nil_append]
       unfold Move.next Move.act
       rw [b4_run_bind_pure_val]
-      simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+      sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
       rw [b4_run_bind_snd, hst, b4_getLocalState_snd]; dsimp only
       rw [b4_run_bind_snd, hmsg, b4_receiveSignalMsg_snd]; dsimp only
       rw [b4_run_bind_snd, hens1, hens2]; dsimp only
@@ -605,11 +560,11 @@ theorem newRandoms_decrypt_of_recvChainFor_true
         · dsimp only
           let tr_k := tr_r.append (⟨key⟩ : Network.ExecEntryT)
           have hsm1 : ((DY.Network.sendMessage key).run tr_r).1 = some tr_r.length := by
-            simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-              Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+            simp only [DY.Network.sendMessage_eq_1,
+              DY.appendEntry_eq_1, Traceful.run_mk]
           have hsm2 : ((DY.Network.sendMessage key).run tr_r).2.val = tr_k := by
-            simp only [tr_k, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-              Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+            simp only [tr_k, DY.Network.sendMessage_eq_1,
+              DY.appendEntry_eq_1, Traceful.run_mk]
           have hnr_k : newRandoms tr tr_k = [(randTerm tr.length 32, 32)] := by
             dsimp only [tr_k]
             rw [b4_newRandoms_append_of_proj (by dsimp only [tr_r]; rw [b4_length_append]; omega) _ rfl, hnr_r]
@@ -630,15 +585,15 @@ theorem newRandoms_decrypt_of_recvChainFor_true
               have hlog1 : ((DY.ProtocolEvent.logEvent (TREvent.DHRatchet me st1.peer msg.ratchetKey (DY.DiffieHellman.dhPk st1.dhs))).run tr_k).1 = some () ∧
                   ((DY.ProtocolEvent.logEvent (TREvent.DHRatchet me st1.peer msg.ratchetKey (DY.DiffieHellman.dhPk st1.dhs))).run tr_k).2.val =
                     tr_k.append (⟨TREvent.DHRatchet me st1.peer msg.ratchetKey (DY.DiffieHellman.dhPk st1.dhs)⟩ : B4TREntry) := by
-                simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                  Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+                simp [DY.ProtocolEvent.logEvent_eq_1,
+                  DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
               have hlog2 : ((DY.ProtocolEvent.logEvent (TREvent.HonestDH (st1.sessionInfo me) st1.dhs (st1.rIdx - 2))).run
                   (tr_k.append (⟨TREvent.DHRatchet me st1.peer msg.ratchetKey (DY.DiffieHellman.dhPk st1.dhs)⟩ : B4TREntry))).1 = some () ∧
                   ((DY.ProtocolEvent.logEvent (TREvent.HonestDH (st1.sessionInfo me) st1.dhs (st1.rIdx - 2))).run
                     (tr_k.append (⟨TREvent.DHRatchet me st1.peer msg.ratchetKey (DY.DiffieHellman.dhPk st1.dhs)⟩ : B4TREntry))).2.val = tr_pre := by
                 dsimp only [tr_pre]
-                simp [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                  Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+                simp [DY.ProtocolEvent.logEvent_eq_1,
+                  DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
               rw [b4_run_bind_snd, hlog1.1, hlog1.2]; dsimp only
               rw [b4_run_bind_snd, hlog2.1, hlog2.2]; dsimp only
               rw [b4_run_bind_snd, hsk1, hsk2]
@@ -650,10 +605,10 @@ theorem newRandoms_decrypt_of_recvChainFor_true
                     (msg.counter.toNat - c1.index.toNat) tr_pre) |>.2.val =
                   b4_decTailTr tr_pre me stateIdx st1 c1 c' msg.ratchetKey seed pqSalt ptTerm spqr' msg.counter := by
                 unfold logMessageKeyAndStore b4_decTailTr
-                simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                  Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                  Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                  Symbolic.DYBridge.DY.appendEntry_eq_1,
+                simp only [DY.ProtocolEvent.logEvent_eq_1,
+                  DY.PersistentLocalState.storeLocalState_eq_1,
+                  DY.PersistentGlobalState.storeGlobalState_eq_1,
+                  DY.appendEntry_eq_1,
                   Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, b4_length_append]
               dsimp only; rw [htail]
               rw [b4_newRandoms_decTailTr (by dsimp only [tr_pre, tr_k, tr_r]; simp only [b4_length_append]; omega)]
@@ -737,7 +692,7 @@ theorem noRatchet_of_rngFree
   have hpt_eq := hpt0
   unfold Move.next Move.act at hpt0
   rw [b4_run_bind_pure_val] at hpt0
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hpt0
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hpt0
   rw [b4_run_bind_snd, b4_getLocalState_snd] at hpt0
   rcases hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 with _ | st
   · rw [hst, b4_receivedPlaintext_self] at hpt0; cases hpt0
@@ -750,7 +705,7 @@ theorem noRatchet_of_rngFree
       rcases hrc : recvChainFor st.toDRState msg.ratchetKey with _ | ⟨c, b⟩
       · have hens_none : ((ensureReceiverChain st msg.ratchetKey).run tr).1 = none ∧
             ((ensureReceiverChain st msg.ratchetKey).run tr).2.val = tr := by
-          simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc]; dsimp only; simp [Traceful.run_failure]
+          sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc]; dsimp only; simp [Traceful.run_failure]
         rw [b4_run_bind_snd, hens_none.1, hens_none.2, b4_receivedPlaintext_self] at hpt0
         cases hpt0
       · obtain ⟨hb, hrc_false, hfind⟩ :=
@@ -758,7 +713,7 @@ theorem noRatchet_of_rngFree
         subst hb
         have hens : ((ensureReceiverChain st msg.ratchetKey).run tr).1 = some (st, c, false) ∧
             ((ensureReceiverChain st msg.ratchetKey).run tr).2.val = tr := by
-          simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc_false]; dsimp only; simp [Traceful.run_pure]
+          sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; rw [hrc_false]; dsimp only; simp [Traceful.run_pure]
         rw [b4_run_bind_snd, hens.1, hens.2] at hpt0; dsimp only at hpt0
         rcases hcons : consumeMessageKey c msg.counter with _ | ⟨seed, c'⟩
         · rw [hcons] at hpt0; dsimp only at hpt0
@@ -770,11 +725,11 @@ theorem noRatchet_of_rngFree
           · rw [hspqr] at hpt0; dsimp only at hpt0
             let tr_k := tr.append (⟨key⟩ : Network.ExecEntryT)
             have hsm1 : ((DY.Network.sendMessage key).run tr).1 = some tr.length := by
-              simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-                Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+              simp only [DY.Network.sendMessage_eq_1,
+                DY.appendEntry_eq_1, Traceful.run_mk]
             have hsm2 : ((DY.Network.sendMessage key).run tr).2.val = tr_k := by
-              simp only [tr_k, Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-                Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+              simp only [tr_k, DY.Network.sendMessage_eq_1,
+                DY.appendEntry_eq_1, Traceful.run_mk]
             have hpt_k : receivedPlaintext tr tr_k = none := by
               dsimp only [tr_k]
               rw [b4_receivedPlaintext_append_of_proj (Nat.le_refl _) _ rfl, b4_receivedPlaintext_self]
@@ -785,7 +740,7 @@ theorem noRatchet_of_rngFree
             · rw [hpq] at hpt0; dsimp only at hpt0
               have hpq_at : (tr_k.at? pqIdx : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
                 rw [b4_receiveMessage_fst] at hpq
-                simpa only [Symbolic.DYBridge.DY.Trace.MessageSentAt_eq_1] using
+                simpa only [DY.Trace.MessageSentAt_eq_1] using
                   (Trace.MessageSentAt_eq_getMessageSentAt pqSalt pqIdx tr_k).mpr hpq
               rw [b4_run_bind_snd, b4_verifyMacAndDecrypt_snd] at hpt0
               rcases hv : ((verifyMacAndDecrypt st msg pqSalt seed).run tr_k).1 with _ | ptTerm
@@ -807,10 +762,10 @@ theorem noRatchet_of_rngFree
                       (msg.counter.toNat - c.index.toNat) tr_k) |>.2.val =
                     b4_decTailTr tr_k me stateIdx st c c' msg.ratchetKey seed pqSalt ptTerm spqr' msg.counter := by
                   unfold logMessageKeyAndStore b4_decTailTr
-                  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-                    Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-                    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-                    Symbolic.DYBridge.DY.appendEntry_eq_1,
+                  simp only [DY.ProtocolEvent.logEvent_eq_1,
+                    DY.PersistentLocalState.storeLocalState_eq_1,
+                    DY.PersistentGlobalState.storeGlobalState_eq_1,
+                    DY.appendEntry_eq_1,
                     Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, b4_length_append]
                 dsimp only at hpt0; rw [htail] at hpt0
                 rw [b4_receivedPlaintext_decTailTr (by dsimp only [tr_k]; rw [b4_length_append]; omega) hpt_k] at hpt0

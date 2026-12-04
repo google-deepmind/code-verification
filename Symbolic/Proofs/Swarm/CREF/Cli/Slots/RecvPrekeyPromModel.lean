@@ -14,6 +14,8 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SessionPrimsPure -- proof-setup
 public import Symbolic.Proofs.Swarm.TRREF.GrowthRecord.DRBound -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.PureCRel -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.SignalSession.Closure.Promote
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+public import LibsignalBinary.Proofs.Cli.AddressParamDefs
 
 /-!
 # Promote Pre-Key Receive Model and Session Closure
@@ -44,6 +46,9 @@ open Proofs.libsignal.SR (AesW interpW)
 open Symbolic.Swarm.CREF.CliPure (PureDecryptCoinsOk)
 open Symbolic.Swarm.CREF.CliPure.RpkCli (pureCoinsOf pinCoins)
 open Symbolic.Swarm.CREF.TR.Pure (PureRecordRepr slots_SessionScopeP slots_RecordInScopeP slots_NonEmptyV1Q slots_RecordScopeP slots_DeserializeScopeP_Q slots_RecordCanonical_Q WireRecCanon)
+open LibsignalBinary.Proofs.Cli.AddressParamDefs
+  (pqxdhSessionParamsFor ReachablePqxdhSessionFor PqxdhPartyInSpecDomainFor
+   reachablePqxdhSessionFor_partyAddress_iff pqxdhPartyInSpecDomainFor_partyAddress_iff)
 
 attribute [local simp] mut_exec_pure mut_exec_throw mut_exec_get mut_exec_set
   mut_exec_modify mut_exec_modifyGet mut_exec_liftE mut_exec_bind mut_exec_onRatchet
@@ -100,6 +105,153 @@ theorem rpkProm_encodeRecordX_session_congr (x : RecordExtras) (g₀ g : GhostSt
   apply congrArg (fun s => CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩)
   simp [pqSession, hs]
 
+private theorem consumeMessageKey_ok_msgType_rpk (F : ShaCompress) (their : PublicKey)
+    (chainKey : ChainKey) (counter : BitVec 32) (msgType₁ msgType₂ : MessageType)
+    (st st' : RatchetState) (mkg : MessageKeyGenerator)
+    (h : Mut.exec (RatchetState.consumeMessageKey F their chainKey counter msgType₁) st =
+      (.ok mkg, st')) :
+    Mut.exec (RatchetState.consumeMessageKey F their chainKey counter msgType₂) st =
+      (.ok mkg, st') := by
+  unfold RatchetState.consumeMessageKey at h ⊢
+  by_cases hlt : counter < chainKey.index
+  · simp only [hlt, ↓reduceIte] at h ⊢; exact h
+  · simp only [hlt, ↓reduceIte, mut_exec_bind, mut_exec_get] at h ⊢
+    by_cases hj : st.maxForwardJumps < (counter - chainKey.index).toNat
+    · simp only [hj, ↓reduceIte, mut_exec_bind, mut_exec_throw] at h; cases h
+    · simp only [hj, ↓reduceIte, mut_exec_bind, mut_exec_pure] at h ⊢; exact h
+
+private theorem decrypt_ok_msgType_rpk {PQ PQC : Type} (C : Crypto) (spqr : Spqr PQ PQC)
+    (expected : Option (List (BitVec 8))) (ciphertext : SignalMessage)
+    (msgType₁ msgType₂ : MessageType) (coins : BitVec 256)
+    (session session' : TripleRatchet PQ) (pt : List (BitVec 8))
+    (h : Mut.exec (TripleRatchet.decrypt C spqr expected ciphertext msgType₁ coins) session =
+      (.ok pt, session')) :
+    Mut.exec (TripleRatchet.decrypt C spqr expected ciphertext msgType₂ coins) session =
+      (.ok pt, session') := by
+  unfold TripleRatchet.decrypt at h ⊢
+  simp only [mut_exec_bind, mut_exec_onRatchet] at h ⊢
+  rcases hens : Mut.exec (RatchetState.ensureReceiverChain C ciphertext.senderRatchetKey coins)
+      session.ratchet with ⟨r1, rat1⟩
+  rw [hens] at h
+  cases r1 with
+  | error e => cases h
+  | ok chainKey =>
+    dsimp only at h ⊢
+    rcases hcmk : Mut.exec
+        (RatchetState.consumeMessageKey C.F ciphertext.senderRatchetKey chainKey ciphertext.counter msgType₁)
+        rat1 with ⟨r2, rat2⟩
+    rw [hcmk] at h
+    cases r2 with
+    | error e => cases h
+    | ok messageKeyGen =>
+      have hcmk₂ := consumeMessageKey_ok_msgType_rpk C.F ciphertext.senderRatchetKey chainKey
+        ciphertext.counter msgType₁ msgType₂ rat1 rat2 messageKeyGen hcmk
+      rw [hcmk₂]
+      dsimp only at h ⊢
+      simp only [mut_exec_get] at h ⊢
+      cases hpan : spqr.recvPanics session.pqrState ciphertext.pqRatchet with
+      | true => rw [hpan] at h; simp only [↓reduceIte, mut_exec_bind, mut_exec_throw] at h; cases h
+      | false =>
+        rw [hpan] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+        cases hspqr : spqr.recv session.pqrState ciphertext.pqRatchet with
+        | error b => rw [hspqr] at h; cases b <;> simp only [mut_exec_bind, mut_exec_throw] at h <;> cases h
+        | ok rp =>
+          rw [hspqr] at h; rcases rp with ⟨newPqrState, pqrKey⟩
+          simp only [mut_exec_bind, mut_exec_pure] at h ⊢
+          cases hmac : ciphertext.verifyMacWithAddresses C.F expected session.remoteIdentityKey
+              session.localIdentityKey (messageKeyGen.generateKeys C.F pqrKey).macKey with
+          | false => rw [hmac] at h; simp only [Bool.not_false, ↓reduceIte, mut_exec_bind, mut_exec_throw] at h; cases h
+          | true =>
+            rw [hmac] at h; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
+            cases haes : aesCbcDecrypt C.D (messageKeyGen.generateKeys C.F pqrKey).cipherKey
+                (messageKeyGen.generateKeys C.F pqrKey).iv ciphertext.ciphertext with
+            | none => rw [haes] at h; simp only [mut_exec_throw] at h; cases h
+            | some ptext => rw [haes] at h; exact h
+
+private theorem tryDecryptWithState_ok_msgType_rpk {PQ PQC : Type} [Inhabited PQ]
+    (C : Crypto) (spqr : Spqr PQ PQC) (expected : Option (List (BitVec 8)))
+    (ciphertext : SignalMessage) (msgType₁ msgType₂ : MessageType) (coins : BitVec 256)
+    (record updated : SessionState PQ) (pt : List (BitVec 8))
+    (h : Mut.exec (SessionState.tryDecryptWithState C spqr expected ciphertext msgType₁ coins) record =
+      (.ok pt, updated)) :
+    Mut.exec (SessionState.tryDecryptWithState C spqr expected ciphertext msgType₂ coins) record =
+      (.ok pt, updated) := by
+  unfold SessionState.tryDecryptWithState at h ⊢
+  simp only [mut_exec_bind, mut_exec_liftE] at h ⊢
+  rcases hfrom : Mut.exec TripleRatchet.fromSessionState record with ⟨rf, session⟩
+  rw [hfrom] at h
+  cases rf with
+  | error e => cases h
+  | ok tr =>
+    dsimp only at h ⊢
+    rcases hdec : Mut.exec (TripleRatchet.decrypt C spqr expected ciphertext msgType₁ coins) tr
+      with ⟨rd, tr'⟩
+    rw [hdec] at h
+    cases rd with
+    | error e => cases h
+    | ok ptext =>
+      rw [decrypt_ok_msgType_rpk C spqr expected ciphertext msgType₁ msgType₂ coins tr tr' ptext hdec]
+      exact h
+
+private theorem tryDecryptFromRecord_ok_msgType_rpk {PQ PQC : Type} [Inhabited PQ]
+    (C : Crypto) (spqr : Spqr PQ PQC) (expected : Option (List (BitVec 8)))
+    (ciphertext : SignalMessage) (msgType₁ msgType₂ : MessageType) (coins : BitVec 256)
+    (record updated : SessionState PQ) (pt : List (BitVec 8))
+    (h : SessionState.tryDecryptFromRecord C spqr expected ciphertext msgType₁ coins record =
+      (.ok pt, updated)) :
+    SessionState.tryDecryptFromRecord C spqr expected ciphertext msgType₂ coins record =
+      (.ok pt, updated) := by
+  unfold SessionState.tryDecryptFromRecord at h ⊢
+  split at h
+  · cases h
+  · rename_i hver
+    simp only [hver, ↓reduceIte]
+    rcases hst : Mut.exec (SessionState.tryDecryptWithState C spqr expected ciphertext msgType₁ coins)
+        record with ⟨r, upd⟩
+    rw [hst] at h
+    cases r with
+    | error e => cases h
+    | ok ptext =>
+      cases h
+      rw [tryDecryptWithState_ok_msgType_rpk C spqr expected ciphertext msgType₁ msgType₂
+        coins record updated pt hst]
+
+theorem rpkProm_reachPqFor_promote {W : PEParams} {aA aB : Address} {st : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes}
+    {c : HwBytes} {inner : SignalMessage} {rc : BitVec 256}
+    {pt : HwBytes} {s : SessionState HwBytes}
+    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
+    (htry : SignalMessage.tryFrom protoSignalCodec c = .ok inner)
+    (hdec : SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
+      ((pqxdhSessionParamsFor W aA aB).expectedAddrs g.party) inner .preKey rc g.session = (.ok pt, s)) :
+    ∃ g₁ : GhostState HwBytes,
+      ReachablePqxdhSessionFor W aA aB st.me x g₁ ∧ g₁.party = g.party ∧ g₁.session = s := by
+  obtain ⟨⟨g₀, hrpq₀, hp₀, hs₀⟩, _, hlen31⟩ := hwf.1 x g hsess
+  have hlen31_g0 : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
+    rwa [rpkProm_encodeRecordX_session_congr x g₀ g hs₀]
+  have hdec_g0 : SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
+      ((pqxdhSessionParamsFor W aA aB).expectedAddrs g₀.party) inner .preKey rc g₀.session = (.ok pt, s) := by
+    rwa [hp₀, hs₀]
+  have hd_whisper :=
+    tryDecryptFromRecord_ok_msgType_rpk
+      W.C (pqxdhSpqrSession W) ((pqxdhSessionParamsFor W aA aB).expectedAddrs g₀.party)
+      inner .preKey .whisper rc g₀.session s pt hdec_g0
+  let idx := g₀.session.receiverChains.findIdx? (·.senderRatchetKey == inner.senderRatchetKey)
+  let trip := match idx with
+    | some i => (g₀.chainEpochs.getD i 0, g₀.chainEpochs, g₀.epoch)
+    | none => (g₀.epoch + 1, g₀.chainEpochs ++ [g₀.epoch + 1], g₀.epoch + 1)
+  let epochs := trip.2.1.drop (trip.2.1.length - s.receiverChains.length)
+  let g₁ : GhostState HwBytes := { g₀ with session := s, epoch := trip.2.2, chainEpochs := epochs }
+  have hrecv : (pqxdhSessionParamsFor W aA aB).receive g₀ c rc =
+      some (g₁, trip.1, inner.counter.toNat + 1, pt) := by
+    unfold Params.receive
+    rw [show (pqxdhSessionParamsFor W aA aB).codec = protoSignalCodec from rfl, htry]
+    dsimp only
+    rw [show (pqxdhSessionParamsFor W aA aB).C = W.C from rfl,
+        show (pqxdhSessionParamsFor W aA aB).spqr = pqxdhSpqrSession W from rfl, hd_whisper]
+    rfl
+  exact ⟨g₁, ReachablePqxdhSessionFor.recv hrpq₀ hlen31_g0 hrecv, hp₀, rfl⟩
+
 theorem rpkProm_reachPq_promote {W : PEParams} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
     {c : HwBytes} {inner : SignalMessage} {rc : BitVec 256}
@@ -110,16 +262,9 @@ theorem rpkProm_reachPq_promote {W : PEParams} {st : PqParty}
       ((pqxdhSessionParams W).expectedAddrs g.party) inner .preKey rc g.session = (.ok pt, s)) :
     ∃ g₁ : GhostState HwBytes,
       ReachablePqxdhSession W st.me x g₁ ∧ g₁.party = g.party ∧ g₁.session = s := by
-  obtain ⟨⟨g₀, hrpq₀, hp₀, hs₀⟩, _, hlen31⟩ := hwf.1 x g hsess
-  have hlen31_g0 : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
-    rwa [rpkProm_encodeRecordX_session_congr x g₀ g hs₀]
-  have hdec_g0 : SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-      ((pqxdhSessionParams W).expectedAddrs g₀.party) inner .preKey rc g₀.session = (.ok pt, s) := by
-    rwa [hp₀, hs₀]
-  obtain ⟨g₁, hrpq₁, hp₁, hs₁⟩ :=
-    CryptoVerification.SignalSession.Closure.Promote.reachPq_promote_proof
-      W st.me x g₀ c inner rc pt s hrpq₀ hlen31_g0 htry hdec_g0
-  exact ⟨g₁, hrpq₁, hp₁.trans hp₀, hs₁⟩
+  obtain ⟨g₁, hr, hp, hs⟩ := rpkProm_reachPqFor_promote
+    (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess htry hdec
+  exact ⟨g₁, reachablePqxdhSessionFor_partyAddress_iff.mp hr, hp, hs⟩
 
 theorem rpkProm_drCaps_of_reachPqInv {W : PEParams} {me : LocalIdentity}
     {x : RecordExtras} {g₁ : GhostState HwBytes}
@@ -187,6 +332,16 @@ theorem rpkProm_cliPureSpqrOf_eq (interp : ExternInterpretation) :
 theorem rpkProm_cliDrawsCoins_eq {PQ : Type} (C : Crypto) (st : SessionState PQ) (their : PublicKey) :
     drawsCoins C st their = Symbolic.Swarm.CREF.CliPure.pureDrawsCoins C st their := rfl
 
+/-- Address-parametric directory-model invariant on Bob's `st : PqParty` for a matching-session
+promote `recv` call over `(aA, aB)`. -/
+structure BobPromDirInvFor (interp : ExternInterpretation) (W : PEParams) (aA aB : Address)
+    (r : ProtocolSetup) (st : PqParty) (rec_ : HwBytes) : Prop where
+  party  : st.party = .B
+  peerId : ∃ kA : IdentityKey, st.peerId = some kA ∧
+             kA.serialize = ecKey (pubBytes interp (secretBytes r 0))
+  wfSt   : PqxdhPartyInSpecDomainFor W aA aB st
+  sessEq : ∃ x g, st.session = some (x, g) ∧ rec_ = encodeRecordUnderExtras (fun _ => x) g
+
 /-- Directory-model invariant on Bob's `st : PqParty` for a matching-session promote `recv` call. -/
 structure BobPromDirInv (interp : ExternInterpretation) (W : PEParams)
     (r : ProtocolSetup) (st : PqParty) (rec_ : HwBytes) : Prop where
@@ -196,17 +351,24 @@ structure BobPromDirInv (interp : ExternInterpretation) (W : PEParams)
   wfSt   : PqxdhPartyInSpecDomain W st
   sessEq : ∃ x g, st.session = some (x, g) ∧ rec_ = encodeRecordUnderExtras (fun _ => x) g
 
-theorem rpkProm_sess_pendingKyberPreKey_none {W : PEParams} {r : ProtocolSetup}
+theorem bobPromDirInvFor_partyAddress_iff {interp : ExternInterpretation} {W : PEParams}
+    {r : ProtocolSetup} {st : PqParty} {rec_ : HwBytes} :
+    BobPromDirInvFor interp W (partyAddress .A) (partyAddress .B) r st rec_ ↔
+      BobPromDirInv interp W r st rec_ :=
+  ⟨fun h => ⟨h.party, h.peerId, pqxdhPartyInSpecDomainFor_partyAddress_iff.mp h.wfSt, h.sessEq⟩,
+   fun h => ⟨h.party, h.peerId, pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr h.wfSt, h.sessEq⟩⟩
+
+theorem rpkProm_sess_pendingKyberPreKey_none_for {W : PEParams} {aA aB : Address} {r : ProtocolSetup}
     {records : Participant → Option HwBytes} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes} {rec_ : HwBytes}
-    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
+    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
     (hrec_eq : rec_ = encodeRecordUnderExtras (fun _ => x) g)
     (hrec_bob : records r.bob = some rec_)
     (hbkn : Symbolic.Swarm.CREF.PureBobKyberNone r records) :
     (pqSession x g).pendingKyberPreKey = none := by
   let sx := pqSession x g
   have hlen31 : (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 :=
-    (reachPqInvPure_of_wfPq hwf hsess).2.2
+    (hwf.1 x g hsess).2.2
   have henc_sx := encodeRecordX_eq_encodeRecord_pqSession x g
   have hlt63 : (CryptoVerification.E2E.Record.encodeRecord ⟨some sx⟩).length < 2 ^ 63 := by
     rw [← henc_sx]; omega
@@ -217,6 +379,17 @@ theorem rpkProm_sess_pendingKyberPreKey_none {W : PEParams} {r : ProtocolSetup}
   have hnone := hbkn (sessionToRecordRecPending sx) hrec_rb
   simp only [sessionToRecordRecPending, Option.map_eq_none_iff] at hnone
   exact hnone
+
+theorem rpkProm_sess_pendingKyberPreKey_none {W : PEParams} {r : ProtocolSetup}
+    {records : Participant → Option HwBytes} {st : PqParty}
+    {x : RecordExtras} {g : GhostState HwBytes} {rec_ : HwBytes}
+    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
+    (hrec_eq : rec_ = encodeRecordUnderExtras (fun _ => x) g)
+    (hrec_bob : records r.bob = some rec_)
+    (hbkn : Symbolic.Swarm.CREF.PureBobKyberNone r records) :
+    (pqSession x g).pendingKyberPreKey = none :=
+  rpkProm_sess_pendingKyberPreKey_none_for (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf)
+    hsess hrec_eq hrec_bob hbkn
 
 /-- Pure witness of the promote-accept model evaluation. -/
 structure PromPureAcceptOut (interp : ExternInterpretation) (r : ProtocolSetup)

@@ -17,7 +17,7 @@
 //!     `repo_common::...`, `extern crate repo_common;`), or
 //!   - an `[OUTSIDE TCB]` or test module of its own crate, i.e. any path segment `untrusted_*::`,
 //!     `test_infra::`, `tests::`, or `*_tests::` (`crate::untrusted_driver::extract(..)`,
-//!     `use super::untrusted_lemmas::..`, `tests::helper()`).
+//!     `use super::untrusted_atoms::..`, `tests::helper()`).
 //!
 //!   Declaring such a module (`pub mod untrusted_driver;`) is allowed: the crate root must name
 //!   its module tree, and a declaration does not make the trusted code depend on the module's
@@ -25,7 +25,7 @@
 //!   line counts of `tcb-map --tree` honest: everything a trusted Rust file can
 //!   execute is itself trusted or an external dependency named in `Cargo.toml`.
 //! - The check is line-based after dropping `//` comments, so doc comments and prose that mention
-//!   `untrusted_lemmas` are not flagged.
+//!   `untrusted_atoms` are not flagged.
 //!
 //! # When to Read This File
 //! - Only when changing what a trusted Rust file may reference.

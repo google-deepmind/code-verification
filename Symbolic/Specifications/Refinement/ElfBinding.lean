@@ -9,46 +9,54 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Specifications.CryptoGames.AEAD.Aes256
-public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
+public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen
+public import LibsignalBinary.Specifications.CryptoGames.XEdDSA
+public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model
+public import LibsignalBinary.Specifications.SignalSession.CliElfRun
+public import LibsignalBinary.Specifications.SignalSession.CliRun
 public import Symbolic.Specifications.Refinement.Statement
 
 /-!
-# ELF Binding for CLI Refinement
+# Whole-Process ELF Binding for Directory-Opaque `keygen` Refinement
 
-Instantiates `CompRefinesCli` with the ARM64 ELF run relation (`elfRel`) using symbol addresses
-resolved from the ELF's `.symtab` (`resolveCliElfAddrs`), together with hook-to-symbol and
-FIPS 197 AES-256 agreement (`HooksMatchPlaced`), per-call primitive agreement with the executed
-ELF primitives (`RealHooksAgreeOnInput`, `realCliHooks`), and the progress guarantee up to
-`SampleNTT` seed divergence (`CliElfProgress`, DEV-CLI22).
+**Trusted: the statement.**
+
+Binds `Statement` to the unpatched `Program.pureMem` ARM64 ELF runner (`cliRun elf` from
+`CliElfRun.lean`), the 6-target `SampleNTT` divergence excuse (`CliReachesSampleNttStuck`), and
+the fully closed 11-field `OpaqueSymbolSemantics` `realOpaqueSem interp` fixing:
+- the 7 SPQR V1 operations to `LibsignalSpqrV1` at `(realCrypto.F, realPqxdhPrims.K)`;
+- `vk` to `pubBytes interp`;
+- `kemPk` to `(CryptoGames.MLKEM.kyber1024KeyPair ·).1`;
+- `kemDecap` (keyed by 64-byte seed, `Concretization.lean:178`) to `realPqxdhPrims.decaps` on
+  `(CryptoGames.MLKEM.kyber1024KeyPair seed).2`;
+- `sign` (swapping Symbolic `(sk, nonce, msg)` into `realXeddsaSign (sk, msg, nonce)`) to
+  `CryptoGames.XEdDSA.realXeddsaSign`.
 -/
 
-@[expose] public section
+public section
 
 set_option autoImplicit false
 
-namespace DY.Libsignal.Composed.Refinement.Cli
+namespace DY.Libsignal.Composed.Refinement.Keygen
 
-open Arm64 Arm64.Process
+open Arm64.Process (ElfImage)
 open CryptoProofLib.Refinement (ByteString ExternInterpretation)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.HwEvents (CliEvent)
-open DY.Libsignal.Composed.Refinement
-open DY.Libsignal.Refinement (sha256CompressFunction sha256CompressSymbol x25519AgreementSymbol
-  x25519PublicKeySymbol aesCbcEncryptSymbol aesCbcDecryptSymbol)
+open DY.Libsignal.Composed.Refinement (OpaqueSymbolSemantics pubBytes)
+open DY.Libsignal.Composed.Refinement.Cli (ValidCliAddress)
+open DY.Libsignal.Refinement (
+  sha256CompressFunction x25519AgreementSymbol x25519PublicKeySymbol
+  aesCbcEncryptSymbol aesCbcDecryptSymbol
+)
 open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol kyberDecapsSymbol)
-open CryptoGames.LibsignalSession (GhostState IdentityKey SessionState)
-open CryptoVerification.E2E (PEParams PreKeyBundleFields PreKeyMessageFields RecordExtras
-  UnreachedPqxdhPrimitives initiateTapeLen pqxdhSessionParams pqxdhSpqrSession wirePrekey
-  wireWhisper)
-open CryptoVerification.SignalSession (CliElfAddrs CliHooks CliReachesSampleNttStuckElf Inputs
-  Outcome PqParty PqSessionMatches PqxdhPartyInSpecDomain bundleDir cliRunElf encodeDir filesOf
-  partyAddress pqInitInputs pqInitModel pqInputs pqRecvInputs pqRecvPrekeyModel pqRecvWhisperModel
-  pqSendInputs pqSendModel publicBundleOf realCrypto realPqxdhPrims resolveCliElfAddrs)
+open CryptoVerification.SignalSession (
+  Address CliHooks CliReachesSampleNttStuck CliReachesSampleNttStuckKeygen Inputs Outcome cliRun
+  realCrypto realPqxdhPrims
+)
 
-/-- Agreement between `CliHooks` `W` and `ExternInterpretation` `interp` on SHA-256 compression,
-AES-256-CBC, X25519, and Kyber-1024. -/
-def HooksMatchInterpretation (interp : ExternInterpretation) (W : CliHooks) : Prop :=
+/-- Agreement between `CliHooks` `W` and `ExternInterpretation` `interp` on the seven primitives
+evaluated through `interp` by `gamma`. -/
+@[expose] def HooksMatchInterpretationKg (interp : ExternInterpretation) (W : CliHooks) : Prop :=
   W.C.F = sha256CompressFunction interp ∧
   (∀ p k iv : ByteString, k.length = 32 → iv.length = 16 →
     interp aesCbcEncryptSymbol [p, k, iv] =
@@ -68,237 +76,189 @@ def HooksMatchInterpretation (interp : ExternInterpretation) (W : CliHooks) : Pr
   (∀ (sk : List.Vector (BitVec 8) 3168) (ct : List.Vector (BitVec 8) 1568),
     interp kyberDecapsSymbol [sk.toList, ct.toList] = some (W.Q.decaps sk ct).toList)
 
-namespace ElfGuard
+/-- Closed CLI primitive bundle executed by the linked ELF (`realCrypto`, `realPqxdhPrims`). -/
+@[expose] noncomputable def realCliHooksKg : CliHooks := ⟨realCrypto, realPqxdhPrims⟩
 
-/-- Zero-pads or truncates `b` to 32 bytes. -/
-def vec32 (b : HwBytes) : List.Vector (BitVec 8) 32 := ⟨(b ++ List.replicate 32 0).take 32, by simp⟩
+/-- Extern interpretation `interp` agrees with the closed primitives executed by the linked ELF. -/
+@[expose] def RealPrimsMatchKg (interp : ExternInterpretation) : Prop :=
+  HooksMatchInterpretationKg interp realCliHooksKg
 
-/-- Equivalence of CLI `Inputs` up to directory-snapshot extensionality under `filesOf`. -/
-def InputsEquiv (i i' : Inputs) : Prop :=
-  i.argv = i'.argv ∧ i.dirs = i'.dirs ∧ i.stdin = i'.stdin ∧
-    ∀ p, filesOf i.files p = filesOf i'.files p
+/-- Admissibility of the real ELF primitives under the symbolic extern contracts. -/
+@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.RealPrimsAdmissible : Prop :=
+  ∃ interp : ExternInterpretation, ExternContractsHoldKeygen interp ∧ RealPrimsMatchKg interp
 
-/-- Extracts `PreKeyMessageFields` from a pre-key message body when `parsePreKey` succeeds at
-version 4 with a 1568-byte Kyber ciphertext prefixed by `0x08`. -/
-def preKeyOfBody? (body : HwBytes) : Option PreKeyMessageFields :=
-  match parsePreKey body, decodePreKey (body.drop 1) with
-  | some q, some raw =>
-    if q.version = 4 then
-      match q.kyberPreKeyId, q.kyberCiphertext with
-      | some kid, some (t :: ct) =>
-        if h : t = 0x08#8 ∧ ct.length = 1568 then
-          some { regId := raw.registrationId.getD 0, opkId := q.preKeyId, spkId := q.signedPreKeyId,
-                 kpkId := kid, kyberCt := ⟨ct, h.2⟩, baseKey := vec32 (q.baseKey.drop 1),
-                 idPub := vec32 (q.identityKey.drop 1), inner := q.message }
-        else none
-      | _, _ => none
-    else none
-  | _, _ => none
+/-- Compatibility alias for `Cli.RealPrimsAdmissible`. -/
+abbrev RealPrimsAdmissibleKg : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.RealPrimsAdmissible
 
-/-- Checks whether an existing session `(x, g)` matches parsed pre-key fields `q` on
-`aliceBaseKey` and `sessionVersion`. -/
-def PqFieldsMatch (x : RecordExtras) (g : GhostState HwBytes) (q : PreKeyFields) : Prop :=
-  x.aliceBaseKey = q.baseKey.take 33 ∧ g.session.sessionVersion.toNat = q.version
+/-- Hook-free `Program.pureMem` ELF run relation (`cliRun elf`). -/
+@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.elfRel (elf : ElfImage) :
+    Inputs → Option Outcome → Prop :=
+  runFnToRelationKg (cliRun elf)
 
-/-- Model transition for decrypting a parsed pre-key message `q` against a matching existing
-session `(x, g)`. -/
-def pqRecvMatchingFieldsModel (P : PEParams) (st : PqParty) (x : RecordExtras)
-    (g : GhostState HwBytes) (q : PreKeyFields) (rc : BitVec 256) :
-    Option (Option (PqParty × HwBytes)) :=
-  let idA : IdentityKey := ⟨⟨vec32 (q.identityKey.drop 1)⟩⟩
-  if !st.trusts idA then some none
-  else if g.session.remoteIdentity ≠ some idA then some none
+/-- Compatibility alias for `Cli.elfRel`. -/
+abbrev elfRelKg (elf : ElfImage) : Inputs → Option Outcome → Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.elfRel elf
+
+/-! ## Closed 11-Field `OpaqueSymbolSemantics` (`realOpaqueSem`, Zero Existential `T`) -/
+
+@[expose] def spqrDirOfParamsKg? (p : HwBytes) : Option CryptoVerification.LibsignalSpqrV1.Direction :=
+  if p = [0#8] then some .a2b
+  else if p = [1#8] then some .b2a
+  else none
+
+@[expose] def spqrIdxOfBytesKg? (idxBytes : HwBytes) : Option (BitVec 32) :=
+  match idxBytes with
+  | [b0, b1, b2, b3] =>
+      some (BitVec.ofNat 32
+        (b0.toNat + (b1.toNat <<< 8) + (b2.toNat <<< 16) + (b3.toNat <<< 24)))
+  | _ => none
+
+@[expose] noncomputable def realSpqrInitKg (k p : HwBytes) : HwBytes :=
+  match spqrDirOfParamsKg? p with
+  | some dir =>
+      match CryptoVerification.LibsignalSpqrV1.initialState
+        (CryptoVerification.LibsignalSpqrV1.spqrDeps realCrypto.F realPqxdhPrims.K)
+        { direction := dir
+          version := .v1
+          minVersion := .v1
+          authKey := k
+          chainParams := CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS } with
+      | .ok st => st
+      | .error _ => []
+  | none => []
+
+@[expose] def realSpqrChainKeyKg (k p idxBytes : HwBytes) : HwBytes :=
+  match spqrDirOfParamsKg? p, spqrIdxOfBytesKg? idxBytes with
+  | some dir, some idx =>
+      match CryptoVerification.LibsignalSpqrV1.Chain.new
+        (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith realCrypto.F) k dir.switch
+        CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS.intoPb with
+      | .ok chain0 =>
+          match chain0.recvKey
+            (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith realCrypto.F) 0#64 idx with
+          | .ok (_, key) => key
+          | .error _ => []
+      | .error _ => []
+  | _, _ => []
+
+@[expose] noncomputable def realSpqrSendStateKg (st coins : HwBytes) : HwBytes :=
+  match (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+  | some (st', _, _) => st'
+  | none => []
+
+@[expose] noncomputable def realSpqrSendKeyKg (st coins : HwBytes) : HwBytes :=
+  match (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+  | some (_, some v, _) => v.toList
+  | _ => []
+
+@[expose] noncomputable def realSpqrSendMsgKg (st coins : HwBytes) : HwBytes :=
+  match (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+  | some (_, _, msg) => msg
+  | none => []
+
+@[expose] noncomputable def realSpqrRecvStateKg (st msg : HwBytes) : HwBytes :=
+  match (CryptoVerification.LibsignalSpqrV1.spqrV1Recv realCrypto.F realPqxdhPrims.K).recv st msg with
+  | .ok (st', _) => st'
+  | .error _ => []
+
+@[expose] noncomputable def realSpqrRecvKeyKg (st msg : HwBytes) : HwBytes :=
+  match (CryptoVerification.LibsignalSpqrV1.spqrV1Recv realCrypto.F realPqxdhPrims.K).recv st msg with
+  | .ok (_, some k) => k
+  | _ => []
+
+/-- Closed Round-3 CRYSTALS-Kyber-1024 public key from a 64-byte seed (`1568` bytes). -/
+@[expose] noncomputable def realKemPk (seed : HwBytes) : HwBytes :=
+  (CryptoGames.MLKEM.kyber1024KeyPair seed).1
+
+/-- Closed Round-3 CRYSTALS-Kyber-1024 decapsulation keyed by 64-byte seed (`Concretization.lean:178`
+passes `s.bytes : seed64` to `S.kemDecap`): checks `ct.length = 1568`, derives the 3168-byte secret
+key via `kyber1024KeyPair`, and evaluates `realPqxdhPrims.decaps` (returning `List.replicate 32 0#8`
+on wrong-length ciphertexts rather than silently truncating via `toByteVec` or returning `[]`,
+avoiding `concat dh3 [] = dh3` collisions). -/
+@[expose] noncomputable def realKemDecap (seed ct : HwBytes) : HwBytes :=
+  if ct.length = 1568 then
+    (realPqxdhPrims.decaps
+      (CryptoGames.MLKEM.toByteVec 3168 (CryptoGames.MLKEM.kyber1024KeyPair seed).2)
+      (CryptoGames.MLKEM.toByteVec 1568 ct)).toList
   else
-    match SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P)
-        ((pqxdhSessionParams P).expectedAddrs g.party) q.inner .preKey rc g.session with
-    | (.ok pt, s) =>
-      some (some ({ st with peerId := some idA, session := some (x, { g with session := s }) }, pt))
-    | (.error .panic, _) => none
-    | (.error _, _) => some none
+    List.replicate 32 0#8
 
-/-- CLI `init` inputs for party `st` over an arbitrary bundle file list `files` and 192-byte
-randomness tape `t`. -/
-def pqInitInputsF (P : PEParams) (st : PqParty) (files : List (String × HwBytes))
-    (t : List.Vector (BitVec 8) initiateTapeLen) : Inputs :=
-  pqInputs P st (.init (partyAddress st.party.other) bundleDir) files t.toList []
+/-- Closed XEdDSA signing in Symbolic `(sk, nonce, msg)` argument order: swaps `(nonce, msg)` into
+`CryptoGames.XEdDSA.realXeddsaSign (sk, msg, rand64)` (matching `curve25519.rs:66-117`). -/
+@[expose] def realXeddsaSignSym (sk nonce msg : HwBytes) : HwBytes :=
+  (CryptoGames.XEdDSA.realXeddsaSign
+    (sk.map UInt8.ofBitVec) (msg.map UInt8.ofBitVec) (nonce.map UInt8.ofBitVec)).map
+    UInt8.toBitVec
 
-/-- Per-call party-directory and spec-domain agreement guard between primitive parameters `P`
-and `P₀` on input `i`: on every `P`-spec-domain party state `st` and admissible extra-file list
-`extra` whose `pqInputs` matches `i`, `encodeDir P st = encodeDir P₀ st` (the stored X25519
-public-key files match `P₀`) and `st` also lies in `PqxdhPartyInSpecDomain P₀` (trivially `True`
-when `P = P₀`). Restricting `extra` to flat `bundleDir` files on `init` and `[]` otherwise
-(matching `ValidCall`) prevents `extra` from shadowing `encodeDir P st` entries under last-wins
-`filesOf`. -/
-abbrev DirsAgreeOnInput (P P₀ : PEParams) (i : Inputs) : Prop :=
-  ∀ st cmd extra coins stdin, PqxdhPartyInSpecDomain P st →
-    (match cmd with | .init _ d => d = bundleDir ∧ BundleFilesFlat extra | _ => extra = []) →
-    InputsEquiv i (pqInputs P st cmd extra coins stdin) →
-    encodeDir P st = encodeDir P₀ st ∧ PqxdhPartyInSpecDomain P₀ st
+/-- Fully closed `OpaqueSymbolSemantics` pinning all 11 fields to the real SPQR V1, X25519,
+Round-3 Kyber-1024, and XEdDSA implementations (zero existential `SetupSymbolSemantics`). -/
+@[expose] noncomputable def realOpaqueSem (interp : ExternInterpretation) :
+    OpaqueSymbolSemantics where
+  init := realSpqrInitKg
+  chainKey := realSpqrChainKeyKg
+  sendState := realSpqrSendStateKg
+  sendKey := realSpqrSendKeyKg
+  sendMsg := realSpqrSendMsgKg
+  recvState := realSpqrRecvStateKg
+  recvKey := realSpqrRecvKeyKg
+  kemPk := realKemPk
+  kemDecap := realKemDecap
+  vk := pubBytes interp
+  sign := realXeddsaSignSym
 
-/-- Per-call model-agreement guard between primitive parameters `P` and `P₀` on input `i`: on
-every spec-domain CLI transition matching `i`, the protocol model at `P` produces the same
-transition as at `P₀`. Shared across the linked, closed cryptographic primitives (trivially `True`
-when `P = P₀`). -/
-abbrev ModelAgreesOnInput (P P₀ : PEParams) (i : Inputs) : Prop :=
-  (∀ (X : UnreachedPqxdhPrimitives) (st : PqParty) (files : List (String × HwBytes))
-      (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen),
-    PqxdhPartyInSpecDomain P st → st.session = none →
-    (files = (publicBundleOf b).files bundleDir ∨
-      (BundleFilesFlat files ∧ parseBundleFiles (filesOf files) = some (publicBundleOf b))) →
-    InputsEquiv i (pqInitInputsF P st files t) →
-    pqInitModel X P st b t = pqInitModel X P₀ st b t) ∧
-  (∀ (st : PqParty) (m : HwBytes) (coins : List.Vector (BitVec 8) 64),
-    PqxdhPartyInSpecDomain P st → m.length < 2 ^ 32 →
-    InputsEquiv i (pqSendInputs P st m coins) →
-    pqSendModel P st m coins.toList = pqSendModel P₀ st m coins.toList) ∧
-  (∀ (st : PqParty) (body : HwBytes) (rc : BitVec 256),
-    PqxdhPartyInSpecDomain P st → body.length < 2 ^ 32 →
-    InputsEquiv i (pqRecvInputs P st (wireWhisper :: body) rc) →
-    pqRecvWhisperModel P st body rc = pqRecvWhisperModel P₀ st body rc) ∧
-  (∀ (X : UnreachedPqxdhPrimitives) (st : PqParty) (body : HwBytes) (m : PreKeyMessageFields)
-      (rc : BitVec 256),
-    PqxdhPartyInSpecDomain P st → m.inner.length + 2048 < 2 ^ 32 →
-    (body = m.bytes ∨ (body.length < 2 ^ 32 ∧ preKeyOfBody? body = some m)) →
-    InputsEquiv i (pqRecvInputs P st (wirePrekey :: body) rc) →
-    ((∀ x g, st.session = some (x, g) → PqSessionMatches x g m) →
-      pqRecvPrekeyModel X P st m rc = pqRecvPrekeyModel X P₀ st m rc) ∧
-    (∀ x g, st.session = some (x, g) → ¬ PqSessionMatches x g m →
-      pqRecvPrekeyModel X P { st with session := none } m rc =
-        pqRecvPrekeyModel X P₀ { st with session := none } m rc)) ∧
-  (∀ (st : PqParty) (x : RecordExtras) (g : GhostState HwBytes) (body : HwBytes)
-      (q : PreKeyFields) (rc : BitVec 256),
-    PqxdhPartyInSpecDomain P st → st.session = some (x, g) → body.length < 2 ^ 32 →
-    parsePreKey body = some q → PqFieldsMatch x g q →
-    InputsEquiv i (pqRecvInputs P st (wirePrekey :: body) rc) →
-    pqRecvMatchingFieldsModel P st x g q rc =
-      pqRecvMatchingFieldsModel P₀ st x g q rc)
+/-! ## Progress and Whole-Process Directory-Opaque Refinement -/
 
-end ElfGuard
+/-- Progress up to `SampleNTT` seed divergence (`CliReachesSampleNttStuckKeygen` on `keygen`
+covering all 6 targets including `kyber1024KeyGenSym`, and `CliReachesSampleNttStuck` on post-boot
+`init` / `send` / `recv`, DEV-CLI22):
+1. Initial `keygen <me> <n>` from `emptyDir` (`ValidCliAddress me`, `n ≤ 100`, `452 + 352 * n` B
+   coins): exits `0` with empty `stdout`, or reaches 6-target `SampleNTT` divergence;
+2. Every post-boot guarded `init` / `send` / `recv` call at any turn reachable from
+   `KeygenBoot.initDirs`: halts with an outcome, or reaches 5-target `SampleNTT` divergence. -/
+@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.CliElfProgress (elf : ElfImage) : Prop :=
+  (∀ (me : Address) (n : Nat) (coins : HwBytes) (i : Inputs),
+    ValidCliAddress me → n ≤ 100 → coins.length = keygenCoinsLen n →
+    KeygenInputsFor me n coins i →
+    (∃ d, cliRun elf i = some (.exited 0 [] d)) ∨ CliReachesSampleNttStuckKeygen elf i) ∧
+  (∀ interp : ExternInterpretation, ExternContractsHoldKeygen interp → RealPrimsMatchKg interp →
+    ∀ ks : KeygenSetup, KeygenSetupWF ks →
+    ∀ kb : KeygenBoot (DY.Libsignal.Composed.Refinement.Cli.elfRel elf) ks,
+    ∀ t : CliTurnKg,
+      CliReachableKeygen (DY.Libsignal.Composed.Refinement.Cli.elfRel elf) ks kb.rawDirB
+        (CliTurnKg.init kb.initDirs) t →
+    ∀ (c : CliCallKg) (i : Inputs),
+      ValidCallKeygen ks kb.rawDirB t c → InputsForKg c (t.dirs c.party) i →
+      cliRun elf i ≠ none ∨ CliReachesSampleNttStuck elf i)
 
-/-- The closed CLI primitives executed by the linked ELF code (`realCrypto` and `realPqxdhPrims`
-from `CliBinaryPq.lean`). -/
-noncomputable def realCliHooks : CliHooks := ⟨realCrypto, realPqxdhPrims⟩
+/-- Compatibility alias for `Cli.CliElfProgress`. -/
+abbrev CliElfProgressKeygen (elf : ElfImage) : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.CliElfProgress elf
 
-/-- Per-call domain guard: on every spec-domain transition matching `i`, the calling party's
-encoded key files and spec-domain membership (`ElfGuard.DirsAgreeOnInput`) and the protocol model
-transition (`ElfGuard.ModelAgreesOnInput`) at `W` agree with `realCliHooks`.
+/-- Directory-opaque CLI trace refinement over run relation `R` starting from `emptyDirs` +
+`KeygenBoot` + `pinPeerIdentity` with closed `realOpaqueSem` (zero existential `T`). -/
+@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliFor
+    (R : Inputs → Option Outcome → Prop) : Prop :=
+  CompRefinesCliKeygen RealPrimsMatchKg CryptoGames.MLKEM.kyber1024KeyPair realOpaqueSem R
 
-* **Real-binary instantiation**: at `W = realCliHooks`, `RealHooksAgreeOnInput W i` holds on
-  every input, so `elfRel` reduces to `runFnToRelation (cliRunElf elf addrs)` (no
-  `RealHooksAgreeOnInput` filter). Admissibility of `realCliHooks` (`RealPrimsAdmissible`:
-  `∃ interp, ExternContractsHoldCli interp ∧ RealPrimsMatch interp`) is proved by
-  `Proven.Refinement.real_prims_admissible`, and `CompRefinesCliBinaryReal` (below) and
-  `SignalSessionSecureReal` (`Symbolic/Specifications/Security/Binary.lean`) fix the primitives to
-  `realCliHooks` via `RealPrimsMatch` over `elfRelReal` (dropping the `RealHooksAgreeOnInput`
-  filter while retaining the `CliTraces` step guards and `InvertsGuarded` / `CoinsFresh` premises).
-* **Non-vacuity and witness interpretations**: agreement is required only on reachable trace
-  inputs, so witness interpretations keep real X25519 public keys on the setup secrets while
-  preserving collision-free / synthetic SHA-256 and X25519 laws and lookup-table Kyber / ML-KEM
-  off-trace. -/
-abbrev RealHooksAgreeOnInput (W : CliHooks) (i : Inputs) : Prop :=
-  ElfGuard.DirsAgreeOnInput ⟨W.C, W.Q⟩ ⟨realCliHooks.C, realCliHooks.Q⟩ i ∧
-    ElfGuard.ModelAgreesOnInput ⟨W.C, W.Q⟩ ⟨realCliHooks.C, realCliHooks.Q⟩ i
+/-- Compatibility alias for `Cli.CompRefinesCliFor`. -/
+abbrev CompRefinesCliKeygenFor (R : Inputs → Option Outcome → Prop) : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliFor R
 
-/-- Binary primitive agreement: `HooksMatchInterpretation interp W` with `W.C.E` and `W.C.D`
-fixed to the closed FIPS 197 AES-256 block cipher (`CryptoGames.AES256.aes256Enc`,
-`CryptoGames.AES256.aes256Dec`) executed by the linked ELF code. -/
-def HooksMatchPlaced (interp : ExternInterpretation) (W : CliHooks) : Prop :=
-  HooksMatchInterpretation interp W ∧
-  W.C.E = CryptoGames.AES256.aes256Enc ∧ W.C.D = CryptoGames.AES256.aes256Dec
-
-/-- ARM64 process run relation of `elf` at `.symtab`-resolved addresses `addrs` under hooks `W`,
-guarded by per-call agreement with the executed primitives (`RealHooksAgreeOnInput W i`). -/
-def elfRel (elf : ElfImage) (addrs : CliElfAddrs)
-    (_interp : ExternInterpretation) (W : CliHooks) :
-    Inputs → Option Outcome → Prop :=
-  fun i o => runFnToRelation (cliRunElf elf addrs) i o ∧ RealHooksAgreeOnInput W i
-
-/-- Progress (no CPU fault, trap, or non-termination unless the run reaches a non-terminating
-`SampleNTT` entry, `CliReachesSampleNttStuckElf`, DEV-CLI22) on every guarded `CliCall`
-(`RealHooksAgreeOnInput W i`) at any turn reachable from `initDirs` under `elfRel elf addrs`:
-either `cliRunElf elf addrs i` produces a process outcome, or the run reaches one of the 5
-`libcrux_ml_kem` `SampleNTT` entry points with a SHAKE-128 matrix seed that never terminates
-(`CliReachesSampleNttStuckElf elf addrs i`, DEV-CLI22). -/
-def CliElfProgress (elf : ElfImage) (addrs : CliElfAddrs) : Prop :=
-  ∀ interp : ExternInterpretation, ExternContractsHoldCli interp →
-  ∀ W : CliHooks, HooksMatchPlaced interp W →
-  ∀ r : ProtocolSetup, ProtocolSetupWF r →
-  ∀ t : CliTurn,
-    CliReachable (elfRel elf addrs interp W) interp r
-      (CliTurn.init (initDirs interp r)) t →
-  ∀ (c : CliCall) (i : CryptoVerification.SignalSession.Inputs),
-    ValidCall interp r t c → InputsFor c (t.dirs c.party) i →
-    RealHooksAgreeOnInput W i →
-    cliRunElf elf addrs i ≠ none ∨ CliReachesSampleNttStuckElf elf addrs i
-
-/-- Whole-protocol refinement and progress guarantee for ELF image `bytes`: parses `bytes`,
-resolves the 18 panic and 5 `SampleNTT` addresses from `.symtab` (`resolveCliElfAddrs`), and
-asserts `CliElfProgress elf addrs` and `CompRefinesCli HooksMatchPlaced (elfRel elf addrs)`. -/
-def CompRefinesCliBinary (bytes : List (BitVec 8)) : Prop :=
-  ∃ (elf : ElfImage) (addrs : CliElfAddrs),
+/-- Whole-process directory-opaque trace refinement and progress for ELF image `bytes` starting
+from `emptyDirs` through `keygen` → `pinPeerIdentity` → `init` / `send` / `recv` with closed
+`realOpaqueSem` (zero `RecordCodecs/Proto.lean`, zero `PqDir.lean`, zero `∃ T`). -/
+@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinary
+    (bytes : List (BitVec 8)) : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.RealPrimsAdmissible ∧
+  ∃ elf : ElfImage,
     ElfImage.parse bytes = .ok elf ∧
-    resolveCliElfAddrs bytes elf = .ok addrs ∧
-    CliElfProgress elf addrs ∧
-    CompRefinesCli HooksMatchPlaced (elfRel elf addrs)
+    DY.Libsignal.Composed.Refinement.Cli.CliElfProgress elf ∧
+    DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliFor
+      (DY.Libsignal.Composed.Refinement.Cli.elfRel elf)
 
-/-! ## Real-primitive statements
+/-- Compatibility alias for `Cli.CompRefinesCliBinary`. -/
+abbrev CompRefinesCliKeygenBinary (bytes : List (BitVec 8)) : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinary bytes
 
-The statements below fix the CLI primitives to the closed primitives executed by the linked ELF
-(`realCliHooks`) instead of quantifying over all agreeing `W : CliHooks`. The run relation
-`elfRelReal` therefore drops the `RealHooksAgreeOnInput` filter, so `CompRefinesCliBinaryReal` and
-`SignalSessionSecureReal` cover every guarded execution trace of `cliRunElf` from `initDirs`
-(`CliTraces` still requires `ValidCall`, `InputsFor`, and `LeaksFrom` on every step, and
-`InvertsGuarded` and `CoinsFresh` remain premises). The remaining universal quantifier is over
-extern interpretations `interp` that satisfy the symbolic laws (`ExternContractsHoldCli`) and agree
-with the real primitives (`RealPrimsMatch`); `RealPrimsAdmissible` asserts that such an `interp`
-exists, i.e. that the real primitives obey the laws assumed by the symbolic model. -/
-
-/-- Extern interpretation `interp` agrees with the closed primitives executed by the linked ELF
-(`HooksMatchPlaced interp realCliHooks`). -/
-def RealPrimsMatch (interp : ExternInterpretation) : Prop :=
-  HooksMatchPlaced interp realCliHooks
-
-/-- The real primitives obey the symbolic laws: some extern interpretation satisfies
-`ExternContractsHoldCli` and agrees with `realCliHooks`. -/
-def RealPrimsAdmissible : Prop :=
-  ∃ interp : ExternInterpretation, ExternContractsHoldCli interp ∧ RealPrimsMatch interp
-
-/-- ARM64 process run relation of `elf` at `.symtab`-resolved addresses `addrs` (starting from
-plain `ElfImage.loadState`), without the `RealHooksAgreeOnInput` filter. The primitive parameter is
-`Unit`: the ELF executes its own linked primitives (`realCliHooks`). -/
-def elfRelReal (elf : ElfImage) (addrs : CliElfAddrs)
-    (_interp : ExternInterpretation) (_ : Unit) :
-    Inputs → Option Outcome → Prop :=
-  runFnToRelation (cliRunElf elf addrs)
-
-/-- Progress (no CPU fault, trap, or non-termination unless the run reaches a non-terminating
-`SampleNTT` entry, `CliReachesSampleNttStuckElf elf addrs i`, DEV-CLI22) on every guarded `CliCall`
-(`ValidCall` / `InputsFor`) at any turn reachable from `initDirs` under `elfRelReal elf addrs` (no
-`RealHooksAgreeOnInput` filter), for every extern interpretation satisfying the symbolic laws and
-agreeing with the real primitives. -/
-def CliElfProgressReal (elf : ElfImage) (addrs : CliElfAddrs) : Prop :=
-  ∀ interp : ExternInterpretation, ExternContractsHoldCli interp → RealPrimsMatch interp →
-  ∀ r : ProtocolSetup, ProtocolSetupWF r →
-  ∀ t : CliTurn,
-    CliReachable (elfRelReal elf addrs interp ()) interp r
-      (CliTurn.init (initDirs interp r)) t →
-  ∀ (c : CliCall) (i : CryptoVerification.SignalSession.Inputs),
-    ValidCall interp r t c → InputsFor c (t.dirs c.party) i →
-    cliRunElf elf addrs i ≠ none ∨ CliReachesSampleNttStuckElf elf addrs i
-
-/-- Whole-protocol refinement and progress for ELF image `bytes` at the real primitives: the real
-primitives obey the symbolic laws (`RealPrimsAdmissible`); `bytes` parses and its 18 panic and 5
-`SampleNTT` addresses resolve from `.symtab` (`resolveCliElfAddrs`); progress holds
-(`CliElfProgressReal`); and every guarded execution trace of `cliRunElf` from `initDirs`
-(`CliTraces` with `ValidCall` / `InputsFor` / `LeaksFrom`, and `InvertsGuarded`; no
-`RealHooksAgreeOnInput` filter under `elfRelReal elf addrs`) is explained by the composed model or
-hits a cryptographic collision after an explained prefix. -/
-def CompRefinesCliBinaryReal (bytes : List (BitVec 8)) : Prop :=
-  RealPrimsAdmissible ∧
-  ∃ (elf : ElfImage) (addrs : CliElfAddrs),
-    ElfImage.parse bytes = .ok elf ∧
-    resolveCliElfAddrs bytes elf = .ok addrs ∧
-    CliElfProgressReal elf addrs ∧
-    CompRefinesCli (fun interp (_ : Unit) => RealPrimsMatch interp) (elfRelReal elf addrs)
-
-end DY.Libsignal.Composed.Refinement.Cli
+end DY.Libsignal.Composed.Refinement.Keygen

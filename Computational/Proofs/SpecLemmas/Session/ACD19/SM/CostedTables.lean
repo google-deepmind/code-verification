@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Session.ACD19.SM.Theorem8And12Statements
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 public import LibsignalBinary.Specifications.CryptoGames.SM.Game
 public import LibsignalBinary.Specifications.CryptoGames.SM.LibsignalGame
 

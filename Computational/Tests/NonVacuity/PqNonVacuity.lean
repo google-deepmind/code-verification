@@ -29,7 +29,6 @@ import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
 import LibsignalBinary.Proofs.SpqrV1Sync.Erasure.DecoderCodec
 import LibsignalBinary.Proofs.SpqrV1Sync.Erasure.EncoderCodec
 import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
-import ProofLib.SepLogic.WP.StepsCore
 
 /-!
 # End-to-End Non-Vacuity of `CliSpecPqxdh`

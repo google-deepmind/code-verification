@@ -20,7 +20,7 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.MacroLift
-import Computational.Specifications.Reductions.ReductionDsl.Core
+import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 public section
 

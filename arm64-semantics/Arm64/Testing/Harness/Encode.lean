@@ -747,6 +747,11 @@ def packBarrier (crm : BitVec 4) (op2 : BitVec 3) : BitVec 32 :=
   (crm.zeroExtend 32 <<< 8) |||
   (op2.zeroExtend 32 <<< 5)
 
+/-- Assemble the 32-bit `MSR DIT, #<imm4>` (`PSTATE.DIT`) instruction word. -/
+def packMsrDitImm (imm4 : BitVec 4) : BitVec 32 :=
+  0xd503405f#32 |||
+  (imm4.zeroExtend 32 <<< 8)
+
 /-- Assemble the 32-bit SIMD/FP `LDP`/`STP` load/store pair instruction word. -/
 def packSimdLoadStorePair (opc modeBits : BitVec 2) (isLoad : Bool) (imm7 : BitVec 7) (vt2 rn vt1 : BitVec 5) : BitVec 32 :=
   (opc.zeroExtend 32 <<< 30) |||
@@ -854,6 +859,53 @@ def packSimdInsDup (q op : Bool) (imm5 : BitVec 5) (imm4 : BitVec 4) (rn rd : Bi
 def packSimdDupScalar (imm5 : BitVec 5) (rn rd : BitVec 5) : BitVec 32 :=
   0x5e000400#32 |||
   (imm5.zeroExtend 32 <<< 16) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  rd.zeroExtend 32
+
+/-- Assemble the 32-bit scalar `SHL Dd, Dn, #shift` instruction word. -/
+def packSimdShlScalar (shift : BitVec 6) (rn rd : BitVec 5) : BitVec 32 :=
+  0x5f405400#32 |||
+  (shift.zeroExtend 32 <<< 16) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  rd.zeroExtend 32
+
+/-- Assemble the 32-bit scalar `FABD <V><d>, <V><n>, <V><m>` instruction word. -/
+def packSimdFabdScalar (is64 : Bool) (rm rn rd : BitVec 5) : BitVec 32 :=
+  0x7ea0d400#32 |||
+  (if is64 then 0x00400000#32 else 0#32) |||
+  (rm.zeroExtend 32 <<< 16) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  rd.zeroExtend 32
+
+/-- Assemble the 32-bit scalar `SCVTF`/`UCVTF <V><d>, <V><n>` instruction word. -/
+def packSimdIntToFpScalar (unsigned is64 : Bool) (rn rd : BitVec 5) : BitVec 32 :=
+  0x5e21d800#32 |||
+  (if unsigned then 0x20000000#32 else 0#32) |||
+  (if is64 then 0x00400000#32 else 0#32) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  rd.zeroExtend 32
+
+/-- Assemble the 32-bit scalar `FCVTZS`/`FCVTZU <V><d>, <V><n>` instruction word. -/
+def packSimdFpToIntScalar (unsigned is64 : Bool) (rn rd : BitVec 5) : BitVec 32 :=
+  0x5ea1b800#32 |||
+  (if unsigned then 0x20000000#32 else 0#32) |||
+  (if is64 then 0x00400000#32 else 0#32) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  rd.zeroExtend 32
+
+/-- Assemble the 32-bit `FMUL <Vd>.2S, <Vn>.2S, <Vm>.S[<idx>]` instruction word. -/
+def packSimdFmulElem2s (idx : BitVec 2) (rm rn rd : BitVec 5) : BitVec 32 :=
+  0x0f809000#32 |||
+  ((idx.extractLsb' 0 1).zeroExtend 32 <<< 21) |||
+  (rm.zeroExtend 32 <<< 16) |||
+  ((idx.extractLsb' 1 1).zeroExtend 32 <<< 11) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  rd.zeroExtend 32
+
+/-- Assemble the 32-bit scalar `FADDP <V><d>, <Vn>.<2S|2D>` instruction word. -/
+def packSimdFaddpScalar (is64 : Bool) (rn rd : BitVec 5) : BitVec 32 :=
+  0x7e30d800#32 |||
+  (if is64 then 0x00400000#32 else 0#32) |||
   (rn.zeroExtend 32 <<< 5) |||
   rd.zeroExtend 32
 
@@ -1467,6 +1519,9 @@ def encode (p : Instr) : Option (BitVec 32) :=
     else
       none
 
+  | .msrDitImm imm4 =>
+    some (packMsrDitImm imm4)
+
   | .ldpSimd sz vt1 vt2 addr =>
     encodeSimdLoadStorePair true sz vt1 vt2 addr
 
@@ -1643,12 +1698,20 @@ def encode (p : Instr) : Option (BitVec 32) :=
   | .simdDupScalar imm5 rn rd =>
     some (packSimdDupScalar imm5 rn rd)
 
+  | .simdShlScalar shift rn rd =>
+    some (packSimdShlScalar shift rn rd)
+
   | .simdThreeDiff q u size rm opcode rn rd =>
     some (packSimdThreeDiff q u size rm opcode rn rd)
 
   | .simdLd1r q size rn postIdx rm vt =>
     if rn.isValidSP && (postIdx || rm == 0#5) then
       some (packSimdLdStStruct 0x0d000000#32 q postIdx true rm 12#4 size rn.toBits vt)
+    else none
+
+  | .simdLd4r q size rn postIdx rm vt =>
+    if rn.isValidSP && (postIdx || rm == 0#5) then
+      some (packSimdLdStStruct 0x0d200000#32 q postIdx true rm 14#4 size rn.toBits vt)
     else none
 
   | .dcZva rt => if rt.isValidZR then some (packDcZva rt.toBits) else none
@@ -1674,6 +1737,16 @@ def encode (p : Instr) : Option (BitVec 32) :=
   | .cryptoSha3FourReg isBcax rm ra rn rd => some (packCryptoSha3FourReg isBcax rm ra rn rd)
 
   | .cryptoXar rm imm6 rn rd => some (packCryptoXar rm imm6 rn rd)
+
+  | .simdFabdScalar is64 rm rn rd => some (packSimdFabdScalar is64 rm rn rd)
+
+  | .simdIntToFpScalar unsigned is64 rn rd => some (packSimdIntToFpScalar unsigned is64 rn rd)
+
+  | .simdFpToIntScalar unsigned is64 rn rd => some (packSimdFpToIntScalar unsigned is64 rn rd)
+
+  | .simdFmulElem2s idx rm rn rd => some (packSimdFmulElem2s idx rm rn rd)
+
+  | .simdFaddpScalar is64 rn rd => some (packSimdFaddpScalar is64 rn rd)
 
 /-- Decidable well-formedness predicate on `Instr`: `true` iff `encode p` succeeds. -/
 def Instr.wellFormed (p : Instr) : Bool :=

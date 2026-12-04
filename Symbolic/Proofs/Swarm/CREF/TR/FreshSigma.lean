@@ -38,21 +38,21 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.SymEnc
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.EquationalTheory.Literal
-import Symbolic.DYBridge.DY.EquationalTheory.Concat
-import Symbolic.DYBridge.DY.EquationalTheory.DiffieHellman
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.EquationalTheory.Literal
+import DyLeanLemmas.DY.EquationalTheory.Concat
+import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.EquationalTheory.Sign
 
 /-!
 # Fresh-Ghost Invariance for the Composed Model
@@ -114,11 +114,11 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
       | some ⟨⟨p, st⟩⟩ => if p = me then some st else none
       | none => none := by
   have hg1 : ((DY.getEntry stH : Traceful StEntry).run tr).1 = (tr.at? stH : Option StEntry) := by
-    rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
+    rw [DY.getEntry_eq_1, Traceful.run_mk]
   have hg2 : ((DY.getEntry stH : Traceful StEntry).run tr).2.val = tr := by
-    rw [Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk]
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1,
+    rw [DY.getEntry_eq_1, Traceful.run_mk]
+  rw [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1,
     run_bind_fst, run_bind_fst, run_bind_snd, hg1, hg2]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
   · rfl
@@ -441,73 +441,73 @@ variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 instance : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, symFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, sigFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, sigFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 instance : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem stampsLt_rand_of_lt {ts t : Nat} (n : Nat) (hlt : t < ts) : StampsLt i S g ts (randTerm t n) := by
   unfold StampsLt gamma' randTerm; rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll i S g)]
@@ -522,50 +522,50 @@ theorem stampsLt_rand_of_lt {ts t : Nat} (n : Nat) (hlt : t < ts) : StampsLt i S
     StampsLt i S g ts x.pack := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq concretizeLit (concretizeAll i S g)]
   exact (memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)).mpr (by simp)
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)).mpr (by simp)
 
 @[simp] theorem stampsLt_concat_pack (ts : Nat) (x : DY.Concat.Concat.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.lhs ∧ StampsLt i S g ts x.rhs := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq concretizeConcat (concretizeAll i S g)]; dsimp only [concretizeConcat]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_dhPk_pack (ts : Nat) (x : DY.DiffieHellman.DhPk.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.sk := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeDhPk i) (concretizeAll i S g)]; dsimp only [concretizeDhPk]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_dh_pack (ts : Nat) (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.pk ∧ StampsLt i S g ts x.sk := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeDh i) (concretizeAll i S g)]; dsimp only [concretizeDh]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_kdf_pack (ts : Nat) (x : DY.KdfExtract.KdfExtract.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.salt ∧ StampsLt i S g ts x.ikm := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeKdf i) (concretizeAll i S g)]; dsimp only [concretizeKdf]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_sym_pack (ts : Nat) (x : DY.SymEnc.Enc.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔
       StampsLt i S g ts x.key ∧ StampsLt i S g ts x.iv ∧ StampsLt i S g ts x.msg := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeSym i) (concretizeAll i S g)]; dsimp only [concretizeSym]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_trunc_pack (ts : Nat) (x : DY.Trunc.Trunc8.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.input := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq concretizeTrunc (concretizeAll i S g)]; dsimp only [concretizeTrunc]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_variant_pack (ts : Nat) (x : DY.X25519.Variant.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.key := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeVariant i) (concretizeAll i S g)]; dsimp only [concretizeVariant]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_kemPk_pack (ts : Nat) (x : DY.PQKem.Pk.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.sk := by
@@ -577,7 +577,7 @@ theorem stampsLt_rand_of_lt {ts t : Nat} (n : Nat) (hlt : t < ts) : StampsLt i S
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeKemEncap i) (concretizeAll i S g)]; dsimp only [concretizeKemEncap]
   split
   · rw [memoStampsLt_node (self := x.pack)
-      (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+      (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
   · rw [memoStampsLt_opaqueNode]; simp
 
 @[simp] theorem stampsLt_kemSS_pack (ts : Nat) (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
@@ -585,14 +585,14 @@ theorem stampsLt_rand_of_lt {ts t : Nat} (n : Nat) (hlt : t < ts) : StampsLt i S
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeKemSS i S) (concretizeAll i S g)]; dsimp only [concretizeKemSS]
   split
   · rw [memoStampsLt_node (self := x.pack)
-      (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+      (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
   · rw [memoStampsLt_opaqueNode]; simp
 
 @[simp] theorem stampsLt_kemRej_pack (ts : Nat) (x : DY.PQKem.RejKey.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.sk ∧ StampsLt i S g ts x.cipher := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeKemRej S) (concretizeAll i S g)]; dsimp only [concretizeKemRej]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 @[simp] theorem stampsLt_vk_pack (ts : Nat) (x : DY.Signature.Vk.SubF DY.Bytes) :
     StampsLt i S g ts x.pack ↔ StampsLt i S g ts x.sk := by
@@ -646,7 +646,7 @@ theorem stampsLt_rand_of_lt {ts t : Nat} (n : Nat) (hlt : t < ts) : StampsLt i S
       StampsLt i S g ts x.ciphertext ∧ StampsLt i S g ts x.pqRatchet := by
   unfold StampsLt gamma'; rw [DY.Bytes.rec_eq (concretizeTrWire g) (concretizeAll i S g)]; dsimp only [concretizeTrWire]
   rw [memoStampsLt_node (self := x.pack)
-    (Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
+    (DY.BytesView.view?_pack_eq_none DY.Random.Random x)]; simp
 
 end UnsealedStamps
 
@@ -785,13 +785,13 @@ theorem attackerKnowledge_implies_stampsLt (i : ExternInterpretation) (S : Opaqu
   match id with
   | ⟨0, _⟩ =>
     dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Random.attackerKnowledge]
-    intro b h; rw [Symbolic.DYBridge.DY.Random.attKnowsRand_pred] at h; exact h.elim
+    intro b h; rw [DY.Random.attKnowsRand_pred] at h; exact h.elim
   | ⟨1, _⟩ =>
     dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Literal.attackerKnowledge]
     apply DY.SubAttackerKnowledge.combine'.implies
     intro ⟨0, _⟩ b h
     dsimp [DY.Literal.attackerKnowledge.internal] at h
-    rw [Symbolic.DYBridge.DY.Literal.literalToBytes.attackerKnowledge_pred] at h
+    rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at h
     rcases h with ⟨lit, rfl⟩; exact stampsLt_lit i S g ts ⟨lit⟩
   | ⟨2, _⟩ =>
     dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, DY.Concat.attackerKnowledge]
@@ -799,17 +799,17 @@ theorem attackerKnowledge_implies_stampsLt (i : ExternInterpretation) (S : Opaqu
     match id2 with
     | ⟨0, _⟩ =>
       intro b h; dsimp [DY.Concat.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Concat.concat.attackerKnowledge_pred] at h
+      rw [DY.Concat.concat.attackerKnowledge_pred] at h
       rcases h with ⟨l, r, rfl, hl, hr⟩; exact (stampsLt_concat_pack i S g ts ⟨l, r⟩).mpr ⟨hl, hr⟩
     | ⟨1, _⟩ =>
       intro b h; dsimp [DY.Concat.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred] at h
+      rw [DY.Concat.splitLeft.attackerKnowledge_pred] at h
       rcases h with ⟨inp, r, idx, hsp, hinp⟩
       rw [← DY.Concat.concat_split inp idx b r hsp.symm] at hinp
       exact ((stampsLt_concat_pack i S g ts ⟨b, r⟩).mp hinp).1
     | ⟨2, _⟩ =>
       intro b h; dsimp [DY.Concat.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred] at h
+      rw [DY.Concat.splitRight.attackerKnowledge_pred] at h
       rcases h with ⟨inp, l, idx, hsp, hinp⟩
       rw [← DY.Concat.concat_split inp idx l b hsp.symm] at hinp
       exact ((stampsLt_concat_pack i S g ts ⟨l, b⟩).mp hinp).2
@@ -819,18 +819,18 @@ theorem attackerKnowledge_implies_stampsLt (i : ExternInterpretation) (S : Opaqu
     match id2 with
     | ⟨0, _⟩ =>
       intro b h; dsimp [DY.DiffieHellman.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred] at h
+      rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at h
       rcases h with ⟨sk, rfl, hsk⟩; exact (stampsLt_dhPk_pack i S g ts ⟨sk⟩).mpr hsk
     | ⟨1, _⟩ =>
       intro b h; dsimp [DY.DiffieHellman.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dh.attackerKnowledge_pred] at h
+      rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at h
       rcases h with ⟨pk, sk, rfl, hpk, hsk⟩; exact stampsLt_dh hpk hsk
   | ⟨4, _⟩ =>
     dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, DY.KdfExtract.attackerKnowledge]
     apply DY.SubAttackerKnowledge.combine'.implies
     intro ⟨0, _⟩ b h
     dsimp [DY.KdfExtract.attackerKnowledge.internal] at h
-    rw [Symbolic.DYBridge.DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at h
+    rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at h
     rcases h with ⟨salt, ikm, rfl, ha, hb⟩; exact (stampsLt_kdf_pack i S g ts ⟨salt, ikm⟩).mpr ⟨ha, hb⟩
   | ⟨5, _⟩ =>
     apply DY.SubAttackerKnowledge.combine'.implies; intro id2
@@ -874,11 +874,11 @@ theorem attackerKnowledge_implies_stampsLt (i : ExternInterpretation) (S : Opaqu
     match id2 with
     | ⟨0, _⟩ =>
       intro b h; dsimp [DY.Signature.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Signature.vk.attackerKnowledge_pred] at h
+      rw [DY.Signature.vk.attackerKnowledge_pred] at h
       rcases h with ⟨sk, rfl, hsk⟩; exact stampsLt_vk hsk
     | ⟨1, _⟩ =>
       intro b h; dsimp [DY.Signature.attackerKnowledge.internal] at h
-      rw [Symbolic.DYBridge.DY.Signature.sign.attackerKnowledge_pred] at h
+      rw [DY.Signature.sign.attackerKnowledge_pred] at h
       rcases h with ⟨sk, nonce, msg, rfl, hsk, hn, hm⟩; exact stampsLt_sign hsk hn hm
   | ⟨10, _⟩ =>
     apply DY.SubAttackerKnowledge.combine'.implies; intro id2
@@ -917,7 +917,7 @@ theorem attackerKnows_stampsLt {i : ExternInterpretation} {S : OpaqueSymbolSeman
     {b : DY.Bytes} (hkn : b.AttackerKnows tr) : StampsLt i S g ts b := by
   refine DY.Bytes.AttackerKnows.is_least_fixpoint (StampsLt i S g ts) b tr
     (attackerKnowledge_implies_stampsLt i S g ts) (fun m hm => ?_) hkn
-  simp only [Symbolic.DYBridge.DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hm
+  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, DY.SubAttackerKnowledge.fromPred] at hm
   exact hbase m hm
 
 theorem stampsLt_hmac {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat} {k m : DY.Bytes}
@@ -1155,8 +1155,8 @@ theorem eventMatchesEntry_updateFreshAt_of_visStampsLt (i : ExternInterpretation
 
 theorem traceEntriesLt_nil (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (ts : Nat) :
     TraceEntriesLt i S g ts (DY.Trace.nil : ExecTrace) :=
-  ⟨fun _ h => False.elim ((Symbolic.DYBridge.DY.Trace.BaseAttackerKnows_eq_1 _).mp h),
-    fun _ hj => by simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at hj⟩
+  ⟨fun _ h => False.elim ((DY.Trace.BaseAttackerKnows_eq_1 _).mp h),
+    fun _ hj => by simp [DY.Trace.length_eq_1] at hj⟩
 
 theorem traceEntriesLt_knows {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     {tr : ExecTrace} (htr : TraceEntriesLt i S g ts tr) {b : DY.Bytes} (hkn : b.AttackerKnows tr) :
@@ -1172,8 +1172,8 @@ theorem traceEntriesLt_append {i : ExternInterpretation} {S : OpaqueSymbolSemant
   refine ⟨hbase, fun j hj => ?_⟩
   by_cases hlt : j < tr.length
   · rw [← DY.Trace.at_le tr (tr.append e) j hlt (DY.Trace.append_le tr e)]; exact htr.2 j hlt
-  · have heq : j = tr.length := by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj; omega
-    subst heq; simpa [Symbolic.DYBridge.DY.Trace.append_eq_1, DY.Trace.snoc, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.nil_length_not_lt, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] using hent
+  · have heq : j = tr.length := by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj; omega
+    subst heq; simpa [DY.Trace.append_eq_1, DY.Trace.snoc, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, DY.Trace.length_eq_1, DY.Trace.length_eq_2] using hent
 
 theorem traceEntriesLt_at?_net {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     {tr : ExecTrace} (htr : TraceEntriesLt i S g ts tr) {j : Nat} {e : Network.ExecEntryT}

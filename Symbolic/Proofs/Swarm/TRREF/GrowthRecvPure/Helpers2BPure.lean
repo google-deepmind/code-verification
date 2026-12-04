@@ -15,6 +15,7 @@ public import Symbolic.Proofs.Swarm.CREF.Grow.Defs
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.SHARED.StateSizePure
 import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers1APure
+import Symbolic.Proofs.Swarm.TRREF.GrowthSend.Wire
 
 /-!
 # SPQR V1 Chunked State Weight Bounds and `StatePbOooBounded`
@@ -42,171 +43,68 @@ open CryptoVerification.SpqrV1.ProtoRepr
 theorem ckKeysUnsampled_mergeField_le (d : Nat) (m : V1State.Chunked.KeysUnsampled) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.KeysUnsampled) (rest' : Bytes)
     (h : V1State.Chunked.KeysUnsampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckKeysUnsampledW m' + rest'.length ≤ ckKeysUnsampledW m + rest.length + 1 := by
-  unfold V1State.Chunked.KeysUnsampled.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.KeysUnsampled.mergeField (fun u => optAuthWeight u.auth) rfl d ucKeysUnsampled_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckKeysUnsampledW] at this ⊢; omega
-  · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := skipField_length_le hs; omega
+    ckKeysUnsampledW m' + rest'.length ≤ ckKeysUnsampledW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckKeysUnsampled_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckKeysSampled_mergeField_le (d : Nat) (m : V1State.Chunked.KeysSampled) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.KeysSampled) (rest' : Bytes)
     (h : V1State.Chunked.KeysSampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckKeysSampledW m' + rest'.length ≤ ckKeysSampledW m + rest.length + 1 := by
-  unfold V1State.Chunked.KeysSampled.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.HeaderSent.mergeField (fun u => optAuthWeight u.auth) rfl d ucHeaderSent_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckKeysSampledW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialEncoder.mergeField encWeight rfl d polyEnc_mergeField_weight_le wt m.sendingHdr v rest bs' hm
-      simp only [ckKeysSampledW, optEncWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckKeysSampledW m' + rest'.length ≤ ckKeysSampledW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckKeysSampled_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckHeaderSent_mergeField_le (d : Nat) (m : V1State.Chunked.HeaderSent) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.HeaderSent) (rest' : Bytes)
     (h : V1State.Chunked.HeaderSent.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckHeaderSentW m' + rest'.length ≤ ckHeaderSentW m + rest.length + 1 := by
-  unfold V1State.Chunked.HeaderSent.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.EkSent.mergeField (fun u => optAuthWeight u.auth) rfl d ucEkSent_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckHeaderSentW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialEncoder.mergeField encWeight rfl d polyEnc_mergeField_weight_le wt m.sendingEk v rest bs' hm
-      simp only [ckHeaderSentW, optEncWeight] at this ⊢; omega
-    · split at h
-      · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-        have := mergeOptMessage_weight_le PolynomialDecoder.mergeField decWeight rfl d polyDec_mergeField_weight_le wt m.receivingCt1 v rest bs' hm
-        simp only [ckHeaderSentW, optDecWeight] at this ⊢; omega
-      · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-        have := skipField_length_le hs; omega
+    ckHeaderSentW m' + rest'.length ≤ ckHeaderSentW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckHeaderSent_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckCt1Received_mergeField_le (d : Nat) (m : V1State.Chunked.Ct1Received) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct1Received) (rest' : Bytes)
     (h : V1State.Chunked.Ct1Received.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt1ReceivedW m' + rest'.length ≤ ckCt1ReceivedW m + rest.length + 1 := by
-  unfold V1State.Chunked.Ct1Received.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.EkSentCt1Received.mergeField (fun u => optAuthWeight u.auth) rfl d ucEkSentCt1Received_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckCt1ReceivedW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialEncoder.mergeField encWeight rfl d polyEnc_mergeField_weight_le wt m.sendingEk v rest bs' hm
-      simp only [ckCt1ReceivedW, optEncWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckCt1ReceivedW m' + rest'.length ≤ ckCt1ReceivedW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckCt1Received_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckEkSentCt1Received_mergeField_le (d : Nat) (m : V1State.Chunked.EkSentCt1Received) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.EkSentCt1Received) (rest' : Bytes)
     (h : V1State.Chunked.EkSentCt1Received.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckEkSentCt1ReceivedW m' + rest'.length ≤ ckEkSentCt1ReceivedW m + rest.length + 1 := by
-  unfold V1State.Chunked.EkSentCt1Received.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.EkSentCt1Received.mergeField (fun u => optAuthWeight u.auth) rfl d ucEkSentCt1Received_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckEkSentCt1ReceivedW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialDecoder.mergeField decWeight rfl d polyDec_mergeField_weight_le wt m.receivingCt2 v rest bs' hm
-      simp only [ckEkSentCt1ReceivedW, optDecWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckEkSentCt1ReceivedW m' + rest'.length ≤ ckEkSentCt1ReceivedW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckEkSentCt1Received_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckNoHeaderReceived_mergeField_le (d : Nat) (m : V1State.Chunked.NoHeaderReceived) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.NoHeaderReceived) (rest' : Bytes)
     (h : V1State.Chunked.NoHeaderReceived.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckNoHeaderReceivedW m' + rest'.length ≤ ckNoHeaderReceivedW m + rest.length + 1 := by
-  unfold V1State.Chunked.NoHeaderReceived.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.NoHeaderReceived.mergeField (fun u => optAuthWeight u.auth) rfl d ucNoHeaderReceived_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckNoHeaderReceivedW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialDecoder.mergeField decWeight rfl d polyDec_mergeField_weight_le wt m.receivingHdr v rest bs' hm
-      simp only [ckNoHeaderReceivedW, optDecWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckNoHeaderReceivedW m' + rest'.length ≤ ckNoHeaderReceivedW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckNoHeaderReceived_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckHeaderReceived_mergeField_le (d : Nat) (m : V1State.Chunked.HeaderReceived) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.HeaderReceived) (rest' : Bytes)
     (h : V1State.Chunked.HeaderReceived.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckHeaderReceivedW m' + rest'.length ≤ ckHeaderReceivedW m + rest.length + 1 := by
-  unfold V1State.Chunked.HeaderReceived.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.HeaderReceived.mergeField (fun u => optAuthWeight u.auth) rfl d ucHeaderReceived_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckHeaderReceivedW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialDecoder.mergeField decWeight rfl d polyDec_mergeField_weight_le wt m.receivingEk v rest bs' hm
-      simp only [ckHeaderReceivedW, optDecWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckHeaderReceivedW m' + rest'.length ≤ ckHeaderReceivedW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckHeaderReceived_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckCt1Sampled_mergeField_le (d : Nat) (m : V1State.Chunked.Ct1Sampled) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct1Sampled) (rest' : Bytes)
     (h : V1State.Chunked.Ct1Sampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt1SampledW m' + rest'.length ≤ ckCt1SampledW m + rest.length + 1 := by
-  unfold V1State.Chunked.Ct1Sampled.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.Ct1Sent.mergeField (fun u => optAuthWeight u.auth) rfl d ucCt1Sent_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckCt1SampledW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialEncoder.mergeField encWeight rfl d polyEnc_mergeField_weight_le wt m.sendingCt1 v rest bs' hm
-      simp only [ckCt1SampledW, optEncWeight] at this ⊢; omega
-    · split at h
-      · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-        have := mergeOptMessage_weight_le PolynomialDecoder.mergeField decWeight rfl d polyDec_mergeField_weight_le wt m.receivingEk v rest bs' hm
-        simp only [ckCt1SampledW, optDecWeight] at this ⊢; omega
-      · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-        have := skipField_length_le hs; omega
+    ckCt1SampledW m' + rest'.length ≤ ckCt1SampledW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckCt1Sampled_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckEkReceivedCt1Sampled_mergeField_le (d : Nat) (m : V1State.Chunked.EkReceivedCt1Sampled) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.EkReceivedCt1Sampled) (rest' : Bytes)
     (h : V1State.Chunked.EkReceivedCt1Sampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckEkReceivedCt1SampledW m' + rest'.length ≤ ckEkReceivedCt1SampledW m + rest.length + 1 := by
-  unfold V1State.Chunked.EkReceivedCt1Sampled.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.Ct1SentEkReceived.mergeField (fun u => optAuthWeight u.auth) rfl d ucCt1SentEkReceived_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckEkReceivedCt1SampledW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialEncoder.mergeField encWeight rfl d polyEnc_mergeField_weight_le wt m.sendingCt1 v rest bs' hm
-      simp only [ckEkReceivedCt1SampledW, optEncWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckEkReceivedCt1SampledW m' + rest'.length ≤ ckEkReceivedCt1SampledW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckEkReceivedCt1Sampled_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckCt1Acknowledged_mergeField_le (d : Nat) (m : V1State.Chunked.Ct1Acknowledged) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct1Acknowledged) (rest' : Bytes)
     (h : V1State.Chunked.Ct1Acknowledged.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt1AcknowledgedW m' + rest'.length ≤ ckCt1AcknowledgedW m + rest.length + 1 := by
-  unfold V1State.Chunked.Ct1Acknowledged.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.Ct1Sent.mergeField (fun u => optAuthWeight u.auth) rfl d ucCt1Sent_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckCt1AcknowledgedW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialDecoder.mergeField decWeight rfl d polyDec_mergeField_weight_le wt m.receivingEk v rest bs' hm
-      simp only [ckCt1AcknowledgedW, optDecWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckCt1AcknowledgedW m' + rest'.length ≤ ckCt1AcknowledgedW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckCt1Acknowledged_mergeField_le d m tag wt rest m' rest' h
 
 theorem ckCt2Sampled_mergeField_le (d : Nat) (m : V1State.Chunked.Ct2Sampled) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct2Sampled) (rest' : Bytes)
     (h : V1State.Chunked.Ct2Sampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt2SampledW m' + rest'.length ≤ ckCt2SampledW m + rest.length + 1 := by
-  unfold V1State.Chunked.Ct2Sampled.mergeField at h; split at h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le V1State.Unchunked.Ct2Sent.mergeField (fun u => optAuthWeight u.auth) rfl d ucCt2Sent_mergeField_le wt m.uc v rest bs' hm
-    simp only [ckCt2SampledW] at this ⊢; omega
-  · split at h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le PolynomialEncoder.mergeField encWeight rfl d polyEnc_mergeField_weight_le wt m.sendingCt2 v rest bs' hm
-      simp only [ckCt2SampledW, optEncWeight] at this ⊢; omega
-    · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := skipField_length_le hs; omega
+    ckCt2SampledW m' + rest'.length ≤ ckCt2SampledW m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.ckCt2Sampled_mergeField_le d m tag wt rest m' rest' h
 
 @[expose] def innerStateW : Option V1State.InnerState → Nat
   | none => 0
@@ -225,71 +123,20 @@ theorem ckCt2Sampled_mergeField_le (d : Nat) (m : V1State.Chunked.Ct2Sampled) (t
 @[expose] def v1Weight (m : V1State) : Nat := innerStateW m.innerState
 
 theorem ite_ok_cases {ε α : Type} {c : Prop} [Decidable c] {t e : Except ε α} {x : α}
-    (h : (if c then t else e) = .ok x) : t = .ok x ∨ e = .ok x := by
-  by_cases hc : c <;> simp [hc] at h <;> [exact Or.inl h; exact Or.inr h]
+    (h : (if c then t else e) = .ok x) : t = .ok x ∨ e = .ok x :=
+  Symbolic.Swarm.TRREF.ite_ok_cases h
 
 theorem innerState_merge_le (d : Nat) (cur cur' : Option V1State.InnerState) (tag : BitVec 32)
     (wt : Proto.WireType) (rest rest' : Bytes)
     (h : V1State.InnerState.merge cur tag wt rest d = .ok (cur', rest')) :
-    innerStateW cur' + rest'.length ≤ innerStateW cur + rest.length := by
-  unfold V1State.InnerState.merge at h
-  rcases ite_ok_cases h with h | h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.KeysUnsampled.mergeField ckKeysUnsampledW d ckKeysUnsampled_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-    cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-  · rcases ite_ok_cases h with h | h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.KeysSampled.mergeField ckKeysSampledW d ckKeysSampled_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-      cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-    · rcases ite_ok_cases h with h | h
-      · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-        refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.HeaderSent.mergeField ckHeaderSentW d ckHeaderSent_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-        cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-      · rcases ite_ok_cases h with h | h
-        · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-          refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.Ct1Received.mergeField ckCt1ReceivedW d ckCt1Received_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-          cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-        · rcases ite_ok_cases h with h | h
-          · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-            refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.EkSentCt1Received.mergeField ckEkSentCt1ReceivedW d ckEkSentCt1Received_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-            cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-          · rcases ite_ok_cases h with h | h
-            · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-              refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.NoHeaderReceived.mergeField ckNoHeaderReceivedW d ckNoHeaderReceived_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-              cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-            · rcases ite_ok_cases h with h | h
-              · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-                refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.HeaderReceived.mergeField ckHeaderReceivedW d ckHeaderReceived_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-                cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-              · rcases ite_ok_cases h with h | h
-                · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-                  refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.Ct1Sampled.mergeField ckCt1SampledW d ckCt1Sampled_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-                  cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-                · rcases ite_ok_cases h with h | h
-                  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-                    refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.EkReceivedCt1Sampled.mergeField ckEkReceivedCt1SampledW d ckEkReceivedCt1Sampled_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-                    cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-                  · rcases ite_ok_cases h with h | h
-                    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-                      refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.Ct1Acknowledged.mergeField ckCt1AcknowledgedW d ckCt1Acknowledged_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-                      cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-                    · rcases ite_ok_cases h with h | h
-                      · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-                        refine Nat.le_trans (mergeMessage_weight_le V1State.Chunked.Ct2Sampled.mergeField ckCt2SampledW d ckCt2Sampled_mergeField_le wt _ v rest bs' hm) (Nat.add_le_add_right ?_ _)
-                        cases cur with | none => exact Nat.zero_le _ | some is => cases is <;> first | exact Nat.le_refl _ | exact Nat.zero_le _
-                      · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-                        have := skipField_length_le hs; omega
+    innerStateW cur' + rest'.length ≤ innerStateW cur + rest.length :=
+  Symbolic.Swarm.TRREF.innerState_merge_le d cur cur' tag wt rest rest' h
 
 theorem v1State_mergeField_le (d : Nat) (m : V1State) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : V1State) (rest' : Bytes)
     (h : V1State.mergeField m tag wt rest d = .ok (m', rest')) :
-    v1Weight m' + rest'.length ≤ v1Weight m + rest.length + 1 := by
-  unfold V1State.mergeField at h; rcases ite_ok_cases h with h | h
-  · rcases except_bind_eq_ok h with ⟨⟨is', bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := innerState_merge_le d m.innerState is' tag wt rest bs' hm
-    dsimp only [v1Weight]; omega
-  · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := skipField_length_le hs; dsimp only [v1Weight]; omega
+    v1Weight m' + rest'.length ≤ v1Weight m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.v1State_mergeField_le d m tag wt rest m' rest' h
 
 @[expose] def pqInnerW : Option PqRatchetState.Inner → Nat
   | none => 0
@@ -301,52 +148,15 @@ theorem v1State_mergeField_le (d : Nat) (m : V1State) (tag : BitVec 32)
 theorem pqRatchetState_mergeField_le (d : Nat) (m : PqRatchetState) (tag : BitVec 32)
     (wt : Proto.WireType) (rest : Bytes) (m' : PqRatchetState) (rest' : Bytes)
     (h : PqRatchetState.mergeField m tag wt rest d = .ok (m', rest')) :
-    stateWeight m' + rest'.length ≤ stateWeight m + rest.length + 1 := by
-  unfold PqRatchetState.mergeField at h
-  rcases ite_ok_cases h with h | h
-  · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-    have := mergeOptMessage_weight_le VersionNegotiationPB.mergeField vnWeight rfl d vnPB_mergeField_weight_le wt m.versionNegotiation v rest bs' hm
-    simp only [stateWeight, optVnWeight] at this ⊢; omega
-  · rcases ite_ok_cases h with h | h
-    · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-      have := mergeOptMessage_weight_le ChainPB.mergeField chainWeight rfl d chainPB_mergeField_weight_le wt m.chain v rest bs' hm
-      simp only [stateWeight, optChainWeight] at this ⊢; omega
-    · rcases ite_ok_cases h with h | h
-      · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; dsimp only at h; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-        unfold PqRatchetState.Inner.merge at hm; rcases ite_ok_cases hm with hm | hm
-        · rcases except_bind_eq_ok hm with ⟨⟨v1, bs1⟩, hm1, hm⟩; dsimp only at hm; rcases Prod.mk.inj (Except.ok.inj hm) with ⟨rfl, rfl⟩
-          have h1 : v1Weight v1 + bs1.length ≤ pqInnerW m.inner + rest.length :=
-            Nat.le_trans (mergeMessage_weight_le V1State.mergeField v1Weight d v1State_mergeField_le wt _ v1 rest bs1 hm1)
-              (Nat.add_le_add_right (by cases m.inner with | none => exact Nat.zero_le _ | some i => cases i; exact Nat.le_refl _) _)
-          change (optVnWeight m.versionNegotiation + optChainWeight m.chain + v1Weight v1) + bs1.length ≤
-            (optVnWeight m.versionNegotiation + optChainWeight m.chain + pqInnerW m.inner) + rest.length + 1
-          omega
-        · rcases except_bind_eq_ok hm with ⟨bs1, hs, hm⟩; rcases Prod.mk.inj (Except.ok.inj hm) with ⟨rfl, rfl⟩
-          have := skipField_length_le hs; dsimp only [stateWeight]; omega
-      · rcases except_bind_eq_ok h with ⟨bs', hs, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
-        have := skipField_length_le hs; dsimp only [stateWeight]; omega
+    stateWeight m' + rest'.length ≤ stateWeight m + rest.length + 1 :=
+  Symbolic.Swarm.TRREF.pqRatchetState_mergeField_le d m tag wt rest m' rest' h
 
 theorem decodeState_weight_le (F : ShaCompress) (K : MlKem) (mac : HmacFn)
     (st : Bytes) (statePb : PqRatchetStatePB V1State)
     (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok statePb) :
     optVnWeight statePb.versionNegotiation + optChainWeight statePb.chain +
-      (match statePb.inner with | none => 0 | some v => v1Weight v) ≤ st.length := by
-  unfold decodeState at hdec
-  split at hdec
-  · injection hdec with hst; subst hst; simp [optVnWeight, optChainWeight, optWeight]
-  · dsimp only [spqrDepsWithMac] at hdec
-    cases hp : Proto.decodeState st with
-    | error _ => simp [hp] at hdec
-    | ok rawSt =>
-      rw [hp] at hdec; dsimp only at hdec; injection hdec with hst; subst hst
-      have htop := mergeFieldsLoop_weight_le PqRatchetState.mergeField stateWeight Proto.RECURSION_LIMIT
-        (pqRatchetState_mergeField_le Proto.RECURSION_LIMIT) st.length default rawSt st hp
-      have hdef : stateWeight default = 0 := rfl
-      rw [hdef, Nat.zero_add] at htop
-      unfold pqRatchetStateToPb stateWeight at *
-      cases hinner : rawSt.inner with
-      | none => simp only [hinner, pqInnerW, Option.map] at htop ⊢; omega
-      | some i => cases i; simp only [hinner, pqInnerW, Option.map] at htop ⊢; omega
+      (match statePb.inner with | none => 0 | some v => v1Weight v) ≤ st.length :=
+  Symbolic.Swarm.TRREF.decodeState_weight_le F K mac st statePb hdec
 
 /-! ## `StatePbOooBounded` and Polynomial Codec Weight Bounds -/
 

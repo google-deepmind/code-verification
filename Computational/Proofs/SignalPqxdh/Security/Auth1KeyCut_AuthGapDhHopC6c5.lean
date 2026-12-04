@@ -756,8 +756,11 @@ theorem map_projAdvToFg_pqxdhAuthAdvLatchedStageImpl_g3_1Key (S : Setup) (P : Pr
     rw [← pqxdhAuthHybridKoskImpl1Key_eq_of_ne_initPrin .g3 true false S P _ (by intro _ h; cases h)]
     exact map_hyb_to_base_g3_1Key P hP (.recvOPK k j o msg) s.adv.hyb hWon (fun b =>
       { base := b, advRoLog := s.adv.advRoLog,
-        respRecs := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
-          s.adv.respRecs,
+        respRecs :=
+          if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+            { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
+              s.adv.respRecs
+          else s.adv.respRecs,
         latchedDh1 := s.latchedDh1 })
   | recvNoOPK k j l msg =>
     simp only [pqxdhAuthAdvLatchedStageImpl1Key, pqxdhAuthAdvStageImpl1Key, pqxdhAuthFgLatchedImpl1Key,
@@ -766,8 +769,11 @@ theorem map_projAdvToFg_pqxdhAuthAdvLatchedStageImpl_g3_1Key (S : Setup) (P : Pr
     rw [← pqxdhAuthHybridKoskImpl1Key_eq_of_ne_initPrin .g3 true false S P _ (by intro _ h; cases h)]
     exact map_hyb_to_base_g3_1Key P hP (.recvNoOPK k j l msg) s.adv.hyb hWon (fun b =>
       { base := b, advRoLog := s.adv.advRoLog,
-        respRecs := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
-          s.adv.respRecs,
+        respRecs :=
+          if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+            { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
+              s.adv.respRecs
+          else s.adv.respRecs,
         latchedDh1 := s.latchedDh1 })
   | initPrin u =>
     rw [pqxdhAuthFgLatchedImpl1Key_initPrin_run_eq]
@@ -837,7 +843,7 @@ theorem respRecs_length_pqxdhAuthFgLatchedImpl1Key {S : Setup} (P : Primitives)
       | simp only [pqxdhAuthFgLatchedImpl1Key, pqxdhAuthFgLatchedImpl, pqxdhAuthFgImpl] at hy) <;>
     (simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
        Set.mem_singleton_iff, authRecvStepInc] at hy ⊢;
-     rcases hy with ⟨⟨resp, h'⟩, _, rfl⟩; simp)
+     rcases hy with ⟨⟨resp, h'⟩, _, rfl⟩; dsimp only; (try split_ifs) <;> simp)
 
 theorem simulateQ_bad_mono_fgLatched_qb1Key
     {S : Setup} {α : Type} (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (maxRo : ℕ)

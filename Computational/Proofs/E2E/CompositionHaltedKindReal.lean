@@ -88,7 +88,7 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (BHE2EDrvState BHModelInst BHTargetResp Bytes BhShallowRed
   CompositionCostedReductionFamily bhDrvKiQueryOk
   bhE2EDrvWon bhE2EFinishStartSpk bhE2EGuard bhE2EMirror bhBaseMirror bhFwdU bhLiftP
-  bhNoOpkRespPromoted bhPackSmResp bhShallowImplOfHandle bhTargetGameSpec
+  bhNoOpkRespPromoted bhKiRefusedByInstMeta bhPackSmResp bhShallowImplOfHandle bhTargetGameSpec
   bhTargetQenc bhTargetRdec configRefuseEarlyBobCorr e2eTargetGameCodec
   paramsIdsWithSpqr sessionSchemeFixedSpk)
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (KemFailSessionTrack)
@@ -455,11 +455,11 @@ private theorem KindRealInv.drvMirrorBounded_clamped {S : SignalPqxdh.Setup} {�
   insts_le := h.base.insts_length_le
   instMeta_le := h.base.instMeta_length_le
   revSpks_le := Nat.le_trans h.base.mirror.revSpks_le h.base.ki_le
+  consumedOpks_le := Nat.le_trans h.base.mirror.consumedOpks_le h.base.ki_le
 
 private def kiNoOpkPromoted {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (σ : BHE2EDrvState S ℓ) : SignalPqxdh.KeyIndQuery S → Bool
-  | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u
-  | _ => false
+    (σ : BHE2EDrvState S ℓ) (kq : SignalPqxdh.KeyIndQuery S) : Bool :=
+  bhKiRefusedByInstMeta σ.instMeta kq
 
 private theorem atomicKeyIndLiftP_map {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt α β : Type}
     (f : α → β) (p : ProbComp α) :

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFS -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.SendShortC -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Fig8Atomic -- proof-setup: allow-public-import

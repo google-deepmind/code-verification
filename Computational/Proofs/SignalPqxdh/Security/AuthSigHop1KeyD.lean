@@ -33,8 +33,9 @@ def auth1KeySigCoupling (S : Setup) (P : Primitives) (b : QueryBudget)
   Inv := FgAuthSimInvSig1Key S b P hP k sk hsk
   inv_empty := fgAuthSimInvSig1Key_empty S b P hP k sk hsk
   inv_prinLen := fun rem hst st h => fgAuthSimInvSig1Key_prinLen S b P hP k sk hsk rem hst st h
+  inv_ecKeys := fun rem hst st h => fgAuthSimInvSig1Key_ecKeys S b P hP k sk hsk rem hst st h
   inv_ext := fun rem hst st h bundle =>
-    fgAuthSimInvSig1Key_ext S b P hP k sk hsk rem hst st h bundle
+    fgAuthSimInvSig1Key_extB5 S b P hP k sk hsk rem hst st h bundle
   inv_signed := fun rem hst st h => fgAuthSimInvSig1Key_signed S b P hP k sk hsk rem hst st h
   step := fun q rem hst st _ _ hD hI k1 k2 hC hDC =>
     fgAuthStepCoupling_sig1Key S b P hP k sk hsk q rem hst st hD hI k1 k2 hC hDC

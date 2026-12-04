@@ -37,17 +37,17 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk
 import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
 import Symbolic.Proofs.Refinement.EncodeWithCovered -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Forged Pre-Key Wire Representation Construction
@@ -211,7 +211,7 @@ theorem leaf_isCanonicalKey_litOf (bs : HwBytes)
     PQXDH.isCanonicalKey (litOf bs) = true := by
   unfold PQXDH.isCanonicalKey
   have hv : (litOf bs).view? DY.X25519.Variant.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   have hnone : ((litOf bs).view? DY.X25519.Variant.SubF).isNone = true := by
     rw [hv]; rfl
   have hkey : DY.X25519.normalizeX25519Key (litOf bs) = litOf bs := by
@@ -244,8 +244,8 @@ private theorem leaf_runTrace_at?_7 (r : ProtocolSetup) (hne : r.alice ≠ r.bob
     cases r.withOpk <;>
       (simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
        repeat (first
-         | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])
-         | exact TR.at?_append_eq _ _ (by simp [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2])))
+         | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
+         | exact TR.at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
   by_cases hj : 7 < (setupTrace r).length
   · rw [← h0, at?_of_le hle hj]
   · simp [Trace.at?, hj] at h0
@@ -263,7 +263,7 @@ unseal DY.Bytes in
 private instance subTrWire0Leaf (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 private theorem leaf_gamma_trWireMsg (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
@@ -440,7 +440,7 @@ theorem leaf_forged_exactRep_of_ek
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
     (hmp : MatchedPrefix interpretation r S who g ms acc)
     (hp : parsePreKeyWire b = some p)
-    (hnk : ¬ KyberMismatch interpretation r p)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x')
     (hct_wire : p.kyberCiphertext = some (kyberKey ct_wire))
     (hct_len : ct_wire.length = 1568)
     (hopk_ok : p.preKeyId = none ∨ (r.withOpk = true ∧ p.preKeyId = some r.opkId))
@@ -466,6 +466,7 @@ theorem leaf_forged_exactRep_of_ek
     (hbss₀ : TR.bobSaltSeed r p { ek := ek_x, ct := x'.ct, msg := x'.msg } = some (salt, seed))
     (hseed_x_ak : seed.AttackerKnows (runTraceMoves r ms)) :
     ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes),
+      x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g ms b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -498,12 +499,14 @@ theorem leaf_forged_exactRep_of_ek
     · exact .inr ⟨h1, rfl, h2⟩
   have hctr_p : p.inner.counter.toNat ≤ TripleRatchet.maxForwardJumps := by omega
   have hpq_p : p.inner.pqRatchet ≠ [] := by rw [← hpq₀]; exact hpq_ne
+  have hnk₀ : ¬ KyberMismatchOn interpretation r S g p x₀ := by
+    simpa [KyberMismatchOn, x₀] using hnk
   obtain ⟨hsalt'_gam, hseed'_gam, _⟩ :=
-    TR.bobSaltSeed_gamma interpretation hEq r hwf S g hmp.1 false b p hp hnk ct_wire
-      hct_wire hct_len hopk_used hctr_p hpq_p ms x' hx'_mem msg' salt' seed' hparse hbss
+    TR.bobSaltSeed_gamma interpretation hEq r hwf S g hmp.1 false b p hp ct_wire
+      hct_wire hct_len hopk_used hctr_p hpq_p ms x' hnk hx'_mem msg' salt' seed' hparse hbss
   obtain ⟨hsalt_gam, hseed_gam, _⟩ :=
-    TR.bobSaltSeed_gamma interpretation hEq r hwf S g hmp.1 false b p hp hnk ct_wire
-      hct_wire hct_len hopk_used hctr_p hpq_p ms x₀ hx₀ msg' salt seed hparse hbss₀
+    TR.bobSaltSeed_gamma interpretation hEq r hwf S g hmp.1 false b p hp ct_wire
+      hct_wire hct_len hopk_used hctr_p hpq_p ms x₀ hnk₀ hx₀ msg' salt seed hparse hbss₀
   let pqSalt := litOf (gamma interpretation S g salt')
   let m := litOf pt
   let ct_term := DY.SymEnc.symEnc (TripleRatchet.trMsgKeys pqSalt seed).cipherKey
@@ -578,7 +581,7 @@ theorem leaf_forged_exactRep_of_ek
       hmk_gam, hwire_forged_take.trans hw₀.symm]
   have hmac_forged_spqr : spqrHeaded mac_forged = false := by
     dsimp only [mac_forged, TripleRatchet.computeMac, DY.Trunc.trunc8, DY.Trunc.CanTrunc8.trunc8, spqrHeaded]
-    simp only [Symbolic.DYBridge.DY.Bytes.view?_pack_cross]
+    simp only [DY.Bytes.view?_pack_cross]
     rfl
   obtain ⟨ht_forged_kn, ht_forged_gam, hparse_forged, hver_forged, hrk_forged, hctr_forged,
     hct_forged, hpq_forged⟩ :=
@@ -602,7 +605,7 @@ theorem leaf_forged_exactRep_of_ek
     rw [hbk, hparse_forged, hparse]
     dsimp only [Bind.bind, Option.bind, TR.bobChain, msg_forged]
     rw [hctr_eq]
-  refine ⟨x, msg_forged, salt, seed, pqSalt, m,
+  refine ⟨x, msg_forged, salt, seed, pqSalt, m, rfl,
     ⟨hek_x_ak, hct_ak, ht_forged_kn,
       ⟨p, hp, by dsimp [x]; rw [hek_x_gam]; exact hbase₁, hkyb₁, ht_forged_gam.symm, hv4₁, hspk₁, hkpk₁, hik₁, hopk₁⟩,
       p, hp, ⟨msg_forged, hparse_forged, hwire_forged_take, hmac_forged_gam, hmac_forged_spqr,

@@ -144,9 +144,7 @@ private theorem bhE2EDrvImplWith_run_inl
 
 private def bhKiNoOpkRefused (instMeta : List (ModelDriverInstanceMeta S))
     (kq : SignalPqxdh.KeyIndQuery S) : Bool :=
-  match kq with
-  | .corruptIK u => bhNoOpkRespPromoted instMeta u
-  | _ => false
+  bhKiRefusedByInstMeta instMeta kq
 
 @[simp]
 private theorem bhE2EDrvImplWith_run_ki
@@ -167,14 +165,8 @@ private theorem bhE2EDrvImplWith_run_ki
   cases h : bhDrvKiQueryOk P σ.toModelDriverBase kq
   · simp only [h, Bool.not_false, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure,
       pure_bind]
-  · cases kq with
-    | corruptIK u =>
-      cases hRef : bhNoOpkRespPromoted σ.instMeta u <;>
-        simp only [h, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          StateT.run_bind, StateT.run_get, StateT.run_pure, stateT_run_liftM_with, StateT.run_set,
-          bind_assoc, pure_bind]
-    | _ =>
-      simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+  · cases hRef : bhKiRefusedByInstMeta σ.instMeta kq <;>
+      simp only [h, hRef, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         StateT.run_bind, StateT.run_get, StateT.run_pure, stateT_run_liftM_with, StateT.run_set,
         bind_assoc, pure_bind]
 
@@ -226,17 +218,11 @@ private theorem bhKindHandleWith_impl_run_ki
   dsimp [bhShallowImplOfHandle, bhKindHandleWith, bhTargetQenc, bhTargetRdec, bhKiNoOpkRefused]
   cases bhDrvKiQueryOk P σ.toModelDriverBase kq
   · simp only [Bool.false_and, Bool.false_eq_true, Bool.not_false, ↓reduceIte, pure_bind]
-  · cases kq with
-    | corruptIK u =>
-      dsimp only
-      by_cases hRef : bhNoOpkRespPromoted σ.instMeta u = true
-      · simp only [hRef, Bool.not_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte, pure_bind]
-      · have hRefF : bhNoOpkRespPromoted σ.instMeta u = false := Bool.eq_false_iff.mpr hRef
-        simp only [hRefF, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_eq_true,
-          ↓reduceIte, bind_assoc, pure_bind]
-    | _ =>
-      simp only [Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
-        bind_assoc, pure_bind]
+  · by_cases hRef : bhKiRefusedByInstMeta σ.instMeta kq = true
+    · simp only [hRef, Bool.not_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte, pure_bind]
+    · have hRefF : bhKiRefusedByInstMeta σ.instMeta kq = false := Bool.eq_false_iff.mpr hRef
+      simp only [hRefF, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_eq_true,
+        ↓reduceIte, bind_assoc, pure_bind]
 
 private theorem bhKindHandleWith_impl_run_startDR
     (P : SignalPqxdh.Primitives)
@@ -252,16 +238,21 @@ private theorem bhKindHandleWith_impl_run_startDR
       | some (u, j) =>
         (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.testSession sid))) :
           OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _) >>= fun kr1 =>
-        (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
-          OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _) >>= fun kr2 =>
-        bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256) >>= fun ac =>
-        pure (bhE2EFinishStartSpk C K (some σ.b) σ sid kr1 kr2 ac) := by
+        match kr1 with
+        | .drKeyResp dk =>
+          (liftM ((unifSpec + SignalPqxdh.keyIndSpec S).query (.inr (.revealSpkSk u j))) :
+            OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) _) >>= fun kr2 =>
+          bhLiftP (G := SignalPqxdh.keyIndSpec S) ($ᵗ BitVec 256) >>= fun ac =>
+          pure (bhE2EFinishStartSpk C K (some σ.b) σ sid (.drKeyResp dk) kr2 ac)
+        | _ => pure (none, σ) := by
   dsimp [bhShallowImplOfHandle, bhKindHandleWith, bhTargetQenc, bhTargetRdec]
   cases (bhE2EGuard σ sid).map (fun x => x.2.2) with
   | none => simp only [pure_bind]
   | some uj =>
     rcases uj with ⟨u, j⟩
-    simp only [bind_assoc, pure_bind, Prod.mk.eta]
+    simp only [bind_assoc]
+    refine bind_congr fun kr1 => ?_
+    cases kr1 <;> simp only [bind_assoc, pure_bind, Prod.mk.eta]
 
 private theorem bhKindHandleWith_impl_run_sm
     (P : SignalPqxdh.Primitives)
@@ -341,19 +332,27 @@ theorem simulateQ_bhKindRedWith_impl_step
           map_eq_bind_pure_comp, Function.comp_def, pure_bind]
       | some val =>
         rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-        simp only [Option.map_some, bind_assoc, pure_bind,
+        simp only [Option.map_some, bind_assoc,
           simulateQ_bind, StateT.run_bind, simulateQ_keyIndFullImplWith_query_inr,
-          simulateQ_keyIndFullImplWith_bhLiftP_run, simulateQ_pure, StateT.run_pure,
           map_eq_bind_pure_comp, Function.comp_def]
         refine bind_congr fun p1 => ?_
-        refine bind_congr fun p2 => ?_
-        refine bind_congr fun ac => ?_
-        have hFin := bhE2EFinishStartSpk_with_st C K (some σ.b) { σ with st := p2.2 }
-          (bhKindDummySt S) sid p1.1 p2.1 ac
-        have hSt2 := bhE2EFinishStartSpk_st_eq C K (some σ.b) { σ with st := p2.2 }
-          sid p1.1 p2.1 ac
-        dsimp only at hFin hSt2 ⊢
-        rw [hFin, hSt2]
+        cases p1 with
+        | mk kr1 st1 =>
+          cases kr1 with
+          | drKeyResp dk =>
+            simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
+              simulateQ_keyIndFullImplWith_query_inr, simulateQ_keyIndFullImplWith_bhLiftP_run,
+              simulateQ_pure, StateT.run_pure]
+            refine bind_congr fun p2 => ?_
+            refine bind_congr fun ac => ?_
+            have hFin := bhE2EFinishStartSpk_with_st C K (some σ.b) { σ with st := p2.2 }
+              (bhKindDummySt S) sid (.drKeyResp dk) p2.1 ac
+            have hSt2 := bhE2EFinishStartSpk_st_eq C K (some σ.b) { σ with st := p2.2 }
+              sid (.drKeyResp dk) p2.1 ac
+            dsimp only at hFin hSt2 ⊢
+            rw [hFin, hSt2]
+          | _ =>
+            simp only [simulateQ_pure, StateT.run_pure, pure_bind]
     · rw [bhE2EDrvImplWith_run_startDR]
       unfold compositionLocalStart
       cases hG : bhE2EGuard σ sid with
@@ -361,12 +360,19 @@ theorem simulateQ_bhKindRedWith_impl_step
         simp only [map_eq_bind_pure_comp, Function.comp_def, pure_bind]
       | some val =>
         rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
         refine bind_congr fun p1 => ?_
-        refine bind_congr fun p2 => ?_
-        refine bind_congr fun ac => ?_
-        exact congrArg pure (bhE2EFinishStartSpk_b_eq C K (some σ.b)
-          { σ with st := p2.2 } σ.b rfl sid p1.1 p2.1 ac)
+        cases p1 with
+        | mk kr1 st1 =>
+          cases kr1 with
+          | drKeyResp dk =>
+            simp only [bind_assoc, pure_bind]
+            refine bind_congr fun p2 => ?_
+            refine bind_congr fun ac => ?_
+            exact congrArg pure (bhE2EFinishStartSpk_b_eq C K (some σ.b)
+              { σ with st := p2.2 } σ.b rfl sid (.drKeyResp dk) p2.1 ac)
+          | _ =>
+            simp only [pure_bind]
   | .inr (.inr ⟨i, sq⟩) =>
     refine ⟨?_, ?_⟩
     · rw [bhKindHandleWith_impl_run_sm, bhE2EDrvImplWith_run_sm]

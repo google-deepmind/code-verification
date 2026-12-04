@@ -421,11 +421,11 @@ private theorem finishAuthSendMkC_leaves (S : Setup) (K : ℕ) {n : ℕ} {Γ₁ 
     (uE : Expr pqxdhOps Δ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.principalEntryTy)
     (pp : Expr pqxdhOps Δ (.opt (.prod .nat _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.principalEntryTy)))
     (isFresh : Expr pqxdhOps Δ .bool) (bu : Expr pqxdhOps Δ preKeyBundleTy)
-    (m01 : Expr pqxdhOps Δ (.prod (B 32) (B 32)))
+    (m01 : Expr pqxdhOps Δ (.prod (B _root_.SignalPqxdh.authMaxMsgLen) (B _root_.SignalPqxdh.authMaxMsgLen)))
     (keys6 : Expr pqxdhOps Δ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.keys6Ty)
     (drKey : Expr pqxdhOps Δ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.drKeyTy)
     (rk1 mkSeed ck1_1 : Expr pqxdhOps Δ (B 32)) (spqrSalt? : Expr pqxdhOps Δ (.opt (B 32)))
-    (pqMsg msgPlain : Expr pqxdhOps Δ (B 32))
+    (pqMsg : Expr pqxdhOps Δ (B _root_.SignalPqxdh.authMaxWireLen)) (msgPlain : Expr pqxdhOps Δ (B _root_.SignalPqxdh.authMaxMsgLen))
     (mks : Expr pqxdhOps Δ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.msgKeysTy)
     (env : Env Δ) (hb : AuthFixedValOnlineBounded n (env.get (h₁_ext.wk fhst))) :
     let fhst0 := env.get (h₁_ext.wk fhst)

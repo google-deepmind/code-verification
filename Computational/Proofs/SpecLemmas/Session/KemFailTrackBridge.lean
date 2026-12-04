@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.KemFailFind
 public import LibsignalBinary.Proofs.SpqrV1Sync.CoinBridge -- proof-setup: allow-public-import

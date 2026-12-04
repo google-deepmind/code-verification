@@ -17,7 +17,7 @@ import Computational.Proofs.GameHop.StateSim
 public import Computational.Proofs.CryptoGames.FSAEAD.HybridWithProofDefs
 public import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out
 
 public section

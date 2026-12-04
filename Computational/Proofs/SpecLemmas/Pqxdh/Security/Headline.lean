@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline
 public import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthStatements -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.SignalPqxdh.Assumptions -- proof-setup: allow-public-import
 public import Computational.Specifications.Pqxdh.Bound
@@ -23,7 +23,7 @@ set_option autoImplicit false
 
 **Checked by Lean.** Auxiliary exact-correctness (`δ = 0`) PQXDH key-indistinguishability and
 authentication propositions, costed reduction bundles, and assembly helper accompanying
-`Computational/Specifications/Pqxdh/Security/Headline.lean`.
+`Computational/Proofs/LegacySpec/Pqxdh/Security/Headline.lean`.
 -/
 
 namespace SignalPqxdh.Security

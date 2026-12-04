@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf  -- proof-setup: allow-public-import
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1
@@ -204,7 +204,7 @@ private theorem bhShallowStepPreNonCtl_roQuery_drv_preserves
         subsetSends := h.base.subsetSends.of_sids_sends_eq rfl rfl
         mirror := ⟨h.base.mirror.prins_le, h.base.mirror.bundles_le, h.base.mirror.opks_le,
           h.base.mirror.sends_le, h.base.mirror.corrPrins_le, h.base.mirror.insts_le,
-          h.base.mirror.instMeta_le, h.base.mirror.revSpks_le⟩
+          h.base.mirror.instMeta_le, h.base.mirror.revSpks_le, h.base.mirror.consumedOpks_le⟩
         metaAligned := h.base.metaAligned
         kiReach := hKiReach
         tracks_len := h.base.tracks_len
@@ -615,9 +615,15 @@ private theorem bhPrefixRedWithSessionTracked_run1_eq_and_done_online
               exact ⟨hInv.1, Nat.le_succ_of_le hInv.2.1, hInv.2.2.1, hInv.2.2.2⟩
             | some val =>
               rcases val with ⟨_, _, ⟨_, _⟩⟩; simp only [hg, mem_support_bind_iff] at hraw
-              rcases hraw with ⟨⟨kr1, _⟩, -, ⟨kr2, st2⟩, -, ac, -, hret⟩
-              simp only [support_pure, Set.mem_singleton_iff] at hret; subst hret
-              exact shallowInstsBoundInv_finishStartSpk C K (some true) hInv st2 sid kr1 kr2 ac
+              rcases hraw with ⟨⟨kr1, st1⟩, -, hraw⟩
+              cases kr1 with
+              | drKeyResp dk =>
+                simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hraw
+                rcases hraw with ⟨⟨kr2, st2⟩, -, ac, -, rfl⟩
+                exact shallowInstsBoundInv_finishStartSpk C K (some true) hInv st2 sid (.drKeyResp dk) kr2 ac
+              | _ =>
+                simp only [support_pure, Set.mem_singleton_iff] at hraw; subst hraw
+                exact ⟨hInv.1, Nat.le_succ_of_le hInv.2.1, hInv.2.2.1, hInv.2.2.2⟩
           have hCtlEq : ∀ k_idx, min qStart (min b_on.q_total S.N_send_tot) ≤ k_idx →
               bhLiftP (G := CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
                 (bhShallowStepPreCtlSessionTracked T.init ki C K k_idx drv sid) =

@@ -49,7 +49,7 @@ open CryptoVerification.E2E (Bytes BHModelInst ModelDriverInstanceMeta BHE2EDrvS
   bhShallowRunFuel_pure bhShallowRunFuel_query_inl bhShallowRunFuel_query_inr_zero
   bhShallowRunFuel_query_inr_succ bhShallowStepPreNonCtl bhShallowStepPreCtl
   bhShallowStepPostLocal bhShallowCheckExtSm bhShallowCommitExtSm bhIdKeyOf bhDrvKiQueryOk
-  bhNoOpkRespPromoted bhE2EMirror bhE2EGuard bhE2EDrvInstClean bhE2EDrvWon bhE2EInstIkACorr
+  bhNoOpkRespPromoted bhKiRefusedByInstMeta bhE2EMirror bhE2EGuard bhE2EDrvInstClean bhE2EDrvWon bhE2EInstIkACorr
   bhIsBobRecvSMQuery bhIsBobAcceptSMResp bhDecodePreKeyMsgE bhModelSmDefault bhPackSmResp
   bhUnpackSmResp bhE2EStepLocalSm bhE2EFinishStartSpk bhTargetGameSpec bhClassifyTarget
   bhClassifyTargetOnly compositionLocalStart GRed2Bounded stageOneAsProbComp isSmTargetQuery
@@ -70,7 +70,8 @@ open Computational.Proofs.E2E.Dsl.M3Interfaces (e2eDrvStateTy e2eDrvStateEnc drv
   drvSetStE drvSetBitE eval_drvStE eval_drvBitE eval_drvSetStE eval_drvSetBitE cost_drvStE
   cost_drvSetStE cost_drvSetBitE size_drvStE size_drvSetStE size_drvSetBitE prefixCtxEnc
   packSmRespEnc smRdec_id_packSmRespEnc e2eGameQT e2eGameRT mkTestSessionE mkRevealSpkSkE
-  defaultPrefixCtxE eval_mkTestSessionE eval_mkRevealSpkSkE eval_defaultPrefixCtxE
+  defaultPrefixCtxE krIsDrKeyRespE eval_mkTestSessionE eval_mkRevealSpkSkE eval_defaultPrefixCtxE
+  eval_krIsDrKeyRespE cost_krIsDrKeyRespE size_krIsDrKeyRespE
   size_mkTestSessionE size_mkRevealSpkSkE size_defaultPrefixCtxE DrvMirrorBounded DrvQueryBounded
   DrvMetaAligned DrvSessionsBounded KeyIndReachBounded drvMetaAligned_empty drvMetaAligned_mirror
   drvMetaAligned_finishStartSpk bhPromoteSlotK promoteSlotKEnc bhFilterSmQuery bhExtSmStep
@@ -256,19 +257,21 @@ variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
       (.bind
         (subs.pqxdh.stepC (e2eSessionTargetIface ℓ) b.q_total
           (drvStE (.fst .v1)) (mkTestSessionE (.snd .v1)))
-        (.bind
-          (subs.pqxdh.stepC (e2eSessionTargetIface ℓ) b.q_total
-            (.snd .v0) (mkRevealSpkSkE .v1))
+        (.ite (krIsDrKeyRespE (.fst .v0))
           (.bind
-            (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
-            (subs.startExt.finishStartSpkC (e2eSessionTargetIface ℓ)
-              qStart b.q_total b.q_total b.q_total b.q_total
-              (.some (.bool bm))
-              (drvSetStE (.fst .v4) (.snd .v1))
-              (.snd .v4)
-              (.fst .v2)
-              (.fst .v1)
-              .v0)))))
+            (subs.pqxdh.stepC (e2eSessionTargetIface ℓ) b.q_total
+              (.snd .v0) (mkRevealSpkSkE .v1))
+            (.bind
+              (.sample (UniformSamplerTag.base E2EUnifBase.bv256) .unit)
+              (subs.startExt.finishStartSpkC (e2eSessionTargetIface ℓ)
+                qStart b.q_total b.q_total b.q_total b.q_total
+                (.some (.bool bm))
+                (drvSetStE (.fst .v4) (.snd .v1))
+                (.snd .v4)
+                (.fst .v2)
+                (.fst .v1)
+                .v0)))
+          (.ret (.pair .none (drvSetStE (.fst .v2) (.snd .v0)))))))
 
 @[expose] def prefixHandlePreHonest (subs : M3SubprogramsIface ℓ S P C K decT encT)
     (b : SignalPqxdh.QueryBudget) (qStart qDR qep k : ℕ) :
@@ -345,9 +348,10 @@ theorem prefixLocalStartC_queries (subs : M3SubprogramsIface ℓ S P C K decT en
     (prefixLocalStartC subs b qStart bm σE sidE).queries w (fun _ => 0) = 0 := by
   simp only [prefixLocalStartC, Comp.queries, subs.pqxdh.stepC_queries (e2eSessionTargetIface ℓ),
     Nat.zero_add, Nat.zero_max]
-  exact subs.startExt.finishStartSpkC_queries (e2eSessionTargetIface ℓ)
-    qStart b.q_total b.q_total b.q_total b.q_total
-    (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0 w
+  exact (congrArg (fun x => max x 0)
+    (subs.startExt.finishStartSpkC_queries (e2eSessionTargetIface ℓ)
+      qStart b.q_total b.q_total b.q_total b.q_total
+      (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0 w))
 
 theorem prefixHandlePreHonest_queries (subs : M3SubprogramsIface ℓ S P C K decT encT)
     (b : SignalPqxdh.QueryBudget) (qStart qDR qep k : ℕ)
@@ -406,14 +410,15 @@ theorem prefixRedHonest_totalQueries₂_le (subs : M3SubprogramsIface ℓ S P C 
 
 @[expose] def m3PrefixStepCost (subs : M3SubprogramsIface ℓ S P C K decT encT)
     (b : SignalPqxdh.QueryBudget) (qStart qDR qep : ℕ) : ℕ :=
-  max (subs.drv.kiQueryOkCost b.q_total qStart + subs.drv.mirrorCost)
+  max (max (subs.drv.kiQueryOkCost b.q_total qStart + subs.pqxdh.stepCost b.q_total +
+        subs.drv.mirrorCost)
       (subs.drv.prepStartSpkCost qStart b.q_total b.q_total b.q_total b.q_total +
+        2 * subs.pqxdh.stepCost b.q_total +
         subs.startExt.finishStartSpkCost qStart b.q_total b.q_total b.q_total b.q_total +
-        subs.startExt.promoteSlotKCost qStart) +
-    2 * subs.pqxdh.stepCost b.q_total +
-    subs.startExt.extSmStepCost qStart b.q_total b.q_total +
-    subs.localSm.stepLocalSmCost qStart b.q_total b.q_total qDR qep +
-    2 * qStart + 460
+        subs.startExt.promoteSlotKCost qStart + 2 * qStart))
+    (max (subs.startExt.extSmStepCost qStart b.q_total b.q_total)
+      (subs.localSm.stepLocalSmCost qStart b.q_total b.q_total qDR qep) + 2 * qStart) +
+    460
 
 theorem prefixKiStepC_cost (subs : M3SubprogramsIface ℓ S P C K decT encT)
     (b : SignalPqxdh.QueryBudget) (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -461,13 +466,15 @@ theorem prefixLocalStartC_cost (subs : M3SubprogramsIface ℓ S P C K decT encT)
   have hpq2 := subs.pqxdh.stepC_cost (e2eSessionTargetIface ℓ) b.q_total (Γ := Γ3)
     (.snd .v0) (mkRevealSpkSkE .v1)
   have hset := cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := Γ5) (.fst .v4) (.snd .v1)
+  have hset1 := cost_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v2) (.snd .v0)
+  have hkr := cost_krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v0)
   have hfin := subs.startExt.finishStartSpkC_cost (e2eSessionTargetIface ℓ)
     qStart b.q_total b.q_total b.q_total b.q_total (Γ := Γ5)
     (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
   rw [hts] at hpq1
   rw [hrv] at hpq2
   dsimp only [prefixLocalStartC, Comp.cost, E2EUnifBase.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hst hpq1 hpq2 hset hfin ⊢
+    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hst hpq1 hpq2 hset hset1 hkr hfin ⊢
   omega
 
 theorem prefixHandlePreHonest_cost_le (subs : M3SubprogramsIface ℓ S P C K decT encT)
@@ -557,7 +564,7 @@ theorem prefixRedHonest_totalCost_le_leaf (subs : M3SubprogramsIface ℓ S P C K
     sz.promoteSlotKSize qStart +
     sz.extSmStepSize qStart b.q_total b.q_total +
     2 * sz.stepLocalSmSize qStart b.q_total b.q_total qDR qep +
-    3 * bits qStart + 850
+    3 * bits qStart + 1050
 
 theorem prefixKiStepC_size_le {subs : M3SubprogramsIface ℓ S P C K decT encT}
     (sz : M3SubprogramsSizeIface subs)
@@ -588,7 +595,7 @@ theorem prefixLocalStartC_size_le {subs : M3SubprogramsIface ℓ S P C K decT en
       σE.size + sidE.size +
         sz.prepStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total +
         2 * sz.pqxdhStepSize b.q_total +
-        sz.finishStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total + 160 := by
+        sz.finishStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total + 260 := by
   let Γ1 := Ty.prod (e2eDrvStateTy S ℓ) (sidT S) :: Γ
   let Γ2 := Ty.prod (CryptoVerification.E2E.Costed.FinT S.N_id)
     (CryptoVerification.E2E.Costed.FinT S.N_recv) :: Γ1
@@ -605,13 +612,15 @@ theorem prefixLocalStartC_size_le {subs : M3SubprogramsIface ℓ S P C K decT en
   have hpq2 := sz.pqxdhStepC_size (e2eSessionTargetIface ℓ) b.q_total (Γ := Γ3)
     (.snd .v0) (mkRevealSpkSkE .v1)
   have hset := size_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := Γ5) (.fst .v4) (.snd .v1)
+  have hset1 := size_drvSetStE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v2) (.snd .v0)
+  have hkr := size_krIsDrKeyRespE (O := e2eOps ℓ P C K decT encT) (Γ := Γ3) (.fst .v0)
   have hfin := sz.finishStartSpkC_size (e2eSessionTargetIface ℓ)
     qStart b.q_total b.q_total b.q_total b.q_total (Γ := Γ5)
     (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
   rw [hts] at hpq1
   rw [hrv] at hpq2
   dsimp only [prefixLocalStartC, Comp.size,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hst hpq1 hpq2 hset hfin ⊢
+    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4] at hprep hst hpq1 hpq2 hset hset1 hkr hfin ⊢
   omega
 
 theorem prefixHandlePreHonest_size_le {subs : M3SubprogramsIface ℓ S P C K decT encT}
@@ -624,7 +633,7 @@ theorem prefixHandlePreHonest_size_le {subs : M3SubprogramsIface ℓ S P C K dec
         sz.finishStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total +
         sz.promoteSlotKSize qStart +
         sz.stepLocalSmSize qStart b.q_total b.q_total qDR qep +
-        bits qStart + 350 := by
+        bits qStart + 450 := by
   have hbits : bits k ≤ bits qStart := bits_mono (Nat.le_of_lt hk)
   have hki := prefixKiStepC_size_le sz b qStart
     (Γ := [keyIndQT S, Ty.sum (keyIndQT S) (sidT S), e2eDrvStateTy S ℓ, e2eGameQT S ℓ]) .v2 .v0
@@ -651,7 +660,7 @@ theorem prefixHandlePostHonest_size_le {subs : M3SubprogramsIface ℓ S P C K de
         sz.finishStartSpkSize qStart b.q_total b.q_total b.q_total b.q_total +
         sz.extSmStepSize qStart b.q_total b.q_total +
         sz.stepLocalSmSize qStart b.q_total b.q_total qDR qep +
-        2 * bits qStart + 350 := by
+        2 * bits qStart + 450 := by
   have hbits : bits k ≤ bits qStart := bits_mono (Nat.le_of_lt hk)
   have hki := prefixKiStepC_size_le sz b qStart
     (Γ := [keyIndQT S, Ty.sum (keyIndQT S) (sidT S), e2eDrvStateTy S ℓ, e2eGameQT S ℓ]) .v2 .v0
@@ -1106,7 +1115,7 @@ theorem bhPromoteSlotK_inr_inv {b : SignalPqxdh.QueryBudget} {qStart qDR : ℕ}
         mirror := ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
           hInv.mirror.sends_le, hInv.mirror.corrPrins_le,
           by simp only [List.length_mapIdx]; exact hInv.mirror.insts_le,
-          hInv.mirror.instMeta_le, hInv.mirror.revSpks_le⟩
+          hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
         metaAligned := by simpa [DrvMetaAligned, List.length_mapIdx] using hInv.metaAligned
         sessions := fun d' hd' gs hgs => by
           rcases mem_mapIdx_or
@@ -1163,7 +1172,7 @@ theorem bhExtSmStep_preserves {b : SignalPqxdh.QueryBudget} {qStart qDR : ℕ}
           exact ⟨⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
                   hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
                   by simp only [List.length_set]; exact hInv.mirror.instMeta_le,
-                  hInv.mirror.revSpks_le⟩,
+                  hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩,
                  by simpa [DrvMetaAligned, List.length_set] using hInv.metaAligned,
                  hInv.sessions, hInv.kiReach, hSlot⟩
         · simp only [hcorr, Bool.false_eq_true, ↓reduceIte] at hout
@@ -1175,7 +1184,7 @@ theorem bhExtSmStep_preserves {b : SignalPqxdh.QueryBudget} {qStart qDR : ℕ}
             exact ⟨⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
                     hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
                     by simp only [List.length_set]; exact hInv.mirror.instMeta_le,
-                    hInv.mirror.revSpks_le⟩,
+                    hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩,
                    by simpa [DrvMetaAligned, List.length_set] using hInv.metaAligned,
                    hInv.sessions, hInv.kiReach, hSlot⟩
 
@@ -1261,14 +1270,10 @@ theorem prefixKiStepC_eval_eq (subs : M3SubprogramsIface ℓ S P C K decT encT)
     rw [hki_eval]
     clear hkq hsnd hki_eval
     by_cases hok : bhDrvKiQueryOk P σ.toModelDriverBase kq = true
-    · cases kq
-      case corruptIK u =>
-        by_cases hprom : bhNoOpkRespPromoted σ.instMeta u = true
-        · exact .inl ⟨by simp [hok, hprom], by simp [bhShallowStepPreNonCtl, hok, hprom]⟩
-        · have hpromF : bhNoOpkRespPromoted σ.instMeta u = false := Bool.eq_false_iff.mpr hprom
-          exact .inr ⟨by simp [hok, hpromF], by simp [bhShallowStepPreNonCtl, hok, hpromF]⟩
-      all_goals
-        exact .inr ⟨by simp [hok], by simp [bhShallowStepPreNonCtl, hok]⟩
+    · by_cases href : bhKiRefusedByInstMeta σ.instMeta kq = true
+      · exact .inl ⟨by simp [hok, href], by simp [bhShallowStepPreNonCtl, hok, href]⟩
+      · have hrefF : bhKiRefusedByInstMeta σ.instMeta kq = false := Bool.eq_false_iff.mpr href
+        exact .inr ⟨by simp [hok, hrefF], by simp [bhShallowStepPreNonCtl, hok, hrefF]⟩
     · have hokF : bhDrvKiQueryOk P σ.toModelDriverBase kq = false := Bool.eq_false_iff.mpr hok
       exact .inl ⟨by simp [hokF], by simp [bhShallowStepPreNonCtl, hokF]⟩
   rcases hki_split with ⟨hokE, hbh⟩ | ⟨hokE, hbh⟩
@@ -1381,41 +1386,57 @@ theorem prefixLocalStartC_eval_eq (subs : M3SubprogramsIface ℓ S P C K decT en
     have ⟨hst1, _, heq1⟩ := pqxdhStep_preserves_bounded (.testSession sid) hReach.setup hmem1'
     have hadv1 : st1.advKeys.length ≤ b.q_total := by
       rw [heq1 (fun sk h => nomatch h)]; exact hReach.advKeys_le
+    clear hmem1 hmem1' heq1
     let ρ3 : Env Γ3 := Env.cons (t := Ty.prod keyIndRT (e2eKeyIndStateTy ℓ S))
       (keyIndRenc kr1, e2eKeyIndStateToVal st1) ρ2
-    have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 =
-        keyIndQenc (.revealSpkSk u j) := by
-      rw [eval_mkRevealSpkSkE]; rfl
-    have hpq2 := subs.pqxdh.stepC_eval (e2eSessionTargetIface ℓ) b.q_total
-      (.snd .v0) (mkRevealSpkSkE .v1) ρ3 st1 (.revealSpkSk u j) hP
-      rfl hrv hst1 hadv1
-    rw [hpq2, liftP_map, bind_map_left]
-    refine bind_congr fun ⟨kr2, st2⟩ => ?_
-    change ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _) =
-      ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _)
-    refine bind_congr fun ac => ?_
-    let ρ4 : Env Γ4 := Env.cons (t := Ty.prod keyIndRT (e2eKeyIndStateTy ℓ S))
-      (keyIndRenc kr2, e2eKeyIndStateToVal st2) ρ3
-    let ρ5 : Env Γ5 := Env.cons (t := BV256) ac ρ4
-    have hset : (drvSetStE (O := e2eOps ℓ P C K decT encT) (.fst .v4) (.snd .v1)).eval ρ5 =
-        e2eDrvStateEnc { σ with st := st2 } :=
-      eval_drvSetStE (.fst .v4) (.snd .v1) ρ5
-        (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hσ])
+    change (if (krIsDrKeyRespE (.fst .v0)).eval ρ3 = true then _ else _) = _
+    rw [eval_krIsDrKeyRespE]
+    have hkr_dec : keyIndRdec ((Expr.fst (O := e2eOps ℓ P C K decT encT) .v0).eval ρ3) = kr1 := by
+      simp [ρ3, Expr.eval, Expr.v0, keyIndRdec_keyIndRenc]
+    rw [hkr_dec]
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [↓reduceIte, liftP_bind, liftP_pure, bind_assoc, pure_bind]
+      have hrv : (mkRevealSpkSkE (O := e2eOps ℓ P C K decT encT) .v1).eval ρ3 =
+          keyIndQenc (.revealSpkSk u j) := by
+        rw [eval_mkRevealSpkSkE]; rfl
+      have hpq2 := subs.pqxdh.stepC_eval (e2eSessionTargetIface ℓ) b.q_total
+        (.snd .v0) (mkRevealSpkSkE .v1) ρ3 st1 (.revealSpkSk u j) hP
+        rfl hrv hst1 hadv1
+      rw [hpq2, liftP_map, bind_map_left]
+      refine bind_congr fun ⟨kr2, st2⟩ => ?_
+      change ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _) =
+        ((e2eSessionTargetIface ℓ).liftP ($ᵗ BitVec 256) >>= _)
+      refine bind_congr fun ac => ?_
+      let ρ4 : Env Γ4 := Env.cons (t := Ty.prod keyIndRT (e2eKeyIndStateTy ℓ S))
+        (keyIndRenc kr2, e2eKeyIndStateToVal st2) ρ3
+      let ρ5 : Env Γ5 := Env.cons (t := BV256) ac ρ4
+      have hset : (drvSetStE (O := e2eOps ℓ P C K decT encT) (.fst .v4) (.snd .v1)).eval ρ5 =
+          e2eDrvStateEnc { σ with st := st2 } :=
+        eval_drvSetStE (.fst .v4) (.snd .v1) ρ5
+          (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hσ])
+          (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
+      have hMir2 :
+          DrvMirrorBounded b.q_total b.q_total b.q_total b.q_total b.q_total qStart
+            { σ with st := st2 } :=
+        ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
+         hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le, hMir.consumedOpks_le⟩
+      have hfin := subs.startExt.finishStartSpkC_eval (e2eSessionTargetIface ℓ)
+        qStart b.q_total b.q_total b.q_total b.q_total b.q_total
+        (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
+        ρ5 { σ with st := st2 } sid (.drKeyResp dk) kr2 hset
+        (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hsid])
+        (by simp [ρ5, ρ4, ρ3, Expr.eval, Expr.v2])
         (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
-    have hMir2 :
-        DrvMirrorBounded b.q_total b.q_total b.q_total b.q_total b.q_total qStart
-          { σ with st := st2 } :=
-      ⟨hMir.prins_le, hMir.bundles_le, hMir.opks_le, hMir.sends_le, hMir.corrPrins_le,
-       hMir.insts_le, hMir.instMeta_le, hMir.revSpks_le⟩
-    have hfin := subs.startExt.finishStartSpkC_eval (e2eSessionTargetIface ℓ)
-      qStart b.q_total b.q_total b.q_total b.q_total b.q_total
-      (.some (.bool bm)) (drvSetStE (.fst .v4) (.snd .v1)) (.snd .v4) (.fst .v2) (.fst .v1) .v0
-      ρ5 { σ with st := st2 } sid kr1 kr2 hset
-      (by simp [ρ5, ρ4, ρ3, ρ2, ρ1, Expr.eval, Expr.v4, hsid])
-      (by simp [ρ5, ρ4, ρ3, Expr.eval, Expr.v2])
-      (by simp [ρ5, ρ4, Expr.eval, Expr.v1])
-      hMir2 le_rfl
-    exact hfin
+        hMir2 le_rfl
+      exact hfin
+    | _ =>
+      simp only [Bool.false_eq_true, ↓reduceIte, Expr.eval, liftP_pure, pure_bind]
+      congr 1
+      refine Prod.ext rfl ?_
+      exact eval_drvSetStE (.fst .v2) (.snd .v0) ρ3
+        (by simp [ρ3, ρ2, ρ1, Expr.eval, Expr.v2, hσ])
+        (by simp [ρ3, Expr.eval, Expr.v0])
 
 theorem compositionLocalStart_preserves {b : SignalPqxdh.QueryBudget} {qStart qDR : ℕ}
     {bm : Bool} {σ : BHE2EDrvState S ℓ}
@@ -1443,36 +1464,57 @@ theorem compositionLocalStart_preserves {b : SignalPqxdh.QueryBudget} {qStart qD
         kiReach := hInv.kiReach }
   | some val =>
     rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-    simp only [hG, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-    rcases hout with ⟨p1, h1, p2, h2, ac, -, rfl⟩
-    rcases p1 with ⟨kr1, st1⟩
-    rcases p2 with ⟨kr2, st2⟩
-    dsimp only at h1 h2 ⊢
+    simp only [hG, mem_support_bind_iff] at hout
+    rcases hout with ⟨⟨kr1, st1⟩, h1, hout⟩
     have ⟨hst1, _, heq1⟩ := pqxdhStep_preserves_bounded (.testSession sid) hInv.kiReach.setup h1
-    have ⟨hst2, _, heq2⟩ := pqxdhStep_preserves_bounded (.revealSpkSk u j) hst1 h2
-    have hadv2 : st2.advKeys.length ≤ qKiDone := by
-      rw [heq2 (fun sk h => nomatch h), heq1 (fun sk h => nomatch h)]
+    have hadv1 : st1.advKeys.length ≤ qKiDone := by
+      rw [heq1 (fun sk h => nomatch h)]
       exact hInv.kiReach.advKeys_le
-    have hMirSt : DrvQueryBounded qKiDone qStartDone { σ with st := st2 } :=
-      ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
-       hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
-       hInv.mirror.instMeta_le, hInv.mirror.revSpks_le⟩
-    have hMetaSt : DrvMetaAligned { σ with st := st2 } := hInv.metaAligned
-    have hSessSt : DrvSessionsBounded C K qDrDone { σ with st := st2 } := hInv.sessions
-    have hfinSt : (bhE2EFinishStartSpk C K (some bm) { σ with st := st2 } sid kr1 kr2 ac).2.st =
-        st2 := by
-      unfold bhE2EFinishStartSpk
-      split
-      · split_ifs <;> rfl
-      · rfl
-    exact
-      { ki_le := hInv.ki_le
-        start_le := hStartNext
-        dr_le := hInv.dr_le
-        mirror := hMirSt.finishStartSpk C K (some bm) sid kr1 kr2 ac
-        metaAligned := drvMetaAligned_finishStartSpk C K (some bm) hMetaSt sid kr1 kr2 ac
-        sessions := hSessSt.finishStartSpk C K (some bm) sid kr1 kr2 ac
-        kiReach := by rw [hfinSt]; exact ⟨hst2, hadv2⟩ }
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨kr2, st2⟩, h2, ac, -, rfl⟩
+      dsimp only at h2 ⊢
+      have ⟨hst2, _, heq2⟩ := pqxdhStep_preserves_bounded (.revealSpkSk u j) hst1 h2
+      have hadv2 : st2.advKeys.length ≤ qKiDone := by
+        rw [heq2 (fun sk h => nomatch h)]
+        exact hadv1
+      have hMirSt : DrvQueryBounded qKiDone qStartDone { σ with st := st2 } :=
+        ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
+         hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
+         hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
+      have hMetaSt : DrvMetaAligned { σ with st := st2 } := hInv.metaAligned
+      have hSessSt : DrvSessionsBounded C K qDrDone { σ with st := st2 } := hInv.sessions
+      have hfinSt : (bhE2EFinishStartSpk C K (some bm) { σ with st := st2 } sid (.drKeyResp dk) kr2 ac).2.st =
+          st2 := by
+        unfold bhE2EFinishStartSpk
+        split
+        · split_ifs <;> rfl
+        · rfl
+      exact
+        { ki_le := hInv.ki_le
+          start_le := hStartNext
+          dr_le := hInv.dr_le
+          mirror := hMirSt.finishStartSpk C K (some bm) sid (.drKeyResp dk) kr2 ac
+          metaAligned := drvMetaAligned_finishStartSpk C K (some bm) hMetaSt sid (.drKeyResp dk) kr2 ac
+          sessions := hSessSt.finishStartSpk C K (some bm) sid (.drKeyResp dk) kr2 ac
+          kiReach := by rw [hfinSt]; exact ⟨hst2, hadv2⟩ }
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hout
+      subst hout
+      have hMirSt : DrvQueryBounded qKiDone qStartDone { σ with st := st1 } :=
+        ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
+         hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
+         hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
+      exact
+        { ki_le := hInv.ki_le
+          start_le := hStartNext
+          dr_le := hInv.dr_le
+          mirror := hMirSt.mono (le_refl _) (le_refl _) (le_refl _) (le_refl _) (le_refl _)
+            (Nat.le_succ _)
+          metaAligned := hInv.metaAligned
+          sessions := hInv.sessions
+          kiReach := ⟨hst1, hadv1⟩ }
 
 private theorem mem_support_of_sessionLiftP {α : Type} (p : ProbComp α) {x : α}
     (hx : x ∈ support ((e2eSessionTargetIface ℓ).liftP p)) : x ∈ support p := by
@@ -1794,21 +1836,13 @@ theorem prefixRedHonest_run1_eq_and_inv (subs : M3SubprogramsIface ℓ S P C K d
               · have hki_cases :
                     σ1 = σ ∨ ∃ kr st', (kr, st') ∈ support ((ki kq).run σ.st) ∧
                       σ1 = bhE2EMirror { σ with st := st' } kq kr := by
-                  cases kq
-                  case corruptIK u =>
-                    by_cases hRef : bhNoOpkRespPromoted σ.instMeta u = true
-                    · simp only [hok, Bool.not_true, Bool.false_eq_true, hRef, ↓reduceIte,
-                        support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hsamp'
-                      exact Or.inl hsamp'.2
-                    · have hRefF : bhNoOpkRespPromoted σ.instMeta u = false :=
-                        Bool.eq_false_iff.mpr hRef
-                      simp only [hok, Bool.not_true, Bool.false_eq_true, hRefF, ↓reduceIte,
-                        mem_support_bind_iff, support_pure, Set.mem_singleton_iff,
-                        Prod.mk.injEq] at hsamp'
-                      rcases hsamp' with ⟨⟨kr, st'⟩, hki, _, hσ1⟩
-                      exact Or.inr ⟨kr, st', hki, hσ1⟩
-                  all_goals
-                    simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                  by_cases hRef : bhKiRefusedByInstMeta σ.instMeta kq = true
+                  · simp only [hok, Bool.not_true, Bool.false_eq_true, hRef, ↓reduceIte,
+                      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hsamp'
+                    exact Or.inl hsamp'.2
+                  · have hRefF : bhKiRefusedByInstMeta σ.instMeta kq = false :=
+                      Bool.eq_false_iff.mpr hRef
+                    simp only [hok, Bool.not_true, Bool.false_eq_true, hRefF, ↓reduceIte,
                       mem_support_bind_iff, support_pure, Set.mem_singleton_iff,
                       Prod.mk.injEq] at hsamp'
                     rcases hsamp' with ⟨⟨kr, st'⟩, hki, _, hσ1⟩
@@ -1826,7 +1860,7 @@ theorem prefixRedHonest_run1_eq_and_inv (subs : M3SubprogramsIface ℓ S P C K d
                 · have hMirSt : DrvQueryBounded qKiDone qStartDone { σ with st := st' } :=
                     ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
                      hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
-                     hInv.mirror.instMeta_le, hInv.mirror.revSpks_le⟩
+                     hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
                   exact
                     { ki_le := htBound
                       start_le := hInv.start_le
@@ -2402,21 +2436,13 @@ theorem prefixRedHonest_runFuel_eq_and_inv (subs : M3SubprogramsIface ℓ S P C 
             · have hki_cases :
                   σ1 = σ ∨ ∃ kr st', (kr, st') ∈ support ((ki kq).run σ.st) ∧
                     σ1 = bhE2EMirror { σ with st := st' } kq kr := by
-                cases kq
-                case corruptIK u =>
-                  by_cases hRef : bhNoOpkRespPromoted σ.instMeta u = true
-                  · simp only [hok, Bool.not_true, Bool.false_eq_true, hRef, ↓reduceIte,
-                      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hsamp'
-                    exact Or.inl hsamp'.2
-                  · have hRefF : bhNoOpkRespPromoted σ.instMeta u = false :=
-                      Bool.eq_false_iff.mpr hRef
-                    simp only [hok, Bool.not_true, Bool.false_eq_true, hRefF, ↓reduceIte,
-                      mem_support_bind_iff, support_pure, Set.mem_singleton_iff,
-                      Prod.mk.injEq] at hsamp'
-                    rcases hsamp' with ⟨⟨kr, st'⟩, hki, _, hσ1⟩
-                    exact Or.inr ⟨kr, st', hki, hσ1⟩
-                all_goals
-                  simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                by_cases hRef : bhKiRefusedByInstMeta σ.instMeta kq = true
+                · simp only [hok, Bool.not_true, Bool.false_eq_true, hRef, ↓reduceIte,
+                    support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hsamp'
+                  exact Or.inl hsamp'.2
+                · have hRefF : bhKiRefusedByInstMeta σ.instMeta kq = false :=
+                    Bool.eq_false_iff.mpr hRef
+                  simp only [hok, Bool.not_true, Bool.false_eq_true, hRefF, ↓reduceIte,
                     mem_support_bind_iff, support_pure, Set.mem_singleton_iff,
                     Prod.mk.injEq] at hsamp'
                   rcases hsamp' with ⟨⟨kr, st'⟩, hki, _, hσ1⟩
@@ -2434,7 +2460,7 @@ theorem prefixRedHonest_runFuel_eq_and_inv (subs : M3SubprogramsIface ℓ S P C 
               · have hMirSt : DrvQueryBounded qKiDone qStartDone { σ with st := st' } :=
                   ⟨hInv.mirror.prins_le, hInv.mirror.bundles_le, hInv.mirror.opks_le,
                    hInv.mirror.sends_le, hInv.mirror.corrPrins_le, hInv.mirror.insts_le,
-                   hInv.mirror.instMeta_le, hInv.mirror.revSpks_le⟩
+                   hInv.mirror.instMeta_le, hInv.mirror.revSpks_le, hInv.mirror.consumedOpks_le⟩
                 exact ⟨hSlot.mirror kq kr,
                   { ki_le := htBound
                     start_le := hInv.start_le
@@ -2475,12 +2501,20 @@ theorem prefixRedHonest_runFuel_eq_and_inv (subs : M3SubprogramsIface ℓ S P C 
                 rcases hloc with ⟨_, rfl⟩; exact hSlot
               | some val =>
                 rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-                simp only [hG, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hloc
-                rcases hloc with ⟨⟨kr1, st1⟩, -, ⟨kr2, st2⟩, -, ac, -, heq⟩
-                have hSlotSt : SlotKNone k { σ with st := st2 } := hSlot
-                have := hSlotSt.finishStartSpk (C := C) (K := K) (some false) sid kr1 kr2 ac
-                rw [← heq] at this
-                exact this
+                simp only [hG, mem_support_bind_iff] at hloc
+                rcases hloc with ⟨⟨kr1, st1⟩, -, hloc⟩
+                cases kr1 with
+                | drKeyResp dk =>
+                  simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hloc
+                  rcases hloc with ⟨⟨kr2, st2⟩, -, ac, -, heq⟩
+                  have hSlotSt : SlotKNone k { σ with st := st2 } := hSlot
+                  have := hSlotSt.finishStartSpk (C := C) (K := K) (some false) sid (.drKeyResp dk) kr2 ac
+                  rw [← heq] at this
+                  exact this
+                | _ =>
+                  simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hloc
+                  rcases hloc with ⟨_, rfl⟩
+                  exact hSlot
             exact ⟨hSlot', compositionLocalStart_preserves hInv htBound sid hloc⟩
           · dsimp only [StepNextInv]
             change _ ∈ support (bhPrefixHandlePostWith S ℓ P ki C K qep decT encT k σ
@@ -2752,7 +2786,7 @@ theorem prefixRedHonest_eval2_eq (subs : M3SubprogramsIface ℓ S P C K decT enc
         dr_le := hInvP.dr_le
         mirror := ⟨hInvP.mirror.prins_le, hInvP.mirror.bundles_le, hInvP.mirror.opks_le,
           hInvP.mirror.sends_le, hInvP.mirror.corrPrins_le, hInvP.mirror.insts_le,
-          hInvP.mirror.instMeta_le, hInvP.mirror.revSpks_le⟩
+          hInvP.mirror.instMeta_le, hInvP.mirror.revSpks_le, hInvP.mirror.consumedOpks_le⟩
         metaAligned := hInvP.metaAligned
         sessions := hInvP.sessions
         kiReach := hInvP.kiReach }

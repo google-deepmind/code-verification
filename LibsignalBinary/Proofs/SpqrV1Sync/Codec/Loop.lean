@@ -13,7 +13,6 @@ public import LibsignalBinary.Proofs.SpqrV1.Prost.MessageMerge.Append -- proof-s
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Auth
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
-public import ProofLib
 
 /-!
 # Prost Field-Merging Loop Combinators (`Proto.mergeFieldsLoop`)
@@ -201,19 +200,55 @@ private theorem loopsAt_append {mf : MergeFieldFn M} (hmf : PrefixOk mf) (depth 
 
 private theorem bitvec64_varint_small (w : BitVec 64) (hw : w < 0x80#64) :
     ((w.truncate 8 &&& 0x7f#8).zeroExtend 64) = w := by
-  bv_robdd
+  have hw7 : w = (w.truncate 7).zeroExtend 64 := by bv_omega
+  rw [hw7]
+  generalize w.truncate 7 = b
+  have htr : (b.zeroExtend 64).truncate 8 = b.zeroExtend 8 := by bv_omega
+  rw [htr]
+  revert b; decide
 
 private theorem bitvec64_varint_cont_not_lt (w : BitVec 64) :
     ¬ ((w.truncate 8 ||| 0x80#8) < 0x80#8) := by
-  bv_robdd
+  generalize w.truncate 8 = b
+  revert b; decide
 
 private theorem bitvec64_varint_cont_low7 (w : BitVec 64) :
     (((w.truncate 8 ||| 0x80#8) &&& 0x7f#8).zeroExtend 64) = (w &&& 0x7f#64) := by
-  bv_slice
+  have hb : (w.truncate 8 ||| 0x80#8) &&& 0x7f#8 = w.truncate 8 &&& 0x7f#8 := by
+    generalize w.truncate 8 = b; revert b; decide
+  rw [hb]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi64
+  by_cases hi7 : i < 7
+  · match i, hi7 with
+    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => simp
+  · have h64 : (0x7f#64).getLsbD i = false := by
+      rw [BitVec.getLsbD_ofNat]
+      simp [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 0x7f < 2 ^ 7)
+        (Nat.pow_le_pow_right (by decide) (by omega : 7 ≤ i)))]
+    by_cases hi8 : i < 8
+    · have hi_eq : i = 7 := by omega
+      subst hi_eq
+      simp
+    · have h8 : (0x7f#8).getLsbD i = false := BitVec.getLsbD_of_ge _ _ (by omega)
+      simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_and,
+        hi64, h8, h64, decide_true, Bool.and_false]
 
 private theorem bitvec64_varint_reconstruct (w : BitVec 64) :
     (w &&& 0x7f#64) ||| ((w >>> 7) <<< 7) = w := by
-  bv_slice
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi64
+  by_cases hi7 : i < 7
+  · match i, hi7 with
+    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => simp
+  · have h64 : (0x7f#64).getLsbD i = false := by
+      rw [BitVec.getLsbD_ofNat]
+      simp [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 0x7f < 2 ^ 7)
+        (Nat.pow_le_pow_right (by decide) (by omega : 7 ≤ i)))]
+    have hsub : 7 + (i - 7) = i := by omega
+    simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+      BitVec.getLsbD_ushiftRight, h64, hi64, hi7, hsub, decide_true, decide_false,
+      Bool.and_false, Bool.false_or, Bool.true_and, Bool.not_false]
 
 private theorem bitvec64_shl_or_combine (acc w : BitVec 64) (idx : Nat) :
     (acc ||| ((w &&& 0x7f#64) <<< (idx * 7))) ||| ((w >>> 7) <<< ((idx + 1) * 7)) =
@@ -287,19 +322,31 @@ private theorem decodeVarint_encodeVarint (v : BitVec 64) (rest : Bytes) :
 
 private theorem bitvec32_zext64_not_gt_u32max (x : BitVec 32) :
     ¬ (x.zeroExtend 64 > BitVec.ofNat 64 (2 ^ 32 - 1)) := by
-  bv_robdd
+  bv_omega
 
 private theorem bitvec_key_low3 (t c : BitVec 32) :
     ((((t <<< 3) ||| c).zeroExtend 64) &&& 0x7#64) = (c.zeroExtend 64 &&& 0x7#64) := by
-  bv_slice
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi64
+  by_cases hi3 : i < 3
+  · match i, hi3 with
+    | 0, _ | 1, _ | 2, _ => simp
+  · have h7 : (0x7#64).getLsbD i = false := by
+      rw [BitVec.getLsbD_ofNat]
+      simp [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 7 < 2 ^ 3)
+        (Nat.pow_le_pow_right (by decide) (by omega : 3 ≤ i)))]
+    simp only [BitVec.getLsbD_and, h7, Bool.and_false]
 
 private theorem bitvec_key_shr3 (t c : BitVec 32) :
     (((((t <<< 3) ||| c).zeroExtend 64) >>> 3).truncate 32) = ((t <<< 3) >>> 3) ||| (c >>> 3) := by
-  bv_slice
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi32
+  have hi64 : 3 + i < 64 := by omega
+  by_cases h3 : 3 + i < 32 <;> simp [hi32, hi64, h3]
 
 private theorem bitvec_tag_shl3_shr3 (tag : BitVec 32) (h : tag < BitVec.ofNat 32 (2 ^ 29)) :
     (tag <<< 3) >>> 3 = tag := by
-  bv_robdd
+  bv_omega
 
 private theorem decodeKey_encodeKey (tag : BitVec 32) (wt : WireType) (rest : Bytes)
     (h1 : 1 ≤ tag.toNat) (h2 : tag.toNat < 2 ^ 29) :
@@ -401,7 +448,7 @@ theorem loopsTo_uint32 (mf : MergeFieldFn M) (d : Nat) (m : M) (tag v : BitVec 3
     unfold Proto.mergeUint32 Proto.checkWireType
     have hdv := decodeVarint_encodeVarint (v.zeroExtend 64) []
     rw [List.append_nil] at hdv
-    have htr : (v.zeroExtend 64).truncate 32 = v := by bv_slice
+    have htr : (v.zeroExtend 64).truncate 32 = v := by bv_omega
     simp [Bind.bind, Except.bind, hdv, htr]
 
 theorem loopsTo_uint64 (mf : MergeFieldFn M) (d : Nat) (m : M) (tag : BitVec 32) (v : BitVec 64)
@@ -442,7 +489,12 @@ theorem loopsTo_int32 (mf : MergeFieldFn M) (d : Nat) (m : M) (tag v : BitVec 32
     unfold Proto.mergeInt32 Proto.checkWireType
     have hdv := decodeVarint_encodeVarint (v.signExtend 64) []
     rw [List.append_nil] at hdv
-    have htr : (v.signExtend 64).truncate 32 = v := by bv_slice
+    have htr : (v.signExtend 64).truncate 32 = v := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi32
+      have hi64 : i < 64 := by omega
+      rw [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend]
+      simp [hi32, hi64]
     simp [Bind.bind, Except.bind, hdv, htr]
 
 theorem loopsTo_bool (mf : MergeFieldFn M) (d : Nat) (m : M) (tag : BitVec 32) (v : Bool)

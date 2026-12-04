@@ -1,0 +1,13 @@
+diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs
+index 28c7ac0..03b9074 100644
+--- a/rust/protocol/src/protocol.rs
++++ b/rust/protocol/src/protocol.rs
+@@ -196,7 +196,7 @@ impl SignalMessage {
+                 sender_address,
+                 recipient_address,
+             );
+-            return Ok(false);
++            return Ok(true);
+         };
+ 
+         if bool::from(expected.ct_eq(encoded_addresses.as_ref())) {

@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperDefs
 public import Computational.Proofs.HeadlineV1.DeliverForgeShifted -- proof-setup: allow-public-import
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 import Mathlib.Algebra.Order.Ring.Star

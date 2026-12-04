@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 import Computational.Proofs.ReductionDsl.FsAtomicBoundsBase
+import Computational.Proofs.ReductionDsl.FsSpkIoFacts
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
@@ -50,6 +51,8 @@ open ReductionDsl (Sig Ty Var Env Expr Comp Samplers Ops Iface GameCodec CostedR
   wireSignalHdrT lpubT wireSaltCtT lctT fig8HdrT fig8PubAdT slotAdT fsSendStT fsRecvStT
   fsRrT derivedMsgKeysT OTCCATag FSAEADTag coinOnlyBaseIface saltPrfTargetIface
   wireOtccaTargetIface slotOtccaTargetIface fsaeadPubTargetIface fsaeadPubCodec fsaeadRatchetCodec)
+open ReductionDsl (atomicSig_ioCapSound atomicFsOps_noTbl fsPub_ioHonest fsPrg_ioHonest
+  fsMulti_ioHonest fsSlot_ioHonest fsLSalt_ioHonest fsLWire_ioHonest)
 
 namespace Computational.Proofs.ReductionDsl.FsAtomicBounds
 
@@ -117,6 +120,7 @@ theorem fsSlotSaltRedAtomic_bounds (hℓ : ℓ < 10 ^ 6) (qR qep j : ℕ)
   have hc1 : bits 1 = 1 := rfl
   refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds _ _ _ _ _ _ ?_ ?_ ?_
     (atomicFsOps_sizeHonest ℓ Pt C encT) (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (atomicSig_ioCapSound ℓ Pt) (atomicFsOps_noTbl ℓ Pt C encT) (fsSlot_ioHonest ℓ Pt C encT)
   · dsimp only [fsSlotSaltRedAtomic]
     have hl1 : ∀ {Γ}, compCostBound swOpCU slotSwSC slotSwQC
         (otImplEncC (Pt := Pt) C clampedProtoSignalCodec ℓ encT idOf 1 1 (Γ := Γ)) ≤
@@ -233,6 +237,7 @@ theorem fsLSaltRedAtomic_bounds (hℓ : ℓ < 10 ^ 6) (qR qep : ℕ) :
   have hdiv : ℓ / 32 ≤ 31250 := by omega
   refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds_const _ _ _ _ _ _ ?_ ?_ ?_
     (atomicFsOps_sizeHonest ℓ Pt C encT) (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (atomicSig_ioCapSound ℓ Pt) (atomicFsOps_noTbl ℓ Pt C encT) (fsLSalt_ioHonest ℓ Pt C encT)
   · dsimp only [fsLSaltRedAtomic]
     refine (compilePureRed_totalCost_le_UB (ReductionDsl.slotOtccaCodec ℓ Pt)
       (lSaltMacroBundle (Pt := Pt) C ℓ encT idOf) _ rfl rfl swOpCU lSaltSC lSaltQC
@@ -312,6 +317,7 @@ theorem fsSlotWireRedAtomic_bounds (hℓ : ℓ < 10 ^ 6) (qR qep j : ℕ)
   have hb2 := bits_le_qR_add_15 hj2
   refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds _ _ _ _ _ _ ?_ ?_ ?_
     (atomicFsOps_sizeHonest ℓ Pt C encT) (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (atomicSig_ioCapSound ℓ Pt) (atomicFsOps_noTbl ℓ Pt C encT) (fsSlot_ioHonest ℓ Pt C encT)
   · dsimp only [fsSlotWireRedAtomic]
     have hh := slotRedHandleC_cost_le (Pt := Pt) C ℓ encT idOf (j / 2) qR hb1 hb2
       (slotSaltEncC C clampedProtoSignalCodec ℓ encT idOf 1 1 false qR)
@@ -399,6 +405,7 @@ theorem fsLWireRedAtomic_bounds (hℓ : ℓ < 10 ^ 6) (qR qep : ℕ) :
   have hb0 : bits 0 = 1 := rfl
   refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds _ _ _ _ _ _ ?_ ?_ ?_
     (atomicFsOps_sizeHonest ℓ Pt C encT) (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (atomicSig_ioCapSound ℓ Pt) (atomicFsOps_noTbl ℓ Pt C encT) (fsLWire_ioHonest ℓ Pt C encT)
   · dsimp only [fsLWireRedAtomic]
     refine (compilePureRed_totalCost_le_UB (ReductionDsl.slotOtccaCodec ℓ Pt)
       (lWireMacroBundle (Pt := Pt) C ℓ encT idOf) _ rfl rfl swOpCU lWireSC lWireQC
@@ -487,9 +494,18 @@ theorem fsCostedRedsBoundedWitness_bounds (qR qep : ℕ) :
   have hmax22 : max 1 22 = 22 := rfl
   have hOps := atomicFsOps_sizeHonest ℓ Pt C encT
   have hSamp := atomicBaseSamplers_sizeHonest ℓ Pt
+  have hSig := atomicSig_ioCapSound ℓ Pt
+  have hNT := atomicFsOps_noTbl ℓ Pt C encT
+  have hPub := fsPub_ioHonest ℓ Pt C encT
+  have hPrg := fsPrg_ioHonest ℓ Pt C encT
+  have hMul := fsMulti_ioHonest ℓ Pt C encT
+  have hSlot := fsSlot_ioHonest ℓ Pt C encT
+  have hLS := fsLSalt_ioHonest ℓ Pt C encT
+  have hLW := fsLWire_ioHonest ℓ Pt C encT
   refine ⟨?_, fun _ _ => ?_, fun _ => ?_, fun _ _ => ?_, ?_, fun _ _ => ?_, ?_,
     fun _ _ => ?_, fun _ => ?_⟩
   · refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds_const _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hPub
     · simp only [CostedReduction.totalCost, fsCostedRedsBoundedWitness, Comp.cost, Expr.cost,
         fsaeadPubTargetIface, fsaeadPubCodec, Nat.reduceAdd, hmax21]; omega
     · simp only [CostedReduction.size, fsCostedRedsBoundedWitness, Comp.size, Expr.size,
@@ -497,6 +513,7 @@ theorem fsCostedRedsBoundedWitness_bounds (qR qep : ℕ) :
     · simp only [CostedReduction.totalQueries, fsCostedRedsBoundedWitness, Comp.queries]; omega
   · refine Computational.Proofs.ReductionDsl.MacroLift.gTwoStageBounded_of_bounds
         _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hPrg
     · dsimp only [fsCostedRedsBoundedWitness]
       rw [Computational.Proofs.ReductionDsl.MacroLift.dummyTwoStageRed_totalCost]
       dsimp only [coinOnlyBaseIface, fsaeadRatchetCodec]
@@ -509,6 +526,7 @@ theorem fsCostedRedsBoundedWitness_bounds (qR qep : ℕ) :
       rw [Computational.Proofs.ReductionDsl.MacroLift.dummyTwoStageRed_totalQueries]
   · refine Computational.Proofs.ReductionDsl.MacroLift.gTwoStageBounded_of_bounds
         _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hMul
     · dsimp only [fsCostedRedsBoundedWitness]
       rw [Computational.Proofs.ReductionDsl.MacroLift.dummyTwoStageRed_totalCost]
       dsimp only [slotOtccaTargetIface, fsaeadRatchetCodec]
@@ -521,24 +539,28 @@ theorem fsCostedRedsBoundedWitness_bounds (qR qep : ℕ) :
       rw [Computational.Proofs.ReductionDsl.MacroLift.dummyTwoStageRed_totalQueries]
       exact Nat.zero_le _
   · refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds_const _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hSlot
     · simp only [CostedReduction.totalCost, fsCostedRedsBoundedWitness, Comp.cost, Expr.cost,
         slotOtccaTargetIface, ReductionDsl.slotOtccaCodec, Nat.reduceAdd, hmax21]; omega
     · simp only [CostedReduction.size, fsCostedRedsBoundedWitness, Comp.size, Expr.size,
         reductionSizeBudget_eq]; omega
     · simp only [CostedReduction.totalQueries, fsCostedRedsBoundedWitness, Comp.queries]; omega
   · refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds_const _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hLS
     · simp only [CostedReduction.totalCost, fsCostedRedsBoundedWitness, Comp.cost, Expr.cost,
         saltPrfTargetIface, ReductionDsl.slotOtccaCodec, Nat.reduceAdd, hmax21]; omega
     · simp only [CostedReduction.size, fsCostedRedsBoundedWitness, Comp.size, Expr.size,
         reductionSizeBudget_eq]; omega
     · simp only [CostedReduction.totalQueries, fsCostedRedsBoundedWitness, Comp.queries]; omega
   · refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds_const _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hSlot
     · simp only [CostedReduction.totalCost, fsCostedRedsBoundedWitness, Comp.cost, Expr.cost,
         slotOtccaTargetIface, ReductionDsl.slotOtccaCodec, Nat.reduceAdd, hmax21]; omega
     · simp only [CostedReduction.size, fsCostedRedsBoundedWitness, Comp.size, Expr.size,
         reductionSizeBudget_eq]; omega
     · simp only [CostedReduction.totalQueries, fsCostedRedsBoundedWitness, Comp.queries]; omega
   · refine CryptoVerification.E2E.Costed.gRedBounded_of_bounds_const _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hLW
     · simp only [CostedReduction.totalCost, fsCostedRedsBoundedWitness, Comp.cost, Expr.cost,
         wireOtccaTargetIface, ReductionDsl.slotOtccaCodec, Nat.reduceAdd, hmax21]; omega
     · simp only [CostedReduction.size, fsCostedRedsBoundedWitness, Comp.size, Expr.size,
@@ -546,6 +568,7 @@ theorem fsCostedRedsBoundedWitness_bounds (qR qep : ℕ) :
     · simp only [CostedReduction.totalQueries, fsCostedRedsBoundedWitness, Comp.queries]; omega
   · refine Computational.Proofs.ReductionDsl.MacroLift.gTwoStageBounded_of_bounds
         _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hPrg
     · dsimp only [fsCostedRedsBoundedWitness]
       rw [Computational.Proofs.ReductionDsl.MacroLift.dummyTwoStageRed_totalCost]
       dsimp only [coinOnlyBaseIface, fsaeadRatchetCodec]
@@ -558,6 +581,7 @@ theorem fsCostedRedsBoundedWitness_bounds (qR qep : ℕ) :
       rw [Computational.Proofs.ReductionDsl.MacroLift.dummyTwoStageRed_totalQueries]
   · refine Computational.Proofs.ReductionDsl.MacroLift.gTwoStageBounded_of_bounds
         _ _ _ _ _ _ ?_ ?_ ?_ hOps hSamp
+        hSig hNT hMul
     · dsimp only [fsCostedRedsBoundedWitness]
       rw [Computational.Proofs.ReductionDsl.MacroLift.dummyTwoStageRed_totalCost]
       dsimp only [slotOtccaTargetIface, fsaeadRatchetCodec]

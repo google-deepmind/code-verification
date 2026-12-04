@@ -37,23 +37,23 @@ import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.X25519
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Spqr
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 public import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra -- proof-setup: allow-public-import
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.AttackerKnowledge
-import Symbolic.DYBridge.DY.EquationalTheory.Literal
-import Symbolic.DYBridge.DY.EquationalTheory.Concat
-import Symbolic.DYBridge.DY.EquationalTheory.DiffieHellman
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
-import Symbolic.DYBridge.DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.AttackerKnowledge
+import DyLeanLemmas.DY.EquationalTheory.Literal
+import DyLeanLemmas.DY.EquationalTheory.Concat
+import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.EquationalTheory.Sign
 
 /-!
 # Composed Attacker-Knowledge Over-Approximation and Schedule Inversion
@@ -150,7 +150,7 @@ decreasing_by
   split
   · rename_i v hv
     dsimp [zeroSalt, literalToBytes] at hv
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none KdfExtract.KdfExtract.SubF] at hv
+    rw [DY.BytesView.view?_pack_eq_none KdfExtract.KdfExtract.SubF] at hv
     cases hv
   · rfl
 
@@ -167,7 +167,7 @@ abbrev mkRand (ts sz : Nat) : Bytes :=
   unfold saltDepth
   split
   · rename_i v hv
-    rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none KdfExtract.KdfExtract.SubF] at hv
+    rw [DY.BytesView.view?_pack_eq_none KdfExtract.KdfExtract.SubF] at hv
     cases hv
   · rfl
 
@@ -186,19 +186,19 @@ theorem kdfCk_fst_ne_snd (ck₁ ck₂ : Bytes) : (kdfCk ck₁).1 ≠ (kdfCk ck�
 theorem isChainRoot_mkRand (ts sz : Nat) : IsChainRoot (mkRand ts sz) :=
   fun _ h => by
     dsimp [mkRand, kdfCk, hmac, kdfExtract] at h
-    exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+    exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 theorem isChainRoot_createChain_snd (rk pk sk : Bytes) :
     IsChainRoot (createChain rk pk sk).2 := by
   intro x h; obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp [litByte, literalToBytes, concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem isChainRoot_hkdfBlock2 (prk info : Bytes) :
     IsChainRoot (hkdfBlock2 prk info) := by
   intro x h; obtain ⟨_, hikm⟩ := hmac_inj h
   dsimp [litByte, literalToBytes, concat] at hikm
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hikm
+  exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
 theorem isChainRoot_pqxdhKdf_ck (ikm : Bytes) : IsChainRoot (pqxdhKdf ikm).ck :=
   isChainRoot_hkdfBlock2 (hmac zeroSalt ikm) pqxdhLabel
@@ -235,7 +235,7 @@ theorem isAtomic_mkRand (ts sz : Nat) :
     (mkRand ts sz).view? Spqr.SendState.SubF = none ∧
     (mkRand ts sz).view? Spqr.RecvState.SubF = none := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 theorem isAtomic_kdfExtract (salt ikm : Bytes) :
     (kdfExtract salt ikm).view? Concat.Concat.SubF = none ∧
@@ -247,7 +247,7 @@ theorem isAtomic_kdfExtract (salt ikm : Bytes) :
     (kdfExtract salt ikm).view? Spqr.RecvState.SubF = none := by
   dsimp [kdfExtract]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    exact Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    exact DY.BytesView.view?_pack_eq_none _ _
 
 /-- Inductive over-approximation `CompTrClosed E` of attacker knowledge over the 12 sub-theories
 of `DY.Libsignal.Composed` parameterized by an atomic exposure predicate `E`. -/
@@ -353,7 +353,7 @@ theorem CompTrClosed.inv_kdfExtract {E : Bytes → Prop} {salt ikm : Bytes}
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.inv_kdfExtract_salt {E : Bytes → Prop} {salt ikm : Bytes}
     (h : CompTrClosed E (kdfExtract salt ikm)) :
@@ -376,7 +376,7 @@ theorem CompTrClosed.inv_rnd {E : Bytes → Prop} {t n : Nat}
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.inv_concat {E : Bytes → Prop} (hE : IsAtomicExposure E) {lhs rhs : Bytes}
     (h : CompTrClosed E (Concat.concat lhs rhs)) :
@@ -399,7 +399,7 @@ theorem CompTrClosed.inv_concat {E : Bytes → Prop} (hE : IsAtomicExposure E) {
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.inv_symEnc {E : Bytes → Prop} (hE : IsAtomicExposure E) {k iv msg : Bytes}
     (h : CompTrClosed E (SymEnc.symEnc k iv msg)) : CompTrClosed E msg := by
@@ -421,7 +421,7 @@ theorem CompTrClosed.inv_symEnc {E : Bytes → Prop} (hE : IsAtomicExposure E) {
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.inv_variant {E : Bytes → Prop} (hE : IsAtomicExposure E)
     {x : X25519.Variant.SubF Bytes} (h : CompTrClosed E x.pack) : CompTrClosed E x.key := by
@@ -439,7 +439,7 @@ theorem CompTrClosed.inv_variant {E : Bytes → Prop} (hE : IsAtomicExposure E)
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.normalizeX25519Key {E : Bytes → Prop} (hE : IsAtomicExposure E) {pk : Bytes}
     (h : CompTrClosed E pk) : CompTrClosed E (X25519.normalizeX25519Key pk) := by
@@ -479,7 +479,7 @@ theorem CompTrClosed.inv_trWireMsg {E : Bytes → Prop} (hE : IsAtomicExposure E
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.inv_spqrInit {E : Bytes → Prop} (hE : IsAtomicExposure E)
     {x : Spqr.InitState.SubF Bytes} (h : CompTrClosed E x.pack) :
@@ -498,7 +498,7 @@ theorem CompTrClosed.inv_spqrInit {E : Bytes → Prop} (hE : IsAtomicExposure E)
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.inv_spqrSendState {E : Bytes → Prop} (hE : IsAtomicExposure E)
     {x : Spqr.SendState.SubF Bytes} (h : CompTrClosed E x.pack) :
@@ -517,7 +517,7 @@ theorem CompTrClosed.inv_spqrSendState {E : Bytes → Prop} (hE : IsAtomicExposu
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.inv_spqrRecvState {E : Bytes → Prop} (hE : IsAtomicExposure E)
     {x : Spqr.RecvState.SubF Bytes} (h : CompTrClosed E x.pack) :
@@ -536,7 +536,7 @@ theorem CompTrClosed.inv_spqrRecvState {E : Bytes → Prop} (hE : IsAtomicExposu
     try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
       Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
       SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none hq)
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
 
 theorem CompTrClosed.spqrSendKey_of {E : Bytes → Prop} (st coins : Bytes) :
     CompTrClosed E (Spqr.spqrSend st coins).2.1 := by
@@ -588,7 +588,7 @@ theorem CompTrClosed.attackerKnowledge_implies {E : Bytes → Prop} (hE : IsAtom
   rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, hlt⟩
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Random.attackerKnowledge]
     intro b hb
-    rw [Symbolic.DYBridge.DY.Random.attKnowsRand_pred] at hb
+    rw [DY.Random.attKnowsRand_pred] at hb
     exact hb.elim
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
       Literal.attackerKnowledge]
@@ -596,7 +596,7 @@ theorem CompTrClosed.attackerKnowledge_implies {E : Bytes → Prop} (hE : IsAtom
     rintro ⟨_ | n, hlt'⟩
     · intro b hb
       dsimp [Literal.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Literal.literalToBytes.attackerKnowledge_pred] at hb
+      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hb
       rcases hb with ⟨bs, rfl⟩; exact .literal bs
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -605,16 +605,16 @@ theorem CompTrClosed.attackerKnowledge_implies {E : Bytes → Prop} (hE : IsAtom
     rintro ⟨_ | _ | _ | n, hlt'⟩
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.concat.attackerKnowledge_pred] at hb
+      rw [DY.Concat.concat.attackerKnowledge_pred] at hb
       rcases hb with ⟨lhs, rhs, rfl, hlhs, hrhs⟩; exact .concat hlhs hrhs
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.splitLeft.attackerKnowledge_pred] at hb
+      rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hb
       rcases hb with ⟨inp, rhs, i, hsplit, hinp⟩
       exact (CompTrClosed.inv_concat hE (Concat.concat_split inp i b rhs hsplit.symm ▸ hinp)).1
     · intro b hb
       dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Concat.splitRight.attackerKnowledge_pred] at hb
+      rw [DY.Concat.splitRight.attackerKnowledge_pred] at hb
       rcases hb with ⟨inp, lhs, i, hsplit, hinp⟩
       exact (CompTrClosed.inv_concat hE (Concat.concat_split inp i lhs b hsplit.symm ▸ hinp)).2
     · omega
@@ -624,11 +624,11 @@ theorem CompTrClosed.attackerKnowledge_implies {E : Bytes → Prop} (hE : IsAtom
     rintro ⟨_ | _ | n, hlt'⟩
     · intro b hb
       dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hb
+      rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, rfl, _⟩; exact .dhPk sk
     · intro b hb
       dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.DiffieHellman.dh.attackerKnowledge_pred] at hb
+      rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hb
       rcases hb with ⟨pk, sk, rfl, _, hsk⟩; exact CompTrClosed.dh hsk
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -637,7 +637,7 @@ theorem CompTrClosed.attackerKnowledge_implies {E : Bytes → Prop} (hE : IsAtom
     rintro ⟨_ | n, hlt'⟩
     · intro b hb
       dsimp [KdfExtract.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hb
+      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hb
       rcases hb with ⟨salt, ikm, rfl, hsalt, hikm⟩; exact .kdf hsalt hikm
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -697,11 +697,11 @@ theorem CompTrClosed.attackerKnowledge_implies {E : Bytes → Prop} (hE : IsAtom
     rintro ⟨_ | _ | n, hlt'⟩
     · intro b hb
       dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Signature.vk.attackerKnowledge_pred] at hb
+      rw [DY.Signature.vk.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, rfl, _⟩; exact .vk sk
     · intro b hb
       dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [Symbolic.DYBridge.DY.Signature.sign.attackerKnowledge_pred] at hb
+      rw [DY.Signature.sign.attackerKnowledge_pred] at hb
       rcases hb with ⟨sk, nonce, msg, rfl, _, _, _⟩; exact .sign sk nonce msg
     · omega
   · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
@@ -805,22 +805,22 @@ theorem dh_ne_kdfExtract (pk sk s m : Bytes) : DiffieHellman.dh pk sk ≠ kdfExt
   dsimp [DiffieHellman.dh, DiffieHellman.CanDH.dh, KdfExtract.kdfExtract,
     KdfExtract.CanKdfExtract.kdfExtract] at h
   split at h
-  · split at h <;> exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
-  · exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  · split at h <;> exact DY.BytesView.pack_ne_pack_of_proj_none h
+  · exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 theorem concat_ne_kdfExtract (a b s m : Bytes) : Concat.concat a b ≠ kdfExtract s m := by
   intro h; dsimp [Concat.concat, kdfExtract] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 theorem litByte_ne_kdfExtract (x : UInt8) (s m : Bytes) : litByte x ≠ kdfExtract s m := by
   intro h; dsimp [litByte, literalToBytes, kdfExtract] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 theorem litByte_ne_concat (x : UInt8) (a b : Bytes) : litByte x ≠ Concat.concat a b := by
   intro h; dsimp [litByte, literalToBytes, Concat.concat] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 theorem trMsgKeys_cipherKey_ne_mkRand (pqSalt seed : Bytes) (t sz : Nat) :
     (trMsgKeys pqSalt seed).cipherKey ≠ mkRand t sz := by
   intro h; dsimp [trMsgKeys, hkdfBlock1, hmac, kdfExtract, mkRand] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 theorem trMsgKeys_cipherKey_ne_kdfCk_fst (pqSalt seed ck : Bytes) :
     (trMsgKeys pqSalt seed).cipherKey ≠ (kdfCk ck).1 := by
   intro h; exact litByte_ne_concat _ _ _ (hmac_inj h).2.symm
@@ -836,7 +836,7 @@ theorem trMsgKeys_cipherKey_ne_createChain_snd (pqSalt ck r p sk : Bytes) :
 theorem hmac_kdfCk_snd_ne_mkRand (pqSalt ck : Bytes) (t sz : Nat) :
     hmac pqSalt (kdfCk ck).2 ≠ mkRand t sz := by
   intro h; dsimp [hmac, kdfExtract, mkRand] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 theorem hmac_kdfCk_snd_ne_kdfCk_fst (pqSalt ck ck' : Bytes) :
     hmac pqSalt (kdfCk ck).2 ≠ (kdfCk ck').1 := by
   intro h; exact litByte_ne_kdfExtract _ _ _ (hmac_inj h).2.symm

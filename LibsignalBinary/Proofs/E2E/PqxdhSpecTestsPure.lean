@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
-public import LibsignalBinary.Specifications.AsmConstants
+public import LibsignalBinary.Proofs.AsmConstants -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
@@ -47,18 +47,13 @@ public import LibsignalBinary.Specifications.HkdfSalt
 public import LibsignalBinary.Specifications.LibsignalAesCbc
 public import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
 public import LibsignalBinary.Specifications.LibsignalE2E.State
-public import LibsignalBinary.Specifications.LibsignalHmac
 public import LibsignalBinary.Proofs.ProtoCodecKat
-public import LibsignalBinary.Specifications.LibsignalSession
-public import LibsignalBinary.Specifications.LibsignalSessionRepr
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.LibsignalSpqr
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKem
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
 public import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst
 public import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
-public import LibsignalBinary.Specifications.RustHeap.Alloc
-public import LibsignalBinary.Specifications.RustHeap.Vec
 
 /-!
 # Pure Byte-Bridge Round-Trip Lemmas (`toU8_ofU8`, `ofU8_toU8`)

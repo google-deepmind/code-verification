@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Game.StatementPqOomGame
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Composition.StatementModel
 public import Computational.Specifications.Assumptions.KeyInd1KeyReal
 import Computational.Proofs.LibsignalCli.StatementPqSecure
 public import Computational.Proofs.LibsignalCli.CliKemFailCouplingDefs
@@ -572,8 +572,22 @@ theorem send_record_rel_of_tr_some {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Typ
           h_ppkA, h_ppkB, h_idA, h_ack0, hs_epA0, hs_epB0, h_trA0, hs_cpA0, hs_tL0,
           h_epB1, h_stA, h_stB0, h_stB1, h_pA, h_pB, h_actA, h_actB⟩
     have hRel_s : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_s σ_ad σ_s := by
-      refine ⟨hRel.b_eq, hRel.st_rel, cliAdapterKeyIndInv_with_insts hRel.ki_inv _ _,
+      have hMetaSet : ∀ im₀ ∈ ds_cli.instMeta, ∃ im₁ ∈ ds_cli.instMeta.set i im,
+          im₁.respPrin = im₀.respPrin ∧ im₁.respSpkIdx = im₀.respSpkIdx ∧ im₁.instOpkId? = im₀.instOpkId? := by
+        intro im₀ him₀
+        rcases List.mem_iff_getElem.mp him₀ with ⟨k, hk, rfl⟩
+        by_cases hki : k = i
+        · subst hki
+          exact ⟨im, List.mem_iff_getElem.mpr ⟨k, by simpa using hk, by simp⟩, rfl, rfl, rfl⟩
+        · exact ⟨ds_cli.instMeta[k], List.mem_iff_getElem.mpr
+            ⟨k, by simpa using hk, by simp [List.getElem_set_ne (Ne.symm hki)]⟩, rfl, rfl, rfl⟩
+      refine ⟨hRel.b_eq, hRel.st_rel, cliAdapterKeyIndInv_with_insts hRel.ki_inv _ _ hMetaSet,
         hRel.base_e2e_eq, hRel.base_ad_eq, hRel.corrPrins_eq, hRel.revealedSpks_eq,
+        hRel.consumedOpks_eq,
+        hRel.opk_consumed_agree.imp (fun _ _ h hne => by
+          obtain ⟨im₀, him₀, u, j, opkId, h1, h2, h3, hidx⟩ := h hne
+          obtain ⟨im₁, him₁, r1, r2, r3⟩ := hMetaSet im₀ him₀
+          exact ⟨im₁, him₁, u, j, opkId, r1.trans h1, r2.trans h2, r3.trans h3, hidx⟩),
         by simp only [ds_s, List.length_set]; exact hRel.insts_len_le,
         by simp only [ds_s, σ_s, List.length_set]; exact hRel.insts_len_eq,
         by simp only [ds_s, List.length_set]; exact hRel.meta_cli_len_eq,

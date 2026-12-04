@@ -1103,18 +1103,19 @@ instance Ext.step {Γ Δ : List (Ty pqSig)} {σ : Ty pqSig} [h : Ext Γ Δ] : Ex
 @[expose, reducible] def pmEphAPk {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ preKeyMsgTy) :
     Expr pqxdhOps Γ (B 32) := .fst (.snd e)
 @[expose, reducible] def pmPqMsg {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ preKeyMsgTy) :
-    Expr pqxdhOps Γ (B 32) := .fst (.snd (.snd e))
+    Expr pqxdhOps Γ (B authMaxWireLen) := .fst (.snd (.snd e))
 @[expose, reducible] def pmAeadCt {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ preKeyMsgTy) :
-    Expr pqxdhOps Γ (B 32) := .snd (.snd (.snd e))
+    Expr pqxdhOps Γ (B authMaxWireLen) := .snd (.snd (.snd e))
 @[expose, reducible] def pmMk {Γ : List (Ty pqSig)}
-    (hdr : Expr pqxdhOps Γ handshakeHdrTy) (ephAPk pqMsg aeadCt : Expr pqxdhOps Γ (B 32)) :
+    (hdr : Expr pqxdhOps Γ handshakeHdrTy) (ephAPk : Expr pqxdhOps Γ (B 32))
+    (pqMsg aeadCt : Expr pqxdhOps Γ (B authMaxWireLen)) :
     Expr pqxdhOps Γ preKeyMsgTy :=
   .pair hdr (.pair ephAPk (.pair pqMsg aeadCt))
 @[expose, reducible] def pmUpd {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ preKeyMsgTy)
     (hdr : Expr pqxdhOps Γ handshakeHdrTy := pmHdr e)
     (ephAPk : Expr pqxdhOps Γ (B 32) := pmEphAPk e)
-    (pqMsg : Expr pqxdhOps Γ (B 32) := pmPqMsg e)
-    (aeadCt : Expr pqxdhOps Γ (B 32) := pmAeadCt e) :
+    (pqMsg : Expr pqxdhOps Γ (B authMaxWireLen) := pmPqMsg e)
+    (aeadCt : Expr pqxdhOps Γ (B authMaxWireLen) := pmAeadCt e) :
     Expr pqxdhOps Γ preKeyMsgTy :=
   pmMk hdr ephAPk pqMsg aeadCt
 
@@ -1370,7 +1371,8 @@ end Helpers
   .inr (.inr (.inr (.inr (.inr (.inr (.inl (.pair dk (.pair rk (.pair ck m)))))))))
 @[expose] def aRecvHonest {Γ : List (Ty pqSig)} : Expr pqxdhOps Γ authRespTy :=
   .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl .litUnit)))))))
-@[expose] def aRecvUnfresh {Γ : List (Ty pqSig)} (dk : Expr pqxdhOps Γ drKeyTy) (rk ck pt : Expr pqxdhOps Γ (B 32)) :
+@[expose] def aRecvUnfresh {Γ : List (Ty pqSig)} (dk : Expr pqxdhOps Γ drKeyTy) (rk ck : Expr pqxdhOps Γ (B 32))
+    (pt : Expr pqxdhOps Γ (B authMaxWireLen)) :
     Expr pqxdhOps Γ authRespTy :=
   .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (.pair dk (.pair rk (.pair ck pt)))))))))))
 @[expose] def aDrKey {Γ : List (Ty pqSig)} (dk : Expr pqxdhOps Γ drKeyTy) : Expr pqxdhOps Γ authRespTy :=
@@ -1383,15 +1385,15 @@ abbrev RS : Ty pqSig := .prod authRespTy authStateTy
 @[expose] def rs {Γ : List (Ty pqSig)} (r : Expr pqxdhOps Γ authRespTy) (st : Expr pqxdhOps Γ authStateTy) :
     Expr pqxdhOps Γ RS := .pair r st
 
-@[expose] def firstMsgADE {Γ : List (Ty pqSig)} (ikA ikB eph pq : Expr pqxdhOps Γ (B 32)) :
-    Expr pqxdhOps Γ (B 158) :=
+@[expose] def firstMsgADE {Γ : List (Ty pqSig)} (ikA ikB eph : Expr pqxdhOps Γ (B 32))
+    (pq : Expr pqxdhOps Γ (B authMaxWireLen)) : Expr pqxdhOps Γ (B 8318) :=
   .bytesAppend
     (.bytesAppend
       (.bytesAppend (.bytesAppend (.bytesAppend (encEC ikA) (encEC ikB)) (.litBytes 1 [0x44]))
         (.bytesCons ((8 * 1 + 2 : Nat).toUInt8)
           (.letE (encEC eph) (.bytesAppend (.bytesVarint (.bytesLen (.var .vz))) (.var .vz)))))
       (.litBytes 4 [0x10, 0x00, 0x18, 0x00]))
-    (.ite (.eqN (.bytesLen pq) (.litNat 0)) (.litBytes 43 [])
+    (.ite (.eqN (.bytesLen pq) (.litNat 0)) (.litBytes 8203 [])
       (.bytesCons ((8 * 5 + 2 : Nat).toUInt8)
         (.bytesAppend (.bytesVarint (.bytesLen pq)) pq)))
 
@@ -1405,7 +1407,7 @@ theorem firstMsgAD_splitHs (ikA ikB ephAPk pq : Bytes) :
   cases pq <;> rfl
 
 @[simp] theorem firstMsgADE_evalHs {Γ : List (Ty pqSig)}
-    (ikA ikB eph pq : Expr pqxdhOps Γ (B 32)) (env : Env Γ) :
+    (ikA ikB eph : Expr pqxdhOps Γ (B 32)) (pq : Expr pqxdhOps Γ (B authMaxWireLen)) (env : Env Γ) :
     (firstMsgADE ikA ikB eph pq).eval env =
       firstMsgAD (ikA.eval env) (ikB.eval env) (eph.eval env) (pq.eval env) := by
   rw [firstMsgAD_splitHs]; rfl
@@ -1436,7 +1438,7 @@ end Helpers2
 
 /-! ### `Auth` Handler Branches -/
 
-abbrev sendQTy : Ty pqSig := .prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B 32) (B 32))))
+abbrev sendQTy : Ty pqSig := .prod .nat (.prod .nat (.prod preKeyBundleTy (.prod (B authMaxMsgLen) (B authMaxMsgLen))))
 abbrev recvQTy : Ty pqSig := .prod .nat (.prod .nat (.prod .nat preKeyMsgTy))
 
 section BaseBranches
@@ -1544,13 +1546,13 @@ variable (S : Setup) (K : Nat) {Γ Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List (Ty p
   bindV (rootRoC K st (.fst (.fst (v dr))) (v dhR)) fun rkOut =>
   bindV (.queryPrim .chainKdfSeed (.snd (.fst (v rkOut)))) fun mkSeed =>
   bindV (.queryPrim .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
-  bindV (.queryPrim (.spqrInitSend 32 32) (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins)))
+  bindV (.queryPrim (.spqrInitSend 32 authMaxWireLen) (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins)))
     fun sp? =>
   caseOptV (v sp?) (.ret (rs aNone (v st))) fun sp =>
   bindV (.queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>
-  bindV (.queryPrim (.aeadEnc 158 32 32) (.pair (v mk) (.pair (v ad) (v pt)))) fun ct =>
+  bindV (.queryPrim (.aeadEnc 8318 authMaxMsgLen authMaxWireLen) (.pair (v mk) (.pair (v ad) (v pt)))) fun ct =>
   letV (.pair (hdMk (peIkAPk (.snd (v uE))) (v ekPk) (buSpkId (v bu)) (optFst (buOpkB (v bu)))
       (buPqspkId (v bu)) (.snd (v sc))) (.pair (v ephPk) (.pair (.snd (.snd (v sp))) (v ct))))
     fun wm =>
@@ -1601,11 +1603,11 @@ variable (S : Setup) (K : Nat) {Γ Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List (Ty p
   bindV (rootRoC K st (.fst (.fst (v dr))) (v dhR)) fun rkOut =>
   bindV (.queryPrim .chainKdfSeed (.snd (.fst (v rkOut)))) fun mkSeed =>
   bindV (.queryPrim .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
-  bindV (.queryPrim (.spqrInitRecv 32 32) (.pair (.snd (.snd (.fst (v dr)))) (pmPqMsg (v msg))))
+  bindV (.queryPrim (.spqrInitRecv 32 authMaxWireLen) (.pair (.snd (.snd (.fst (v dr)))) (pmPqMsg (v msg))))
     fun sp? =>
   caseOptV (v sp?) (.ret (rs aNone (v st))) fun sp =>
   bindV (.queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mk =>
-  bindV (.queryPrim (.aeadDec 158 32 32)
+  bindV (.queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen)
       (.pair (v mk) (.pair (firstMsgADE (hdIkAPk (v hdr)) (peIkAPk (v kE))
         (pmEphAPk (v msg)) (pmPqMsg (v msg))) (pmAeadCt (v msg))))) fun pt? =>
   caseOptV (v pt?) (.ret (rs aNone (v st))) fun pt =>

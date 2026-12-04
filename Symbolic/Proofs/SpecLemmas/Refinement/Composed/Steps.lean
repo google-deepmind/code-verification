@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 import Symbolic.Proofs.SpecLemmas.ModelProofDefs
-public import Symbolic.Specifications.Refinement.Statement
+public import Symbolic.Proofs.LegacyFromInit.Statement
 public import Symbolic.Proofs.SpecLemmas.LeakableSecretProofDefs
 import all DY.Trace.Manipulation
 import all DY.Actions.Network

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 
 /-!
 # Persistent AVL Random-Oracle Cache Definitions over `Ty.tbl`

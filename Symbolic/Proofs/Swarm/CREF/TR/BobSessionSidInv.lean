@@ -25,15 +25,16 @@ import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Provenance of Non-Initiator `HandshakeSession` Descriptors
@@ -95,49 +96,49 @@ theorem bss_pres_sendMessage (m : DY.Bytes) :
     Preserves BobSessionSidInv (Network.sendMessage m) := by
   intro tr h
   have htr : ((Network.sendMessage m).run tr).2.val = tr.append (NetE m) := by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       Traceful.run_mk]
   rw [htr]; exact bss_append_other (e := NetE m) rfl h
 
 theorem bss_pres_genRand (n : Nat) : Preserves BobSessionSidInv (Random.genRand n) := by
   intro tr h
   have htr : ((Random.genRand n).run tr).2.val = tr.append (RndE n) := by
-    simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr]; exact bss_append_other (e := RndE n) rfl h
 
 theorem bss_pres_logTR (ev : TREvent) :
     Preserves BobSessionSidInv (ProtocolEvent.logEvent ev) := by
   intro tr h
   have htr : ((ProtocolEvent.logEvent ev).run tr).2.val = tr.append (TREvE ev) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr]; exact bss_append_other (e := TREvE ev) rfl h
 
 theorem bss_pres_logPQ (ev : PQXDHEvent) :
     Preserves BobSessionSidInv (ProtocolEvent.logEvent ev) := by
   intro tr h
   have htr : ((ProtocolEvent.logEvent ev).run tr).2.val = tr.append (PQEvE ev) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr]; exact bss_append_other (e := PQEvE ev) rfl h
 
 theorem bss_pres_storeTR (p : Participant) (st : TRState) :
     Preserves BobSessionSidInv (PersistentLocalState.storeLocalState p st) := by
   intro tr h
   have htr : ((PersistentLocalState.storeLocalState p st).run tr).2.val = tr.append (TRStE p st) := by
-    simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, Traceful.run_mk]
   rw [htr]; exact bss_append_other (e := TRStE p st) rfl h
 
 theorem bss_pres_storePQ (p : Participant) (st : PQXDHState) :
     Preserves BobSessionSidInv (PersistentLocalState.storeLocalState p st) := by
   intro tr h
   have htr : ((PersistentLocalState.storeLocalState p st).run tr).2.val = tr.append (PQStE p st) := by
-    simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, Traceful.run_mk]
   rw [htr]; exact bss_append_other (e := PQStE p st) rfl h
 
 /-- An initiator `HandshakeSession` (Alice's) does not touch the invariant. -/
@@ -147,8 +148,8 @@ theorem bss_pres_logHS_init (s : SessionInfo) (d : Nat) (hs : s.initiator = true
   have hle := ((ProtocolEvent.logEvent (ComposedEvent.HandshakeSession s d) : Traceful Unit).run tr).2.property
   have htr : ((ProtocolEvent.logEvent (ComposedEvent.HandshakeSession s d)).run tr).2.val =
       tr.append ({ ev := ComposedEvent.HandshakeSession s d } : ProtocolEvent.ExecEntryT ComposedEvent) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr] at hl
   rcases eventLogged_append_same_iff.mp hl with hl | heq
   · exact bss_witness_mono hle (h s' d' hl hinit)
@@ -181,13 +182,13 @@ theorem bss_pres_lookupIdentity (p : Participant) (h : Nat) :
 
 theorem bss_pres_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     Preserves BobSessionSidInv (DY.Libsignal.TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact Preserves.bind (Preserves.guardP _) fun _ =>
     Preserves.bind (bss_pres_genRand 32) fun _ => Preserves.pure _
 
 theorem bss_pres_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     Preserves BobSessionSidInv (DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact Preserves.pure _
   · exact Preserves.bind (bss_pres_dhRatchetStep st pk) fun _ => Preserves.pure _
@@ -245,7 +246,7 @@ theorem bss_pres_bobHandshake (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKe
 theorem bss_pres_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves BobSessionSidInv (aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine Preserves.bind (bss_pres_aliceHandshake a b idStateIdx regIdxB h) fun o => ?_
   bss_tac
 
@@ -268,7 +269,7 @@ theorem BssRet.bind {α β : Type} {Q₁ : α → Prop} {Q₂ : β → Prop} {x 
 theorem BssRet.pure {α : Type} {Q : α → Prop} {a : α} (ha : Q a) :
     BssRet Q (Pure.pure a : Traceful α) := by
   intro tr b hb
-  simp only [Symbolic.DYBridge.DY.Traceful.run_eq_1] at hb
+  simp only [DY.Traceful.run_eq_1] at hb
   injection hb with hb; exact hb ▸ ha
 
 theorem BssRet.failure {α : Type} {Q : α → Prop} : BssRet Q (Alternative.failure : Traceful α) := by
@@ -282,7 +283,7 @@ theorem BssRet.triv {α : Type} (x : Traceful α) : BssRet (fun _ => True) x :=
 theorem bss_ret_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     BssRet (fun r : TRState × DY.Libsignal.TripleRatchet.RecvChain => r.1.sid = st.sid)
       (DY.Libsignal.TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   refine BssRet.bind (BssRet.triv _) fun _ _ => ?_
   split
   refine BssRet.bind (BssRet.triv _) fun _ _ => ?_
@@ -292,7 +293,7 @@ theorem bss_ret_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
 theorem bss_ret_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     BssRet (fun r : TRState × DY.Libsignal.TripleRatchet.RecvChain × Bool => r.1.sid = st.sid)
       (DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact BssRet.pure rfl
   · refine BssRet.bind (bss_ret_dhRatchetStep st pk) fun r hr => ?_
@@ -343,8 +344,8 @@ theorem bss_pres_logHS_bob (s : SessionInfo) (d : Nat) (me a : Participant)
   refine ⟨fun s' d' hl hinit => ?_, eventLoggedAt_mono hle hbd⟩
   have htr : ((ProtocolEvent.logEvent (ComposedEvent.HandshakeSession s d)).run tr).2.val =
       tr.append ({ ev := ComposedEvent.HandshakeSession s d } : ProtocolEvent.ExecEntryT ComposedEvent) := by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1,
-      Symbolic.DYBridge.DY.Traceful.mk_eq_1, Symbolic.DYBridge.DY.Traceful.run_eq_1]; rfl
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr] at hl
   rcases eventLogged_append_same_iff.mp hl with hl | heq
   · exact bss_witness_mono hle (h s' d' hl hinit)
@@ -368,7 +369,7 @@ theorem bss_pres_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHan
     (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat)
     (spqrMsgIdx : UInt32) :
     Preserves BobSessionSidInv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine Preserves.bind (bss_pres_bobHandshake b a kh regIdxA mh.ek mh.ct) fun o => ?_
   refine Preserves.bind (Preserves.receiveSignalMsg mh.msg) fun msg => ?_
   refine bss_bind_post (bss_pres_ensureReceiverChain _ msg.ratchetKey)
@@ -407,8 +408,8 @@ theorem bobSessionSidInv_of_reachable {tr : ExecTrace}
     (by
       intro _ _ hl _
       obtain ⟨_, hev⟩ := hl
-      simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-        Symbolic.DYBridge.DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at hev)
+      simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
+        DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at hev)
     (fun msg tr _ hinv => bss_append_other (e := NetE msg) rfl hinv)
     (fun p => by unfold DY.Libsignal.PQXDH.registerIdentity; bss_tac)
     (fun p skIdx => by unfold DY.Libsignal.PQXDH.registerCorruptIdentity; bss_tac)
@@ -420,7 +421,7 @@ theorem bobSessionSidInv_of_reachable {tr : ExecTrace}
     (fun me stH coinsLen pqIdx => by unfold DY.Libsignal.TripleRatchet.messageEncrypt; bss_tac)
     (fun me stH => by unfold DY.Libsignal.TripleRatchet.messageEncryptAbort; bss_tac)
     (fun me stH msgH pqIdx spqrMsgIdx => by
-      simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; bss_tac)
+      sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; bss_tac)
     (fun me stH msgH evH pqIdx spqrMsgIdx => by
       unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped; bss_tac)
     (fun me stH k => by unfold DY.Libsignal.TripleRatchet.exposeKey; bss_tac)

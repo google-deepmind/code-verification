@@ -13,7 +13,7 @@ public import LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Sha512Math -- pr
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.ConsumerBridges -- proof-setup: allow-public-import
 public import Symbolic.Proofs.SpecLemmas.ElfBindingProofDefs -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.WIT.Pure -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 
 /-!
 # Real `(x25519Ref, x25519PubFromSecretRef)` Symbolic Witness & `ExternContractsHoldCli` (`WIT.RealX25519Laws`)

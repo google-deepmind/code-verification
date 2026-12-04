@@ -12,7 +12,8 @@ module
 public import Symbolic.Proofs.Swarm.CREF.BobRecBaseKey -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.COMPOSED.CompTrace -- proof-setup: allow-public-import
 import DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Monotonicity and Trace Transport of Bob's Session Base-Key Invariant
@@ -51,11 +52,11 @@ theorem bks_lt_length_of_at? {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} 
 theorem bks_getEventAt_of_le (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
     {tr tr' : ExecTrace} (hle : tr ≤ tr') {i : Nat} (hi : i < tr.length) :
     tr'.getEventAt Ev i = tr.getEventAt Ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]; rw [bks_at?_of_le hle hi]
+  simp only [DY.Trace.getEventAt_eq_1]; rw [bks_at?_of_le hle hi]
 
 theorem bks_lt_length_of_getEventAt (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
     {tr : ExecTrace} {i : Nat} {ev : Ev} (h : tr.getEventAt Ev i = some ev) : i < tr.length := by
-  simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1] at h
+  simp only [DY.Trace.getEventAt_eq_1] at h
   rcases he : (tr.at? i : Option (DY.ProtocolEvent.ExecEntryT Ev)) with _ | e
   · rw [he] at h; cases h
   · exact bks_lt_length_of_at? he
@@ -154,7 +155,7 @@ theorem sessionBaseKeys_subset_of_sinfo {tr tr' : ExecTrace} (hle : tr ≤ tr') 
 
 theorem isCurrentSnapshot_of_le_of_lt {tr tr' : ExecTrace} (hle : tr ≤ tr') {i : Nat}
     (hi : i < tr.length) (h : isCurrentSnapshot tr' i = true) : isCurrentSnapshot tr i = true := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at h ⊢
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at h ⊢
   rw [bks_at?_of_le hle hi] at h
   rcases hat : (tr.at? i : Option TRStEntry) with _ | e <;> rw [hat] at h
   · cases h
@@ -173,7 +174,7 @@ theorem isCurrentSnapshot_false_of_later {tr : ExecTrace} {i j : Nat} {p : Parti
     (hj : (tr.at? j : Option TRStEntry) = some ⟨⟨p, st'⟩⟩) (hij : i < j)
     (hrole : st'.initiator = st.initiator) : isCurrentSnapshot tr i = false := by
   have hjlt := bks_lt_length_of_at? hj
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
   rw [hi]
   dsimp only
   rw [Bool.eq_false_iff]

@@ -9,10 +9,12 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.ReductionDsl.FsSpkIoFacts -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
+import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 
 public section
 
@@ -228,18 +230,17 @@ theorem gRedBounded_mono_budget {S : ReductionDsl.Sig}
     {C : ReductionDsl.GameCodec S G} {rIn aIn aOut out : ReductionDsl.Ty S}
     {R : ReductionDsl.CostedReduction O I G C rIn aIn aOut out}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ}
-    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂)
+    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) (hIo : ReductionDsl.IoHonest O I C)
     (h : GRedBounded R wTag wSamp q qOut B₁) :
     GRedBounded R wTag wSamp q qOut B₂ := by
-  rcases h with ⟨hCost, hSize, hQ, hO, hS, hRun⟩
+  rcases h with ⟨hCost, hSize, hQ, hO, hS, hSig, hNoTbl, -, hRun⟩
   refine ⟨le_trans hCost hB,
     le_trans hSize (reductionSizeBudget_add_bits_mono hB),
-    hQ, hO, hS, fun B hOut A hAq hFit x hx => ?_⟩
+    hQ, hO, hS, hSig, hNoTbl, fun B => R.time_le_timeBudget_of_ioHonest hIo (le_trans hCost hB) _,
+    fun B hOut A hAq hFit x hx => ?_⟩
   have hW : 2 * (B₁ + q + 1) * (B + 1) ≤ 2 * (B₂ + q + 1) * (B + 1) :=
     Nat.mul_le_mul_right _ (by omega)
-  rcases hRun B hOut A hAq hFit x hx with ⟨hEval, hSt⟩
-  exact ⟨fun y hy => costedFits_mono hW out y (hEval y hy),
-    fun r0 hr0 r1 hr1 => costedFits_mono hW R.σ r1.2 (hSt r0 hr0 r1 hr1)⟩
+  exact (hRun B hOut A hAq hFit x hx).mono hW
 
 theorem gTwoStageBounded_mono_budget {S : ReductionDsl.Sig}
     {O : ReductionDsl.Ops S} {ι κ : Type}
@@ -247,19 +248,17 @@ theorem gTwoStageBounded_mono_budget {S : ReductionDsl.Sig}
     {C : ReductionDsl.GameCodec S G} {rIn aIn aOut ch rIn2 out : ReductionDsl.Ty S}
     {R : ReductionDsl.TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ}
-    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂)
+    {q qOut B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) (hIo : ReductionDsl.IoHonest O I C)
     (h : GTwoStageBounded R wTag wSamp q qOut B₁) :
     GTwoStageBounded R wTag wSamp q qOut B₂ := by
-  rcases h with ⟨hCost, hSize, hQ, hO, hS, hRun⟩
+  rcases h with ⟨hCost, hSize, hQ, hO, hS, hSig, hNoTbl, -, hRun⟩
   refine ⟨le_trans hCost hB,
     le_trans hSize (reductionSizeBudget_add_bits_mono hB),
-    hQ, hO, hS, fun B hOut A hFit x hx dflt cm hcm => ?_⟩
+    hQ, hO, hS, hSig, hNoTbl, fun B => R.time_le_timeBudget_of_ioHonest hIo (le_trans hCost hB) _,
+    fun B hOut A hFit x hx dflt => ?_⟩
   have hW : 2 * (B₁ + 2 * q + 1) * (B + 1) ≤ 2 * (B₂ + 2 * q + 1) * (B + 1) :=
     Nat.mul_le_mul_right _ (by omega)
-  rcases hRun B hOut A hFit x hx dflt cm hcm with ⟨hCh, hMid, hEval2⟩
-  exact ⟨costedFits_mono hW ch cm.1 hCh,
-    costedMidFits_mono hW R.π R.σ ch cm.2 hMid,
-    fun y hy z hz => costedFits_mono hW out z (hEval2 y hy z hz)⟩
+  exact (hRun B hOut A hFit x hx dflt).mono hW
 
 theorem fsCostedBounds_mono_qep {Pt : Type} [DecidableEq Pt]
     {C : Crypto} {codec : SignalMessageProtoCodec} {ℓ : ℕ}
@@ -272,16 +271,22 @@ theorem fsCostedBounds_mono_qep {Pt : Type} [DecidableEq Pt]
     ratchetFsAdapterBudget_mono le_rfl hqep
   have hHyb : fsRatchetCostBudget qR qep₁ ≤ fsRatchetCostBudget qR qep₂ :=
     fsRatchetCostBudget_mono le_rfl hqep
+  have hPub := ReductionDsl.fsPub_ioHonest ℓ Pt C encT
+  have hPrg := ReductionDsl.fsPrg_ioHonest ℓ Pt C encT
+  have hMul := ReductionDsl.fsMulti_ioHonest ℓ Pt C encT
+  have hSlot := ReductionDsl.fsSlot_ioHonest ℓ Pt C encT
+  have hLS := ReductionDsl.fsLSalt_ioHonest ℓ Pt C encT
+  have hLW := ReductionDsl.fsLWire_ioHonest ℓ Pt C encT
   rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
-  exact ⟨gRedBounded_mono_budget hAdapt h1,
-    fun j hj => gTwoStageBounded_mono_budget hHyb (h2 j hj),
-    fun la => gTwoStageBounded_mono_budget hHyb (h3 la),
-    fun j hj => gRedBounded_mono_budget hAdapt (h4 j hj),
-    gRedBounded_mono_budget hAdapt h5,
-    fun j hj => gRedBounded_mono_budget hAdapt (h6 j hj),
-    gRedBounded_mono_budget hAdapt h7,
-    fun j hj => gTwoStageBounded_mono_budget hHyb (h8 j hj),
-    fun la => gTwoStageBounded_mono_budget hHyb (h9 la)⟩
+  exact ⟨gRedBounded_mono_budget hAdapt hPub h1,
+    fun j hj => gTwoStageBounded_mono_budget hHyb hPrg (h2 j hj),
+    fun la => gTwoStageBounded_mono_budget hHyb hMul (h3 la),
+    fun j hj => gRedBounded_mono_budget hAdapt hSlot (h4 j hj),
+    gRedBounded_mono_budget hAdapt hLS h5,
+    fun j hj => gRedBounded_mono_budget hAdapt hSlot (h6 j hj),
+    gRedBounded_mono_budget hAdapt hLW h7,
+    fun j hj => gTwoStageBounded_mono_budget hHyb hPrg (h8 j hj),
+    fun la => gTwoStageBounded_mono_budget hHyb hMul (h9 la)⟩
 
 /-! ## Two-tier SPK budgets -/
 
@@ -349,10 +354,12 @@ theorem spkCostedBounds_mono_qep {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
     (h : spkCostedBounds q qep₁ R) :
     spkCostedBounds q qep₂ R := by
   have hB : spkHopBudget q qep₁ ℓ ≤ spkHopBudget q qep₂ ℓ := spkHopBudget_mono_qep hqep
+  have hX := ReductionDsl.spkExtract_ioHonest ℓ Pt C K Dh encPt encT decT lam
+  have hC := ReductionDsl.spkCoin_ioHonest ℓ Pt C K Dh encPt encT decT lam
   rcases h with ⟨h1, h2, h3, h4⟩
-  exact ⟨gRedBounded_mono_budget hB h1, h2,
-    fun k hk => gRedBounded_mono_budget hB (h3 k hk),
-    fun k hk => gRedBounded_mono_budget hB (h4 k hk)⟩
+  exact ⟨gRedBounded_mono_budget hB hX h1, h2,
+    fun k hk => gRedBounded_mono_budget hB hC (h3 k hk),
+    fun k hk => gRedBounded_mono_budget hB hX (h4 k hk)⟩
 
 /-! ## Session mixture bound monotonicity -/
 

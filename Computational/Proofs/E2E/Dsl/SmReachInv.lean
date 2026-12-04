@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.E2E.Dsl.SmReachInvParty -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SM.GameCosted
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import
 
 /-!
@@ -717,10 +717,18 @@ theorem drvSmReachInv_compositionLocalStart {S : SignalPqxdh.Setup} {ℓ : ℕ}
   · simp only [support_pure, Set.mem_singleton_iff] at hout
     subst hout
     exact h
-  · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-    rcases hout with ⟨⟨kr1, st1⟩, -, ⟨kr2, st2⟩, -, ac, -, rfl⟩
-    have h' : DrvSmReachInv C K { σ with st := st2 } := h
-    exact drvSmReachInv_finishStartSpk C K bMode? h' sid kr1 kr2 ac
+  · simp only [mem_support_bind_iff] at hout
+    rcases hout with ⟨⟨kr1, st1⟩, -, hout⟩
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨kr2, st2⟩, -, ac, -, rfl⟩
+      have h' : DrvSmReachInv C K { σ with st := st2 } := h
+      exact drvSmReachInv_finishStartSpk C K bMode? h' sid (.drKeyResp dk) kr2 ac
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hout
+      subst hout
+      exact h
 
 private theorem mem_set_iff_or {α : Type} :
     ∀ (l : List α) (i : ℕ) (x y : α), y ∈ l.set i x → y = x ∨ y ∈ l

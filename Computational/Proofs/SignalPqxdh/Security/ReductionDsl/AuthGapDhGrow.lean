@@ -232,13 +232,13 @@ theorem fgAuthStep_respRecs_grow {S : Setup} (useDh1 : Bool) (t s K : Nat) (U V 
   | recvOPK k j o msg =>
     intro x hx
     have heq := fgRunRecvOPKAuthGdh_respRecs_eq K k j o msg _ x hx
-    simp only [heq, List.length_cons]
-    omega
+    rw [heq]
+    split <;> simp only [List.length_cons, le_refl, Nat.le_succ]
   | recvNoOPK k j l msg =>
     intro x hx
     have heq := fgRunRecvNoOPKAuthGdh_respRecs_eq K k j l msg _ x hx
-    simp only [heq, List.length_cons]
-    omega
+    rw [heq]
+    split <;> simp only [List.length_cons, le_refl, Nat.le_succ]
   | roQuery secrets =>
     intro x hx
     rw [fgRoQueryAuthGdh_respRecs_eq K secrets st x hx]

@@ -24,6 +24,7 @@ import all DY.Actions.PersistentGlobalState
 import all DY.Actions.ProtocolEvent
 import all DY.Actions.Random
 import Symbolic.Proofs.Swarm.COMPOSED.CompLineage
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Composed Key-Schedule Invariant and Session Uniqueness
@@ -546,7 +547,7 @@ private theorem bind_ensureReceiverChain_schedule {α : Type}
     CompScheduleInv (((DY.Libsignal.TripleRatchet.ensureReceiverChain st₀ pk >>= f).run tr₀).2.val) := by
   rw [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   unfold DY.Libsignal.TripleRatchet.recvChainFor
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   dsimp only [TRState.toDRState]
   rw [run_bind_snd]
   cases hfind : findRecvChain st₀.recv pk with
@@ -719,7 +720,7 @@ theorem CompScheduleInv.preserves_messageEncryptAbort (me : Participant) (stH : 
 
 theorem CompScheduleInv.preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
     Preserves CompScheduleInv (aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr hInv; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  intro tr hInv; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hInv (hInv.append_other rfl rfl rfl)
     fun ikA ikB vkB spk spkSig pqpk pqpkSig opk honest _ _ _ _ _ _ _ _ _ _ _ => ?_
   let t₀ := tr.length; let o := aliceOut tr ikA ikB spk pqpk opk
@@ -771,7 +772,7 @@ theorem CompScheduleInv.preserves_aliceStart (a b : Participant) (idStateIdx reg
 theorem CompScheduleInv.preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves CompScheduleInv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  intro tr hInv; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  intro tr hInv; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hInv
     fun ikB spkSk pqsk opkSk ikA vkA ek ct honest keys hikB_st hspk_st _ _ _ _ _ _ hagree => ?_
   have hik : CompPQXDHStateOK tr { kind := .identity, sk := ikB } := hInv.pqxStOK b _ kh.ik hikB_st
@@ -793,7 +794,7 @@ theorem CompScheduleInv.preserves_bobStart (b a : Participant) (kh : BobKeyHandl
     sid := Concat.concat (DY.X25519.normalizeX25519Key msg.ratchetKey) (pqxdhKdf ikm).rk, initiator := false,
     rIdx := 0, recv := [],
     spqr := Spqr.spqrInit (pqxdhKdf ikm).pqr spqrB2A }
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold DY.Libsignal.TripleRatchet.recvChainFor; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold DY.Libsignal.TripleRatchet.recvChainFor; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   cases hfind : findRecvChain st0.recv msg.ratchetKey with
   | some c => cases hfind
   | none =>
@@ -927,7 +928,7 @@ theorem CompScheduleInv.preserves_messageEncrypt (me : Participant) (stH coinsLe
 
 theorem CompScheduleInv.preserves_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves CompScheduleInv (messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine Preserves.bind_getLocalState_tr me stH fun st₀ tr₀ hInv₀ hst₀ => ?_
   rw [run_bind_snd]
   have htr1 : ((receiveSignalMsg msgH).run tr₀).2.val = tr₀ := Preserves.receiveSignalMsg (Inv := fun t => t = tr₀) msgH tr₀ rfl

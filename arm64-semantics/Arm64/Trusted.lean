@@ -7,46 +7,37 @@ Unless required by applicable law or agreed to in writing, software distributed 
 limitations under the License.
 -/
 
--- Layer 1 (`Arm64/Trusted/ISA/`): instruction-level AArch64 semantics
 module
 
-public import Arm64.Trusted.ISA.Syntax
-public import Arm64.Trusted.ISA.Decode
-public import Arm64.Trusted.ISA.Memory
-public import Arm64.Trusted.ISA.State
-public import Arm64.Trusted.ISA.Float
-public import Arm64.Trusted.ISA.Eval
+-- Layer 0 (`Arm64/Trusted/Pure/`): pure bitvector, byte-encoding, alignment, and ASCII definitions (`D10.A`)
+public import Arm64.Trusted.Pure
+
+-- Layer 1 (`Arm64/Trusted/ISA/`, `Linux/`, & `Syscalls/`): pure AArch64 ISA and Linux OS/syscall semantics
+public import Arm64.Trusted.ISA
+public import Arm64.Trusted.Linux.State
+public import Arm64.Trusted.Linux.Program
 public import Arm64.Trusted.Syscalls
-public import Arm64.Trusted.ISA.Semantics
 
--- Layer 2 (`Arm64/Trusted/Object/`): relocatable ELF object relocations, placement, and pre-link label provenance
+-- Layer 2 (`Arm64/Trusted/Object/`): AArch64 static relocation word encodings (`D11.A`)
 public import Arm64.Trusted.Object.Reloc
-public import Arm64.Trusted.Object.Placed
-public import Arm64.Trusted.Object.Labels
 
--- Layer 3 (`Arm64/Trusted/Spec/`): `Init`-only machine-level specification foundation
+-- Layer 3 (`Arm64/Trusted/Spec/AsciiNum`): text helpers for CLI process specifications
 public import Arm64.Trusted.Spec.AsciiNum
-public import Arm64.Trusted.Spec.RustAbi
-public import Arm64.Trusted.Spec.RustRuntime
-public import Arm64.Trusted.Spec.SepLogic
-public import Arm64.Trusted.Spec.Hoare
-public import Arm64.Trusted.Spec.Placed
 
--- Layer 4 (`Arm64/Trusted/Surface/`): surface specification DSLs and literal macros
-public import Arm64.Trusted.Surface.Abi
-public import Arm64.Trusted.Surface.CType
-public import Arm64.Trusted.Surface.HexCode
+-- Layer 4 (`Arm64/Trusted/Surface/`): ASCII literal helpers (`ascii!`, `asciic!`, `asciiCode!`)
 public import Arm64.Trusted.Surface.Ascii
 
 /-!
-# Trusted Computing Base
+# `Arm64.Trusted`: Trusted Computing Base Umbrella (`Role::Spec`)
 
-Umbrella module re-exporting the trusted AArch64 ISA semantics (`Arm64/Trusted/ISA/`), Linux
-syscall interface (`Arm64/Trusted/Syscalls/`), ELF object relocation and placement model
-(`Arm64/Trusted/Object/`), machine-level specification foundation (`Arm64/Trusted/Spec/`), and
-surface specification macros (`Arm64/Trusted/Surface/`). Process-image byte loaders
-(`IncludeBytes`, `FileBytes`) are imported via `Arm64.Trusted.Process`, and heap/allocator models
-(`RustHeap`, `GlobalAlloc`) are imported directly by the specifications that use them.
+- **Layer / Role**: Trusted Computing Base (`Lib::Arm64`, `Role::Spec`, definitions only,
+  0 theorems). Everything under `Arm64/Trusted/` is trusted; nothing here may import
+  `ProofLib`, `Arm64.Testing`, or `CaseStudies`.
+- **Purpose & Key Exports**: Re-exports `Arm64/Trusted/ISA/`, `Arm64/Trusted/Syscalls/`,
+  `Arm64/Trusted/Object/`, `Arm64/Trusted/Spec/AsciiNum`, and `Arm64/Trusted/Surface/Ascii`
+  (zero trusted program logic per `D3.A`).
+  `Arm64.Trusted.Surface.IncludeBytes` and `Arm64.Trusted.Surface.FileBytes` (re-exported by
+  `Arm64.Trusted.Process`) are imported only by binary/object specifications.
 -/
 
-@[expose] public section
+public section

@@ -49,7 +49,7 @@ open ReductionDsl (Mid isGameQuery)
 open CryptoVerification.E2E.Signed (evalDist_bind_apply_eq_add evalDist_bind_apply_lintegral)
 open CryptoVerification.E2E (BHE2EDrvState BHPrefixCtx BHTargetQuery BHTargetResp
   BhShallowTwoStageRed Bytes SampledSessionKey allTestedSessionsFresh bhDrvKiQueryOk
-  bhE2EDrvWon bhE2EMirror bhFwdU bhLiftP bhNoOpkRespPromoted bhShallowCheckExtSm bhShallowFinishPrefix
+  bhE2EDrvWon bhE2EMirror bhFwdU bhKiRefusedByInstMeta bhLiftP bhNoOpkRespPromoted bhShallowCheckExtSm bhShallowFinishPrefix
   bhShallowImplOfHandle bhShallowRunFuel bhShallowRunFuel_query_inl
   bhShallowRunFuel_query_inr_succ bhTargetGameSpec bhTargetQenc bhTargetRdec
   boolDist_le_iSup_flip_of_beq_not_le configRefuseEarlyBobCorr
@@ -278,7 +278,7 @@ theorem bhPrefixHandlePostWithSessionTracked_plugExt_step_bind_eq {τ α : Type}
     simp only [simulateQ_pure, StateT.run_pure, bind_assoc, pure_bind]
     exact bind_congr fun u => hk u σH gs_ext tr_ext h rfl
   · let isRef (kq' : SignalPqxdh.KeyIndQuery S) : Bool :=
-      match kq' with | .corruptIK u => bhNoOpkRespPromoted σH.1.instMeta u | _ => false
+      bhKiRefusedByInstMeta σH.1.instMeta kq'
     have hL :
         ((simulateQ (implExtSessionTracked T C (spqrV1SessionUniformCoins C.F K) qep decT encT
             idA idB s)
@@ -296,7 +296,7 @@ theorem bhPrefixHandlePostWithSessionTracked_plugExt_step_bind_eq {τ α : Type}
         bhTargetRdec, bhShallowStepPostLocalSessionTracked, StateT.run_mk, simulateQ_bind,
         StateT.run_bind, simulateQ_implExtSessionTracked_bhLiftP_run, simulateQ_pure,
         StateT.run_pure, bind_assoc, pure_bind, isRef]
-      cases kq <;> (dsimp only; split_ifs <;> simp only [bhTargetRdec, bind_assoc, pure_bind])
+      split_ifs <;> simp only [bhTargetRdec, bind_assoc, pure_bind]
     have hR :
         (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT (bhMkKeyBitConst false)
           (.inr (.inl (.inl kq)))).run (bhPlugExtSessionTracked k gs_ext tr_ext σH) =
@@ -313,18 +313,16 @@ theorem bhPrefixHandlePostWithSessionTracked_plugExt_step_bind_eq {τ α : Type}
       have hBase : (bhPlugExt gs_ext σH.1).toModelDriverBase = σH.1.toModelDriverBase := rfl
       have hMeta : (bhPlugExt gs_ext σH.1).instMeta = σH.1.instMeta := rfl
       have hSt : (bhPlugExt gs_ext σH.1).st = σH.1.st := rfl
-      cases kq <;>
-        (dsimp only
-         try rw [hBase]
-         try rw [hMeta]
-         split_ifs <;> first
-           | rfl
-           | (try rw [hSt]
-              simp only [stateT_run_liftM, StateT.run_bind, StateT.run_set, StateT.run_pure,
-                bind_assoc, pure_bind]
-              refine bind_congr fun ⟨kr, st'⟩ => ?_
-              exact congrArg (fun x => pure (kr, x, σH.2.set k tr_ext))
-                (bhE2EMirror_bhPlugExt gs_ext { σH.1 with st := st' } _ kr)))
+      rw [hBase, hMeta]
+      split_ifs
+      · rfl
+      · rfl
+      · rw [hSt]
+        simp only [stateT_run_liftM, StateT.run_bind, StateT.run_set, StateT.run_pure,
+          bind_assoc, pure_bind]
+        refine bind_congr fun ⟨kr, st'⟩ => ?_
+        exact congrArg (fun x => pure (kr, x, σH.2.set k tr_ext))
+          (bhE2EMirror_bhPlugExt gs_ext { σH.1 with st := st' } _ kr)
     rw [hL, hR]
     split_ifs
     · simp only [pure_bind]

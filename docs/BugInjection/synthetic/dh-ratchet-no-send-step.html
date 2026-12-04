@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #11: Double Ratchet Sending Half-Step &amp; Key Rotation (dh-ratchet-no-send-step) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How SignalSessionSecure, cliPqExp, and Lemma 4 CliSpecPqxdh catch dh-ratchet-no-send-step when RatchetState::dh_ratchet_step omits generating a fresh sending keypair.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; DH Ratchet Sending Half-Step</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link active" href="dh-ratchet-no-send-step.html" aria-current="page"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link active" href="dh-ratchet-no-send-step.html" aria-current="page"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #11: dh-ratchet-no-send-step</div>
+        <h1>Mutant #11: Double Ratchet Sending Half-Step &amp; Key Rotation (<code>dh-ratchet-no-send-step</code>)</h1>
+        <p class="lead">
+          Whenever Bob receives a message under a new Curve25519 key from Alice, Signal&rsquo;s <code>dh_ratchet_step</code> performs <em>two</em> Diffie&ndash;Hellman steps back-to-back: a <strong>receiving half-step</strong> to decrypt Alice&rsquo;s incoming chain, followed immediately by a <strong>sending half-step</strong> that generates a fresh random Curve25519 keypair from the CSPRNG for Bob&rsquo;s next reply. Deleting that second half-step leaves Bob decrypting cleanly while replying forever under his static signed pre-key <code>spk_B</code>—destroying Post-Compromise Security and failing all three of our verification layers.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-dh-ratchet-no-send-step</code><br><span class="tag tag-accent">Caught &amp; Refuted</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/double_ratchet.rs:285&ndash;317</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug11/witness.json</code><br>(5 CLI calls, static <code>spk_B</code> reply)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-verified">All 3 Verification Layers</span><br><code>Symbolic</code> + <code>cliPqExp</code> + Lemma 4</span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          Because Bob&rsquo;s initial PQXDH session initializes <code>self.sender_chain</code> to his signed pre-key <code>spk_B</code>, deleting <code>KeyPair::generate(csprng)</code> and the replacement of <code>self.sender_chain</code> inside <code>RatchetState::dh_ratchet_step</code> (<code>rust/protocol/src/double_ratchet.rs</code>) leaves Bob with a functioning—but completely un-ratcheted—sending chain:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/double_ratchet.rs (lines 285–317)</strong><span>dh-ratchet-no-send-step: keeps receiving half-step but deletes KeyPair::generate(csprng) &amp; sending step</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">        let (new_root_key, receiver_chain_key) =</span><span class="code-line">            current_root_key.create_chain(their_ephemeral, &amp;sender_private_key)?;</span><span class="code-line diff-del">-        let new_sender_key = KeyPair::generate(csprng);</span><span class="code-line diff-del">-        let (final_root_key, sender_chain_key) =</span><span class="code-line diff-del">-            new_root_key.create_chain(their_ephemeral, &amp;new_sender_key.private_key)?;</span><span class="code-line diff-del">-        self.root_key = final_root_key;</span><span class="code-line diff-add">+        let _ = csprng;</span><span class="code-line diff-add">+        self.root_key = new_root_key;</span><span class="code-line">        ...</span><span class="code-line diff-del">-        self.sender_chain = Some(SenderChain { ratchet_key: new_sender_key, chain_key: sender_chain_key });</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Complete Collapse of Classical Post-Compromise Healing</div>
+          <div class="callout-body">
+            <p>
+              If an attacker compromises Bob&rsquo;s session state once, the conversation <strong>never heals classically</strong>: because Bob never samples fresh Curve25519 randomness on subsequent turns, the attacker can compute every future classical root key and sending chain key passively from network headers forever!
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          On honest CLI calls (which take explicit RNG coin files), the bug surfaces in just <strong>4 calls</strong>—as soon as Bob sends his first reply:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>4-Call CLI Witness Trace (Bob&#x27;s First Reply After Receiving Alice&#x27;s Message)</strong><span>Clean v0.105.4 rotates Bob&#x27;s sender ratchet key using RNG coins · Mutant reuses static spk_B forever</span></div>
+          <pre><code><span class="code-line"># Calls 0–2: Alice initiates and sends m0; Bob receives m0 (triggering dh_ratchet_step)</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hi&quot; &gt; m0.prekey      # exit 0 (carries ek_A)</span>
+<span class="code-line">$ libsignal-cli recv --party bob   &lt; m0.prekey               # exit 0 (&quot;hi&quot;)</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 3: Bob sends his first reply (&#x27;hello&#x27;) with fresh RNG coins</span>
+<span class="code-line">$ libsignal-cli send --party bob   &lt;&lt;&lt; &quot;hello&quot; &gt; m1.whisper  # exit 0</span>
+<span class="code-line">#   Clean libsignal v0.105.4: m1.whisper ratchet_key = fresh KeyPair::generate(coins) != spk_B</span>
+<span class="code-line">#   Mutant binary:            m1.whisper ratchet_key = static spk_B (0 fresh DH entropy mixed!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>CLI Command</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev2</code></td>
+                <td><code>bob recv m0.prekey</code></td>
+                <td>Rotates <code>sender_chain</code> to fresh <code>dhs_B1</code></td>
+                <td>Leaves <code>sender_chain</code> at static <code>spk_B</code>!</td>
+              </tr>
+              <tr>
+                <td><strong><code>ev3</code></strong></td>
+                <td><strong><code>bob send "hello"</code></strong></td>
+                <td><span class="tag tag-verified">Fresh <code>dhs_B1_pub</code></span> + ratcheted root key</td>
+                <td><span class="tag tag-universal">Static <code>spk_B_pub</code></span> + half-stepped root key!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
+        <p>
+          This mutant is caught immediately on Bob&rsquo;s first reply by output refinement in both <code>Symbolic</code> and Lemma 4, and also breaks black-box IND-CCA Post-Compromise Security in <code>cliPqExp</code>:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 236" role="img" aria-label="Diagram of dh_ratchet_step showing receiving half-step kept and sending half-step deleted, caught on Call 3 by Symbolic OutputsMatch and Lemma 4 CliSpecPqxdh and breaking PCS in cliPqExp">
+            <title>How Output Refinement and PCS Game Security Catch dh-ratchet-no-send-step</title>
+            <defs>
+              <marker id="drns-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+              </marker>
+              <marker id="drns-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="216" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <!-- Left: Mutant dh_ratchet_step -->
+            <rect x="24" y="32" width="272" height="172" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="160" y="54" text-anchor="middle" font-family="monospace" font-size="10.8" font-weight="700" fill="#0f172a">Mutant dh_ratchet_step</text>
+            <rect x="40" y="66" width="240" height="46" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+            <text x="160" y="84" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#065f46">1. Receiving Half-Step: KEPT</text>
+            <text x="160" y="100" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#047857">create_chain(ek_A, spk_B) &rarr; recv ok</text>
+            <rect x="40" y="122" width="240" height="66" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="160" y="140" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#9f1239">2. Sending Half-Step: DELETED</text>
+            <text x="160" y="156" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#be123c">let _ = csprng; // 0 fresh DH!</text>
+            <text x="160" y="172" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#be123c">sender_chain stays at static spk_B</text>
+
+            <path d="M 296 86 L 344 66" fill="none" stroke="#1d4ed8" stroke-width="1.7" marker-end="url(#drns-blue)"/>
+            <path d="M 296 154 L 344 168" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#drns-red)"/>
+
+            <!-- Top Right: Call 3 Output Match -->
+            <rect x="350" y="26" width="446" height="82" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="573" y="48" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Caught Immediately on Bob&rsquo;s 1st Reply (Call 3)</text>
+            <text x="573" y="67" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#1e3a8a">Both <tspan font-family="monospace">Symbolic</tspan> (<tspan font-family="monospace">OutputsMatch</tspan>) &amp; <tspan font-family="monospace">Computational</tspan> Lemma 4 (<tspan font-family="monospace">CliSpecPqxdh</tspan>):</text>
+            <text x="573" y="85" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#1d4ed8">Expected fresh dhs_B1_pub(coins) &ne; static spk_B_pub in wire header!</text>
+
+            <!-- Bottom Right: PCS Game -->
+            <rect x="350" y="122" width="446" height="86" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="573" y="144" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Breaks Post-Compromise Security in cliPqExp</text>
+            <text x="573" y="163" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#065f46">After <tspan font-family="monospace">cliCorrupt</tspan> + <tspan font-family="monospace">&Delta; = 3</tspan> epochs, game marks session healed &amp; allows <tspan font-family="monospace">challenge</tspan>,</text>
+            <text x="573" y="182" text-anchor="middle" font-family="monospace" font-size="9.4" font-weight="700" fill="#047857">but Bob never sampled fresh DH entropy &rarr; adversary decrypts challenge!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 11.1:</strong> Omitting the sending half-step of <code>dh_ratchet_step</code> fails outgoing header and ciphertext refinement on Bob&rsquo;s first reply (Call 3) and prevents post-compromise healing in <code>cliPqExp</code>.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Symbolic <code>TripleRatchet.dhRatchetStep</code> &amp; <code>OutputsMatch</code> Reject Static <code>spk_B</code></span>
+              <span class="tag tag-verified">Caught on Call 3</span>
+            </div>
+            <p>
+              In <code>TripleRatchet.lean</code>, decrypting Alice&rsquo;s message under a new peer ratchet key invokes <code>dhRatchetStep</code>, which derives a fresh sending keypair <code>dhs_B1</code> from Bob&rsquo;s RNG coins and mixes <code>DH(ek_A, dhs_B1)</code> into the root key. On Call 3 (<code>bob send</code>), the mutant&rsquo;s wire packet advertises static <code>spk_B</code> in protobuf field 1 (<code>ratchet_key</code>), immediately refuting <code>OutputsMatch</code> (with no plaintext <code>MemoCollisionOn</code> excuse on <code>.send</code>, plus violating <code>PCSQuery</code> on compromise traces).
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Breaks Both Lemma 4 (Call 2/3) and <code>cliPqExp</code> Post-Compromise Healing</span>
+              <span class="tag tag-verified">Computational Layers</span>
+            </div>
+            <p>
+              Lemma 4 (<code>CliSpecPqxdh</code>) catches the un-rotated <code>sender_chain</code> on disk already after Call 2 (<code>bob recv</code>) and in wire bytes on Call 3 (<code>bob send</code>). And in the black-box IND-CCA game <code>cliPqExp</code>, issuing <code>cliCorrupt</code> (at epoch <code>qep = 15</code> past the early-epoch guard) followed by <code>&Delta; = 3</code> honest rounds satisfies the game&rsquo;s healing predicate while leaving the mutant&rsquo;s keys completely predictable!
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid three-col">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p><code>OutputsMatch</code> rejects static <code>spk_B</code> on Bob&rsquo;s first <code>send</code> (and <code>PCSQuery</code> fails under state compromise).</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Comp Game (<code>cliPqExp</code>)</span><span class="tag tag-universal">Broken (PCS)</span></div>
+            <p>Session fails to heal after <code>cliCorrupt</code> + <code>&Delta; = 3</code> epochs, allowing trivial challenge decryption.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Comp Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p>Refuted on Bob&rsquo;s persisted session state (Call 2) and first reply wire packet (Call 3).</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification References (<code>dh-ratchet-no-send-step</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Symbolic DH step &amp; PCS query:</strong> <code>dhRatchetStep</code> in <code>Symbolic/Specifications/Model/TripleRatchet.lean</code>, <code>OutputsMatch</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>, and <code>PCSQuery</code> in <code>Symbolic/Specifications/Security/Model.lean</code>.</li>
+              <li><strong>Computational PCS &amp; functional binary spec:</strong> <code>cliPqExp</code> (<code>cliCorrupt</code> healing window) in <code>Computational/Specifications/Game/StatementPq.lean</code> and <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>.</li>
+              <li><strong>Specification-level refutation &amp; artifacts:</strong> Registered in <code>BugInjection/Mutants/Synthetic/bugs.toml</code> (<code>BugInjection/Mutants/Synthetic/Bug11/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug11/NonVacuity.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug11/DisproofSymbolic.lean</code>), with <code>0 sorry</code> specification-level refutation in <code>BugInjection/Proofs/Spec/SyntheticDhRatchetNoSendStep/Top.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="pqxdh-kem-ss-omitted.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#10: PQXDH ML-KEM-1024 Shared-Secret KDF Binding (pqxdh-kem-ss-omitted)</span></a>
+          <a class="pager-link next" href="decrypt-clone-not-persisted.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#12: Active-Session State Commit &amp; Anti-Replay (decrypt-clone-not-persisted)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

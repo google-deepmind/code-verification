@@ -13,12 +13,9 @@
     "Proven.Handshake.session_independence",
     "Proven.Handshake.hndl_resistance",
     "Proven.RefinementPreservation.comp_refinement_preservation_cli",
-    "Proven.Refinement.comp_refines_cli",
     "Proven.Refinement.real_prims_admissible",
-    "Proven.Refinement.comp_refines_cli_real",
-    "Proven.Security.signal_session_secure",
-    "Proven.Security.signal_session_secure_real"
+    "Proven.Refinement.comp_refines_cli",
+    "Proven.Security.signal_session_secure"
   ],
-  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
-  "enable_nanoda": false
+  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
 }

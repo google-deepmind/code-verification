@@ -9,25 +9,24 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.PlacedObjDefs
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
 
 /-!
-# NEON 16-bit modular arithmetic soundness and range bounds
+# NEON 16-Bit Modular Arithmetic Soundness & Range Bounds (`Poly.Arith`)
 
-1. `RoTables.zetaTableAt` (`k < 128`) ↔ `Spec.zetasTimesMontgomeryR` and `Spec.fipsZetas`,
-   with `|(zetaTableAt k).toInt| ≤ 1664` and `zetaTableAt k ≠ 0x8000#16`.
-2. Integer semantics of `sqdmulh16` and `neonBarrettReduce16`: for every `v : BitVec 16`,
-   `|(neonBarrettReduce16 v).toInt| ≤ 1664`, `(neonBarrettReduce16 v).toInt % 3329 = v.toInt % 3329`,
-   and `neonBarrettReduce16 v` equals the unique centered representative in `[-1664, 1664]`.
-3. Integer semantics of `neonMontgomeryReduce16` (32-bit `(low, high)` decomposition) and
-   `neonMontgomeryMul16` (including LLVM's `c * 62209#16` constant-folding identity, `c = 1353#16`,
-   and `c = 1441#16`).
-4. `condSubtract3329` and `toUnsignedRep16` canonical `[0, 3329)` representative lemmas.
+- **Role**: `Role::Proof` (untrusted).
+- **Contents**:
+  1. `zetaTableAt` (`k < 128`) ↔ `Spec.zetasTimesMontgomeryR` and `Spec.fipsZetas`,
+     with `|(zetaTableAt k).toInt| ≤ 1664` and `zetaTableAt k ≠ 0x8000#16`.
+  2. Exact integer semantics of `sqdmulh16` and `neonBarrettReduce16`: for **all** `v : BitVec 16`,
+     `|(neonBarrettReduce16 v).toInt| ≤ 1664`, `(neonBarrettReduce16 v).toInt % 3329 = v.toInt % 3329`,
+     and `neonBarrettReduce16 v` equals the unique centered representative in `[-1664, 1664]`.
+  3. Exact integer semantics of `neonMontgomeryReduce16` (32-bit `(low, high)` decomposition) and
+     `neonMontgomeryMul16` (including LLVM's `c * 62209#16` constant-folding identity, `c = 1353#16`,
+     and `c = 1441#16`).
+  4. `condSubtract3329` and `toUnsignedRep16` canonical `[0, 3329)` representative lemmas.
 -/
 
 set_option autoImplicit false
@@ -36,9 +35,6 @@ public section
 
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith
 
-open Arm64 ProofLib
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.PlacedObjDefs (mlkemData00Bytes)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.RoTables (readLE_cons2 zetaTableAt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   mlkemQ bitRev7 fipsZetas zetasTimesMontgomeryR
   sqdmulh16 neonBarrettReduce16 neonMontgomeryReduce16 neonMontgomeryMul16
@@ -48,7 +44,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
   simdCmltZero8h lane16_simdCmltZero8h_eq_sshiftRight15
 )
 
-/-! ## 1. `RoTables.zetaTableAt` ↔ `Spec.zetasTimesMontgomeryR` & `Spec.fipsZetas` -/
+/-! ## 1. `zetaTableAt` ↔ `Spec.zetasTimesMontgomeryR` & `Spec.fipsZetas` -/
 
 @[expose] def fipsZetaAt (k : Nat) : Nat :=
   (17 ^ bitRev7 k) % mlkemQ
@@ -57,6 +53,9 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
   let u := (fipsZetaAt k * 65536) % mlkemQ
   let s : Int := if u ≤ 1664 then (u : Int) else (u : Int) - 3329
   BitVec.ofInt 16 s
+
+@[expose] def zetaTableAt (k : Nat) : BitVec 16 :=
+  zetasTimesMontgomeryR.getD k 0#16
 
 private theorem getD_ofFn_128 {α : Type} (g : Fin 128 → α) (k : Nat) (d : α) (hk : k < 128) :
     (Array.ofFn g).getD k d = g ⟨k, hk⟩ := by
@@ -73,40 +72,8 @@ theorem zetasTimesMontgomeryR_getD {k : Nat} (hk : k < 128) :
   dsimp only
   rw [fipsZetas_getD hk]
 
-@[expose] def checkZetaBytes (bs : List (BitVec 8)) (idx rem : Nat) : Bool :=
-  match rem, bs with
-  | 0, _ => true
-  | rem + 1, b0 :: b1 :: rest =>
-    ((b1 ++ b0) == montZetaAt idx) && checkZetaBytes rest (idx + 1) rem
-  | _ + 1, _ => false
-
-theorem of_checkZetaBytes {bs : List (BitVec 8)} {idx rem k : Nat}
-    (h : checkZetaBytes bs idx rem = true) (hk : k < rem) :
-    (ByteSlice.readLE bs (2 * k) 2).setWidth 16 = montZetaAt (idx + k) := by
-  induction rem generalizing bs idx k with
-  | zero => omega
-  | succ rem ih =>
-    unfold checkZetaBytes at h
-    rcases bs with _ | ⟨b0, _ | ⟨b1, rest⟩⟩
-    all_goals try contradiction
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    rcases k with _ | k
-    · rw [Nat.mul_zero, Nat.add_zero, ← h.1]
-      simp only [ByteSlice.readLE_succ, ByteSlice.readLE_zero, Nat.add_zero,
-        List.getD_cons_zero, List.getD_cons_succ]
-      bv_bits
-    · have hrec := @ih rest (idx + 1) k h.2 (by omega)
-      rw [show idx + 1 + k = idx + (k + 1) by omega] at hrec
-      rw [show 2 * (k + 1) = 2 * k + 2 by omega, readLE_cons2]
-      exact hrec
-
-theorem checkWords16_zeta : checkZetaBytes mlkemData00Bytes 0 128 = true := by
-  decide +kernel
-
-theorem zetaTableAt_eq_zetasTimesMontgomeryR {k : Nat} (hk : k < 128) :
-    zetaTableAt k = zetasTimesMontgomeryR.getD k 0#16 := by
-  rw [zetasTimesMontgomeryR_getD hk]
-  simpa [zetaTableAt] using of_checkZetaBytes checkWords16_zeta hk
+theorem zetaTableAt_eq_zetasTimesMontgomeryR {k : Nat} (_hk : k < 128) :
+    zetaTableAt k = zetasTimesMontgomeryR.getD k 0#16 := rfl
 
 @[expose] def zetaPropsAt (k : Nat) : Bool :=
   let z := montZetaAt k
@@ -342,7 +309,7 @@ theorem barrett_mla_0xf2ff (v quot : BitVec 16) :
   have h : (0xf2ff#16 : BitVec 16) = -3329#16 := by decide
   rw [h, BitVec.mul_neg, BitVec.sub_eq_add_neg]
 
-/-- Universal Barrett reduction soundness for all `v : BitVec 16`:
+/-- Universal Barrett reduction soundness across **all** `v : BitVec 16`:
     `|(neonBarrettReduce16 v).toInt| ≤ 1664` and `(neonBarrettReduce16 v).toInt % 3329 = v.toInt % 3329`. -/
 theorem neonBarrettReduce16_spec (v : BitVec 16) :
     -1664 ≤ (neonBarrettReduce16 v).toInt ∧

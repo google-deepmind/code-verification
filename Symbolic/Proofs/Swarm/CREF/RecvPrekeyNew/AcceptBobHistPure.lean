@@ -25,16 +25,17 @@ public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptTie -- proof-setup:
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SkippedKeyRunInvPure
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptRecRelInvPure
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.CREF.BobRecBaseKeyStart
 
 /-!
 # Chain-History Invariant Step Across Bob's Pre-Key Start
@@ -67,16 +68,8 @@ private abbrev TREntryBH := DY.ProtocolEvent.ExecEntryT TREvent
 private theorem rpkBH_length_preSkip (tr : ExecTrace) (b a : Participant)
     (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
     (key : DY.Bytes) :
-    tr.length ≤ (bobStartPreSkipTr tr b a o msg key).length := by
-  unfold bobStartPreSkipTr
-  dsimp only
-  cases o.opk with
-  | none =>
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
-    omega
-  | some opkPk =>
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
-    omega
+    tr.length ≤ (bobStartPreSkipTr tr b a o msg key).length :=
+  _root_.Symbolic.Swarm.CREF.bksS_length_preSkip tr b a o msg key
 
 theorem rpkBH_eventLoggedAt_skippedKeyStored_preSkip (tr : ExecTrace) (b a : Participant)
     (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
@@ -86,7 +79,7 @@ theorem rpkBH_eventLoggedAt_skippedKeyStored_preSkip (tr : ExecTrace) (b a : Par
       (TREvent.SkippedKeyStored s pk n seed rIdx src) i →
     tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i := by
   intro hlog
-  rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
+  rw [DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
   unfold bobStartPreSkipTr at hlog
   dsimp only at hlog
   rw [at?_append_non_entry _ _ rfl] at hlog
@@ -103,7 +96,7 @@ theorem rpkBH_eventLoggedAt_skippedKeyStored_preSkip (tr : ExecTrace) (b a : Par
         rw [DY.Trace.at?_append] at h
         injection h with h'; injection h' with h'
         exact absurd h' (hne s pk n seed rIdx src)
-      · rw [at?_eq_none_of_le _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at h
+      · rw [at?_eq_none_of_le _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at h
         cases h
   have hlog2 := h1 _ _ (fun _ _ _ _ _ _ h => by cases h) hlog
   have hlog3 := h1 _ _ (fun _ _ _ _ _ _ h => by cases h) hlog2
@@ -154,14 +147,14 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
     skipped tr_hs
   rw [TR.runTrace_snoc, w.next_eq] at hlog hst₀
   have hlog_tr1 : tr1.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
-    rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
-    have hlog' := (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog
+    rw [DY.Trace.EventLoggedAt_eq_1]
+    have hlog' := (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog
     unfold bobStartTr at hlog'
     dsimp only at hlog'
     rw [(TR.RecvDec.logSkippedKeys_run _ _ _ _ _ _ _ _).2] at hlog'
     rw [at?_append_non_entry _ _ rfl] at hlog'
     rcases Nat.lt_or_ge i' (tr1.length + 1) with hlt1 | hge1
-    · rw [at?_append_of_lt _ _ (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]; omega)] at hlog'
+    · rw [at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at hlog'
       rcases Nat.lt_or_ge i' tr1.length with hlt0 | hge0
       · rw [at?_append_of_lt _ _ hlt0] at hlog'
         exact hlog'
@@ -173,19 +166,19 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
       · have hlen_rcv : tr1.length + 1 =
             (tr1.append (Symbolic.Swarm.COMPOSED.CompTrace.TREvE
               (.Received b st_r.peer w.msg.ratchetKey w.msg.counter w.m))).length := by
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         rw [← heq1, hlen_rcv, DY.Trace.at?_append] at hlog'
         nomatch hlog'
       · rw [at?_eq_none_of_le _ (by
           dsimp only [tr1, childIdx, skipped, tr_hs, st_r, c, tr] at hgt1
-          simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
           omega)] at hlog'
         nomatch hlog'
   rcases Nat.lt_or_ge i' tr_hs.length with hi_lt | hi_ge
   · have hlog_hs : tr_hs.EventLoggedAt
         (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
-      have hlog_tr1' := (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog_tr1
+      rw [DY.Trace.EventLoggedAt_eq_1]
+      have hlog_tr1' := (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog_tr1
       rwa [at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ hi_lt] at hlog_tr1'
     have hlog0 := rpkBH_eventLoggedAt_skippedKeyStored_preSkip tr b a w.out w.msg w.key
       s' pk' n' seed' rIdx' src' i' hlog_hs
@@ -196,7 +189,7 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
     · have hle_hs := rpkBH_length_preSkip (runTraceMoves r ms) b a w.out w.msg w.key
       dsimp only [tr] at hsrc_lt
       omega
-  · have hlog_tr1' := (Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog_tr1
+  · have hlog_tr1' := (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog_tr1
     have hi_lt1 : i' < tr1.length := by
       have hlen := DY.Trace.at?_eq_some_implies_length_le (EntryT := TREntryBH) tr1 i'
       rwa [hlog_tr1'] at hlen

@@ -17,6 +17,7 @@ import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import Symbolic.Proofs.Swarm.COMPOSED.CompLineage
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.CBadG2Pure
@@ -29,18 +30,19 @@ import Symbolic.Proofs.Swarm.UA.Base
 import Symbolic.Proofs.Swarm.UA.SlotInitTransfer
 import Symbolic.Proofs.Swarm.UA.XlateInv
 import Symbolic.Proofs.Swarm.UA.XlateSteps
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredClassical -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatement -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.Coinsplit.Lift.Defs
+import Symbolic.Proofs.Swarm.CREF.CBadReadableBridge
 
 /-!
 # Whisper-Path Excuse Reduction
@@ -77,9 +79,14 @@ open Symbolic.Swarm.CREF.CliPure (cbadG2_explains_transfer)
 open Symbolic.Swarm.CREF.CliPure.IniPure (bobDoneBaseKeys_next_aliceStart)
 open Symbolic.Swarm.CREF.TR (isCurrentSnapshot_of_decrypt_accept
   isCurrentSnapshot_of_decryptSkipped_accept)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs (UAMode ExplainsM
+  ModelAcceptsTermAfterAttackerSendsM SignalMsgAcceptedOnlyViaCollisionM
+  XlateInvSpecM XlateExcWSpecM explainsM_iff modelAcceptsM_iff
+  repsCollideM_iff signalMsgExcM_iff nextEventCollidesM_iff collisionAfterM_iff
+  xlateInvSpecM_iff xlateExcWSpecM_iff)
 open Symbolic.Proofs.Swarm.UA.Defs (XlateExcWSpec runOk failedSend flatEntry flatExit
   callsOf flatEvents SchedFits)
-open Symbolic.Proofs.Swarm.UA.SlotInitTransfer (matchesEvents_snoc_run_inv stepsWF_append_iff)
+open Symbolic.Proofs.Swarm.UA.SlotInitTransfer (matchesEventsM_snoc_run_inv stepsWF_append_iff)
 open Symbolic.Proofs.Swarm.UA.XlateSteps (recvRepresentations_eq recvCollision_iff
   reselectCollision_iff stepIn_next stepIn_ok step_reachable runSteps_reachable
   network_preCond attackerSend_next_eq_network eventMatchesEntry_of_bytesMatchEntry
@@ -87,215 +94,6 @@ open Symbolic.Proofs.Swarm.UA.XlateSteps (recvRepresentations_eq recvCollision_i
 open Symbolic.Proofs.Swarm.UA.XlateInv (xlate_inv schedFits_prefix
   forall₂_rng_of_bytesMatchEntry forall₂_append_join)
 
-/-! ## `bobDoneBaseKeys` Preservation on Zero-Call Move Suffixes -/
-
-section NoBobDone
-
-open scoped _root_.DY.Libsignal.Composed
-
-private abbrev bdInv (L : List _root_.DY.Bytes) (tr : ExecTrace) : Prop :=
-  bobDoneBaseKeys tr = L
-
-private theorem bd_inert (L : List _root_.DY.Bytes) : InertOnPQXDH (bdInv L) where
-  append_net tr _ h := (rpkT_bobDoneBaseKeys_append_other tr _ rfl).trans h
-  append_rnd tr _ h := (rpkT_bobDoneBaseKeys_append_other tr _ rfl).trans h
-  append_pqxSt tr _ _ h := (rpkT_bobDoneBaseKeys_append_other tr _ rfl).trans h
-  append_pqxEv_nonDone tr ev hne h := by
-    dsimp only [bdInv] at h ⊢
-    rw [rpkT_bobDoneBaseKeys_append_pq]
-    cases ev with
-    | BobDone b a ikB ikA spk pqpk opk ek ct keys =>
-      exact absurd rfl (hne b a ikB ikA spk pqpk opk ek ct keys).2
-    | _ => simpa using h
-
-private theorem bd_pres_genRand {L : List _root_.DY.Bytes} (n : Nat) :
-    Preserves (bdInv L) (_root_.DY.Random.genRand n) :=
-  (bd_inert L).preserves_genRand n
-
-private theorem bd_pres_sendMessage {L : List _root_.DY.Bytes} (m : _root_.DY.Bytes) :
-    Preserves (bdInv L) (_root_.DY.Network.sendMessage m) :=
-  (bd_inert L).preserves_sendMessage m
-
-private theorem bd_pres_storeTR {L : List _root_.DY.Bytes} (p : Participant) (st : TRState) :
-    Preserves (bdInv L) (_root_.DY.PersistentLocalState.storeLocalState p st) := by
-  intro tr h
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
-  exact (rpkT_bobDoneBaseKeys_append_other tr _ rfl).trans h
-
-private theorem bd_pres_logTR {L : List _root_.DY.Bytes} (ev : TREvent) :
-    Preserves (bdInv L) (_root_.DY.ProtocolEvent.logEvent ev) := by
-  intro tr h
-  rw [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, Traceful.run_mk]
-  dsimp only
-  rw [Traceful.run_pure]
-  exact (rpkT_bobDoneBaseKeys_append_other tr _ rfl).trans h
-
-private theorem bd_pres_prodCasesOn {L : List _root_.DY.Bytes} {α β γ : Type} (p : α × β)
-    (f : α → β → Traceful γ) (hf : ∀ a b, Preserves (bdInv L) (f a b)) :
-    Preserves (bdInv L) (Prod.casesOn p f) := by
-  rcases p with ⟨a, b⟩; exact hf a b
-
-private theorem bd_pres_optionCasesOn {L : List _root_.DY.Bytes} {α β : Type} (o : Option α)
-    (fn : Traceful β) (fs : α → Traceful β)
-    (hn : Preserves (bdInv L) fn) (hs : ∀ a, Preserves (bdInv L) (fs a)) :
-    Preserves (bdInv L) (Option.casesOn o fn fs) := by
-  rcases o with _ | a; exact hn; exact hs a
-
-private theorem bd_pres_dhRatchetStep {L : List _root_.DY.Bytes} (st : TRState)
-    (pk : _root_.DY.Bytes) :
-    Preserves (bdInv L) (_root_.DY.Libsignal.TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  exact Preserves.bind (Preserves.guardP _) fun _ =>
-    Preserves.bind (bd_pres_genRand 32) fun _ => Preserves.pure _
-
-private theorem bd_pres_ensureReceiverChain {L : List _root_.DY.Bytes} (st : TRState)
-    (pk : _root_.DY.Bytes) :
-    Preserves (bdInv L) (_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
-  split
-  · exact Preserves.pure _
-  · exact Preserves.bind (bd_pres_dhRatchetStep st pk) fun _ => Preserves.pure _
-  · exact Preserves.failure
-
-private theorem bd_pres_logMessageKeyAndStore {L : List _root_.DY.Bytes} (me : Participant)
-    (s : SessionInfo) (dir : KeyDir) (seed pqSalt : _root_.DY.Bytes) (n : UInt32)
-    (rIdx par : Nat) (st : TRState) :
-    Preserves (bdInv L)
-      (_root_.DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-        me s dir seed pqSalt n rIdx par st) := by
-  unfold _root_.DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-  exact Preserves.bind (bd_pres_logTR _) fun _ => bd_pres_storeTR me st
-
-local macro "bd_tac" : tactic => `(tactic| repeat (first
-  | with_reducible apply Preserves.bind | with_reducible apply bd_pres_prodCasesOn
-  | with_reducible apply bd_pres_optionCasesOn
-  | with_reducible apply Preserves.pure | with_reducible apply Preserves.failure
-  | with_reducible apply bd_pres_genRand | with_reducible apply bd_pres_storeTR
-  | with_reducible apply bd_pres_sendMessage | with_reducible apply Preserves.getLocalState_tr
-  | with_reducible apply Preserves.getLocalState_pq | with_reducible apply Preserves.receiveMessage
-  | with_reducible apply Preserves.getEntry | with_reducible apply Preserves.receiveSignalMsg
-  | with_reducible apply Preserves.verifyMacAndDecrypt | with_reducible apply bd_pres_dhRatchetStep
-  | with_reducible apply bd_pres_ensureReceiverChain
-  | with_reducible apply rpkT_logSkippedKeys_bobDoneBaseKeys
-  | with_reducible apply Preserves.guardP | with_reducible apply Preserves.monadLiftErr
-  | with_reducible apply Preserves.guardTrace | with_reducible apply Preserves.requireTracePredicate
-  | with_reducible apply Preserves.traceLength
-  | with_reducible apply bd_pres_logMessageKeyAndStore
-  | with_reducible apply bd_pres_logTR
-  | split | with_reducible intro))
-
-private theorem noBobDone_move (tr : ExecTrace) (m : Move) (hm : m.isSetup = false)
-    (hnot_bob : ∀ b a kh regA mh pqIdx spqrMsgIdx shown,
-      m ≠ .bobStart b a kh regA mh pqIdx spqrMsgIdx shown) :
-    bobDoneBaseKeys (m.next tr) = bobDoneBaseKeys tr := by
-  cases m with
-  | setup a b withOpk => cases hm
-  | aliceStart a b idStateIdx regIdxB bh shown =>
-    exact bobDoneBaseKeys_next_aliceStart tr a b idStateIdx regIdxB bh shown
-  | bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown =>
-    exact absurd rfl (hnot_bob b a kh regIdxA mh pqIdx spqrMsgIdx shown)
-  | encrypt me stateIdx coinsLen pqIdx wrap =>
-    unfold Move.next Move.act _root_.DY.Libsignal.TripleRatchet.messageEncrypt
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | encryptAbort me stateIdx =>
-    unfold Move.next Move.act _root_.DY.Libsignal.TripleRatchet.messageEncryptAbort
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | encryptFail me stateIdx coinsLen =>
-    unfold Move.next Move.act _root_.DY.Libsignal.TripleRatchet.messageEncrypt
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped =>
-    unfold Move.next Move.act; simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | decryptSkipped me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx wrapped =>
-    unfold Move.next Move.act _root_.DY.Libsignal.TripleRatchet.messageDecryptSkipped
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | reject draws =>
-    unfold Move.next Move.act
-    rw [Traceful.run_pure]
-  | compromiseIK p stateIdx =>
-    unfold Move.next Move.act
-    exact (Preserves.bind ((bd_inert (bobDoneBaseKeys tr)).preserves_compromiseIK p stateIdx)
-      fun _ => Preserves.pure _) tr rfl
-  | compromiseSPK p stateIdx =>
-    unfold Move.next Move.act
-    exact (Preserves.bind ((bd_inert (bobDoneBaseKeys tr)).preserves_compromiseSPK p stateIdx)
-      fun _ => Preserves.pure _) tr rfl
-  | compromisePQSPK p stateIdx =>
-    unfold Move.next Move.act
-    exact (Preserves.bind ((bd_inert (bobDoneBaseKeys tr)).preserves_compromisePQSPK p stateIdx)
-      fun _ => Preserves.pure _) tr rfl
-  | compromiseOPK p stateIdx =>
-    unfold Move.next Move.act
-    exact (Preserves.bind ((bd_inert (bobDoneBaseKeys tr)).preserves_compromiseOPK p stateIdx)
-      fun _ => Preserves.pure _) tr rfl
-  | exposeKey me stateIdx k =>
-    unfold Move.next Move.act _root_.DY.Libsignal.TripleRatchet.exposeKey
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | exposeSpqr me stateIdx =>
-    unfold Move.next Move.act _root_.DY.Libsignal.TripleRatchet.exposeSpqr
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | exposeSkipped skippedKeyEventIdx =>
-    unfold Move.next Move.act _root_.DY.Libsignal.TripleRatchet.exposeSkipped
-    exact (by bd_tac : Preserves (bdInv (bobDoneBaseKeys tr)) _) tr rfl
-  | attackerSend msg =>
-    unfold Move.next Move.act
-    exact (Preserves.bind (bd_pres_sendMessage msg) fun _ => Preserves.pure _) tr rfl
-  | brkDH =>
-    exact (bd_inert (bobDoneBaseKeys tr)).preserves_breakDH tr rfl
-  | brkKEM =>
-    exact (bd_inert (bobDoneBaseKeys tr)).preserves_breakKEM tr rfl
-
-private theorem callCount_bobStart_pos_local {b a : Participant} {kh : BobKeyHandles}
-    {regA : Nat} {mh : PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
-    {tr : ExecTrace} (ha : (Move.bobStart b a kh regA mh pqIdx spqrMsgIdx shown).LogsSessionCompletion tr) :
-    0 < callCount ((Move.bobStart b a kh regA mh pqIdx spqrMsgIdx shown).vis tr) := by
-  obtain ⟨hsh, -⟩ := ha
-  obtain ⟨k, rfl⟩ : ∃ k, shown = k + 1 := ⟨shown - 1, by omega⟩
-  unfold Move.vis
-  rw [callCount_append]
-  dsimp only [bobVis]
-  unfold callCount
-  rw [List.cons_append, List.take_succ_cons, List.filter_cons_of_pos rfl, List.length_cons]
-  omega
-
-private theorem bobDoneBaseKeys_eq_of_callCount_zero_local :
-    ∀ (L : List Move) (tr : ExecTrace),
-      (∀ m ∈ L, m.isSetup = false) →
-      MovesAnchored L tr →
-      callCount (runMoves L tr).2 = 0 →
-      bobDoneBaseKeys (runMoves L tr).1 = bobDoneBaseKeys tr ∧
-        ∀ m ∈ L, ∀ promote, m.prekeyPath? = some promote → promote = true
-  | [], _, _, _, _ => ⟨rfl, fun _ hm => nomatch hm⟩
-  | m :: L, tr, hns, ⟨ha, hancL⟩, hcc => by
-    simp only [runMoves, callCount_append] at hcc
-    have hcc_m : callCount (m.vis tr) = 0 := by omega
-    have hcc_L : callCount (runMoves L (m.next tr)).2 = 0 := by omega
-    have hnot_bob : ∀ b a kh regA mh pqIdx spqrMsgIdx shown,
-        m ≠ .bobStart b a kh regA mh pqIdx spqrMsgIdx shown := by
-      rintro b a kh regA mh pqIdx spqrMsgIdx shown rfl
-      have hpos := callCount_bobStart_pos_local ha
-      omega
-    have hm_ns : m.isSetup = false := hns m (List.mem_cons_self ..)
-    obtain ⟨ih_bd, ih_pr⟩ := bobDoneBaseKeys_eq_of_callCount_zero_local L (m.next tr)
-      (fun m' hm' => hns m' (List.mem_cons_of_mem _ hm')) hancL hcc_L
-    have hm_bd : bobDoneBaseKeys (m.next tr) = bobDoneBaseKeys tr :=
-      noBobDone_move tr m hm_ns hnot_bob
-    refine ⟨ih_bd.trans hm_bd, fun m' hm' promote hp => ?_⟩
-    rcases List.mem_cons.mp hm' with rfl | hm'
-    · cases m' <;> simp only [Move.prekeyPath?] at hp
-      case bobStart b a kh regA mh pqIdx spqrMsgIdx shown =>
-        exact absurd rfl (hnot_bob b a kh regA mh pqIdx spqrMsgIdx shown)
-      case decrypt _ _ _ _ _ w =>
-        cases w <;> simp at hp; exact hp
-      case decryptSkipped _ _ _ _ _ _ w =>
-        cases w <;> simp at hp; exact hp
-      all_goals cases hp
-    · exact ih_pr m' hm' promote hp
-
-end NoBobDone
 
 cref_hide_foreign_instances
 
@@ -477,17 +275,15 @@ private theorem movesAnchored_append_right :
   | [], _, _, h => h
   | m :: l₁, l₂, tr, ⟨_, h⟩ => movesAnchored_append_right l₁ l₂ (m.next tr) h
 
-/-- Forward acceptance bridge: on an accepted 32-byte-coins `recv` run `ev`, any
-`ModelAcceptsTermAfterAttackerSendsMoves` extension of `(τ₁', g', ms')` lifts to a `Step`-level
-`ModelAcceptsTermAfterAttackerSendsClassical` extension of `(g', ss')`. -/
-abbrev AcceptsViaMovesToCliSpec : Prop :=
+/-- Parametric forward acceptance bridge for mode `m`. -/
+abbrev AcceptsViaMovesToCliSpecM (m : UAMode) : Prop :=
   ∀ {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {ok : Nat → Bool} {evs : List CliEvent} {ev : RunEvent} {g' : Ghost} {ss' : List Step}
     {vis' : List VisEntry} {τ₁' : List MachineEvent} {ms' : List Move}
     {peer : Address} {out : HwBytes} {σ_rest : List MachineEvent} {t : _root_.DY.Bytes},
     ProtocolSetupWF r → SemReady interp' r S →
     SchedFits (callsOf (evs ++ [.run ev])) who ok →
-    ExplainsClassical interp' r S g' ss' vis' evs →
+    ExplainsM m interp' r S g' ss' vis' evs →
     ExplainsCli interp' r S who ok (flatEvents evs) τ₁' g' ms' →
     runTraceMoves r ms' = runTrace r ss' →
     ev.cmd = .recv peer → ev.exit = some (0, out) → ev.coins.length = 32 →
@@ -495,9 +291,15 @@ abbrev AcceptsViaMovesToCliSpec : Prop :=
       p.version = 4 ∧ p.identityKey.take 33 = ecKey (pubBytes interp' (secretBytes r 0))) →
     ModelAcceptsTermAfterAttackerSendsMoves interp' r S who ok g' ms' τ₁' (.recv ev.input)
       (.rng ev.coins :: .accept out :: σ_rest) t →
-    ModelAcceptsTermAfterAttackerSendsClassical interp' r S g' ss' evs ev t
+    ModelAcceptsTermAfterAttackerSendsM m interp' r S g' ss' evs ev t
 
-private theorem acceptsViaCli_to_acceptsViaCliMoves
+/-- Forward acceptance bridge: on an accepted 32-byte-coins `recv` run `ev`, any
+`ModelAcceptsTermAfterAttackerSendsMoves` extension of `(τ₁', g', ms')` lifts to a `Step`-level
+`ModelAcceptsTermAfterAttackerSendsClassical` extension of `(g', ss')`. -/
+abbrev AcceptsViaMovesToCliSpec : Prop :=
+  AcceptsViaMovesToCliSpecM .classical
+
+private theorem acceptsViaCliM_to_acceptsViaCliMoves {mode : UAMode}
     {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {ok : Nat → Bool} {evs : List CliEvent} {ev : RunEvent} {g' : Ghost} {ss' : List Step}
     {τ₁' : List MachineEvent} {ms' : List Move}
@@ -506,15 +308,17 @@ private theorem acceptsViaCli_to_acceptsViaCliMoves
     (hexp_c' : ExplainsCli interp' r S who ok (flatEvents evs) τ₁' g' ms')
     (htr' : runTraceMoves r ms' = runTrace r ss')
     (hcmd : ev.cmd = .recv peer) (hexit : ev.exit = some (0, out))
-    (hacc_u : ModelAcceptsTermAfterAttackerSendsClassical interp' r S g' ss' evs ev t) :
+    (hacc_u : ModelAcceptsTermAfterAttackerSendsM mode interp' r S g' ss' evs ev t) :
     ModelAcceptsTermAfterAttackerSendsMoves interp' r S who ok g' ms' τ₁' (.recv ev.input)
       [.rng ev.coins, .accept out] t := by
-  obtain ⟨ext, s_dec, msgIdx, g₁, vis₁, hkn, hs_dec, hg₁_addr, hg₁_σ, hmsg, hexp₁⟩ := hacc_u
+  obtain ⟨ext, s_dec, msgIdx, g₁, vis₁, hkn, hs_dec, hg₁_addr, hg₁_σ, hmsg, hexp₁⟩ :=
+    (modelAcceptsM_iff (m := mode)).mp hacc_u
+  have hexp₁' := (explainsM_iff (m := mode)).mp hexp₁
   have hs_dec_cls : s_dec.cls = .party := by
     cases s_dec <;> simp [Step.decryptMsgIdx?, Step.cls] at hs_dec ⊢
   have hnotRej : ¬ RunRejected ev := fun hrej => hrej out hexit
   obtain ⟨ss₁, pre, s, post, _, v, hss_eq, _, _, _, hrm_raw, hpost_inv⟩ :=
-    matchesEvents_snoc_run_inv hnotRej evs hexp₁.2.2.2
+    matchesEventsM_snoc_run_inv hnotRej evs hexp₁'.2.2.2
   obtain ⟨rfl, hs_eq, hpre_eq⟩ := post_nil_of_snoc_party hs_dec_cls hpost_inv hss_eq
   subst s
   let tr_net := runTrace r (ss' ++ ext.map .network)
@@ -535,7 +339,7 @@ private theorem acceptsViaCli_to_acceptsViaCliMoves
     rw [htr_net_raw, htr', ← Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
   have hswf_s : StepsWF [s_dec] tr_net :=
     ((stepsWF_append_iff (ss' ++ ext.map Step.network) [s_dec] (setupTrace r)).mp
-      hexp₁.2.2.1.2.2.1).2
+      hexp₁'.2.2.1.2.2.1).2
   have hreach_net : tr_net.Reachable reachability := by
     rw [← htr_net]; exact hex_net.1.2.1.2.2.1.1
   have hreach_next : (s_dec.next tr_net).Reachable reachability :=
@@ -653,7 +457,7 @@ private theorem acceptsViaCli_to_acceptsViaCliMoves
           movesAnchored_append_right (ms_net.take i) (ms_net.drop i) (setupTrace r) hanc_all
         have hns_drop : ∀ m'' ∈ ms_net.drop i, m''.isSetup = false :=
           fun m'' hm'' => hex_net.1.2.1.2.1 m'' (List.mem_of_mem_drop hm'')
-        obtain ⟨hbd_eq, hpr_true⟩ := bobDoneBaseKeys_eq_of_callCount_zero_local
+        obtain ⟨hbd_eq, hpr_true⟩ := _root_.Symbolic.Swarm.CREF.bobDoneBaseKeys_eq_of_callCount_zero
           (ms_net.drop i) (runTraceMoves r (ms_net.take i)) hns_drop hanc_drop hcc_drop
         have htr_drop : (runMoves (ms_net.drop i) (runTraceMoves r (ms_net.take i))).1 =
             runTraceMoves r ms_net := by
@@ -715,9 +519,10 @@ private theorem acceptsViaCli_to_acceptsViaCliMoves
   · rw [hτ₂_take_succ]
     exact ⟨hmp', hout'⟩
 
-/-- Transfers whisper-path collision excuses from move-level explanations to `Step`-level
-explanations given `AcceptsViaMovesToCliSpec`. -/
-theorem xlate_exc_w_of_movesToCli (h_m2c : AcceptsViaMovesToCliSpec) : XlateExcWSpec := by
+/-- Parametric whisper-path collision excuse transfer for mode `mode`. -/
+theorem xlate_exc_w_m {mode : UAMode} (hXI : XlateInvSpecM mode)
+    (h_m2c : AcceptsViaMovesToCliSpecM mode) : XlateExcWSpecM mode := by
+  rw [xlateExcWSpecM_iff]
   intro interp' r S who ok evs ev g₀ ss₀ vis₀ peer out b t_clean accepted
     hwf hS hsched _ hexp₀ _ hcmd hexit hcoins hrep₀ hpath hncol τ₁ g ms _ _ hexc_m
   have hsched₀ : SchedFits (callsOf evs) who ok := by
@@ -733,10 +538,12 @@ theorem xlate_exc_w_of_movesToCli (h_m2c : AcceptsViaMovesToCliSpec) : XlateExcW
     · injection (hpw.symm.trans hq) with hqp
       subst hqp
       exact ⟨hver, hik⟩
-  have hexc_u : SignalMsgAcceptedOnlyViaCollisionClassical interp' r S g₀ ss₀ evs ev b := by
+  have hexc_u : SignalMsgAcceptedOnlyViaCollisionM mode interp' r S g₀ ss₀ evs ev b := by
+    rw [signalMsgExcM_iff]
     refine ⟨hrep₀, fun g' ss' vis' hexp' hnrc' => ?_⟩
     obtain ⟨τ₁', ms', hexp_c', hnrc_c', htr', hsalts', hpre', hpt'⟩ :=
-      xlate_inv hwf hS hsched₀ hexp' hnrc'
+      (xlateInvSpecM_iff (m := mode)).mp hXI hwf hS hsched₀ hexp' hnrc'
+    rw [repsCollideM_iff]
     rcases hexc_m.2 τ₁' g' ms' hexp_c' hnrc_c' with hall_col | ⟨⟨t₀, ht₀_m, hacc_m⟩, hall_acc⟩
     · refine Or.inl fun t ht => ?_
       have ht_m : t ∈ recvRepresentations interp' r S g' ms' b := by
@@ -750,11 +557,13 @@ theorem xlate_exc_w_of_movesToCli (h_m2c : AcceptsViaMovesToCliSpec) : XlateExcW
       · have ht_m : t ∈ recvRepresentations interp' r S g' ms' b := by
           rwa [recvRepresentations_eq htr']
         have hacc_m' :=
-          acceptsViaCli_to_acceptsViaCliMoves hsched hexp_c' htr' hcmd hexit hacc_u
+          acceptsViaCliM_to_acceptsViaCliMoves hsched hexp_c' htr' hcmd hexit hacc_u
         exact (recvCollision_iff htr' hsalts' hpre' hpt').mp (hall_acc t ht_m hacc_m')
   apply hncol
+  rw [collisionAfterM_iff]
   refine ⟨evs, ev, [], g₀, ss₀, vis₀, rfl, hexp₀, ?_⟩
-  simp only [NextEventCollidesClassical, hcmd]
+  rw [nextEventCollidesM_iff]
+  simp only [hcmd]
   refine ⟨⟨out, hexit⟩, ?_⟩
   rcases hpath with ⟨body, hinp, rfl⟩ | ⟨p, hpw, rfl, hver, hik, hkb⟩
   · rw [hinp]
@@ -764,5 +573,10 @@ theorem xlate_exc_w_of_movesToCli (h_m2c : AcceptsViaMovesToCliSpec) : XlateExcW
     | cons tag body =>
       have hpw' : parsePreKeyWire (tag :: body) = some p := by rwa [← hinp]
       exact Or.inr ⟨p, hpw', Or.inl ⟨hkb, hver, hik, hexc_u⟩⟩
+
+/-- Transfers whisper-path collision excuses from move-level explanations to `Step`-level
+explanations given `AcceptsViaMovesToCliSpec`. -/
+theorem xlate_exc_w_of_movesToCli (h_m2c : AcceptsViaMovesToCliSpec) : XlateExcWSpec :=
+  xlate_exc_w_m (mode := .classical) xlate_inv h_m2c
 
 end Symbolic.Proofs.Swarm.UA.XlateExcW

@@ -22,6 +22,7 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvAtFactsPure -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
+import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepNoRatchetWAtPure
 
 /-!
 # Existing-Chain Decrypt Witness Lemmas at a Fixed Explanation
@@ -102,18 +103,8 @@ theorem noRatchet_decryptWitness_of_seedKnown_at
       gamma interpretation S g spqr' = newPqrState ∧
       msg'.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg'.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg'.ciphertext = some ptTerm ∧
-      gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt := by
-  obtain ⟨t', msg', ptTerm, pqSalt, ht'_rep, ht'_kn, hpqSalt_kn, _, _, hparse', hver', hrk', hctr',
-      _, hempty', hmac', hdec', hpt_gam⟩ :=
-    forged_decrypt_rep_of_seedKnown_with_sendMsg_tr interpretation hCrypto r₀ S g ms₁ evs body pt m
-      hmp hfit (hsent ▸ hpq) htry t₀ msg₀ ht₀ hparse₀ st seed k_own hMacBytes hPeerK hMyK hDecOk hseed_kn
-  obtain ⟨_, hOut⟩ := spqrRecv_step_bridge_of_not_empty_pending interpretation hCrypto r₀ S hS g ms₁ p stateIdx
-    recBytes body rec st st g_rw t' msg' m newPqrState pqrKey
-    hst hrecBytes hrel rfl hcanon_q ht'_rep hparse' htry hempty' hrecv_spqr
-  obtain ⟨spqrMsgIdx, spqr', key, hspqr_step, hspqr'_gam, _⟩ := hOut.exists_step
-  exact ⟨t', msg', pqSalt, ptTerm, spqr', key, spqrMsgIdx,
-    ht'_rep, hpqSalt_kn, ht'_kn, hparse', hver'.trans hver₀, hrk'.trans hrk₀, hctr',
-    hspqr_step, hspqr'_gam, hmac', hdec', ht'_rep.2.1, hpt_gam⟩
+      gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_seedKnown_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ evs sent recBytes body pt rec st g_rw t₀ msg₀ m rk seed k_own newPqrState pqrKey hmp hfit hsent hrecBytes hrel hst hcanon_q hpq htry ht₀ hparse₀ hver₀ hrk₀ hMacBytes hPeerK hMyK hDecOk hrecv_spqr hseed_kn
 
 theorem noRatchet_decryptWitness_of_authentic_at
     (interpretation : ExternInterpretation) (hCrypto : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
@@ -141,15 +132,8 @@ theorem noRatchet_decryptWitness_of_authentic_at
       gamma interpretation S g spqr' = newPqrState ∧
       msg'.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg'.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg'.ciphertext = some ptTerm ∧
-      gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt := by
-  obtain ⟨_, _, _, _, _, hempty, pqSalt, ptTerm, hpqSalt_kn, hmac₀, hdec₀, hpt_gam⟩ := hAuth
-  obtain ⟨_, hOut⟩ := spqrRecv_step_bridge_of_not_empty_pending interpretation hCrypto r₀ S hS g ms₁ p stateIdx
-    recBytes body rec st st g_rw t₀ msg₀ m newPqrState pqrKey
-    hst hrecBytes hrel rfl hcanon_q ht₀ hparse₀ htry hempty hrecv_spqr
-  obtain ⟨spqrMsgIdx, spqr', key, hspqr_step, hspqr'_gam, _⟩ := hOut.exists_step
-  exact ⟨t₀, msg₀, pqSalt, ptTerm, spqr', key, spqrMsgIdx,
-    ht₀, hpqSalt_kn, ht₀.1, hparse₀, hver₀, hrk₀, rfl,
-    hspqr_step, hspqr'_gam, hmac₀, hdec₀, ht₀.2.1, hpt_gam⟩
+      gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt :=
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_authentic_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ recBytes body pt rec st g_rw t₀ msg₀ m rk seed salt newPqrState pqrKey hrecBytes hrel hst hcanon_q htry ht₀ hparse₀ hver₀ hrk₀ hrecv_spqr hAuth _hMacBytes_salt
 
 theorem noRatchet_decryptWitness_of_g1_disj_at
     (interpretation : ExternInterpretation) (hCrypto : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
@@ -193,15 +177,6 @@ theorem noRatchet_decryptWitness_of_g1_disj_at
       msg'.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg'.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg'.ciphertext = some ptTerm ∧
       gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt :=
-  hDisj.elim
-    (noRatchet_decryptWitness_of_seedKnown_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ evs sent
-      recBytes body pt rec st g_rw t₀ msg₀ m rk seed k_own newPqrState pqrKey
-      hmp hfit hsent hrecBytes hrel hst hcanon_q hpq htry ht₀ hparse₀ hver₀ hrk₀
-      hMacBytes hPeerK hMyK hDecOk hrecv_spqr)
-    fun ⟨salt, _, hAuth, hMacEq, _⟩ =>
-      noRatchet_decryptWitness_of_authentic_at interpretation hCrypto r₀ S hS g p stateIdx ms₁
-        recBytes body pt rec st g_rw t₀ msg₀ m rk seed salt newPqrState pqrKey
-        hrecBytes hrel hst hcanon_q htry ht₀ hparse₀ hver₀ hrk₀ hrecv_spqr hAuth
-        (hMacBytes.trans hMacEq)
+  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_g1_disj_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ evs sent recBytes body pt rec st g_rw t₀ msg₀ m rk seed k_own newPqrState pqrKey hmp hfit hsent hrecBytes hrel hst hcanon_q hpq htry ht₀ hparse₀ hver₀ hrk₀ hMacBytes hPeerK hMyK hDecOk hrecv_spqr hDisj
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStepAt

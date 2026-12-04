@@ -158,11 +158,14 @@ private theorem securityStepCostBudget_le_legacy (S : Setup) (b : QueryBudget) :
       _root_.SignalPqxdh.LegacyCosted.stepCostBudget S b := by
   refine (security_stepCostBudget_le S b).trans ?_
   unfold stepCostBudget _root_.SignalPqxdh.LegacyCosted.stepCostBudget
-  have hEq : 2 ^ 16 * (b.q_total + S.N_dh + S.N_sess_tot + 1) ^ 2 =
-      (2 ^ 16 * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) +
+  obtain ⟨d, hd⟩ := Nat.exists_eq_add_of_le _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead
+  rw [hd]
+  have hEq : (2 ^ 16 + d) * (b.q_total + S.N_dh + S.N_sess_tot + 1) ^ 2 =
+      ((2 ^ 16 + d) * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) +
         2 ^ 11 * S.N_dh ^ 2 + 2 ^ 8 * S.N_dh * S.N_sess_tot) +
-      (2 ^ 16 * (b.q_total + 1) * (S.N_dh + S.N_sess_tot) +
-        63488 * S.N_dh ^ 2 + 130816 * S.N_dh * S.N_sess_tot + 65536 * S.N_sess_tot ^ 2) := by ring
+      ((2 ^ 16 + d) * (b.q_total + 1) * (S.N_dh + S.N_sess_tot) +
+        63488 * S.N_dh ^ 2 + 130816 * S.N_dh * S.N_sess_tot + 65536 * S.N_sess_tot ^ 2 +
+        d * (S.N_dh + S.N_sess_tot) ^ 2) := by ring
   rw [hEq]
   exact Nat.le_add_right _ _
 

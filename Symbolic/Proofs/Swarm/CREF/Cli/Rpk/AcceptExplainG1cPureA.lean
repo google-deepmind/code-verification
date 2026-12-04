@@ -95,14 +95,8 @@ theorem hkdfBlock2_inj {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g
 
 unseal DY.Bytes in
 private theorem literalToBytes_inj_local {b₁ b₂ : ByteArray}
-    (h : (Literal.literalToBytes b₁ : DY.Bytes) = Literal.literalToBytes b₂) : b₁ = b₂ := by
-  have h1 := DY.BytesView.view_pack (SubF := DY.Literal.Literal.SubF) { lit := b₁ }
-  have h2 := DY.BytesView.view_pack (SubF := DY.Literal.Literal.SubF) { lit := b₂ }
-  change DY.Bytes.view? (Literal.literalToBytes b₁) _ = _ at h1
-  change DY.Bytes.view? (Literal.literalToBytes b₂) _ = _ at h2
-  rw [h, h2] at h1
-  injection h1 with h1
-  exact (congrArg DY.Literal.Literal.SubF.lit h1).symm
+    (h : (Literal.literalToBytes b₁ : DY.Bytes) = Literal.literalToBytes b₂) : b₁ = b₂ :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.Spine.literalToBytes_inj h
 
 private theorem litByte_two_ne_one_term : litByte 2 ≠ litByte 1 := by
   intro h

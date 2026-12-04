@@ -24,48 +24,31 @@ each `translation.toml` in `exportConfigs` and populates `.GeneratedLean/`. Quer
 that do not touch `GeneratedLean.*` never invoke `cargo` or `rustc`.
 -/
 
-/-- Per-crate translation configurations passed to `rust-obj2lean`. -/
+/-- Per-subsystem translation configurations passed to `rust-obj2lean` for `libsignal-cli.elf`. -/
 def exportConfigs : Array FilePath := #[
-  "third_party/libsignal/libsignal-session/translation.toml",
-  "third_party/libsignal/libsignal-session/cli/io/translation.toml"
+  "LibsignalBinary/Proofs/Build/runtime.toml",
+  "LibsignalBinary/Proofs/Build/cli.toml",
+  "LibsignalBinary/Proofs/Build/wire.toml",
+  "LibsignalBinary/Proofs/Build/crypto.toml",
+  "LibsignalBinary/Proofs/Build/protocol.toml",
+  "LibsignalBinary/Proofs/Build/spqr.toml",
+  "LibsignalBinary/Proofs/Build/panic_hook.toml"
 ]
 
-/-- Rust inputs of the cryptographic exports and the exporter, relative to the repository root. -/
+/-- Inputs of the `libsignal-cli` `Carbon.ObjLink` exports and `place-elf` witness, relative to the
+repository root. -/
 def rustExportInputs : Array FilePath := (#[
-  "arm64-semantics/tools/Cargo.toml",
-  "arm64-semantics/tools/Cargo.lock",
-  "arm64-semantics/tools/rust-obj2lean/Cargo.toml",
-  "arm64-semantics/tools/rust-obj2lean/src/main.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/lib.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/trusted_common/mod.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/trusted_extractor/extracted_obj.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/trusted_extractor/mod.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_driver/mod.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_driver/config.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_driver/externs.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/mod.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/dwarf/mod.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/dwarf/cli.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/dwarf/companion.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_driver/pipeline.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/index.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/index_schema.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/mod.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/driver.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/emit.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/expr.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/hints.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/insn_semantics.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/state.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/atomics.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_lemmas/symexec/source.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_placed/mod.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_placed/model.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_placed/emit.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_placed/facts.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_placed/patch.rs",
-  "arm64-semantics/tools/rust-obj2lean/src/untrusted_placed/witness.rs",
-  "third_party/libsignal/libsignal-session/translation.toml",
+  "LibsignalBinary/Proofs/Build/build_atoms.sh",
+  "LibsignalBinary/Proofs/Build/build_panic_hook.sh",
+  "LibsignalBinary/Proofs/Build/runtime.toml",
+  "LibsignalBinary/Proofs/Build/cli.toml",
+  "LibsignalBinary/Proofs/Build/wire.toml",
+  "LibsignalBinary/Proofs/Build/crypto.toml",
+  "LibsignalBinary/Proofs/Build/protocol.toml",
+  "LibsignalBinary/Proofs/Build/spqr.toml",
+  "LibsignalBinary/Proofs/Build/panic_hook.toml",
+  "scripts/cli-elf-stock",
+  "rust-toolchain.toml",
   "third_party/libsignal/libsignal-session/Cargo.toml",
   "third_party/libsignal/libsignal-session/Cargo.lock",
   "third_party/libsignal/libsignal-session/src/lib.rs",
@@ -77,57 +60,35 @@ def rustExportInputs : Array FilePath := (#[
   "third_party/libsignal/libsignal-session/cli/src/stores.rs",
   "third_party/libsignal/libsignal-session/cli/io/Cargo.toml",
   "third_party/libsignal/libsignal-session/cli/io/src/lib.rs",
-  "third_party/libsignal/libsignal-session/cli/io/translation.toml",
   "third_party/libsignal/libsignal-session/cli/ratchet/Cargo.toml",
   "third_party/libsignal/libsignal-session/cli/ratchet/src/lib.rs",
   "third_party/libsignal/libsignal-session/cli/handshake/Cargo.toml",
-  "third_party/libsignal/libsignal-session/cli/handshake/src/lib.rs"
+  "third_party/libsignal/libsignal-session/cli/handshake/src/lib.rs",
+  "third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock",
+  "arm64-semantics/VerifiedLibraries/MuslRust/Implementation/translation.toml",
+  "arm64-semantics/VerifiedLibraries/MuslRust/Implementation/build.sh",
+  "arm64-semantics/VerifiedLibraries/Mallocng/Implementation/translation.toml",
+  "arm64-semantics/VerifiedLibraries/Mallocng/Implementation/build.sh",
+  "arm64-semantics/VerifiedLibraries/RustStd/Implementation/translation.toml",
+  "arm64-semantics/VerifiedLibraries/RustStd/Implementation/build.sh"
 ] : Array String).map FilePath.mk
 
 /-- Inputs of all exports, relative to the repository root. -/
 def exportInputs : Array FilePath := rustExportInputs
 
-/-- Files `rust-obj2lean` writes for `GeneratedLean` (inside `.GeneratedLean/GeneratedLean/`). -/
-def exportOutputs : Array FilePath := (#[
-  ".GeneratedLean/GeneratedLean/LibsignalSessionExtractedObj.bin",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionExtractedObj.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObj.bin",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObj.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard0.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard1.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard2.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard3.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard4.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard5.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard6.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard7.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard8.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard9.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard10.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard11.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard12.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard13.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard14.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard15.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard16.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard17.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard18.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard19.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard20.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard21.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard22.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard23.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard24.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard25.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard26.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard27.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard28.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard29.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard30.lean",
-  ".GeneratedLean/GeneratedLean/LibsignalSessionPlacedObjShard31.lean",
-  ".GeneratedLean/GeneratedLean/SignalSessionIoPlacedObj.bin",
-  ".GeneratedLean/GeneratedLean/SignalSessionIoPlacedObj.lean"
-] : Array String).map FilePath.mk
+/-- Files `rust-obj2lean` and `rust-obj2lean place-elf` write for `GeneratedLean` (inside
+`.GeneratedLean/GeneratedLean/`). Each `.lean` module also has a companion `.bin` sidecar tracked
+automatically by `mkWorkspaceGeneratedInputFacet` (`scripts/LakeInputFacet.lean`). -/
+def exportOutputs : Array FilePath := #[
+  ".GeneratedLean/GeneratedLean/RuntimeAtoms.lean",
+  ".GeneratedLean/GeneratedLean/CliAtoms.lean",
+  ".GeneratedLean/GeneratedLean/WireAtoms.lean",
+  ".GeneratedLean/GeneratedLean/CryptoAtoms.lean",
+  ".GeneratedLean/GeneratedLean/ProtocolAtoms.lean",
+  ".GeneratedLean/GeneratedLean/SpqrAtoms.lean",
+  ".GeneratedLean/GeneratedLean/PanicHookAtoms.lean",
+  ".GeneratedLean/GeneratedLean/LibsignalCliBinPlacement.lean"
+]
 
 /-- `rustc --version`, or `none` when `rustc` cannot be run at all. -/
 def rustcVersion? : IO (Option String) := do
@@ -200,6 +161,7 @@ def cleanupStaleGeneratedFiles (genDir : FilePath) (genRelDir : String)
       none
   if ← genDir.pathExists then
     for entry in (← genDir.readDir) do
+      if ← entry.path.isDir then continue
       let fname := entry.fileName
       let isKnownCompanion := knownLeanStems.any fun stem =>
         fname.startsWith s!"{stem}." || (fname.endsWith ".lean" && fname.startsWith s!"{stem}Shard")
@@ -207,15 +169,98 @@ def cleanupStaleGeneratedFiles (genDir : FilePath) (genRelDir : String)
         try IO.FS.removeFile entry.path catch _ => pure ()
 
 /--
+Regenerate out-of-source VDec `*Decomp.lean` modules under `.GeneratedLean/GeneratedLean/VDec/`
+declared in `LibsignalBinary/Proofs/Build/decompile.toml` unless already up to date.
+Honors `LAKE_TRUST_CACHED_RUST_EXPORTS=true` so warm builds never invoke `cargo`.
+-/
+def ensureDecompiles (dir : FilePath) (depTrace : BuildTrace) :
+    JobM (BuildTrace × Array FilePath × Array FilePath) := do
+  let configRel := "LibsignalBinary/Proofs/Build/decompile.toml"
+  let cfgPath := dir / configRel
+  let genDir := dir / ".GeneratedLean"
+  let buildDir := dir / ".lake" / "build"
+  let manifestFile := genDir / ".rustExports.decompile.outputs"
+  let genInputsStamp := genDir / ".rustExports.decompile.inputs.stamp"
+  let genStamp := genDir / ".rustExports.decompile.stamp"
+  let buildStamp := buildDir / "rustExports.decompile.stamp"
+  unless ← cfgPath.pathExists do
+    return (.nil "rustExports:decompile", #[], #[])
+  let stampMatches (p : FilePath) (expected : String) : IO Bool := do
+    if ← p.pathExists then
+      return (← IO.FS.readFile p).trimAscii.toString == expected
+    else
+      return false
+  let readManifest : IO (Option (Array String)) := do
+    if !(← manifestFile.pathExists) then return none
+    let text ← try IO.FS.readFile manifestFile catch _ => return none
+    let lines := (text.splitOn "\n").filterMap fun l =>
+      let t := l.trimAscii.toString
+      if t.isEmpty then none else some t
+    if lines.isEmpty then return none else return some lines.toArray
+  let allExist (rels : Array String) : IO Bool := do
+    for rel in rels do
+      unless ← (genDir / rel).pathExists do return false
+    return true
+  let cfgTrace ← computeRelativeFileTrace dir configRel
+  let toolTrace ← computeRelativeFileTrace dir "arm64-semantics/tools/arm64-decompile/Cargo.toml"
+  let lockTrace ← computeRelativeFileTrace dir "arm64-semantics/tools/Cargo.lock"
+  let inputsTrace :=
+    (BuildTrace.nil "rustExports:decompile").mix cfgTrace |>.mix toolTrace |>.mix lockTrace |>.mix depTrace
+  let inputsFp := inputsTrace.hash.hex
+  let trustCached := (← IO.getEnv "LAKE_TRUST_CACHED_RUST_EXPORTS") == some "true"
+  let cachedRels? ← readManifest
+  let outputsExist ← match cachedRels? with | some r => allExist r | none => pure false
+  if let some rels := cachedRels? then
+    if outputsExist then
+      if trustCached && (← stampMatches genInputsStamp inputsFp) then
+        return (inputsTrace, rels.map (fun r => genDir / FilePath.mk r), rels.map fun r => FilePath.mk (".GeneratedLean/" ++ r))
+      if (← stampMatches buildStamp inputsFp) || (← stampMatches genStamp inputsFp) then
+        unless ← stampMatches genInputsStamp inputsFp do
+          writeFileAtomic genInputsStamp inputsFp
+        return (inputsTrace, rels.map (fun r => genDir / FilePath.mk r), rels.map fun r => FilePath.mk (".GeneratedLean/" ++ r))
+  updateAction .build
+  let toolsDir := dir / "arm64-semantics" / "tools"
+  let manifest := toolsDir / "Cargo.toml"
+  let out ← IO.Process.output {
+    cmd := "cargo"
+    args := #[
+      "run", "--release", "--quiet", "--locked",
+      "--manifest-path", manifest.toString,
+      "--bin", "arm64-decompile", "--",
+      "--config", cfgPath.toString,
+      "--out-manifest", manifestFile.toString,
+      "--quiet"
+    ]
+    cwd := dir
+  }
+  unless out.stdout.isEmpty do IO.eprint out.stdout
+  unless out.stderr.isEmpty do IO.eprint out.stderr
+  if out.exitCode != 0 then
+    error s!"arm64-decompile --config {configRel} failed with exit code {out.exitCode}"
+  let some rels ← readManifest
+    | error s!"arm64-decompile succeeded, but output manifest is missing or empty: {manifestFile}"
+  for rel in rels do
+    unless ← (genDir / rel).pathExists do
+      error s!"arm64-decompile succeeded, but expected output is missing: {genDir / rel}"
+  IO.FS.createDirAll buildDir
+  writeFileAtomic buildStamp inputsFp
+  writeFileAtomic genStamp inputsFp
+  writeFileAtomic genInputsStamp inputsFp
+  return (inputsTrace, rels.map (fun r => genDir / FilePath.mk r), rels.map fun r => FilePath.mk (".GeneratedLean/" ++ r))
+
+/--
 Regenerate `.GeneratedLean/GeneratedLean/*.lean` via `rust-obj2lean` unless it is already up to
 date, returning the Lake `BuildTrace` of all consumed inputs (`exportInputs`, any active layout
 perturbation, and `rustc --version` when available) together with the generated output `FilePath`s.
 -/
 def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := do
+  if exportConfigs.isEmpty then
+    return (.nil "rustExports:inputs", #[])
   let allOutputPaths := exportOutputs.map (dir / ·)
+  let companionBinPaths := allOutputPaths.map (·.withExtension "bin")
   let allRelOutputs := exportOutputs.map (·.toString)
   let mut outputsExist := true
-  for p in allOutputPaths do
+  for p in allOutputPaths ++ companionBinPaths do
     outputsExist := outputsExist && (← p.pathExists)
   let stampMatches (p : FilePath) (expected : String) : IO Bool := do
     if ← p.pathExists then
@@ -274,8 +319,7 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
     "--manifest-path", manifest.toString,
     "--bin", "rust-obj2lean",
     "--",
-    "--out-dir", genDir.toString,
-    "--namespace-prefix", "CryptoVerification"
+    "--out-dir", genDir.toString
   ]
   if perturbBytes != "0" then
     args := args.push "--perturb-layout"
@@ -291,10 +335,92 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
   unless out.stdout.isEmpty do IO.eprint out.stdout
   unless out.stderr.isEmpty do IO.eprint out.stderr
   if out.exitCode != 0 then
-    for p in allOutputPaths do
+    for p in allOutputPaths ++ companionBinPaths do
       removeFileIfExists p
     error s!"rust-obj2lean failed with exit code {out.exitCode}"
-  for p in allOutputPaths do
+  -- Copy the verified zero-stub `libsignal-cli.elf` (`43c103ec...`) built/staged by `build_atoms.sh`
+  -- to `.GeneratedLean/GeneratedLean/LibsignalCliBinPlacement.bin` (if missing or changed) so
+  -- `LibsignalCliBinPlacement.lean` embeds slices from its own `.bin` sidecar without referencing
+  -- `libsignal-cli.elf` directly (keeping `CliElfLib` ownership isolated).
+  let builtElfPath := dir / "LibsignalBinary" / "Proofs" / "Build" / "build" / "elf" / "libsignal-cli.elf"
+  let plBinRel : FilePath := ".GeneratedLean" / "GeneratedLean" / "LibsignalCliBinPlacement.bin"
+  let plBinPath := dir / plBinRel
+  let plLeanRel : FilePath := ".GeneratedLean" / "GeneratedLean" / "LibsignalCliBinPlacement.lean"
+  unless ← builtElfPath.pathExists do
+    error s!"expected built ELF from build_atoms.sh is missing: {builtElfPath}"
+  let elfBytes ← IO.FS.readBinFile builtElfPath
+  let sameBin ← if ← plBinPath.pathExists then
+      pure ((← IO.FS.readBinFile plBinPath) == elfBytes)
+    else
+      pure false
+  unless sameBin do
+    if let some parent := plBinPath.parent then
+      IO.FS.createDirAll parent
+    let pid ← IO.Process.getPID
+    let tmpBin : FilePath := ⟨s!"{plBinPath}.tmp.{pid}"⟩
+    removeFileIfExists tmpBin
+    IO.FS.writeBinFile tmpBin elfBytes
+    IO.FS.rename tmpBin plBinPath
+  -- Ensure `VerifiedLibraries/{MuslRust,Mallocng,RustStd}` archives exist before `place-elf`
+  -- when `lake build rustExports` runs standalone on a cold CI runner.
+  for (vlibDir, archiveRel) in (#[
+    (dir / "arm64-semantics" / "VerifiedLibraries" / "MuslRust" / "Implementation",
+     ("build" : FilePath) / "libmusl_rust_runtime.a"),
+    (dir / "arm64-semantics" / "VerifiedLibraries" / "Mallocng" / "Implementation",
+     ("build" : FilePath) / "libmallocng.a"),
+    (dir / "arm64-semantics" / "VerifiedLibraries" / "RustStd" / "Implementation",
+     ("build" : FilePath) / "libcompiler_builtins_aarch64.a")
+  ] : Array (FilePath × FilePath)) do
+    unless ← (vlibDir / archiveRel).pathExists do
+      let bOut ← IO.Process.output {
+        cmd := "bash"
+        args := #[(vlibDir / "build.sh").toString]
+        cwd := vlibDir
+      }
+      unless bOut.stdout.isEmpty do IO.eprint bOut.stdout
+      unless bOut.stderr.isEmpty do IO.eprint bOut.stderr
+      if bOut.exitCode != 0 then
+        error s!"{vlibDir}/build.sh failed with exit code {bOut.exitCode}: {bOut.stderr}"
+  let placeOut ← IO.Process.output {
+    cmd := "cargo"
+    args := #[
+      "run", "--release", "--quiet", "--locked",
+      "--manifest-path", manifest.toString,
+      "--bin", "rust-obj2lean",
+      "--",
+      "place-elf",
+      "--elf", plBinRel.toString,
+      "--elf-sha256", "43c103ec7e4502ab09b419a385c8bdd779fad72b78e5c07eea50ab55bc60523e",
+      "--placement-out", plLeanRel.toString,
+      "--prefix", "libsignalCliBin",
+      "--placement-namespace", "LibsignalBinary.Generated",
+      "--require-export", "_start",
+      "--require-export", "main",
+      "--require-export", "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11encapsulate",
+      "--require-export", "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11decapsulate",
+      "--require-export", "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed",
+      "--require-export", "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate1",
+      "--require-export", "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key",
+      "--unit", "arm64-semantics/VerifiedLibraries/MuslRust/Implementation/translation.toml=VerifiedLibraries.MuslRust.Generated.MuslRustAtoms:VerifiedLibraries.MuslRust",
+      "--unit", "arm64-semantics/VerifiedLibraries/Mallocng/Implementation/translation.toml=VerifiedLibraries.Mallocng.Generated.MallocngAtoms:VerifiedLibraries.Mallocng",
+      "--unit", "arm64-semantics/VerifiedLibraries/RustStd/Implementation/translation.toml=VerifiedLibraries.RustStd.Generated.RustStdAtoms:VerifiedLibraries.RustStd",
+      "--unit", "LibsignalBinary/Proofs/Build/runtime.toml=GeneratedLean.RuntimeAtoms:LibsignalBinary.Generated.Runtime",
+      "--unit", "LibsignalBinary/Proofs/Build/cli.toml=GeneratedLean.CliAtoms:LibsignalBinary.Generated.Cli",
+      "--unit", "LibsignalBinary/Proofs/Build/wire.toml=GeneratedLean.WireAtoms:LibsignalBinary.Generated.Wire",
+      "--unit", "LibsignalBinary/Proofs/Build/crypto.toml=GeneratedLean.CryptoAtoms:LibsignalBinary.Generated.Crypto",
+      "--unit", "LibsignalBinary/Proofs/Build/protocol.toml=GeneratedLean.ProtocolAtoms:LibsignalBinary.Generated.Protocol",
+      "--unit", "LibsignalBinary/Proofs/Build/spqr.toml=GeneratedLean.SpqrAtoms:LibsignalBinary.Generated.Spqr",
+      "--unit", "LibsignalBinary/Proofs/Build/panic_hook.toml=GeneratedLean.PanicHookAtoms:LibsignalBinary.Generated.PanicHook"
+    ]
+    cwd := dir
+  }
+  unless placeOut.stdout.isEmpty do IO.eprint placeOut.stdout
+  unless placeOut.stderr.isEmpty do IO.eprint placeOut.stderr
+  if placeOut.exitCode != 0 then
+    for p in allOutputPaths ++ companionBinPaths do
+      removeFileIfExists p
+    error s!"rust-obj2lean place-elf failed with exit code {placeOut.exitCode}:\n{placeOut.stderr}"
+  for p in allOutputPaths ++ companionBinPaths do
     unless ← p.pathExists do
       error s!"rust-obj2lean succeeded, but expected output is missing: {p}"
   let buildLog := (← getLog).takeFrom iniPos
@@ -331,6 +457,7 @@ include_lake_file "scripts/LakeInputFacet.lean"
 require «cv-input-facet» from "scripts/lake-facets"
 
 require «arm64-semantics» from "arm64-semantics"
+require «verified-libraries» from "arm64-semantics/VerifiedLibraries"
 
 require VCVio from git
   "https://github.com/Verified-zkEVM/VCVio" @ "88efe9715a9fa9e7d89635c38cf70259836766c2"
@@ -339,7 +466,7 @@ require VCVio from git
 require dylean from git
   "https://github.com/BobDyLean/dylean" @ "v4.35.0"
 
-/-- Adaptive per-process Lean memory cap (`-M`, in MiB):
+/-- Adaptive per-process Lean memory cap (`-M`, in MiB; paired with `-j` in `leanMemoryCapArgs`):
 * `$LEAN_MAX_MEM_MB` if set;
 * `12288` when `$CI` or `$GITHUB_ACTIONS` is set or `/proc/meminfo` `MemAvailable` is unreadable;
 * `clamp(0.4 * (MemAvailable - 8 GiB), 12 GiB, 32 GiB)` otherwise.
@@ -375,7 +502,22 @@ unsafe def leanMaxMemMbImpl (_ : Unit) : Nat :=
 
 @[implemented_by leanMaxMemMbImpl] opaque leanMaxMemMb : Unit → Nat
 
-def leanMemoryCapArgs : Array String := #["-M", toString (leanMaxMemMb ())]
+/-- Per-process Lean internal thread cap (`-j`), evaluated on every Lake run:
+`$LEAN_THREADS` if set to a positive integer, else `4`. -/
+unsafe def leanNumThreadsImpl (_ : Unit) : Nat :=
+  unsafeBaseIO do
+    if let some v ← IO.getEnv "LEAN_THREADS" then
+      if let some n := v.trimAscii.toString.toNat? then
+        if n > 0 then return n
+    return 4
+
+@[implemented_by leanNumThreadsImpl] opaque leanNumThreads : Unit → Nat
+
+/-- Per-process Lean memory (`-M`, MiB) and internal thread (`-j`) caps, passed via
+`weakLeanArgs` and `moreGlobalServerArgs` so changing `LEAN_MAX_MEM_MB` or `LEAN_THREADS`
+never invalidates Lake `.trace` hashes. -/
+def leanMemoryCapArgs : Array String :=
+  #["-M", toString (leanMaxMemMb ()), "-j", toString (leanNumThreads ())]
 
 /-- `enableArtifactCache` setting for the root package: `some true` by default, or `none` when
 `$LAKE_ROOT_ARTIFACT_CACHE` is `false`/`0` or `$CV_BUG_INJECTION` is set without
@@ -391,7 +533,7 @@ unsafe def rootArtifactCacheImpl (_ : Unit) : Option Bool :=
 
 @[implemented_by rootArtifactCacheImpl] opaque rootArtifactCache : Unit → Option Bool
 
-/-- Active bug name in a bug-injection build (`Symbolic/BugInjection/README.md`): `$CV_BUG_INJECTION`
+/-- Active bug name in a bug-injection build (`BugInjection/README.md`): `$CV_BUG_INJECTION`
 when set and non-empty, else `none`. When set (`scripts/bug_injection.py disproof`), `GeneratedLean`
 reads from `.lake/bug-injection/<bug>/.GeneratedLean` and the package builds into
 `.lake/bug-injection/<bug>/build`. -/
@@ -425,11 +567,11 @@ package «crypto-verification» where
     ⟨`weak.linter.iris.dupNamespace, false⟩,
     ⟨`weak.linter.iris.style.nameCheck, false⟩
   ]
-  -- `weakLeanArgs` are not part of the build trace, so adding the cap (and disabling Mathlib's
-  -- `linter.unusedTactic`, which fires on `v4.35.0` under `warningAsError`) rebuilds nothing cached.
+  -- `weakLeanArgs` are not part of the build trace, so adding the `-M` / `-j` caps (and disabling
+  -- Mathlib's `linter.unusedTactic`, which fires on `v4.35.0` under `warningAsError`) rebuilds nothing cached.
   weakLeanArgs := leanMemoryCapArgs ++ #["-Dweak.linter.unusedTactic=false"]
   -- `lake serve` forwards `moreGlobalServerArgs` (not `moreServerArgs`) to `lean --server`, which
-  -- passes `-M` on to every per-file `lean --worker`.
+  -- passes `-M` and `-j` on to every per-file `lean --worker`.
   moreGlobalServerArgs := leanMemoryCapArgs ++ #["-Dweak.linter.unusedTactic=false"]
   -- Enabled by default unless `$LAKE_ROOT_ARTIFACT_CACHE` is `false`/`0` or `$CV_BUG_INJECTION` is set (see `rootArtifactCache`).
   enableArtifactCache := rootArtifactCache ()
@@ -454,6 +596,14 @@ target rustExports pkg : Array FilePath := Job.async do
     let mutantImageRel := generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantImage.lean"
     if ← (pkg.dir / mutantImageRel).pathExists then
       bugRelOutputs := bugRelOutputs.push mutantImageRel
+    let bugVdecDir := pkg.dir / generatedLeanSrcDir / "GeneratedLean" / "VDec"
+    if ← bugVdecDir.pathExists then
+      let mut vdecNames : Array String := #[]
+      for entry in (← bugVdecDir.readDir) do
+        if !(← entry.path.isDir) && entry.fileName.endsWith ".lean" then
+          vdecNames := vdecNames.push entry.fileName
+      for fname in vdecNames.qsort (· < ·) do
+        bugRelOutputs := bugRelOutputs.push (generatedLeanSrcDir / "GeneratedLean" / "VDec" / fname)
     let bugOutPaths := bugRelOutputs.map (pkg.dir / ·)
     for p in bugOutPaths do
       unless ← p.pathExists do
@@ -464,11 +614,16 @@ target rustExports pkg : Array FilePath := Job.async do
   else
     let (depTrace, outFiles) ← ensureRustExports pkg.dir
     addTrace depTrace
-    cleanupStaleGeneratedFiles (pkg.dir / ".GeneratedLean" / "GeneratedLean")
-      ".GeneratedLean/GeneratedLean" exportOutputs
-    let outTrace ← computeRelativeFilesTrace pkg.dir "rustExports:outputs" exportOutputs
+    let (decTrace, decFiles, decRelOutputs) ← ensureDecompiles pkg.dir depTrace
+    addTrace decTrace
+    unless exportConfigs.isEmpty do
+      cleanupStaleGeneratedFiles (pkg.dir / ".GeneratedLean" / "GeneratedLean")
+        ".GeneratedLean/GeneratedLean" exportOutputs
+    cleanupStaleGeneratedFiles (pkg.dir / ".GeneratedLean" / "GeneratedLean" / "VDec")
+      ".GeneratedLean/GeneratedLean/VDec" decRelOutputs
+    let outTrace ← computeRelativeFilesTrace pkg.dir "rustExports:outputs" (exportOutputs ++ decRelOutputs)
     addTrace outTrace
-    return outFiles
+    return outFiles ++ decFiles
 
 /-- Workspace-global `Module.inputFacet` (`scripts/LakeInputFacet.lean`), also re-registered by
 `«cv-input-facet-leaf»` (`scripts/lake-facets/leaf/lakefile.lean`) so it remains the final
@@ -477,35 +632,40 @@ subpackages. -/
 @[«module_facet»] def generatedInputFacet : ModuleFacetDecl :=
   mkWorkspaceGeneratedInputFacet
 
-/-- Specifications and proofs for the compiled AArch64 `libsignal` session code shared by the
-symbolic and computational proofs (`LibsignalBinary/Specifications/` and `LibsignalBinary/Proofs/`).
-Listed first among `@[default_target]` libraries with `LibsignalBinary.Cli` first so Lake schedules
-the critical sink immediately. -/
+/-- Specifications and pure mathematical, cryptographic, wire-codec, and state-machine proofs for
+`libsignal` shared by the symbolic and computational proofs (`LibsignalBinary/Specifications/` and
+`LibsignalBinary/Proofs/`). -/
 @[default_target]
 lean_lib LibsignalBinary where
-  roots := #[
-    `LibsignalBinary.Cli,
-    `LibsignalBinary,
-    `LibsignalBinary.Proofs.Placed.SubsetA6a,
-    `LibsignalBinary.Proofs.Placed.SubsetA6b,
-    `LibsignalBinary.Proofs.Placed.SubsetA6c
-  ]
+  roots := #[`LibsignalBinary]
 
 /-- Applies strict compiler options (`autoImplicit := false`, `relaxedAutoImplicit := false`,
-`warningAsError := true`) to `LibsignalBinary/{Specifications,Proofs}/CryptoGames/` and
-`LibsignalBinary.Specifications.LibsignalSignalMessage`. Declared after `LibsignalBinary` with
-empty roots so Lake compiles those modules under these options when reached through `LibsignalBinary`. -/
+`warningAsError := true`) to `LibsignalBinary/{Specifications,Proofs}/CryptoGames/`,
+`LibsignalBinary.Specifications.LibsignalSignalMessage`, and
+`LibsignalBinary.Specifications.Curve25519`. Declared after `LibsignalBinary` with empty roots so
+Lake compiles those modules under these options when reached through `LibsignalBinary`. -/
 lean_lib LibsignalBinaryCryptoGames where
   roots := #[]
   globs := #[
     .submodules `LibsignalBinary.Specifications.CryptoGames,
     .submodules `LibsignalBinary.Proofs.CryptoGames,
-    .one `LibsignalBinary.Specifications.LibsignalSignalMessage
+    .one `LibsignalBinary.Specifications.LibsignalSignalMessage,
+    .one `LibsignalBinary.Specifications.Curve25519
   ]
   leanOptions := #[
     ⟨`autoImplicit, false⟩,
     ⟨`relaxedAutoImplicit, false⟩,
     ⟨`warningAsError, true⟩
+  ]
+
+/-- Theorem-only lemmas for `DY.*` and `Comparse.*` (`DyLeanLemmas/README.md`,
+`scripts/import_all_dylean_lemmas.txt`), rooted at `DyLeanLemmas.lean`. -/
+@[default_target]
+lean_lib DyLeanLemmas where
+  roots := #[`DyLeanLemmas]
+  leanOptions := #[
+    ⟨`autoImplicit, false⟩,
+    ⟨`relaxedAutoImplicit, false⟩
   ]
 
 /-- Symbolic protocol models, refinements, proofs, and default-target theorems (`Symbolic/README.md`),
@@ -515,8 +675,7 @@ lean_lib Symbolic where
   roots := #[`Symbolic]
 
 /-- SPQR V1 specification (`LibsignalBinary/Specifications/LibsignalSpqrV1/`,
-`Computational/docs/SPQR_V1_CAMPAIGN.md`), `spec-audit` checks
-(`LibsignalBinary.SpecAudit.SpqrV1`), ML-KEM δ-correctness and initialization lemmas, and
+`Computational/docs/SPQR_V1_CAMPAIGN.md`), ML-KEM δ-correctness and initialization lemmas, and
 differential test vectors against `spqr` 1.6.0 (`LibsignalBinary/Proofs/SpqrV1/Vectors/*Check`). -/
 @[default_target]
 lean_lib LibsignalSpqrV1Spec where
@@ -525,7 +684,6 @@ lean_lib LibsignalSpqrV1Spec where
     `LibsignalBinary.Specifications.LibsignalSpqrV1.Init,
     `LibsignalBinary.Proofs.SpqrV1.MlKemCorrectFacts,
     `LibsignalBinary.Proofs.SpqrV1.InitFacts,
-    `LibsignalBinary.SpecAudit.SpqrV1,
     `LibsignalBinary.Proofs.SpqrV1.Vectors.AuthCheck,
     `LibsignalBinary.Proofs.SpqrV1.Vectors.ChainCheck,
     `LibsignalBinary.Proofs.SpqrV1.Vectors.GF16Check,
@@ -535,17 +693,15 @@ lean_lib LibsignalSpqrV1Spec where
     `LibsignalBinary.Proofs.SpqrV1.Vectors.TopCheck
   ]
 
-/-- SPQR V1 relocatable binary functional-correctness and state-synchronization proofs
-(`LibsignalBinary/Proofs/SpqrV1/`, `LibsignalBinary/Proofs/Placed/SubsetA4{b,c}.lean`, and
-`LibsignalBinary/Proofs/SpqrV1Sync/`, `Computational/docs/SPQR_V1_CAMPAIGN.md`):
-`spqr::initial_state` (`Top.InitialState.Link`), state-size growth bounds, `GF(2^16)` erasure-code
+/-- SPQR V1 pure state-synchronization, size-growth, and codec proofs
+(`LibsignalBinary/Proofs/SpqrV1/` and `LibsignalBinary/Proofs/SpqrV1Sync/`,
+`Computational/docs/SPQR_V1_CAMPAIGN.md`): state-size growth bounds, `GF(2^16)` erasure-code
 round-trip and protobuf codec lemmas, and honest-run synchronization and `send` totality.
 Game-level SPQR V1 results under `Computational/Proofs/SpqrV1Sync/` are built through
 `Computational.lean`. -/
 @[default_target]
 lean_lib LibsignalSpqrV1Proofs where
   roots := #[
-    `LibsignalBinary.Proofs.SpqrV1.Alloc.GrowAmortized,
     `LibsignalBinary.Proofs.SpqrV1Sync.GF16Field,
     `LibsignalBinary.Proofs.SpqrV1Sync.ErasureRoundTrip,
     `LibsignalBinary.Proofs.SpqrV1Sync.Codec.Loop,
@@ -562,11 +718,7 @@ lean_lib LibsignalSpqrV1Proofs where
     `LibsignalBinary.Proofs.SpqrV1Sync.TopInSync,
     `LibsignalBinary.Proofs.SpqrV1Sync.TopSize,
     `LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Assembly,
-    `LibsignalBinary.Proofs.E2E.V1.ReachSteps,
-    `LibsignalBinary.Proofs.SpqrV1.Top.InitialState.Link,
-    `LibsignalBinary.Proofs.SpqrV1.Top.StateSizeGrow,
-    `LibsignalBinary.Proofs.Placed.SubsetA4b,
-    `LibsignalBinary.Proofs.Placed.SubsetA4c
+    `LibsignalBinary.Proofs.SpqrV1.Top.StateSizeGrow
   ]
 
 /-- The DyLean model specifications of the symbolic protocol (`Composed` and its `TripleRatchet` and
@@ -625,36 +777,144 @@ lean_lib LibsignalRefinement where
     `Symbolic.Specifications.Refinement.WireFormat,
     `Symbolic.Specifications.Refinement.Concretization,
     `Symbolic.Specifications.Refinement.ModelTraces,
-    `Symbolic.Specifications.Refinement.TraceExplanation,
-    `Symbolic.Specifications.Refinement.CliSetup,
+    `Symbolic.Specifications.Refinement.CliAddresses,
     `Symbolic.Specifications.Refinement.Statement,
     `Symbolic.Specifications.Security.AsmSecure,
     `Symbolic.Specifications.Refinement.RefinementPreservation
   ]
 
-/-- The bug-injection framework (`Symbolic/BugInjection/README.md`): the split lemma, the statement
-adapters, the recorded witnesses and their non-vacuity. No `sorry`; a default target. -/
+/-- The bug-injection framework (`BugInjection/README.md`): the split lemma, CLI witness shapes,
+machine-free `(S)` spec halves (`BugInjection/Proofs/Spec/`), recorded witnesses, and non-vacuity
+checks for all 31 proved bugs plus the 2 open CV2F★ historical witnesses. No `sorry`; a default
+target. -/
 @[default_target]
 lean_lib BugInjection where
-  roots := #[`Symbolic.BugInjection.Split, `Symbolic.BugInjection.Witnesses.CliShape,
-    `Symbolic.BugInjection.NonVacuity.CliSatisfiable]
-  globs := #[.submodules `Symbolic.BugInjection.Witnesses,
-    .submodules `Symbolic.BugInjection.NonVacuity,
-    .submodules `Symbolic.BugInjection.Proofs,
-    .submodules `Symbolic.BugInjection.Synthetic.Witnesses,
-    .submodules `Symbolic.BugInjection.Synthetic.NonVacuity]
+  roots := #[
+    `BugInjection.Framework.Split,
+    `BugInjection.Framework.CliShape,
+    `BugInjection.Framework.CliShapePlaced,
+    `BugInjection.Framework.DirectElfCompat,
+    `BugInjection.Framework.CliSatisfiable,
+    `BugInjection.Framework.ComputationalDisproof,
+    `BugInjection.Framework.KeygenShape,
+    `BugInjection.Framework.KeygenSatisfiable,
+    `BugInjection.Framework.KeygenMutants
+  ]
+  globs := #[
+    .submodules `BugInjection.Framework,
+    .submodules `BugInjection.Proofs.Spec,
+    .one `BugInjection.Historical.SmallSubgroup.Witness,
+    .one `BugInjection.Historical.SmallSubgroup.NonVacuity,
+    .one `BugInjection.Historical.WeakState.Witness,
+    .one `BugInjection.Historical.WeakState.NonVacuity,
+    .one `BugInjection.Historical.WrongReceiverUks.Witness,
+    .one `BugInjection.Historical.WrongReceiverUks.NonVacuity,
+    .one `BugInjection.Historical.WrongSenderUks.Witness,
+    .one `BugInjection.Historical.WrongSenderUks.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug01.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug01.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug02.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug02.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug03.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug03.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug04.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug04.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug05.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug05.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug06.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug06.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug07.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug07.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug08.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug08.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug09.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug09.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug10.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug10.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug11.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug11.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug12.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug12.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug13.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug13.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug14.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug14.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug15.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug15.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug16.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug16.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug17.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug17.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug02.Witness,
+    .one `BugInjection.Mutants.Natural.Bug02.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug03.Witness,
+    .one `BugInjection.Mutants.Natural.Bug03.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug05.Witness,
+    .one `BugInjection.Mutants.Natural.Bug05.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug08.Witness,
+    .one `BugInjection.Mutants.Natural.Bug08.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug18.Witness,
+    .one `BugInjection.Mutants.Natural.Bug18.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug19.Witness,
+    .one `BugInjection.Mutants.Natural.Bug19.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug20.Witness,
+    .one `BugInjection.Mutants.Natural.Bug20.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug22.Witness,
+    .one `BugInjection.Mutants.Natural.Bug22.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug25.Witness,
+    .one `BugInjection.Mutants.Natural.Bug25.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug31.Witness,
+    .one `BugInjection.Mutants.Natural.Bug31.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug33.Witness,
+    .one `BugInjection.Mutants.Natural.Bug33.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug39.Witness,
+    .one `BugInjection.Mutants.Natural.Bug39.NonVacuity
+  ]
 
-/-- The disproof obligations of the bug-injection framework (`Symbolic/BugInjection/README.md`):
-`Symbolic/BugInjection/{,Synthetic/}Disproofs/<Witness>.lean` negates the witness's target statement on
-`mutantCliElfBytes` (the mutant's `libsignal-cli` ELF, built from libsignal with the bug's patch):
-`¬ SignalSessionSecurePlaced mutantCliElfBytes` (carrier-proved on Cheval '26 bugs; open with `sorry`
-on synthetic mutants). Each file builds only with its bug's image and ELF (`CV_BUG_INJECTION=<bug>`,
-prepared by `scripts/bug_injection.py disproof`, which builds that one module). Not a default target,
-and nothing else imports these files, so any open `sorry`s never reach an ordinary build or the audits. -/
+/-- Per-mutant disproof obligations and binary execution proofs (`BugInjection/README.md`,
+`BugInjection/PIPELINE.md`): each bug's `DisproofSymbolic.lean` refutes Theorem 1 on the patched
+`libsignal-cli` ELF (`¬ SignalSessionSecure mutantCliElfBytes`, `0` `sorry` across all 31 proved
+bugs, plus 2 open CV2F★ historical carriers whose `(S)`/`(I)` proofs are left as `sorry`). Each
+file builds only against its bug's extracted mutant binary (`CV_BUG_INJECTION=<bug>`, prepared by
+`scripts/bug_injection.py disproof`). Not a default target, and nothing else imports these files. -/
 lean_lib BugInjectionDisproofs where
-  globs := #[.submodules `Symbolic.BugInjection.Disproofs,
-    .submodules `Symbolic.BugInjection.Synthetic.Disproofs]
-  -- `declaration uses sorry` is the expected outcome here, not an error.
+  roots := #[]
+  globs := #[
+    .submodules `BugInjection.Proofs.Binary,
+    .one `BugInjection.Historical.SmallSubgroup.DisproofSymbolic,
+    .one `BugInjection.Historical.WeakState.DisproofSymbolic,
+    .one `BugInjection.Historical.WrongReceiverUks.DisproofSymbolic,
+    .one `BugInjection.Historical.WrongSenderUks.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug01.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug02.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug03.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug04.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug05.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug06.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug07.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug08.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug09.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug10.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug11.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug12.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug13.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug14.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug15.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug16.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug17.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug02.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug03.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug05.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug08.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug18.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug19.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug20.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug22.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug25.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug31.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug33.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug39.DisproofSymbolic
+  ]
   leanOptions := #[⟨`warningAsError, false⟩]
 
 /-- Static `GeneratedLean.*` module list derived from `exportOutputs` without touching the
@@ -676,12 +936,11 @@ def generatedLeanModules : Array Lean.Name :=
   else
     base
 
-@[default_target]
 lean_lib GeneratedLean where
   -- `.GeneratedLean`, except in a bug-injection build (see `bugInjection`).
   srcDir := generatedLeanSrcDir
   roots := generatedLeanModules
-  globs := generatedLeanModules.map Glob.one
+  globs := (generatedLeanModules.map Glob.one).push (.submodules `GeneratedLean.VDec)
 
 /-- Computational (game-based) specifications (`Computational/Specifications/`), proofs
 (`Computational/Proofs/`), and Lemmas 1–3 (`Computational/Theorems/Lemmas.lean`), rooted at
@@ -806,12 +1065,12 @@ input_file cliElfFile where
 lean_lib CliElfLib where
   roots := #[
     `LibsignalBinary.Specifications.SignalSession.CliElf,
-    `LibsignalBinary.Proofs.SignalSession.Cli.CliElfProof,
-    `LibsignalBinary.Proofs.SpecLemmas.SignalSession.ElfHole2SpecKey,
+    `LibsignalBinary.Proofs.CliElfCarve,
+    `LibsignalBinary.Proofs.CliElfSymtab,
+    `LibsignalBinary.Proofs.CliElfProof,
     `Computational.Proofs.LibsignalCli.ElfHeadlinePq,
     `Computational.Theorems.Main,
     `Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RefinementElf,
-    `Symbolic.Proofs.TopLevelHelpers.Composed.Cli.AsmLevelSecurityElf,
     `Symbolic.Theorems.Refinement,
     `Symbolic.Theorems.Security
   ]
@@ -828,12 +1087,12 @@ lean_lib CliElfLib where
       `ws.findModuleBySrc? m.leanFile` resolve to `CliElfLib`;
   (c) no `lean_exe` root lies in `CliElfLib.getModuleArray`;
   (d) `CliElfLib.config.needs` is `#["cliElfFile"]` (or `#["«crypto-verification»/cliElfFile"]`);
-  (e) `LibsignalBinary.Specifications.SignalSession.CliElf`,
-      `Computational.Proofs.LibsignalCli.ElfHeadlinePq`, and
-      `LibsignalBinary.Proofs.SignalSession.Cli.CliElfProof` belong to `CliElfLib.getModuleArray`
+  (e) `LibsignalBinary.Specifications.SignalSession.CliElf` and
+      `Computational.Proofs.LibsignalCli.ElfHeadlinePq` belong to `CliElfLib.getModuleArray`
       and every module in `CliElfLib.getModuleArray` has an existing `.lean` source file;
-  (f) every `.lean` file in `LibsignalBinary/`, `Computational/`, and `Symbolic/` that references
-      `libsignal-cli.elf` with `file_bytes%` or `elf_image%` belongs to `CliElfLib.getModuleArray`. -/
+  (f) every `.lean` file in `LibsignalBinary/`, `Computational/`, `Symbolic/`, and `BugInjection/`
+      that references `libsignal-cli.elf` with `file_bytes%` or `elf_image%` belongs to
+      `CliElfLib.getModuleArray`. -/
 script checkCliElfOwner do
   let ws ← getWorkspace
   let rootPkg := ws.root
@@ -857,8 +1116,7 @@ script checkCliElfOwner do
   -- (e) required modules present and all `.lean` files exist on disk
   let reqMods : Array Lean.Name := #[
     `LibsignalBinary.Specifications.SignalSession.CliElf,
-    `Computational.Proofs.LibsignalCli.ElfHeadlinePq,
-    `LibsignalBinary.Proofs.SignalSession.Cli.CliElfProof
+    `Computational.Proofs.LibsignalCli.ElfHeadlinePq
   ]
   for req in reqMods do
     if !cSet.contains req then
@@ -890,6 +1148,11 @@ script checkCliElfOwner do
           if ← (lib.srcDir / "Computational" / "Tests" / "Kat.lean").pathExists then
             if cSet.contains `Computational.Tests.Kat then
               errs := errs.push s!"(a) lean_lib `{lib.name}` also enumerates `Computational.Tests.Kat`"
+        else if pkg.keyName != rootPkg.keyName then
+          let lMods ← try lib.getModuleArray catch _ => pure #[]
+          for lm in lMods do
+            if cSet.contains lm.name then
+              errs := errs.push s!"(a) lean_lib `{lib.name}` also enumerates `{lm.name}` in getModuleArray"
         else
           let lMods ← lib.getModuleArray
           for lm in lMods do
@@ -926,7 +1189,8 @@ script checkCliElfOwner do
   let mut dirStack : Array FilePath := #[
     rootPkg.dir / "LibsignalBinary",
     rootPkg.dir / "Computational",
-    rootPkg.dir / "Symbolic"
+    rootPkg.dir / "Symbolic",
+    rootPkg.dir / "BugInjection"
   ]
   while !dirStack.isEmpty do
     let d := dirStack.back!

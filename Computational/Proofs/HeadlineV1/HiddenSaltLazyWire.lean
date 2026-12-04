@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.HeadlineV1.HiddenSaltV1Defs -- proof-setup: allow-public-import
 import Computational.Proofs.HeadlineV1.HiddenSaltV1
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv
-import ProofLib.SepLogic.WP.StateNorm
 
 /-!
 # Lazy-Coin Probe Predicate and Simulator Wrappers

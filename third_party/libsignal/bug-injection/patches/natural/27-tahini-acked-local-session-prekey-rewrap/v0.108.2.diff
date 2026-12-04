@@ -1,0 +1,15 @@
+diff --git a/rust/protocol/src/tahini.rs b/rust/protocol/src/tahini.rs
+index cc67642b6..f56b3171b 100644
+--- a/rust/protocol/src/tahini.rs
++++ b/rust/protocol/src/tahini.rs
+@@ -152,8 +152,8 @@ pub(crate) fn on_receive_session_state(state: &mut SessionState) {
+ /// treated as a retransmitted initiation for it.
+ pub(crate) fn may_match_retransmitted_initiation(state: &SessionState) -> bool {
+     match state.origin() {
+-        SessionOrigin::LocalNew | SessionOrigin::LocalAcked => false,
+-        SessionOrigin::Remote => true,
++        SessionOrigin::LocalNew => false,
++        SessionOrigin::LocalAcked | SessionOrigin::Remote => true,
+         SessionOrigin::Legacy => state.is_known_by_peer(),
+     }
+ }

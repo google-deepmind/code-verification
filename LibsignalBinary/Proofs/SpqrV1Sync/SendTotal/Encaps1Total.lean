@@ -16,7 +16,7 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKem
 
 **Checked by Lean.** No headline of `Computational/Theorems/` uses `Encaps1Total` (the composed
 SPQR V1 statements assume `E2E.Encaps1Total` in
-`Computational/Specifications/Session/StatementComposed.lean`; see
+`Computational/Proofs/LegacySpec/Session/StatementComposed.lean`; see
 `Computational/docs/TRUSTED_BASE.md`).
 -/
 

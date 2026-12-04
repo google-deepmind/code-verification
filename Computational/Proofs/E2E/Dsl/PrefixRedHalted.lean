@@ -9,10 +9,12 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf  -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1 -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
+import Computational.Proofs.E2E.Dsl.E2ETablesIoHonest
+public import Computational.Proofs.ReductionDsl.IoHonest -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 
@@ -39,7 +41,8 @@ open _root_.ReductionDsl (Sig Ty Ops Iface GameCodec Env Expr Comp Mid CostedRed
   AllGameQueriesFit supportWhen atomicSig atomicE2EOps atomicE2EOps_sizeHonest
   atomicBaseSamplers_sizeHonest e2eKeyIndTargetIface e2eSessionTargetIface prefixCtxT
   keyIndQT keyIndQenc keyIndQdec keyIndRT keyIndRenc keyIndRdec sidT sidV sidOfV
-  smQT smQenc smRT smRdec GhostStT BV256 UniformSamplerTag AtomicUnifBase)
+  smQT smQenc smRT smRdec GhostStT BV256 UniformSamplerTag AtomicUnifBase SigIoCapSound OpsNoTbl
+  IoHonest)
 open CryptoGames.CBC (Plain)
 open CryptoGames.SM (GameState MakesAtMostQueries gameR)
 open CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey GhostState)
@@ -73,24 +76,19 @@ theorem gRed2Bounded_of_bounds_general {S0 : Sig} {O : Ops S0} {ι κ : Type}
       R.chDone.queries wTag wSamp = 0)
     (hQueries : R.totalQueries wTag wSamp q ≤ qOut)
     (hO : OpsSizeHonest O)
-    (hS : SampSizeHonest I.smp) :
+    (hS : SampSizeHonest I.smp)
+    (hSig : SigIoCapSound S0) (hNoTbl : OpsNoTbl O) (hIo : IoHonest O I C0) :
     GRed2Bounded R wTag wSamp q qOut costBudget dflt := by
   refine ⟨hCost, hSize, hStage1Q, hQueries,
     costedOpsSizeHonest_of_opsSizeHonest hO,
-    costedSampSizeHonest_of_sampSizeHonest hS, ?_⟩
-  intro B _hAdv A hA x _hx _widthB cm hcm
-  have h1 := TwoStageCostedReduction.fits_eval1_when R hO hS B B 0
-    (fun _ => trivial) A hA q 0 x trivial dflt cm hcm
-  refine ⟨?_, fun _ _ _ _ => trivial⟩
-  rw [costedFits_iff_fits]
-  refine Ty.fits_mono ?_ _ _ h1.1
-  have hnq : R.nq q ≤ R.totalCost q :=
-    CryptoVerification.E2E.Costed.TwoStageCostedReduction.nq_le_totalCost R q
-  have hnqB : R.nq q * B ≤ costBudget * B :=
-    Nat.mul_le_mul_right B (le_trans hnq hCost)
-  have hW : _widthB = 2 * (costBudget + q + 1) * (B + 1) := rfl
-  rw [hW]
-  nlinarith
+    costedSampSizeHonest_of_sampSizeHonest hS, hSig, hNoTbl,
+    fun B => R.time_le_timeBudget_of_ioHonest hIo hCost _, ?_⟩
+  intro B _hAdv _A hA x _hx
+  have hx' : (.unit : Ty S0).Fits B x := trivial
+  refine R.runFits_of_bounds hCost hO hS (fun _ => trivial) hA hx' dflt ?_
+  have hEq : 2 * costBudget * (B + 1) + 2 * (q + 1) * B + 2 * (q + 1) =
+      2 * (costBudget + q + 1) * (B + 1) := by ring
+  omega
 
 theorem gRed2Bounded_atomic_of_bounds {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -111,6 +109,9 @@ theorem gRed2Bounded_atomic_of_bounds {S : SignalPqxdh.Setup} {Pt : Type} {ℓ :
     hCost hSize hStage1Q hQueries
     (atomicE2EOps_sizeHonest ℓ P C K decT encT)
     (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (_root_.ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (_root_.ReductionDsl.atomicE2EOps_noTbl ℓ P C K decT encT)
+    (Computational.Proofs.E2E.Dsl.E2ETablesIoHonest.e2eSessionAtomic_ioHonest S ℓ P C K decT encT _)
 
 section ShallowHalted
 

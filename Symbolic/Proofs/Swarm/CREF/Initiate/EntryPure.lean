@@ -21,7 +21,8 @@ import Symbolic.Proofs.Swarm.CREF.ModelSplit
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- shake: keep
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # `session_initiate` Accepted-Branch Step and `CoinSplit` Slicing
@@ -125,7 +126,7 @@ theorem ini_aliceStart_eq_of_iniStep {interpretation : ExternInterpretation} {r 
        (∃ ikB vkB honest, tr.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.IdentityRegistered r.bob ikB vkB honest) regIdxB))
     have hInv : Inv ((Move.aliceStart r.alice r.bob idStateIdx regIdxB bh shown).next tr) := by
       change Inv (((DY.Libsignal.Composed.aliceStart r.alice r.bob idStateIdx regIdxB bh >>= _).run tr).2.val)
-      simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]; unfold DY.Libsignal.PQXDH.aliceHandshake
+      sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]; unfold DY.Libsignal.PQXDH.aliceHandshake
       rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd, Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd]
       apply Symbolic.Swarm.COMPOSED.CompTrace.bind_getKey_at r.alice idStateIdx .identity tr (Or.inl rfl); intro ikA hstA
       rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd]
@@ -138,7 +139,7 @@ theorem ini_aliceStart_eq_of_iniStep {interpretation : ExternInterpretation} {r 
     · rw [htr_eq] at hstA hregB
       have hid4 : idStateIdx = 4 := iniP_alice_st_idx_eq_4 hNe hnoSetup hstA
       have hreg6 : regIdxB = 6 := iniP_bob_id_idx_eq_6 hNe hnoSetup
-        ((Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hregB)
+        ((DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hregB)
       subst hid4 hreg6; exact ⟨bh, shown, hshown, rfl⟩
   | _ => exact False.elim hrk
 

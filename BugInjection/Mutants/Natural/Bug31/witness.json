@@ -1,0 +1,10 @@
+{
+  "comment": "Natural mutant nsb-syn-31 (pqxdh_initiate and pqxdh_accept compute optional OTPK DH with initiator IdentityKey instead of ephemeral base_key): provisioned with a one-time pre-key (with_opk = true), Alice initiates from Bob's honest bundle and sends 'm1'; substituting DH(IK_A, OTPK_B) for DH(EK_A, OTPK_B) changes Alice's PQXDH handshake keys so Call 1 send stdout differs from clean v0.105.4.",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "with_opk": true,
+  "calls": [
+    {"entry": "init", "who": 0, "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "m1"}}
+  ]
+}

@@ -9,9 +9,9 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.LibsignalCli.MainHaltedDefs
-import Computational.Proofs.E2E.Dsl.AtomicLift
+public import Computational.Proofs.E2E.Dsl.AtomicLift -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.CliKemFailCoupling
 import Computational.Proofs.LibsignalCli.MainHaltedOnline
 import VCVio.EvalDist.MeasureTVDist.Event
@@ -318,49 +318,56 @@ private theorem bhE2EExpWithKiSessionTracked_coupling_eq_prefixCore
 
 /-- Cost-bounded CLI-to-model adapter transferring `CliGameAdversaryPerInstanceBounded` to
 `TargetAdvPerInstanceBounded` and bounding `cliPqxdhExpFlagged` outside `KemFailBad` by
-`bhE2EExpWithKiSessionTracked` plus `δ_extra` with `2 * δ_extra ≤ kemDecapsFailureTerm S δ_kem`. -/
-theorem exists_cliHaltedAdapterCoupling
+`bhE2EExpWithKiSessionTracked` plus `δ_extra` with `2 * δ_extra ≤ kemDecapsFailureTerm S δ_kem`,
+at the adapter `L_cli`. -/
+@[expose] def CliHaltedAdapterCouplingAt
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (L_cli : ∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+        CliToModelAdapterProg S ℓ decT encT) : Prop :=
+    (∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+      (b : SignalPqxdh.QueryBudget) (qStart qDR : ℕ),
+      CliAdapterCostBounded decT encT b qStart qDR (L_cli decT encT)) ∧
+    (∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+      (A : CliGameAdversary S ℓ (BitVec 512))
+      (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ),
+      CliGameAdversaryPerInstanceBounded A b qStart qs →
+      TargetAdvPerInstanceBounded
+        ((L_cli decT encT).eval (fun _ => cliGameAdversaryReassoc A) ()) b qStart qs) ∧
+    ∀ (run : CliRun) (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
+      (_hCli : CliSpecPqxdh run X Wp)
+      (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
+      (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X Wp))
+      (δ_kem : ℝ≥0∞) (_hKemBin : SignalPqxdh.KemDeltaCorrect (modelPrims X Wp) δ_kem)
+      (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+      (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
+      (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
+      (_hdec : ∀ T, decT (encT T) = some T)
+      (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
+      (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x)
+      (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+      (_hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
+      (A : CliGameAdversary S ℓ (BitVec 512))
+      (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs),
+      let P := modelPrims X Wp
+      let B_A := (L_cli decT encT).eval (fun _ => cliGameAdversaryReassoc A) ()
+      let exp_H :=
+        MainHaltedPrefixCore.bhE2EExpWithKiSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
+          true S P (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) Wp.C Wp.Q.K qep decT encT B_A
+      ∃ δ_extra : ℝ≥0∞,
+        2 * δ_extra ≤ SignalPqxdh.Security.kemDecapsFailureTerm S δ_kem ∧
+        ∀ v : Bool,
+          Pr{let z ← cliPqxdhExpFlagged S run X Wp ℓ qep decT encT A}[
+            z.1 = v ∧ ¬ (Wp.Q.K.KemFailBad (z.2.filterMap cliCoinsTape?) = true)] ≤
+              𝒟[exp_H] {v} + δ_extra
+
+/-- `exists_cliHaltedAdapterCoupling` at the concrete adapter `cliToModelAdapterProgTblAtomic`. -/
+theorem cliHaltedAdapterCoupling_tblAtomic
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (S : SignalPqxdh.Setup) (ℓ : ℕ) :
-    ∃ (L_cli : ∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
-        CliToModelAdapterProg S ℓ decT encT),
-      (∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-        (b : SignalPqxdh.QueryBudget) (qStart qDR : ℕ),
-        CliAdapterCostBounded decT encT b qStart qDR (L_cli decT encT)) ∧
-      (∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-        (A : CliGameAdversary S ℓ (BitVec 512))
-        (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ),
-        CliGameAdversaryPerInstanceBounded A b qStart qs →
-        TargetAdvPerInstanceBounded
-          ((L_cli decT encT).eval (fun _ => cliGameAdversaryReassoc A) ()) b qStart qs) ∧
-      ∀ (run : CliRun) (X : UnreachedPqxdhPrimitives) (Wp : PEParams)
-        (_hCli : CliSpecPqxdh run X Wp)
-        (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds Wp.Q.K)
-        (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X Wp))
-        (δ_kem : ℝ≥0∞) (_hKemBin : SignalPqxdh.KemDeltaCorrect (modelPrims X Wp) δ_kem)
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-        (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
-        (_hDh : Dh.Commutes) (_hX : X25519RealizesDh Wp.C Dh encPt encT)
-        (_hdec : ∀ T, decT (encT T) = some T)
-        (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
-        (_hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x)
-        (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
-        (_hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
-        (A : CliGameAdversary S ℓ (BitVec 512))
-        (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs),
-        let P := modelPrims X Wp
-        let B_A := (L_cli decT encT).eval (fun _ => cliGameAdversaryReassoc A) ()
-        let exp_H :=
-          MainHaltedPrefixCore.bhE2EExpWithKiSessionTracked (kemFailCoreTracker Wp.C.F Wp.Q.K)
-            true S P (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) Wp.C Wp.Q.K qep decT encT B_A
-        ∃ δ_extra : ℝ≥0∞,
-          2 * δ_extra ≤ SignalPqxdh.Security.kemDecapsFailureTerm S δ_kem ∧
-          ∀ v : Bool,
-            Pr{let z ← cliPqxdhExpFlagged S run X Wp ℓ qep decT encT A}[
-              z.1 = v ∧ ¬ (Wp.Q.K.KemFailBad (z.2.filterMap cliCoinsTape?) = true)] ≤
-                𝒟[exp_H] {v} + δ_extra := by
-  refine ⟨fun decT encT => cliToModelAdapterProgTblAtomic (S := S) (ℓ := ℓ) decT encT,
-    fun decT encT b qStart qDR =>
+    CliHaltedAdapterCouplingAt (Pt := Pt) S ℓ
+      (fun decT encT => cliToModelAdapterProgTblAtomic (S := S) (ℓ := ℓ) decT encT) := by
+  refine ⟨fun decT encT b qStart qDR =>
       gRedBounded_cliToModelAdapterProgTblAtomic_bhAdapterCostBudget decT encT b qStart qDR,
     fun decT encT A b qStart qs hA =>
       cliToModelAdapterProgTblAtomic_perInstanceQueryBounds decT encT A b qStart qs hA,
@@ -393,5 +400,13 @@ theorem exists_cliHaltedAdapterCoupling
   rw [hEqAd, bhE2EExpWithKiSessionTracked_coupling_eq_prefixCore] at hOnline
   rw [prEvent_eq_evalDist_singleton _ v] at hOnline
   exact (hCliCoupl v).trans (add_le_add hOnline le_rfl)
+
+theorem exists_cliHaltedAdapterCoupling
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) :
+    ∃ (L_cli : ∀ (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+        CliToModelAdapterProg S ℓ decT encT),
+      CliHaltedAdapterCouplingAt (Pt := Pt) S ℓ L_cli :=
+  ⟨_, cliHaltedAdapterCoupling_tblAtomic (Pt := Pt) S ℓ⟩
 
 end Computational.Proofs.LibsignalCli.MainHaltedAdapterBound

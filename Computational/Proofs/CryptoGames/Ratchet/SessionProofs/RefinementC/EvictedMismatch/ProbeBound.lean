@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Defs
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.StepDeliverInject
-import ProofLib.SepLogic.WP.StateNorm
 import LibsignalBinary.Proofs.SpqrV1Sync.NoWrongSalt -- shake: keep
 import Computational.Proofs.CryptoGames.AEAD.HKDFProofDefs
 

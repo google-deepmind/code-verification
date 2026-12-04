@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Historical #1: Non-Canonical &amp; Small-Subgroup Curve25519 Base Keys (cheval26-small-subgroup) | libsignal Historical Bugs</title>
+  <meta name="description" content="Walkthrough of historical libsignal bug cheval26-small-subgroup (upstream fix 5293caa6, Cheval et al. 2026 §3.2.2), ported Rust diff, 3-call CLI witness trace, and 0-sorry ELF-direct disproof of SignalSessionSecure.">
+  <link rel="stylesheet" href="../synthetic/styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Historical Bugs &mdash; SmallSubgroup (<code>5293caa6</code>)</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+      <div class="nav-group-label">Start Here</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+        <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+        <li><a class="nav-link" href="../synthetic/index.html"><span class="nav-num">17+5</span><span>Synthetic Mutants Catalog &rarr;</span></a></li>
+        <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved Cheval &rsquo;26 Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link active" href="small-subgroup.html" aria-current="page"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
+        <li><a class="nav-link" href="weak-state.html"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
+        <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
+      </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Historical bugs navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Historical Bugs</div>
+          <div class="sidebar-subtitle">2 Proved Cheval &rsquo;26 &amp; 2 Open CV2F&starf; CCS &rsquo;26</div>
+        </a>
+      </div>
+      <div class="nav-group-label">Start Here</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+        <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+        <li><a class="nav-link" href="../synthetic/index.html"><span class="nav-num">17+5</span><span>Synthetic Mutants Catalog &rarr;</span></a></li>
+        <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved Cheval &rsquo;26 Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link active" href="small-subgroup.html" aria-current="page"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
+        <li><a class="nav-link" href="weak-state.html"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
+      </ul>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
+        <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
+      </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="../index.html">Bug Injection</a> &rsaquo; <a href="index.html">Historical Bugs</a> &rsaquo; #1: SmallSubgroup (<code>cheval26-small-subgroup</code>)</div>
+        <h1>Historical #1: Non-Canonical &amp; Small-Subgroup Curve25519 Base Keys (<code>cheval26-small-subgroup</code>)</h1>
+        <p class="lead">
+          When Alice initiates a PQXDH handshake, her <code>PreKeySignalMessage</code> carries a 32-byte Curve25519 ephemeral public key (<code>base_key</code>) that <code>libsignal</code> uses for two different purposes: computing X25519 Diffie&ndash;Hellman shared secrets and identifying the session for replay tracking. However, RFC 7748 X25519 silently ignores bit 255 and clears Curve25519&rsquo;s cofactor-8 torsion subgroup, so up to 32 distinct byte encodings yield the exact same shared secrets. Prior to upstream fix <a href="https://github.com/signalapp/libsignal/commit/5293caa6cad81566b80f3c3731857bedaa78737b" target="_blank" rel="noopener"><code>5293caa6</code></a> (reported in Cheval, Jacomme, and Richards, IEEE S&amp;P 2026 &sect;3.2.2&ndash;3.2.3), <code>libsignal</code> never verified that <code>base_key</code> was canonical and torsion-free before running X25519.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Bug ID &amp; Upstream Fix</span>
+            <span class="meta-value"><code>cheval26-small-subgroup</code><br>Fix <a href="https://github.com/signalapp/libsignal/commit/5293caa6cad81566b80f3c3731857bedaa78737b" target="_blank" rel="noopener"><code>5293caa6</code></a> (<code>v0.80.1</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/pqxdh.rs</code><br>&amp; <code>rust/core/src/curve.rs</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Historical/SmallSubgroup/witness.json</code><br>(3 CLI calls, bit 255 flipped: <code>0x4d &rarr; 0xcd</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Disproof Status</span>
+            <span class="meta-value"><span class="tag tag-verified">Refuted (0 sorry)</span><br>ELF-Direct <code>SignalSessionSecure</code></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          In clean <code>libsignal v0.105.4</code>, <code>pqxdh_accept</code> (<code>rust/protocol/src/pqxdh.rs</code>) checks <code>parameters.their_ephemeral_key.is_canonical()</code> before computing any X25519 agreements. That method (in <code>rust/core/src/curve.rs</code>) enforces two properties: <code>is_torsion_free()</code> (rejecting any Curve25519 point with a non-trivial 8-torsion component) and <code>scalar_is_in_range()</code> (rejecting any 32-byte little-endian integer with bit 255 set or in <code>[2<sup>255</sup> &minus; 19, 2<sup>255</sup>)</code>).
+        </p>
+        <p>
+          Upstream commit <code>5293caa6cad81566b80f3c3731857bedaa78737b</code> (<em>&ldquo;protocol: Check that base keys are torsion free and in range&rdquo;</em>) originally added this check inside <code>initialize_bob_session</code> (<code>rust/protocol/src/ratchet.rs</code>), and a later refactor (<code>5cf8b0d71</code>) moved it into <code>pqxdh_accept</code>. Our ported reversal patch (<code>third_party/libsignal/bug-injection/patches/historical/cheval26-small-subgroup/v0.105.4.diff</code>) removes both the <code>is_canonical()</code> guard in <code>pqxdh.rs</code> and the helper methods in <code>curve.rs</code>:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/pqxdh.rs (lines 321–331)</strong><span>v0.105.4.diff: reverts 5293caa6 by removing their_ephemeral_key.is_canonical() in pqxdh_accept</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">pub(crate) fn pqxdh_accept(parameters: &amp;RecipientParameters) -&gt; Result&lt;HandshakeKeys&gt; {</span><span class="code-line diff-del">-    // Validate the initiator&#x27;s base key before doing any computation.</span><span class="code-line diff-del">-    if !parameters.their_ephemeral_key.is_canonical() {</span><span class="code-line diff-del">-        return Err(SignalProtocolError::InvalidMessage(</span><span class="code-line diff-del">-            CiphertextMessageType::PreKey,</span><span class="code-line diff-del">-            &quot;incoming base key is invalid&quot;.to_owned(),</span><span class="code-line diff-del">-        ));</span><span class="code-line diff-del">-    }</span><span class="code-line diff-del">-</span><span class="code-line">    let mut secrets = Vec::with_capacity(32 * 6);</span><span class="code-line"></span><span class="code-line">    secrets.extend_from_slice(&amp;[0xFFu8; 32]); // discontinuity bytes</span></span></code></pre>
+        </div>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/core/src/curve.rs (lines 161–193)</strong><span>v0.105.4.diff: removes is_torsion_free, scalar_is_in_range, and is_canonical</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line diff-del">-    fn is_torsion_free(&amp;self) -&gt; bool {</span><span class="code-line diff-del">-        match &amp;self.key {</span><span class="code-line diff-del">-            PublicKeyData::DjbPublicKey(k) =&gt; {</span><span class="code-line diff-del">-                let mont_point = MontgomeryPoint(*k);</span><span class="code-line diff-del">-                mont_point</span><span class="code-line diff-del">-                    .to_edwards(0)</span><span class="code-line diff-del">-                    .is_some_and(|ed| ed.is_torsion_free())</span><span class="code-line diff-del">-            }</span><span class="code-line diff-del">-        }</span><span class="code-line diff-del">-    }</span><span class="code-line diff-del">-</span><span class="code-line diff-del">-    fn scalar_is_in_range(&amp;self) -&gt; bool {</span><span class="code-line diff-del">-        match &amp;self.key {</span><span class="code-line diff-del">-            PublicKeyData::DjbPublicKey(k) =&gt; {</span><span class="code-line diff-del">-                !(k[31] &amp; 0b1000_0000_u8 != 0</span><span class="code-line diff-del">-                    || (k[0] &gt;= 0u8.wrapping_sub(19) &amp;&amp; k[1..31] == [0xFFu8; 30] &amp;&amp; k[31] == 0x7F))</span><span class="code-line diff-del">-            }</span><span class="code-line diff-del">-        }</span><span class="code-line diff-del">-    }</span><span class="code-line diff-del">-</span><span class="code-line diff-del">-    pub fn is_canonical(&amp;self) -&gt; bool {</span><span class="code-line diff-del">-        self.is_torsion_free() &amp;&amp; self.scalar_is_in_range()</span><span class="code-line diff-del">-    }</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Duplicate Sessions &amp; Replay-Cache Bypass (Cheval et al. &sect;3.2.2)</div>
+          <div class="callout-body">
+            <p>
+              Because RFC 7748 X25519 clears bit 255 and multiplies every secret scalar by the cofactor 8, tweaking Alice&rsquo;s <code>base_key</code> either by setting bit 255 or by adding a non-trivial 8-torsion point changes its 32-byte representation without altering <code>DH2</code>, <code>DH3</code>, <code>DH4</code>, or the inner 8-byte HMAC tag. An active network attacker can therefore replay an intercepted <code>PreKeySignalMessage</code> under a distinct <code>base_key</code> encoding, bypassing session-identifier lookup and last-resort Kyber <code>.base-keys</code> deduplication to force Bob to create a second session sharing the exact same handshake secrets and ratchet keys.
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          Our concrete witness scenario (<code>BugInjection/Historical/SmallSubgroup/witness.json</code>, <code>setup_seed = 23209</code>, <code>rng_seed = 41</code>) requires only <strong>3 CLI calls</strong>. Alice initializes a session from Bob&rsquo;s honest pre-key bundle and sends a 1,797-byte <code>PreKeySignalMessage</code> encrypting <code>"hello bob"</code>. Inside that protobuf packet, field 2 (<code>base_key</code>) starts with tag/length/type prefix <code>0x12 0x21 0x05</code> followed by 32 little-endian key bytes (<code>abbb904f...4d</code>). An active attacker ORs byte 31 (offset 34 from the prefix) with <code>0x80</code>, flipping bit 255 from <code>0</code> to <code>1</code> (<code>0x4d &rarr; 0xcd</code>) while leaving every other byte—including the Kyber ciphertext and inner MAC—unchanged, and delivers the modified packet to Bob:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>3-Call CLI Witness Trace (BugInjection/Historical/SmallSubgroup/witness.json)</strong><span>Clean v0.105.4 rejects non-canonical base_key (exit 1) &middot; Mutant accepts &amp; outputs &quot;hello bob&quot; (exit 0)</span></div>
+          <pre><code><span class="code-line"># Call 0 (ev0): Alice initializes a PQXDH session from Bob&#x27;s honest pre-key bundle (1,813 B)</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin       # exit 0</span>
+<span class="code-line"></span>
+<span class="code-line"># Call 1 (ev1): Alice sends &quot;hello bob&quot; -&gt; 1,797 B PreKeySignalMessage</span>
+<span class="code-line">#   base_key (after 12 21 05): abbb904f...4d  (byte 31 = 0x4d, bit 255 = 0, canonical &lt; 2^255 - 19)</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;hello bob&quot; &gt; m0.bin  # exit 0</span>
+<span class="code-line"></span>
+<span class="code-line"># Active attacker sets bit 255 on base_key[31] (offset 34 after hex 122105: 0x4d | 0x80 = 0xcd):</span>
+<span class="code-line">#   base_key becomes abbb904f...cd (&gt;= 2^255 &gt; 2^255 - 19); outer wire framing remains valid.</span>
+<span class="code-line"># Call 2 (ev2): Bob receives the mangled 1,797 B PreKeySignalMessage:</span>
+<span class="code-line">$ libsignal-cli recv --party bob &lt; m0_highbit.bin</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (InvalidMessage: &quot;incoming base key is invalid&quot;)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (outputs &quot;hello bob&quot; and stores session under mangled base_key!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Call</th>
+                <th>Party &amp; Operation</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary (<code>5293caa6</code> reverted)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ev0</code></td>
+                <td><code>alice init</code> (honest pre-key bundle)</td>
+                <td><code>exit 0</code></td>
+                <td><code>exit 0</code></td>
+              </tr>
+              <tr>
+                <td><code>ev1</code></td>
+                <td><code>alice send "hello bob"</code> (<code>base_key[31] = 0x4d</code>)</td>
+                <td><code>exit 0</code> (1,797 B <code>PreKeySignalMessage</code>)</td>
+                <td><code>exit 0</code> (identical 1,797 B packet)</td>
+              </tr>
+              <tr>
+                <td><strong><code>ev2</code></strong></td>
+                <td><strong><code>bob recv</code> with bit 255 set (<code>base_key[31] = 0xcd</code>)</strong></td>
+                <td><span class="tag tag-verified">exit 1</span> Rejects out-of-range <code>base_key</code></td>
+                <td><span class="tag tag-universal">exit 0</span> Decrypts <code>"hello bob"</code> &amp; commits session!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why <code>SignalSessionSecure</code> Catches It</h2>
+        <p>
+          To satisfy <code>SignalSessionSecure</code>, a guarded, coin-fresh CLI trace must either be explained by a reachable symbolic protocol execution (<code>Explains</code>) or be excused by a cryptographic collision after an explained prefix (<code>CollisionAfterExplainedPrefix</code> / <code>NextEventCollides</code>). On Call 2 (<code>ev2</code>), the mangled high-bit packet still passes outer wire framing (it is a well-formed <code>PreKeySignalMessage</code>), so the adversary is legally allowed to feed it to Bob—yet <strong>both</strong> branches of <code>SignalSessionSecure</code> reject Bob accepting it:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 248" role="img" aria-label="Diagram showing mangled base_key with bit 255 set rejected by PQXDH.bobHandshake isCanonicalKey on Gate 1A and by bobTrials leValue check on Gate 1B">
+            <title>How SignalSessionSecure Catches cheval26-small-subgroup</title>
+            <defs>
+              <marker id="ss-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="228" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <rect x="22" y="34" width="250" height="180" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="147" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">Mangled PreKey Packet (ev2)</text>
+            <rect x="36" y="68" width="222" height="54" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="147" y="88" text-anchor="middle" font-family="monospace" font-size="9.4" font-weight="700" fill="#9f1239">base_key[31]: 0x4d &rarr; 0xcd</text>
+            <text x="147" y="106" text-anchor="middle" font-family="monospace" font-size="9.0" fill="#be123c">bit 255 = 1 (&ge; 2^255 &gt; p25519)</text>
+            <text x="147" y="143" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#047857">X25519 masks bit 255 &rarr; same DH</text>
+            <text x="147" y="161" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#047857">Kyber ct &amp; 8B MAC remain valid</text>
+            <text x="147" y="188" text-anchor="middle" font-family="sans-serif" font-size="9.3" font-weight="700" fill="#9f1239">Mutant accepts &rarr; exit 0 (&quot;hello bob&quot;)</text>
+
+            <path d="M 272 90 L 326 68" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#ss-red)"/>
+            <path d="M 272 158 L 326 176" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#ss-red)"/>
+
+            <rect x="332" y="24" width="464" height="88" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="564" y="46" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Gate 1A: Honest Symbolic Run (Explains)</text>
+            <text x="564" y="66" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#065f46">PQXDH.bobHandshake guards isCanonicalKey ek (PQXDH.lean)</text>
+            <text x="564" y="84" text-anchor="middle" font-family="sans-serif" font-size="9.7" fill="#047857">Honest ek has bit 255 = 0; Variant wrapper fails isCanonicalKey</text>
+            <text x="564" y="100" text-anchor="middle" font-family="sans-serif" font-size="9.7" font-weight="700" fill="#065f46">&rArr; No bobStart step can explain ev2 (Explains FAILS)</text>
+
+            <rect x="332" y="126" width="464" height="92" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="564" y="148" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Gate 1B: Collision Excuse (NextEventCollides / bobTrials)</text>
+            <text x="564" y="168" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#1e3a8a">Witness x&#x2080; = &lang;x25519TorsionVariant o.ek 1 0, o.ct, msg&rang;</text>
+            <text x="564" y="186" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#1e3a8a">leValue ekBytes &ge; p25519 &rArr; bobTrials = [] (TraceExplanation.lean)</text>
+            <text x="564" y="204" text-anchor="middle" font-family="sans-serif" font-size="9.7" font-weight="700" fill="#1d4ed8">Memo-collision &amp; Kyber-mismatch certificates close &rArr; NO excuse!</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 1.1:</strong> Flipping bit 255 produces a distinct non-canonical encoding <code>ek &ge; 2<sup>255</sup> &gt; p25519</code> that passes wire framing yet fails <code>PQXDH.bobHandshake</code>&rsquo;s <code>isCanonicalKey</code> check on the <code>Explains</code> branch and empties <code>bobTrials</code> on the <code>CollisionAfterExplainedPrefix</code> branch.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. Symbolic Handshake Rejects Non-Canonical Base Keys (<code>Explains</code> Fails)</span>
+              <span class="tag tag-verified">PQXDH.lean &amp; X25519.lean</span>
+            </div>
+            <p>
+              In <code>Symbolic/Specifications/Model/EquationalTheory/X25519.lean</code>, non-canonical 32-byte encodings (high-bit / mod-<code>p25519</code> variants and 8-torsion shifts) are represented explicitly as <code>Variant.SubF</code> wrappers (<code>x25519TorsionVariant</code>). <code>DY.Libsignal.PQXDH.bobHandshake</code> (<code>Symbolic/Specifications/Model/PQXDH.lean</code>) runs <code>guard (isCanonicalKey ek)</code>, which rejects every <code>Variant.SubF</code> wrapper and literal low-order key. Meanwhile, Alice&rsquo;s honest ephemeral key <code>o.ek</code> has bit 255 clear (<code>0x4d</code> &ne; <code>0xcd</code>), so no honest symbolic handshake can match <code>ev2</code>&rsquo;s wire bytes.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Collision Excuses Close via <code>x25519TorsionVariant</code> &amp; Empty <code>bobTrials</code></span>
+              <span class="tag tag-accent">RealDisproof.lean</span>
+            </div>
+            <p>
+              On the collision branch (<code>NextEventCollides</code>), the spec half <code>spec_half_real</code> exhibits the exact symbolic representation <code>x&#x2080; = &lang;x25519TorsionVariant o.ek 1 0, o.ct, encOut ...&rang;</code> in <code>preKeyRepresentations</code>. Because <code>ekBytes</code> has bit 255 set (<code>leValue ekBytes &ge; p25519</code>), <code>bobTrials</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code> immediately returns <code>[]</code> (ruling out any <code>MacTagForgeryOrCollision</code> excuse), while concrete hash-candidate certificates rule out <code>MemoCollisionOn</code> and honest Kyber decapsulation rules out <code>KyberMismatchOn</code>.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>3. Direct-ELF AArch64 Execution Reproduces All 3 Calls With Fresh Coins</span>
+              <span class="tag tag-verified">0-Hook Binary Proof</span>
+            </div>
+            <p>
+              In <code>BugInjection/Proofs/Binary/SmallSubgroup/NodesPlaced.lean</code> and <code>Cheval26SmallSubgroupHighBitCli.lean</code>, <code>impl_half_elf</code> steps the parsed mutant ELF <code>mutantCliElfImage</code> directly through <code>Call0</code>, <code>Call1</code>, and <code>Call2</code> under <code>Program.pureMem</code> (zero hooks) and combines <code>spec_half_real</code>, <code>impl_half_elf</code>, and <code>CoinsFresh</code> to prove <code>&not; SignalSessionSecure mutantCliElfBytes</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Proved (0 sorry)</span></div>
+            <p>
+              Complete ELF-direct disproof <code>&not; SignalSessionSecure mutantCliElfBytes</code> in <code>BugInjection/Historical/SmallSubgroup/DisproofSymbolic.lean</code> (via spec half <code>spec_half_real</code> in <code>BugInjection/Proofs/Spec/Cheval26SmallSubgroupHighBitComp443/RealDisproof.lean</code> and binary half <code>impl_half_elf</code> in <code>BugInjection/Proofs/Binary/SmallSubgroup/NodesPlaced.lean</code>), plus kernel-checked <code>NonVacuity.lean</code>.
+            </p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational (<code>CliPqxdhBinaryCorrect</code>)</span><span class="tag tag-accent">Caught by Refinement Spec</span></div>
+            <p>
+              <code>Model.acceptKeys</code> (<code>LibsignalBinary/Specifications/SignalPqxdh/Model.lean</code>) guards <code>P.isCanonical inp.hdr.ekAPk</code> (<code>isCanonicalRef</code>, checking both <code>scalarIsInRange</code> and <code>isTorsionFree</code>), called by <code>recvPrekeyState</code> and <code>pqRecvPrekeyModel</code> inside <code>CliPqxdhBinaryCorrect</code> (<code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>; compare <a href="../synthetic/curve-scalar-range-skip.html">Synthetic boundary mutant C04</a>). Not separately compiled into a Lean mutant disproof; refuting <code>libsignal_cli_pq_secure_elf_binary</code> directly reduces to proving the underlying hardness assumptions.
+            </p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Verified Lean Specification, Proof &amp; Rust Patch References (<code>cheval26-small-subgroup</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Rust patches (AGPL-3.0-only):</strong> <code>third_party/libsignal/bug-injection/patches/historical/cheval26-small-subgroup/v0.105.4.diff</code> (ported reversal) and <code>upstream-5293caa6cad81566b80f3c3731857bedaa78737b.diff</code> (upstream fix commit).</li>
+              <li><strong>Witness &amp; non-vacuity:</strong> <code>BugInjection/Historical/SmallSubgroup/witness.json</code>, <code>BugInjection/Historical/SmallSubgroup/Witness.lean</code> (<code>setup</code>, <code>trace</code>), and <code>BugInjection/Historical/SmallSubgroup/NonVacuity.lean</code> (<code>nonvacuous</code>).</li>
+              <li><strong>Top-level disproof:</strong> <code>BugInjection/Historical/SmallSubgroup/DisproofSymbolic.lean</code> (<code>disproof : &not; DY.Libsignal.Composed.Security.SignalSessionSecure mutantCliElfBytes</code>).</li>
+              <li><strong>Specification-level refutation:</strong> <code>spec_half_real</code>, <code>coinsFresh_cheval26SmallSubgroupHighBitCli_real</code>, and <code>cliSetupMatchesRealPinned_satisfiable</code> in <code>BugInjection/Proofs/Spec/Cheval26SmallSubgroupHighBitComp443/RealDisproof.lean</code> (and wrapper <code>BugInjection/Proofs/Binary/SmallSubgroup/Nodes.lean</code>).</li>
+              <li><strong>Binary execution proof:</strong> <code>impl_half_elf</code> in <code>BugInjection/Proofs/Binary/SmallSubgroup/NodesPlaced.lean</code> and carrier <code>disproof</code> in <code>BugInjection/Proofs/Binary/Cheval26SmallSubgroupHighBitCli.lean</code>.</li>
+              <li><strong>Trusted specification guards:</strong> <code>bobHandshake</code> (<code>Symbolic/Specifications/Model/PQXDH.lean</code>), <code>isCanonicalKey</code> / <code>x25519TorsionVariant</code> / <code>p25519</code> / <code>leValue</code> (<code>Symbolic/Specifications/Model/EquationalTheory/X25519.lean</code>), <code>bobTrials</code> / <code>BobSessionStartCollidesOrImplicitRejectsOn</code> (<code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>), <code>NextEventCollides</code> (<code>Symbolic/Specifications/Refinement/Statement.lean</code>), <code>SignalSessionSecure</code> (<code>Symbolic/Specifications/Security/Binary.lean</code>), and <code>Model.acceptKeys</code> / <code>isCanonicalRef</code> / <code>scalarIsInRange</code> (<code>LibsignalBinary/Specifications/SignalPqxdh/Model.lean</code>).</li>
+              <li><strong>Related catalogs:</strong> Stage-1 real bug <a href="../natural/index.html#stage1-13">#13 in Natural Mutants</a>; <a href="../synthetic/zero-base-key-pqxdh.html">Synthetic #09 (<code>zero-base-key-pqxdh</code>)</a> and <a href="../synthetic/curve-scalar-range-skip.html">Computational Boundary C04 (<code>curve-scalar-range-skip</code>)</a>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="index.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Historical Vulnerabilities Overview</span></a>
+          <a class="pager-link next" href="weak-state.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#2: Older-Session Fallback Persists Weak State (WeakState)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

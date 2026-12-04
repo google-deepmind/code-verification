@@ -172,7 +172,7 @@ theorem take_min_eq_of_le {α : Type} {l : List α} {K₁ K₂ N : ℕ}
 
 theorem findHonestC_prf_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (ik : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (findHonestC S K₁ st ik).eval env = (findHonestC S K₂ st ik).eval env := by
   have hLen : ((asPrincipals (v st)).eval (.cons (ik.eval env) env)).length ≤ n := by
@@ -182,7 +182,7 @@ theorem findHonestC_prf_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT
 
 theorem isAdvRegC_fuel_eq {K₁ K₂ n : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (pk : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (isAdvRegC K₁ st pk).eval env = (isAdvRegC K₂ st pk).eval env := by
   simp only [isAdvRegC, bindV, Comp.eval]
@@ -193,7 +193,7 @@ theorem isAdvRegC_fuel_eq {K₁ K₂ n : ℕ} {Γ Δ : List PT}
 
 theorem isGameSpkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (pk : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (isGameSpkC S K₁ st pk).eval env = (isGameSpkC S K₂ st pk).eval env := by
   have hLen : ((asSpkBundles (v st)).eval (.cons (pk.eval env) env)).length ≤ n := by
@@ -203,7 +203,7 @@ theorem isGameSpkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
 
 theorem isGameOpkC_prf_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (pk : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (isGameOpkC S K₁ st pk).eval env = (isGameOpkC S K₂ st pk).eval env := by
   have hLen : ((asOpkEntries (v st)).eval (.cons (pk.eval env) env)).length ≤ n := by
@@ -214,7 +214,7 @@ theorem isGameOpkC_prf_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
 theorem koskBundleOkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy)
     [h₁_ext : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (koskBundleOkC S K₁ st bu).eval env = (koskBundleOkC S K₂ st bu).eval env := by
   simp only [koskBundleOkC, bindV, caseOptV, Comp.eval]
@@ -237,7 +237,7 @@ theorem koskBundleOkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ₁ Γ₂ Δ : 
 
 theorem koskSenderOkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (ik : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (koskSenderOkC S K₁ st ik).eval env = (koskSenderOkC S K₂ st ik).eval env := by
   simp only [koskSenderOkC, letV, eval_letC, bindV, Comp.eval]
@@ -247,7 +247,7 @@ theorem koskSenderOkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
 
 theorem resolveSigPkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (ik : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (resolveSigPkC S K₁ st ik).eval env = (resolveSigPkC S K₂ st ik).eval env := by
   simp only [resolveSigPkC, letV, eval_letC, bindV, Comp.eval]
@@ -256,7 +256,7 @@ theorem resolveSigPkC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ Δ : List PT}
 theorem checkBundleProvenanceExactC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ}
     {Γ₁ Γ₂ Δ : List PT} (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy)
     [h₁_ext : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (checkBundleProvenanceExactC S K₁ st bu).eval env =
       (checkBundleProvenanceExactC S K₂ st bu).eval env := by
@@ -274,7 +274,7 @@ theorem checkBundleProvenanceExactC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ}
 theorem checkBundleSpkHonIdealC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ}
     {Γ₁ Γ₂ Δ : List PT} (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy)
     [h₁_ext : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (checkBundleSpkHonIdealC S K₁ st bu).eval env =
       (checkBundleSpkHonIdealC S K₂ st bu).eval env := by
@@ -292,7 +292,7 @@ theorem spkHonIdealFromPeerC_fuel_eq (S : Setup) {K₁ K₂ n : ℕ}
     {Γ₁ Γ₂ Γ₃ Δ : List PT} (st : Var Γ₁ authStateTy)
     (pp : Var Γ₂ (.opt (.prod .nat _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.principalEntryTy)))
     (bu : Var Γ₃ preKeyBundleTy) [h₁_ext : Ext Γ₁ Δ] [h₂_ext : Ext Γ₂ Δ] [Ext Γ₃ Δ] (env : Env Δ)
-    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st)))
+    (hb : AuthBaseValOnlineBounded n (env.get (h₁_ext.wk st) :))
     (h₁ : n ≤ K₁) (h₂ : n ≤ K₂) :
     (spkHonIdealFromPeerC S K₁ st pp bu).eval env =
       (spkHonIdealFromPeerC S K₂ st pp bu).eval env := by
@@ -325,7 +325,7 @@ theorem kyberCheckE_snd_len_le (K : ℕ) {n : ℕ} {Γ : List PT}
 
 theorem hkdfRoC_fuel_eq {K₁ K₂ nRo : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (sec : Expr pqxdhOps Δ (B 192)) (env : Env Δ)
-    (hRo : (valRoCache (env.get (h.wk st))).length ≤ nRo)
+    (hRo : (valRoCache (env.get (h.wk st) :)).length ≤ nRo)
     (h₁ : nRo ≤ K₁) (h₂ : nRo ≤ K₂) :
     (hkdfRoC K₁ st sec).eval env = (hkdfRoC K₂ st sec).eval env := by
   dsimp only [valRoCache] at hRo
@@ -335,15 +335,15 @@ theorem hkdfRoC_fuel_eq {K₁ K₂ nRo : ℕ} {Γ Δ : List PT}
 
 theorem hkdfRoC_step {K : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ] (sec : Expr pqxdhOps Δ (B 192)) (env : Env Δ)
-    (hRo : (valRoCache (env.get (h.wk st))).length ≤ K) :
+    (hRo : (valRoCache (env.get (h.wk st) :)).length ≤ K) :
     ∀ p ∈ support ((hkdfRoC K st sec).eval env),
-      CacheStepAtMostOne (valRoCache (env.get (h.wk st))) p.2 := by
+      CacheStepAtMostOne (valRoCache (env.get (h.wk st) :)) p.2 := by
   intro p hp
   dsimp only [valRoCache] at hRo ⊢
   simp only [hkdfRoC, letV, eval_letC, caseOptV, eFind, bindV, asRoCache, v, bytesBeq_eval,
     Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero,
     List.take_of_length_le hRo] at hp
-  cases hFind : (env.get (h.wk st)).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.find? (fun a => a.1 == sec.eval env) with
+  cases hFind : (env.get (h.wk st) :).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.find? (fun a => a.1 == sec.eval env) with
   | none =>
     rw [hFind] at hp
     simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
@@ -359,7 +359,7 @@ theorem hkdfRoC_step {K : ℕ} {Γ Δ : List PT}
 theorem rootRoC_fuel_eq {K₁ K₂ nRoot : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (rk dh : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hRoot : (valRootRoCache (env.get (h.wk st))).length ≤ nRoot)
+    (hRoot : (valRootRoCache (env.get (h.wk st) :)).length ≤ nRoot)
     (h₁ : nRoot ≤ K₁) (h₂ : nRoot ≤ K₂) :
     (rootRoC K₁ st rk dh).eval env = (rootRoC K₂ st rk dh).eval env := by
   dsimp only [valRootRoCache] at hRoot
@@ -370,15 +370,15 @@ theorem rootRoC_fuel_eq {K₁ K₂ nRoot : ℕ} {Γ Δ : List PT}
 theorem rootRoC_step {K : ℕ} {Γ Δ : List PT}
     (st : Var Γ authStateTy) [h : Ext Γ Δ]
     (rk dh : Expr pqxdhOps Δ (B 32)) (env : Env Δ)
-    (hRoot : (valRootRoCache (env.get (h.wk st))).length ≤ K) :
+    (hRoot : (valRootRoCache (env.get (h.wk st) :)).length ≤ K) :
     ∀ p ∈ support ((rootRoC K st rk dh).eval env),
-      CacheStepAtMostOne (valRootRoCache (env.get (h.wk st))) p.2 := by
+      CacheStepAtMostOne (valRootRoCache (env.get (h.wk st) :)) p.2 := by
   intro p hp
   dsimp only [valRootRoCache] at hRoot ⊢
   simp only [rootRoC, letV, eval_letC, caseOptV, eFind, bindV, asRootRoCache, v, bytes2Eq, bytesBeq_eval,
     Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero,
     List.take_of_length_le hRoot] at hp
-  cases hFind : (env.get (h.wk st)).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.find?
+  cases hFind : (env.get (h.wk st) :).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.find?
       (fun a => (a.1.1 == rk.eval env && a.1.2 == dh.eval env)) with
   | none =>
     rw [hFind] at hp
@@ -574,6 +574,99 @@ theorem caseOptV_allLeaves_eq {ι : Type} {T : OracleSpec ι}
   cases h : o.eval env with
   | none => exact hkn
   | some x => exact hks x h
+
+open _root_.SignalPqxdh.Security.ReductionDsl (HoldsOnLeaves HoldsOnLeaves.pure
+  HoldsOnLeaves.bind_const) in
+/-- Leaf-invariant converse: `HoldsOnLeaves` (a structure) implies the structural `AllLeaves`.
+Lets callers prove leaf lemmas with the cheap `HoldsOnLeaves` combinators below, since an
+`AllLeaves` goal over a DSL program whnf-reduces into the whole program. -/
+theorem allLeaves_of_decide {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type}
+    {P : α → Prop} [DecidablePred P] (m : OracleComp spec α)
+    (h : (m >>= fun a => (pure (decide (P a)) : OracleComp spec Bool)) =
+      (m >>= fun _ => pure true)) : AllLeaves P m := by
+  induction m using OracleComp.inductionOn with
+  | pure a =>
+    simp only [pure_bind, OracleComp.pure_inj, decide_eq_true_eq] at h
+    exact h
+  | query_bind t oa ih =>
+    intro u
+    have h' : PFunctor.FreeM.liftBind (P := spec.toPFunctor) t
+          (fun u => oa u >>= fun a => (pure (decide (P a)) : OracleComp spec Bool)) =
+        PFunctor.FreeM.liftBind t (fun u => oa u >>= fun _ => pure true) := by
+      simp only [bind_assoc] at h
+      exact h
+    obtain ⟨_, hc⟩ := (PFunctor.FreeM.liftBind_inj _ _ _ _).1 h'
+    exact ih u (congrFun hc u)
+
+open _root_.SignalPqxdh.Security.ReductionDsl (HoldsOnLeaves) in
+theorem allLeaves_of_holdsOnLeaves {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type}
+    {P : α → Prop} {m : OracleComp spec α} (h : HoldsOnLeaves P m) : AllLeaves P m := by
+  classical
+  exact allLeaves_of_decide m (h.bind_congr _ _ fun a ha => by simp [ha])
+
+/-! Raw-`Comp` `HoldsOnLeaves` combinators. -/
+
+section HoldsOnLeavesComb
+
+open _root_.SignalPqxdh.Security.ReductionDsl (HoldsOnLeaves HoldsOnLeaves.pure
+  HoldsOnLeaves.bind_const)
+
+theorem hl_letV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ : List PT} {τ₁ τ₂ : PT}
+    {Q : τ₂.denote → Prop} {e : Expr pqxdhOps Γ τ₁}
+    {k : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂} {ρ : Env Γ}
+    (hk : ∀ x : τ₁.denote, HoldsOnLeaves Q ((k .zero).eval (.cons x ρ))) :
+    HoldsOnLeaves Q ((letV e k).eval ρ) := by
+  simp only [letV, eval_letC]; exact hk _
+
+theorem hl_letV_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ : List PT} {τ₁ τ₂ : PT}
+    {Q : τ₂.denote → Prop} {e : Expr pqxdhOps Γ τ₁}
+    {k : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂} {ρ : Env Γ}
+    (hk : ∀ x : τ₁.denote, x = e.eval ρ → HoldsOnLeaves Q ((k .zero).eval (.cons x ρ))) :
+    HoldsOnLeaves Q ((letV e k).eval ρ) := by
+  simp only [letV, eval_letC]; exact hk _ rfl
+
+theorem hl_bindV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ : List PT} {τ₁ τ₂ : PT}
+    {Q : τ₂.denote → Prop} {m : Comp pqxdhOps I Γ τ₁}
+    {k : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂} {ρ : Env Γ}
+    (hk : ∀ x : τ₁.denote, HoldsOnLeaves Q ((k .zero).eval (.cons x ρ))) :
+    HoldsOnLeaves Q ((bindV m k).eval ρ) := by
+  simp only [bindV, Comp.eval]; exact HoldsOnLeaves.bind_const _ hk
+
+theorem hl_ite {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ : List PT} {τ : PT}
+    {Q : τ.denote → Prop} {c : Expr pqxdhOps Γ .bool} {t e : Comp pqxdhOps I Γ τ} {ρ : Env Γ}
+    (ht : HoldsOnLeaves Q (t.eval ρ)) (he : HoldsOnLeaves Q (e.eval ρ)) :
+    HoldsOnLeaves Q ((Comp.ite c t e).eval ρ) := by
+  simp only [Comp.eval]; split <;> assumption
+
+theorem hl_caseOptV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ : List PT}
+    {τ₁ τ₂ : PT} {Q : τ₂.denote → Prop} {o : Expr pqxdhOps Γ (.opt τ₁)}
+    {kn : Comp pqxdhOps I Γ τ₂} {ks : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂}
+    {ρ : Env Γ} (hkn : HoldsOnLeaves Q (kn.eval ρ))
+    (hks : ∀ x : τ₁.denote, HoldsOnLeaves Q ((ks .zero).eval (.cons x ρ))) :
+    HoldsOnLeaves Q ((caseOptV o kn ks).eval ρ) := by
+  simp only [caseOptV, Comp.eval]
+  cases o.eval ρ with
+  | none => exact hkn
+  | some x => exact hks x
+
+theorem hl_caseSumV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ : List PT}
+    {τ₁ τ₂ τ : PT} {Q : τ.denote → Prop} {s : Expr pqxdhOps Γ (.sum τ₁ τ₂)}
+    {kl : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ}
+    {kr : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps I (τ₂ :: Γ) τ} {ρ : Env Γ}
+    (hkl : ∀ x : τ₁.denote, HoldsOnLeaves Q ((kl .zero).eval (.cons x ρ)))
+    (hkr : ∀ y : τ₂.denote, HoldsOnLeaves Q ((kr .zero).eval (.cons y ρ))) :
+    HoldsOnLeaves Q ((caseSumV s kl kr).eval ρ) := by
+  simp only [caseSumV, Comp.eval]
+  cases s.eval ρ with
+  | inl x => exact hkl x
+  | inr y => exact hkr y
+
+theorem hl_ret {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ : List PT} {τ : PT}
+    {Q : τ.denote → Prop} {e : Expr pqxdhOps Γ τ} {ρ : Env Γ} (hP : Q (e.eval ρ)) :
+    HoldsOnLeaves Q ((Comp.ret (I := I) e).eval ρ) :=
+  HoldsOnLeaves.pure hP
+
+end HoldsOnLeavesComb
 
 theorem consumeFirstML_allLeaves_len {ι : Type} {T : OracleSpec ι} {α : Type}
     (p : α → OracleComp T Bool) (mk : α → α) (xs : List α) :

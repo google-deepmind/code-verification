@@ -11,6 +11,7 @@ module
 
 public import Arm64.Trusted.Process.Loader
 public import Arm64.Trusted.Process.Assumptions
+public import Arm64.Trusted.Syscalls
 
 /-!
 # Whole-Binary ELF Process Semantics & Safety/Correctness Specifications (`Arm64.Trusted.Process.Semantics`)
@@ -37,7 +38,7 @@ namespace Arm64
     `ElfSafe`, `ElfCorrect`, or `ElfRunsTo` excludes unused syscall families from the
     specification's constant closure. -/
 def Program.pureWithSvc (svc : State → State) : Program :=
-  Program.ofSvc svc
+  CpuProgram.ofSvc svc
 
 /-- Hook-free `Program` trapping on every supervisor call (`noSyscalls`). -/
 def Program.noSyscalls : Program := Program.pureWithSvc Arm64.noSyscalls

@@ -89,6 +89,7 @@ export Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber (
   eq_kemSS_of_shape_eq_kemSS_len32
   kemSS_rand32_twin_ts_eq
   gamma_bobKemShare
+  kyberMismatchOn_congr_ct
 )
 
 end Symbolic.Swarm.CREF.Stage1Kyber

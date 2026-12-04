@@ -59,10 +59,10 @@ hashed_inputs = [
     "cli/src/public.rs", "cli/src/stores.rs", "cli/io/Cargo.toml", "cli/io/src/lib.rs",
     "cli/ratchet/Cargo.toml", "cli/ratchet/src/lib.rs", "cli/handshake/Cargo.toml", "cli/handshake/src/lib.rs",
 ]
-# Portable software SHA-2 backend (`sha2::sha256::compress256` and `sha2::sha512::compress512` are
-# verified in `CryptoSha256`/`CryptoSha512`); AES uses default AArch64 runtime feature detection
-# (`aes::autodetect::Aes256`: ARMv8 `AESE`/`AESD`/`AESMC`/`AESIMC` + `fixslice64` fallback).
-rustflags = ["--cfg", 'sha2_backend="soft"']
+# Default AArch64 backends: both `aes` (`aes::autodetect::Aes256`: ARMv8 `AESE`/`AESD`/`AESMC`/`AESIMC`
+# + `fixslice64` fallback) and `sha2` (`sha2::sha256::compress256` ARMv8 `SHA256*` + `soft` fallback,
+# `sha2::sha512::compress512` ARMv8.2 `SHA512*` + `soft` fallback) use runtime `AT_HWCAP` detection.
+rustflags = []
 license_header = [
     "Machine code in this file is compiled from the Signal Messenger `libsignal` project",
     "(https://github.com/signalapp/libsignal) at tag v0.105.4 (`libsignal-protocol` and",

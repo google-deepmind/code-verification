@@ -9,8 +9,8 @@
 #   Symbolic.Specifications.Security.AsmSecure
 # (`Refinement.ElfBinding` is ELF-level by design and is not claimed machine-free).
 # Every constant below is defined in `arm64-semantics` (denied `Arm64.*`) and was signed off one by
-# one, against its definition read at engine submodule b62b68b03 (ISA/State.lean, Process/Types.lean,
-# Process/Loader.lean, Object/Reloc.lean; Arm64.Obj.pageSize is defined in Object/Reloc.lean).
+# one, against its definition read at engine submodule a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb
+# (Linux/State.lean, Process/Types.lean, Process/Loader.lean, Pure/Align.lean, Pure/Bytes.lean).
 #
 # Walk the sign-off assumed: types and def/opaque/theorem values; inductive -> constructors and its
 # mutual block; constructor -> inductive; recursor -> rules and block; a raw `Expr.proj` counts as a
@@ -25,8 +25,7 @@
 #           any read of them FAILs.
 # Never add: ProcessInputs.{argv,envp,execfn,init}, the reducible forwarders
 # ProcessInputs.{auxv,stackTop,stackSize,physMemAvail,oracle} (= `i.init.<field>`), ProcessInputs.rec / casesOn,
-# any ProcessInit.* / Oracle.* / AuxvConfig.* / Timespec.* / MremapRefusal.* / SchedAffinityResult.*
-# projection, recursor or casesOn (e.g.
+# any ProcessInit.* / Oracle.* / AuxvConfig.* / Timespec.* projection, recursor or casesOn (e.g.
 # ProcessInit.{auxv,stackTop,stackSize,physMemAvail,oracle,rec,casesOn}); Arm64.State, its
 # projections and any other register, memory or CPU constant of ISA.State; ElfImage.loadState /
 # loadElf or any other ELF-loading constant of Process.Loader.
@@ -79,14 +78,6 @@ Arm64.Oracle : [INERT] kernel/CPU nondeterminism oracle (incl. exclFails); only 
 Arm64.Oracle.mk : [INERT] ctor in defaultOracle's value
 Arm64.Timespec : [INERT] (sec, nsec) record; only as Oracle.clockGettime's field type
 Arm64.Timespec.mk : [INERT] ctor in the default clockGettime
-Arm64.MremapRefusal : [INERT] enum (enomem | efault), State.lean:220-223 @engine b62b68b03; only as Oracle.mremapRefusal's Option field type
-Arm64.MremapRefusal.enomem : [INERT] ctor of MremapRefusal (reached via inductive's ctor list); never eliminated
-Arm64.MremapRefusal.efault : [INERT] ctor of MremapRefusal (reached via inductive's ctor list); never eliminated
-Arm64.SchedAffinityResult : [INERT] enum (singleCpu0 | hostMask | refuseEnomem | refuseEperm), State.lean:233-238 @engine b62b68b03; only as Oracle.schedGetaffinity's field type
-Arm64.SchedAffinityResult.singleCpu0 : [INERT] ctor in the default schedGetaffinity; never eliminated
-Arm64.SchedAffinityResult.hostMask : [INERT] ctor of SchedAffinityResult (Nat -> List (BitVec 64) -> ...; reached via inductive's ctor list); never eliminated
-Arm64.SchedAffinityResult.refuseEnomem : [INERT] ctor of SchedAffinityResult (reached via inductive's ctor list); never eliminated
-Arm64.SchedAffinityResult.refuseEperm : [INERT] ctor of SchedAffinityResult (reached via inductive's ctor list); never eliminated
 Arm64.Process.ProcessInit : [INERT] loader init record (auxv, stackTop, stackSize, physMemAvail, oracle); only the type of the default `init` field of ProcessInputs
 Arm64.Process.ProcessInit.mk : [INERT] ctor of the default init value {} = mk {} defaultStackTop defaultStackSize (2 ^ 30) defaultOracle; its type mentions AuxvConfig/Oracle (physMemAvail : Nat adds no Arm64 constant)
 Arm64.Process.defaultOracle : [INERT] default mmap bases 0x6000_0000_0000 + 64 KiB slots; never read in the cone
@@ -96,7 +87,15 @@ Arm64.Process.AuxvConfig.mk : [INERT] ctor of the default auxv value
 Arm64.Process.defaultStackTop : [INERT] stack-layout constant 0x0000_7fff_ffff_0000; default field, never read
 Arm64.Process.defaultStackSize : [INERT] 2048 * pageSize; default field, never read
 Arm64.Obj.pageSize : [INERT] 4096; reached only via defaultStackSize / defaultOracle
-Arm64.splitSlash.go.match_1 : [SIGN] match aux of splitSlash.go ([] | '/' :: cs | c :: cs), State.lean:339-342 @engine b62b68b03; reached via splitSlash.go._f
-Arm64.MAX_LFS_FILESIZE : [SIGN] pure Nat bound 2 ^ 63 - 1, State.lean:330 @engine b62b68b03; used by FilesVisible
-Arm64.hasLeadingSlash : [SIGN] pure path.toList.head? == some '/', State.lean:346-347 @engine b62b68b03; used by FilesVisible
-Arm64.hasDotDot : [SIGN] pure (splitSlash path).contains "..", State.lean:350-351 @engine b62b68b03; used by FilesVisible
+Arm64.MremapRefusal : [INERT] mremap refusal tag (enomem | efault), Linux/State.lean:155 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; only as Oracle.mremapRefusal's default field type (no rec/casesOn allowed)
+Arm64.MremapRefusal.enomem : [INERT] ctor of MremapRefusal, Linux/State.lean:156 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; reached via MremapRefusal's ctor list
+Arm64.MremapRefusal.efault : [INERT] ctor of MremapRefusal, Linux/State.lean:157 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; reached via MremapRefusal's ctor list
+Arm64.SchedAffinityResult : [INERT] sched_getaffinity result type, Linux/State.lean:168 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; only as Oracle.schedGetaffinity's default field type (no rec/casesOn allowed)
+Arm64.SchedAffinityResult.singleCpu0 : [INERT] ctor in defaultOracle's schedGetaffinity default, Linux/State.lean:169 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb
+Arm64.SchedAffinityResult.hostMask : [INERT] ctor of SchedAffinityResult, Linux/State.lean:170 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; reached via SchedAffinityResult's ctor list
+Arm64.SchedAffinityResult.refuseEnomem : [INERT] ctor of SchedAffinityResult, Linux/State.lean:171 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; reached via SchedAffinityResult's ctor list
+Arm64.SchedAffinityResult.refuseEperm : [INERT] ctor of SchedAffinityResult, Linux/State.lean:172 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; reached via SchedAffinityResult's ctor list
+Arm64.splitSlash.go.match_1 : [SIGN] match aux of splitSlash.go ([] | '/' :: cs | c :: cs), Linux/State.lean:247-250 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; reached via splitSlash.go._f
+Arm64.MAX_LFS_FILESIZE : [SIGN] pure Nat bound 2 ^ 63 - 1, Linux/State.lean:238 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; used by FilesVisible
+Arm64.hasLeadingSlash : [SIGN] pure path.toList.head? == some '/', Linux/State.lean:254-255 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; used by FilesVisible
+Arm64.hasDotDot : [SIGN] pure (splitSlash path).contains "..", Linux/State.lean:258-259 @engine a7cc07516f2cdaa2374938f8e2729dc3a5c3f8fb; used by FilesVisible

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #03: Retaining Rotated-Out Ratchet Private Keys on Disk (recv-chain-priv-retained) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How KeyInRecord and TripleRatchet.dhRatchetStep in SignalSessionSecure catch synthetic-recv-chain-priv-retained when rotated-out X25519 private keys remain in receiver_chains on disk.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Retained Ratchet Private Keys</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link active" href="recv-chain-priv-retained.html" aria-current="page"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link active" href="recv-chain-priv-retained.html" aria-current="page"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link" href="signal-msg-canonical-mac.html"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #03: recv-chain-priv-retained</div>
+        <h1>Mutant #03: Retaining Rotated-Out Ratchet Private Keys on Disk (<code>recv-chain-priv-retained</code>)</h1>
+        <p class="lead">
+          Post-Compromise Security (PCS) and Forward Secrecy depend just as much on <strong>erasing old keys from disk</strong> as on generating fresh keys on the network: if a client rotates its Diffie&ndash;Hellman key on the wire but leaves the old private scalar sitting inside its serialized session file, a later device compromise exposes past epochs. This mutant exploits a subtle protobuf schema quirk in <code>libsignal</code> to retain rotated-out X25519 private keys on disk—while producing 100% identical network packets—and is caught because our disk-compromise specification exposes every private scalar stored in the session file.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-recv-chain-priv-retained</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/double_ratchet.rs:303&ndash;309</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug03/witness.json</code><br>(Ratchet round + disk <code>.leak</code>)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-verified">KeyInRecord &amp; DH Erasure</span><br><span class="tag tag-verified">Comp Lemma 4</span></span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          <code>libsignal</code>&rsquo;s <code>SessionStructure</code> protobuf reuses a single <code>Chain</code> message definition for both the active <code>sender_chain</code> (which needs a 32-byte <code>sender_ratchet_key_private</code> in protobuf field 2) and the ring buffer of up to five <code>receiver_chains</code> (which only need the peer&rsquo;s public key, so honest code sets <code>sender_ratchet_key_private: vec![]</code>).
+        </p>
+        <p>
+          During <code>RatchetState::dh_ratchet_step</code> (<code>rust/protocol/src/double_ratchet.rs</code>), this mutant writes the party&rsquo;s rotated-out <code>sender_private_key</code> into <code>receiver_chains[*].sender_ratchet_key_private</code> instead of clearing it:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/double_ratchet.rs (lines 303–309)</strong><span>synthetic-recv-chain-priv-retained: copies rotated-out sender_private_key into receiver_chains</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">        self.receiver_chains.push(session_structure::Chain {</span><span class="code-line">            sender_ratchet_key: their_ephemeral.serialize().to_vec(),</span><span class="code-line diff-del">-            sender_ratchet_key_private: vec![],</span><span class="code-line diff-add">+            sender_ratchet_key_private: sender_private_key.serialize().to_vec(),</span><span class="code-line">            chain_key: Some(receiver_chain_key.to_pb()),</span><span class="code-line">            message_keys: vec![],</span><span class="code-line">        });</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: Silent Breakdown of Post-Compromise Healing</div>
+          <div class="callout-body">
+            <p>
+              Because wire ciphertexts and exit codes remain byte-for-byte identical to unmodified <code>libsignal v0.105.4</code>, no black-box network test can ever spot this bug. Yet up to five generations of rotated-out X25519 private keys remain persisted inside <code>sessions/&lt;peer&gt;</code> on disk—allowing an attacker who compromises the device long after a DH ratchet step to recover historical private scalars and decrypt prior epochs.
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          After one full ping-pong DH ratchet exchange rotates Alice from her initial sending ratchet key <code>dhs_A0</code> to a fresh key <code>dhs_A1</code>, our test harness inspects Alice&rsquo;s on-disk session file via an environment compromise step (<code>.leak</code>):
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>Ratchet + Disk-Compromise Witness Trace (BugInjection/Mutants/Synthetic/Bug03/witness.json)</strong><span>Wire ciphertexts are 100% identical · Mutant retains rotated-out dhs_A0_priv in session file on disk</span></div>
+          <pre><code><span class="code-line"># Calls 0–4: Full bidirectional DH ratchet round rotating Alice from dhs_A0 to dhs_A1</span>
+<span class="code-line">$ libsignal-cli init --party alice &lt; honest_bundle.bin     # exit 0 (Alice samples dhs_A0)</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;m0&quot; &gt; c0.bin       # exit 0</span>
+<span class="code-line">$ libsignal-cli recv --party bob   &lt; c0.bin                # exit 0 (&quot;m0&quot;)</span>
+<span class="code-line">$ libsignal-cli send --party bob   &lt;&lt;&lt; &quot;m1&quot; &gt; c1.bin       # exit 0 (Bob replies under fresh key)</span>
+<span class="code-line">$ libsignal-cli recv --party alice &lt; c1.bin                # exit 0 (&quot;m1&quot; — Alice ratchets to dhs_A1!)</span>
+<span class="code-line"></span>
+<span class="code-line"># Environment disk-compromise event on alice/sessions/&lt;bob_uuid&gt;:</span>
+<span class="code-line">#   Clean libsignal v0.105.4: receiver_chains[1].sender_ratchet_key_private = [] (dhs_A0 erased!)</span>
+<span class="code-line">#   Mutant binary:            receiver_chains[1].sender_ratchet_key_private = dhs_A0_priv (32B on disk!)</span>
+<span class="code-line">#   -&gt; Harness emits .env (.leak &quot;alice&quot; dhs_A0_priv) on the mutant!</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Artifact After Call 4 (<code>alice recv m1</code>)</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Network ciphertexts (<code>c0.bin</code>, <code>c1.bin</code>)</td>
+                <td>Valid v4 Triple Ratchet packets</td>
+                <td>Byte-for-byte identical</td>
+              </tr>
+              <tr>
+                <td><code>receiver_chains[*].sender_ratchet_key_private</code></td>
+                <td><span class="tag tag-verified">0 bytes (<code>vec![]</code>)</span> <code>dhs_A0</code> wiped</td>
+                <td><span class="tag tag-universal">32 bytes</span> Retained <code>dhs_A0_priv</code> on disk!</td>
+              </tr>
+              <tr>
+                <td>Environment <code>.leak "alice" dhs_A0_priv</code></td>
+                <td>Impossible (bytes absent from disk)</td>
+                <td><strong>Emitted in observable CLI trace!</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
+        <p>
+          To catch secret-retention bugs that never alter network packets, our formal specification models device compromise directly from the real filesystem: whenever a byte string <code>k</code> sits inside a secret-bearing field of a party&rsquo;s directory on disk, the environment is allowed to emit <code>.env (.leak party k)</code> in <code>CliTraces</code>, and the symbolic model must account for that leak!
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 242" role="img" aria-label="Diagram showing Mutant #03 retaining dhs_A0_priv in receiver_chains field 7.2 on disk, KeyInRecord exposing it as a .leak event, and Symbolic TripleRatchet rejecting it because dhRatchetStep already erased dhs_A0">
+            <title>How KeyInRecord and Symbolic Key Erasure Catch recv-chain-priv-retained</title>
+            <defs>
+              <marker id="rcp-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="222" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <!-- Step 1: On-Disk Session File -->
+            <rect x="22" y="34" width="238" height="174" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="141" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">1. Alice Disk After Ratchet</text>
+            <rect x="36" y="68" width="210" height="40" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+            <text x="141" y="86" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#065f46">sender_chain.priv = dhs_A1</text>
+            <text x="141" y="100" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#047857">(active sending key)</text>
+            <rect x="36" y="118" width="210" height="74" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="141" y="137" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#9f1239">receiver_chains[1].priv</text>
+            <text x="141" y="153" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#be123c">= dhs_A0_priv (32 bytes!)</text>
+            <text x="141" y="172" text-anchor="middle" font-family="sans-serif" font-size="9.2" fill="#9f1239">Left behind in protobuf tag 7.2</text>
+
+            <path d="M 260 121 L 296 121" fill="none" stroke="#be123c" stroke-width="1.8" marker-end="url(#rcp-red)"/>
+
+            <!-- Step 2: KeyInRecord -->
+            <rect x="302" y="34" width="224" height="174" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="414" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">2. KeyInRecord Disk Filter</text>
+            <text x="414" y="78" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#1e3a8a">Inspects every <tspan font-family="monospace">rc &isin; receiverChains</tspan>:</text>
+            <rect x="316" y="90" width="196" height="54" rx="5" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="414" y="110" text-anchor="middle" font-family="monospace" font-size="9.1" font-weight="700" fill="#1e40af">rc.senderRatchetKeyPrivate &ne; []</text>
+            <text x="414" y="128" text-anchor="middle" font-family="monospace" font-size="9.1" fill="#1d4ed8">&rArr; KeyInDir permits .leak!</text>
+            <text x="414" y="166" text-anchor="middle" font-family="monospace" font-size="9.4" font-weight="700" fill="#0f172a">Emits: .leak &quot;alice&quot; dhs_A0</text>
+            <text x="414" y="184" text-anchor="middle" font-family="sans-serif" font-size="9.2" fill="#475569">(Clean binary: empty &rarr; no leak)</text>
+
+            <path d="M 526 121 L 562 121" fill="none" stroke="#be123c" stroke-width="1.8" marker-end="url(#rcp-red)"/>
+
+            <!-- Step 3: Symbolic Erasure -->
+            <rect x="568" y="34" width="228" height="174" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="682" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">3. Symbolic TripleRatchet</text>
+            <text x="682" y="78" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#065f46">On Call 4 (<tspan font-family="monospace">alice recv m1</tspan>),</text>
+            <text x="682" y="94" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#047857">dhRatchetStep overwrote st.dhs</text>
+            <text x="682" y="110" text-anchor="middle" font-family="monospace" font-size="9.3" fill="#047857">with dhs_A1 (dhs_A0 ERASED!)</text>
+            <rect x="582" y="124" width="200" height="66" rx="5" fill="#ffffff" stroke="#6ee7b7"/>
+            <text x="682" y="145" text-anchor="middle" font-family="sans-serif" font-size="9.8" font-weight="700" fill="#065f46">No Step.exposeKey Matches!</text>
+            <text x="682" y="162" text-anchor="middle" font-family="sans-serif" font-size="9.2" fill="#047857">Leaking erased dhs_A0 refutes</text>
+            <text x="682" y="177" text-anchor="middle" font-family="monospace" font-size="9.2" font-weight="700" fill="#047857">Explains (&amp; breaks PCSQuery)</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 3.1:</strong> Two halves work together to catch retained keys on disk: <code>KeyInRecord</code> exposes any non-empty <code>receiverChains[*].senderRatchetKeyPrivate</code> to <code>.leak</code> events, while the symbolic <code>TripleRatchet</code> model permanently erases <code>dhs_A0</code> during <code>dhRatchetStep</code>.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. <code>KeyInRecord</code> Exposes Any Non-Empty Receiver-Chain Private Key on Disk</span>
+              <span class="tag tag-verified">Statement.lean</span>
+            </div>
+            <p>
+              In <code>Statement.lean</code>, <code>KeyInDir</code> / <code>KeyInRecord</code> defines every byte sequence in a serialized <code>SessionRecord</code> that an attacker can read upon compromising a party&rsquo;s state directory. Specifically, <code>KeyInRecord</code> includes <code>rc.senderRatchetKeyPrivate &ne; [] &and; k = rc.senderRatchetKeyPrivate</code> for every chain <code>rc &isin; s.receiverChains</code>. On clean <code>libsignal v0.105.4</code> that field is always empty (<code>[]</code>), contributing zero extra leakable secrets; on the mutant it is 32 bytes long, so <code>CliTraces</code> legally emits <code>.env (.leak "alice" dhs_A0_priv)</code>.
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. Symbolic <code>dhRatchetStep</code> Already Erased <code>dhs_A0</code> from <code>TRState</code></span>
+              <span class="tag tag-verified">TripleRatchet.lean</span>
+            </div>
+            <p>
+              When Alice decrypted Bob&rsquo;s reply on Call 4, <code>TripleRatchet.dhRatchetStep</code> replaced <code>st.dhs</code> with the newly sampled keypair <code>dhs_A1</code> and pushed only Bob&rsquo;s public ratchet key and the symmetric receiving <code>chainKey</code> onto <code>RecvChain</code>—<code>dhs_A0</code> no longer exists anywhere in Alice&rsquo;s symbolic state. Consequently, no symbolic <code>Step.exposeKey</code> transition can explain leaking <code>dhs_A0_priv</code> after Call 4 (nor can an adversarial <code>Step.exposeSpqr</code> simultaneously match both the 32-byte <code>dhs_A0_priv</code> and Alice&rsquo;s serialized <code>pqRatchetState</code>), and an environment <code>.leak</code> event is never a cryptographic collision in <code>NextEventCollides</code>!
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p>Post-ratchet <code>.leak "alice" dhs_A0_priv</code> is permitted by <code>KeyInRecord</code> on disk, cannot be explained by any active key in <code>TRState</code>, and has no collision excuse on <code>.env</code> steps.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Computational Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p><code>encReceiverChain</code> in the binary session-file specification omits protobuf field 2 (<code>sender_ratchet_key_private = []</code>), immediately rejecting the mutant&rsquo;s on-disk session file on Call 4.</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification &amp; Disproof References (<code>recv-chain-priv-retained</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Disk leak exposure:</strong> <code>KeyInRecord</code> and <code>KeyInDir</code> in <code>Symbolic/Specifications/Refinement/Statement.lean</code> expose any non-empty <code>rc.senderRatchetKeyPrivate</code> inside <code>s.receiverChains</code>.</li>
+              <li><strong>Symbolic ratchet erasure:</strong> <code>dhRatchetStep</code> and <code>RecvChain</code> in <code>Symbolic/Specifications/Model/TripleRatchet.lean</code> overwrite <code>st.dhs</code> on ratchet rotation and store no local private scalars in receiver chains.</li>
+              <li><strong>Specification-level refutation:</strong> <code>BugInjection/Proofs/Spec/SyntheticRecvChainPrivRetained/Top.lean</code> (<code>0 sorry</code>).</li>
+              <li><strong>Bug-injection artifacts:</strong> Witness <code>BugInjection/Mutants/Synthetic/Bug03/Witness.lean</code>, non-vacuity proof <code>BugInjection/Mutants/Synthetic/Bug03/NonVacuity.lean</code>, and disproof target <code>BugInjection/Mutants/Synthetic/Bug03/DisproofSymbolic.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="unack-prekey-omitted.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#02: Omitting the Initial PreKeySignalMessage Envelope (unack-prekey-omitted)</span></a>
+          <a class="pager-link next" href="keep-opk.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#04: Failing to Delete a Consumed One-Time Pre-Key (keep-opk)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

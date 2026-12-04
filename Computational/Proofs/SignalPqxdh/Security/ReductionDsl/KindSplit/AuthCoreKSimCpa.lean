@@ -44,6 +44,8 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimCpa
 
+open _root_.SignalPqxdh (authMaxMsgLen authMaxWireLen authMaxAdLen)
+
 open OracleSpec OracleComp
 open _root_.ReductionDsl
   (Ty Var Env Expr Comp Iface pqAtomicSig pqAtomicOps PB)
@@ -56,7 +58,7 @@ open Computational.Proofs.SignalPqxdh.AtomicLift
 open _root_.SignalPqxdh (Setup QueryBudget AuthQuery authSpec PrimBaseSpec)
 open _root_.SignalPqxdh.Costed (authCodec pqAuthPrimIface)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface B)
-open _root_.SignalPqxdh.Security.ReductionDsl (authStateTy preKeyBundleTy)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (authStateTy preKeyBundleTy)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
   (Ext authHybridStateFixedTy emptyAuthHybridStFixedE
    initPrin1KeyFixedB corruptFixedB genSpkFixedB genOpkFixedB
@@ -1295,7 +1297,7 @@ private theorem cpaSendPreArm_sim (S : Setup) (b : QueryBudget) (opk : Bool)
       .cons s0.1 (.cons s0.2.1 (.cons s0.2.2 (.cons x0 .nil)))
     let arm : Comp pqAtomicOps pqAuthPrimIface (embedTy sendQTy :: authCpaShadowStTy :: Γ)
         (.sum (.prod (authCodec S).R authCpaShadowStTy)
-          (.prod (.prod (PB 158) (.prod (PB 32) (PB 32)))
+          (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
             (.prod (embedTy cpaPayloadTy) authCpaShadowStTy))) :=
       .bind (AuthCoreKArms.liftAuthPrim1
           (letV (.fst (.var .zero)) fun s =>
@@ -1383,7 +1385,7 @@ private theorem cpaSendPreArm_sim (S : Setup) (b : QueryBudget) (opk : Bool)
       (embedTy _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.cpaPreTy ::
         embedTy sendQTy :: authCpaShadowStTy :: Γ)
       (.sum (.prod (authCodec S).R authCpaShadowStTy)
-        (.prod (.prod (PB 158) (.prod (PB 32) (PB 32)))
+        (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
           (.prod (embedTy cpaPayloadTy) authCpaShadowStTy))) :=
     .caseSum .v0
       (.bind (AuthCoreK.syncRoBothC F.K_cap
@@ -1517,7 +1519,7 @@ private theorem cpa_hChDone (S : Setup) (b : QueryBudget)
 
 private theorem cpaKindResumeC_eval (S : Setup)
     (s' : authCpaShadowStTy.denote) (p' : (embedTy cpaPayloadTy).denote)
-    (y : (Ty.opt (PB 32)).denote) :
+    (y : (Ty.opt (PB authMaxWireLen)).denote) :
     (AuthCoreKArms.cpaKindResumeC S).eval (.cons s' (.cons p' (.cons y .nil))) =
       ((mapComp tlAuthPrim cpaResumeC).eval (.cons s'.1 (.cons p' (.cons y .nil))) >>=
         fun r => (pure (r.1, (r.2, s'.2)) :
@@ -1542,7 +1544,7 @@ private theorem cpaKindResumeC_eval (S : Setup)
 set_option linter.constructorNameAsVariable false in
 private theorem cpa_hResume (S : Setup) (b : QueryBudget)
     (c : Fin 4 → ℕ) (p' : (embedTy cpaPayloadTy).denote) (s' : authCpaShadowStTy.denote)
-    (y : (Ty.opt (PB 32)).denote)
+    (y : (Ty.opt (PB authMaxWireLen)).denote)
     (_hc : ∀ j, c j ≤ authSimBounds b j) (hPause : AuthCpaPauseInv S b c p' s') :
     Prod.map id forgetCpa <$>
         (aeadCpa1KeyKindProg S b).resume.eval (.cons s' (.cons p' (.cons y .nil))) =
@@ -1552,7 +1554,7 @@ private theorem cpa_hResume (S : Setup) (b : QueryBudget)
   unfold aeadCpa1KeyKindProg aeadCpaOldAtomicProg
     Computational.Proofs.SignalPqxdh.AtomicLift.liftAuth2Stage
     _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.aeadCpaRedProg1Key
-  let ρAtom : Env (embedCtx [cpaStTy, cpaPayloadTy, .opt (B 32)]) :=
+  let ρAtom : Env (embedCtx [cpaStTy, cpaPayloadTy, .opt (B authMaxWireLen)]) :=
     .cons s'.1 (.cons p' (.cons y .nil))
   rw [cpaKindResumeC_eval S s' p' y]
   constructor
@@ -1582,11 +1584,11 @@ private theorem cpa_hResume (S : Setup) (b : QueryBudget)
       congrArg (fun e => Env.get e (.succ .zero)) (embedEnv_projEnv ρAtom)
     have hProj : projEnv ρAtom =
         .cons (projVal cpaStTy s'.1)
-          (.cons (projVal cpaPayloadTy p') (.cons (projVal (.opt (B 32)) y) .nil)) := rfl
+          (.cons (projVal cpaPayloadTy p') (.cons (projVal (.opt (B authMaxWireLen)) y) .nil)) := rfl
     rw [hProj] at hrv
     generalize projVal cpaStTy s'.1 = s0 at hrv hs0_raw
     generalize projVal cpaPayloadTy p' = p0 at hrv hp0_raw
-    generalize projVal (.opt (B 32)) y = y0 at hrv
+    generalize projVal (.opt (B authMaxWireLen)) y = y0 at hrv
     have hs0 : embedVal cpaStTy s0 = s'.1 := hs0_raw
     have hp0 : embedVal cpaPayloadTy p0 = p' := hp0_raw
     have hs0_fhst : embedVal authHybridStateFixedTy s0.2.2 = s'.1.2.2 := by
@@ -1603,11 +1605,11 @@ private theorem cpa_hResume (S : Setup) (b : QueryBudget)
     have hfhst_eq : fhst = s0.2.2 := by
       simp only [hfhst, Expr.eval, env_get_succ, env_get_zero]
     have hb_fhst : AuthFixedValOnlineBounded (c 0 - 1) fhst := hfhst_eq ▸ hb0
-    let ρVal : Env [authHybridStateFixedTy, .nat, cpaStTy, cpaPayloadTy, .opt (B 32)] :=
+    let ρVal : Env [authHybridStateFixedTy, .nat, cpaStTy, cpaPayloadTy, .opt (B authMaxWireLen)] :=
       .cons fhst (.cons idx (.cons s0 (.cons p0 (.cons y0 .nil))))
     obtain ⟨hOnVal, hRoVal, hRtVal⟩ :=
       finishCpaC_preserves
-        (Var.zero : Var [authHybridStateFixedTy, .nat, cpaStTy, cpaPayloadTy, .opt (B 32)]
+        (Var.zero : Var [authHybridStateFixedTy, .nat, cpaStTy, cpaPayloadTy, .opt (B authMaxWireLen)]
           authHybridStateFixedTy)
         (.bool true) (.bool true)
         (.var (.succ (.succ (.succ .zero))))
@@ -1616,7 +1618,7 @@ private theorem cpa_hResume (S : Setup) (b : QueryBudget)
         ρVal hb_fhst rsf hrsf
     have hp_eval :
         (Expr.var (.succ (.succ (.succ .zero))) :
-          Expr pqxdhOps [authHybridStateFixedTy, .nat, cpaStTy, cpaPayloadTy, .opt (B 32)]
+          Expr pqxdhOps [authHybridStateFixedTy, .nat, cpaStTy, cpaPayloadTy, .opt (B authMaxWireLen)]
             cpaPayloadTy).eval ρVal = p0 := rfl
     rw [hp_eval] at hRoVal hRtVal
     have hRoEq : atomRoCache (embedVal authStateTy rsf.2.1.1) = atomRoCache s'.1.2.2.1.1 := by
@@ -1653,7 +1655,7 @@ private theorem cpa_hResume (S : Setup) (b : QueryBudget)
 set_option linter.constructorNameAsVariable false in
 private theorem cpa_hFinish (S : Setup) (b : QueryBudget)
     (c : Fin 4 → ℕ) (s' : authCpaShadowStTy.denote) (bOut : Bool)
-    (y : (Ty.opt (PB 32)).denote)
+    (y : (Ty.opt (PB authMaxWireLen)).denote)
     (_hc : ∀ j, c j ≤ authSimBounds b j) (hInv : AuthCpaInv S b c s') :
     (aeadCpa1KeyKindProg S b).finish.eval (.cons s' (.cons bOut (.cons y .nil))) =
       (aeadCpaOldAtomicProg S b).finish.eval
@@ -2454,7 +2456,7 @@ private theorem cpa_hPost (S : Setup) (b : QueryBudget)
       support_imp rfl hArm.2 (fun _ h => hLift2 h)⟩
 
 private abbrev cpaPrePauseOutAtomicTy : Ty pqAtomicSig :=
-  .prod (.prod (PB 158) (.prod (PB 32) (PB 32)))
+  .prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
     (.prod (embedTy cpaPayloadTy) authCpaShadowStTy)
 
 private def cpaPreStepValEval (S : Setup) (K : ℕ) (s0 : cpaStTy.denote) (t : AuthQuery S) :
@@ -2638,7 +2640,7 @@ private theorem cpaPre_wrapInl_bridge (S : Setup) {Γ : List (Ty pqAtomicSig)}
   intro armInl
   refine ⟨?_, ?_, ?_⟩
   · let OutT := ((authCodec S).R.denote × (embedTy cpaStTy).denote) ⊕
-      ((Ty.prod (PB 158) (.prod (PB 32) (PB 32)) : Ty pqAtomicSig).denote ×
+      ((Ty.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)) : Ty pqAtomicSig).denote ×
         (embedTy cpaPayloadTy).denote × (embedTy cpaStTy).denote)
     have hBind : armInl.eval env = Sum.inl <$> m.eval env := by
       dsimp only [armInl, Comp.eval, Expr.eval, Env.get, Expr.v0]

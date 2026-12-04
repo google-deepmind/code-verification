@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.GameHop.ReductionDsl.CostAttr -- proof-setup: allow-public-import
-public import Computational.Specifications.Reductions.ReductionDsl.Core
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 
 /-!
 # Additive Cost and Query Upper Bounds for `ReductionDsl`

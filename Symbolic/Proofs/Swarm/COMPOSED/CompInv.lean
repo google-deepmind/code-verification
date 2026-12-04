@@ -17,7 +17,7 @@ import Symbolic.Proofs.Swarm.COMPOSED.CompPresPQXDH
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
 # Composed Trace Invariant and PQXDH Security Theorems
@@ -186,8 +186,8 @@ theorem authenticationQuery_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) :
         intro hEq
         have hcomp' := hcomp
         have hBob' := hBob
-        rw [hEq, Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hcomp'
-        rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hBob'
+        rw [hEq, DY.Trace.EventLoggedAt_eq_1] at hcomp'
+        rw [DY.Trace.EventLoggedAt_eq_1] at hBob'
         have hSameEv : (some (EvE (PQXDHEvent.CompromisedIK a ikA)) : Option EvEntry) =
             some (EvE (PQXDHEvent.BobDone b a (DiffieHellman.dhPk sB) ikA (DiffieHellman.dhPk sS)
               (PQKem.kemPk sQ) (o.map DiffieHellman.dhPk) ek ct keys)) := hcomp'.symm.trans hBob'

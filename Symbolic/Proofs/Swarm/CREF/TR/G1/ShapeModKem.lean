@@ -14,7 +14,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj
 import Init.Data.String
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Bytes.Basic
+import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
@@ -65,7 +65,7 @@ private theorem literalToBytes_ne_concat (b : ByteArray) (x y : DY.Bytes) :
   have h1 := congrArg (fun u => u.view? DY.Concat.Concat.SubF) h
   change (({ lit := b } : DY.Literal.Literal.SubF DY.Bytes).pack).view? DY.Concat.Concat.SubF =
     (({ lhs := x, rhs := y } : DY.Concat.Concat.SubF DY.Bytes).pack).view? DY.Concat.Concat.SubF at h1
-  rw [Symbolic.DYBridge.DY.Bytes.view?_pack_cross, BytesView.view_pack] at h1
+  rw [DY.Bytes.view?_pack_cross, BytesView.view_pack] at h1
   cases h1
 
 private theorem literalToBytes_injective {a b : ByteArray}
@@ -97,7 +97,7 @@ theorem shape_kdfExtract_inj {s₁ m₁ s₂ m₂ : DY.Bytes}
 unseal DY.Bytes in
 private instance subKemRejSMK : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private theorem shape_kemRejKey_ne_concat (sk ct a b : DY.Bytes) :
@@ -111,7 +111,7 @@ private theorem shape_kemRejKey_ne_concat (sk ct a b : DY.Bytes) :
     rw [DY.Bytes.rec_eq (concretizeKemRej S) (concretizeAll i S g)]
     rfl
   rw [h1] at h
-  exact Symbolic.DYBridge.DY.BytesView.pack_ne_pack_of_proj_none h
+  exact DY.BytesView.pack_ne_pack_of_proj_none h
 
 theorem shape_kemLeaf_ne_concat {ss a b : DY.Bytes} (h : KemLeaf ss) :
     (gamma' i S g ss).shape ≠ (gamma' i S g (Concat.concat a b)).shape := by

@@ -19,7 +19,7 @@ import Symbolic.Proofs.Swarm.CREF.SendWire.SlotPure
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
 public import LibsignalBinary.Specifications.SignalSession.PqDir
 public import Symbolic.Specifications.Concrete.MachineEvents
-public import Symbolic.Specifications.Refinement.CliSetup
+public import Symbolic.Proofs.LegacyFromInit.CliSetup
 
 /-!
 # Exited Outcomes for `pqSendModel`

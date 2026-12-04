@@ -44,7 +44,7 @@ open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli)
 open Symbolic.Swarm.CREF.SendWire
 open CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.LibsignalSession CryptoVerification.LibsignalProtoCodec
+open CryptoVerification.LibsignalProtoCodec
 open Proofs.libsignal.SR
 open Proofs.libsignal.Hooks2 (cryptoOf')
 open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)

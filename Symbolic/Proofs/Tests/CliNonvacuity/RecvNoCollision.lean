@@ -41,14 +41,14 @@ open DY.Libsignal.Composed.Refinement
    MemoCollisionOn UnknownSeedMacGuess TruncatedMacSeedCollision MacTagForgeryOrCollision
    RecvCollisionOn ReselectCollisionOn
    PreKeyFields PreKeyRep parsePreKeyWire recvRepresentationsOn preKeyRepresentationsOn
-   BobSessionStartCollidesOrImplicitRejectsOn KyberMismatch
+   BobSessionStartCollidesOrImplicitRejectsOn KyberMismatchOn
    KnownBaseKeyOn Explains runTrace bobDoneBaseKeys)
 open DY.Libsignal.Composed.Refinement.Cli
   (ReadCollisionCli ModelAcceptsTermAfterAttackerSends RepresentationsCollideOrAcceptedCollide
    SignalMsgAcceptedOnlyViaCollision PreKeyStartCollidesOrRejects
    NextEventCollides CollisionAfterExplainedPrefix)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
-  (myInterp mkRecords mkRecords_wf not_kyberMismatch_myInterp)
+  (myInterp mkRecords mkRecords_wf not_kyberMismatchOn_myInterp)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollisionAux
   (noRecvEvent bobDoneBaseKeys_eq_nil_of_no_recv not_knownBaseKeyOn_of_no_recv)
 
@@ -128,6 +128,7 @@ theorem not_collision_step_run {interp : ExternInterpretation} {r : ProtocolSetu
   | .env _ => true
   | .run ev =>
     match ev.cmd with
+    | .keygen _ _ => true
     | .init _ _ => true
     | .recv _ =>
       match ev.exit with
@@ -143,6 +144,7 @@ theorem nextEventCollides_AutoFalse {interp : ExternInterpretation} {r : Protoco
   dsimp only [isIrrelevantCliEvent] at hirr
   unfold NextEventCollides
   cases hcmd : ev.cmd with
+  | keygen _ _ => simp
   | init _ _ => simp
   | send _ => simp [hcmd] at hirr
   | recv _ =>
@@ -355,23 +357,33 @@ theorem not_macTagForgeryOrCollision_of_bool {interp : ExternInterpretation}
         ([x.ek, x.ct, x.msg] ++ ctxs.flatMap (trialTerms salts msg)) [] &&
       noMacForgeryBool interp S g salts msg ctxs
 
-theorem not_bobSessionStartCollidesOrImplicitRejectsOn_check {interp : ExternInterpretation}
+theorem not_bobSessionStartCollidesOrImplicitRejectsOn_of_bool {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace}
     {vis : List VisEntry} {salts : List DY.Bytes} {p : PreKeyFields} {x : PreKeyRep}
+    (hNoKyber : ¬ KyberMismatchOn interp r S g p x)
     (hb : noBobStartCollisionBool interp r S g tr vis salts p x = true) :
     ¬ BobSessionStartCollidesOrImplicitRejectsOn interp r S g tr vis salts p x := by
   unfold BobSessionStartCollidesOrImplicitRejectsOn noBobStartCollisionBool at *
-  intro hrest
-  split at hrest
-  · rename_i hparse
-    rw [hparse] at hb
-    exact noMemoCollision_of_bool hb _ hrest
-  · rename_i msg hparse
-    rw [hparse] at hb
-    simp only [Bool.and_eq_true] at hb
-    rcases hrest with hmemo | hmac
-    · exact noMemoCollision_of_bool hb.1 _ hmemo
-    · exact not_macTagForgeryOrCollision_of_bool hb.2 _ hmac
+  rintro (hkyb | hrest)
+  · exact hNoKyber hkyb
+  · split at hrest
+    · rename_i hparse
+      rw [hparse] at hb
+      exact noMemoCollision_of_bool hb _ hrest
+    · rename_i msg hparse
+      rw [hparse] at hb
+      simp only [Bool.and_eq_true] at hb
+      rcases hrest with hmemo | hmac
+      · exact noMemoCollision_of_bool hb.1 _ hmemo
+      · exact not_macTagForgeryOrCollision_of_bool hb.2 _ hmac
+
+theorem not_bobSessionStartCollidesOrImplicitRejectsOn_check {withOpk : Bool}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace}
+    {vis : List VisEntry} {salts : List DY.Bytes} {p : PreKeyFields} {x : PreKeyRep}
+    (hb : noBobStartCollisionBool myInterp (mkRecords withOpk) S g tr vis salts p x = true) :
+    ¬ BobSessionStartCollidesOrImplicitRejectsOn myInterp (mkRecords withOpk) S g tr vis salts p x :=
+  not_bobSessionStartCollidesOrImplicitRejectsOn_of_bool
+    (not_kyberMismatchOn_myInterp withOpk S g p x) hb
 
 /-- Computable `Bool` check refuting `RecvCollisionOn interp r S g tr vis salts t`. -/
 @[expose] def noRecvCollisionBool (interp : ExternInterpretation) (r : ProtocolSetup)
@@ -434,16 +446,14 @@ theorem not_preKeyStartCollidesOrRejects_of_clean {interp : ExternInterpretation
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss : List Step} {evs₁ : List CliEvent} {b : HwBytes} {p : PreKeyFields}
     {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {x : PreKeyRep}
-    (hNoKyber : ¬ KyberMismatch interp r p)
     (hExp : Explains interp r S g' ss' vis' evs₁)
     (hNoRead : ¬ ReadCollisionCli interp r S g' ss' evs₁)
     (hx : x ∈ preKeyRepresentationsOn interp r S g' (runTrace r ss') b)
     (hNoBob : ¬ BobSessionStartCollidesOrImplicitRejectsOn interp r S g'
       (runTrace r ss') vis' (honestSaltsOf r ss') p x) :
     ¬ PreKeyStartCollidesOrRejects interp r S g ss evs₁ b p := by
-  rintro ⟨_, hkyb | hall⟩
-  · exact hNoKyber hkyb
-  · exact hNoBob (hall g' ss' vis' hExp hNoRead x hx)
+  rintro ⟨_, hall⟩
+  exact hNoBob (hall g' ss' vis' hExp hNoRead x hx)
 
 theorem not_preKeyStartCollidesOrRejects_myInterp {withOpk : Bool}
     {S : OpaqueSymbolSemantics}
@@ -455,8 +465,7 @@ theorem not_preKeyStartCollidesOrRejects_myInterp {withOpk : Bool}
     (hNoBob : ¬ BobSessionStartCollidesOrImplicitRejectsOn myInterp (mkRecords withOpk) S g'
       (runTrace (mkRecords withOpk) ss') vis' (honestSaltsOf (mkRecords withOpk) ss') p x) :
     ¬ PreKeyStartCollidesOrRejects myInterp (mkRecords withOpk) S g ss evs₁ b p :=
-  not_preKeyStartCollidesOrRejects_of_clean (not_kyberMismatch_myInterp withOpk p)
-    hExp hNoRead hx hNoBob
+  not_preKeyStartCollidesOrRejects_of_clean hExp hNoRead hx hNoBob
 
 /-- Discharges `¬ SignalMsgAcceptedOnlyViaCollision` universally across all outer `(g, ss)` using a
 single clean prefix explanation `(g', ss', vis')` and accepted representation `t`. -/

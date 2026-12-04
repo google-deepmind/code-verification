@@ -94,8 +94,7 @@ theorem hmEncPre_leaves (n jt i : Nat) (ad pt : Bytes) (st : PrfHmacMuState)
   dsimp only
   refine AllLeaves.bind_const _ (fun ct => ?_)
   split
-  · exact AllLeaves.bind_const _ (fun t =>
-      AllLeaves.pure (HmEncCont.post_bounded n _ t hk hc' hp'))
+  · exact AllLeaves.bind_const _ (fun _ => AllLeaves.pure ⟨hk, hc', hp'⟩)
   split
   · exact AllLeaves.pure ⟨hk, hc', hp'⟩
   · exact AllLeaves.pure (show MuBounded (n + 1) _ from

@@ -27,6 +27,7 @@ public import Computational.Proofs.E2E.Dsl.StartAndExtSmAux -- proof-setup: allo
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 
 /-!
 # Tier-2 `CostedReduction` Witness for `spkLeakRed`
@@ -1913,6 +1914,9 @@ theorem spkLeakRedTier2_gRedBounded_of_le (ℓ q qep : ℕ) {qep' : ℕ}
   refine gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q (q + 1) (spkTier2Budget q qep' ℓ)
     ?_ ?_ ?_ (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   · unfold spkLeakRedTier2
     split_ifs with hℓ
     · have hi := spkInitTier2C_cost (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam

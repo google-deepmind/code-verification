@@ -21,20 +21,21 @@ import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
-public import ProofLib.Lemmas
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Trace.BaseAttackerKnowledge
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedLowHelpers
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Receiver Trials, MAC Forgery Bridges, and Wire-Step Faithfulness
@@ -312,23 +313,11 @@ theorem stateFaithful_snoc_of_stateLoad_none {r : ProtocolSetup} {ms : List Move
 private abbrev TRStEntry :=
   PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
 
-private theorem at?_eq_of_le_of_lt {E : Type} [ExecTraceTypes.Has E]
-    {tr tr' : ExecTrace} (hle : tr ≤ tr') {i : Nat} (hi : i < tr.length) :
-    (tr'.at? i : Option E) = (tr.at? i : Option E) := by
-  have hi' : i < tr'.length := Nat.lt_of_lt_of_le hi (Trace.length_le _ _ hle)
-  simp only [Trace.at?, hi, hi', ↓reduceDIte]
-  rw [← Trace.at_le tr tr' i hi hle]
-
 private theorem at?_le_some {E : Type} [ExecTraceTypes.Has E]
     {tr tr' : ExecTrace} (hle : tr ≤ tr') {i : Nat} {x : E}
     (hx : (tr.at? i : Option E) = some x) :
-    (tr'.at? i : Option E) = some x := by
-  have hi : i < tr.length := by
-    have h := Trace.at?_eq_some_implies_length_le (EntryT := E) tr i
-    rw [hx] at h
-    exact h
-  rw [at?_eq_of_le_of_lt hle hi]
-  exact hx
+    (tr'.at? i : Option E) = some x :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_le_some hle hx
 
 private theorem runMoves_le (ms : List Move) (tr : ExecTrace) :
     tr ≤ (runMoves ms tr).1 := by
@@ -359,62 +348,34 @@ private theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Tracef
   · rfl
   · rcases (f a).run tr₁.val with ⟨_, _⟩; rfl
 
-private theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).2.val =
-      match (x.run tr).1 with
-      | some a => ((f a).run (x.run tr).2.val).2.val
-      | none => (x.run tr).2.val := by
-  rw [Traceful.run_bind]
-  rcases x.run tr with ⟨_ | a, tr₁⟩
-  · rfl
-  · rcases (f a).run tr₁.val with ⟨_, _⟩; rfl
-
 private theorem run_bind_some_decomp {α β : Type} (x : Traceful α) (f : α → Traceful β)
     (tr : ExecTrace) (hok : ((x >>= f).run tr).1.isSome = true) :
     ∃ a, (x.run tr).1 = some a ∧
       ((f a).run (x.run tr).2.val).1.isSome = true ∧
-      ((x >>= f).run tr).2.val = ((f a).run (x.run tr).2.val).2.val := by
-  rw [run_bind_fst] at hok
-  rcases hx : (x.run tr).1 with _ | a
-  · rw [hx] at hok; cases hok
-  · rw [hx] at hok
-    exact ⟨a, rfl, hok, by rw [run_bind_snd, hx]⟩
+      ((x >>= f).run tr).2.val = ((f a).run (x.run tr).2.val).2.val :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.run_bind_some_decomp x f tr hok
 
 private theorem storesChildOf_bind_right {α β : Type} {p : Participant} {init : Bool}
     (x : Traceful α) {f : α → Traceful β}
     (hf : ∀ a, StoresChildOf p init (f a)) :
-    StoresChildOf p init (x >>= f) := by
-  intro tr hok
-  obtain ⟨a, _, hfok, hval⟩ := run_bind_some_decomp x f tr hok
-  obtain ⟨j, hj1, hj2, st', hinit, hat⟩ := hf a (x.run tr).2.val hfok
-  have hlen : tr.length ≤ (x.run tr).2.val.length :=
-    Trace.length_le _ _ (x.run tr).2.property
-  rw [← hval] at hj2 hat
-  exact ⟨j, Nat.le_trans hlen hj1, hj2, st', hinit, hat⟩
+    StoresChildOf p init (x >>= f) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.storesChildOf_bind_right x hf
 
 private theorem storesChildOf_bind_left {α β : Type} {p : Participant} {init : Bool}
     {x : Traceful α} (f : α → Traceful β)
     (hx : StoresChildOf p init x) :
-    StoresChildOf p init (x >>= f) := by
-  intro tr hok
-  obtain ⟨a, hxa, _, hval⟩ := run_bind_some_decomp x f tr hok
-  have hxok : (x.run tr).1.isSome = true := by rw [hxa]; rfl
-  obtain ⟨j, hj1, hj2, st', hinit, hat⟩ := hx tr hxok
-  have hle₂ : (x.run tr).2.val ≤ ((x >>= f).run tr).2.val := by
-    rw [hval]
-    exact ((f a).run (x.run tr).2.val).2.property
-  exact ⟨j, hj1, Nat.lt_of_lt_of_le hj2 (Trace.length_le _ _ hle₂),
-    st', hinit, at?_le_some hle₂ hat⟩
+    StoresChildOf p init (x >>= f) :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.storesChildOf_bind_left f hx
 
 private theorem storesChildOf_storeLocalState (p : Participant) {init : Bool} {st' : TRState}
     (hinit : st'.initiator = init) :
     StoresChildOf p init (PersistentLocalState.storeLocalState p st') := by
   intro tr _
-  rw [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk]
   refine ⟨tr.length, Nat.le_refl _, ?_, st', hinit, ?_⟩
-  · simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+  · simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     exact Nat.lt_succ_self tr.length
   · exact Trace.at?_append tr (⟨⟨p, st'⟩⟩ : TRStEntry)
 
@@ -431,7 +392,7 @@ private theorem dhRatchetStep_initiator_eq {st₀ st₁ : TRState} {pk : DY.Byte
     {c₁ : RecvChain} {tr : ExecTrace}
     (h : ((dhRatchetStep st₀ pk).run tr).1 = some (st₁, c₁)) :
     st₁.initiator = st₀.initiator := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard] at h
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard] at h
   rw [run_bind_fst] at h
   rcases hg : ((«guard» (!x25519LowOrder pk) : Traceful Unit).run tr).1 with _ | u
   · rw [hg] at h; cases h
@@ -450,7 +411,7 @@ private theorem ensureReceiverChain_initiator_eq {st₀ st : TRState} {pk : DY.B
     {c : RecvChain} {b : Bool} {tr : ExecTrace}
     (h : ((ensureReceiverChain st₀ pk).run tr).1 = some (st, c, b)) :
     st.initiator = st₀.initiator := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor] at h
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor] at h
   rcases hrc : recvChainFor st₀.toDRState pk with _ | ⟨c₀, false | true⟩
   · rw [hrc, DY.Traceful.run_failure] at h
     cases h
@@ -469,61 +430,11 @@ private theorem ensureReceiverChain_initiator_eq {st₀ st : TRState} {pk : DY.B
       rw [← hst]
       exact dhRatchetStep_initiator_eq hdh
 
-private theorem getGlobalState_some_at? {k : Nat}
-    {ls : PersistentLocalState.LocalState TRState} {tr : ExecTrace}
-    (h : ((PersistentGlobalState.getGlobalState k :
-      Traceful (PersistentLocalState.LocalState TRState)).run tr).1 = some ls) :
-    (tr.at? k : Option TRStEntry) = some ⟨ls⟩ ∧
-    ((PersistentGlobalState.getGlobalState k :
-      Traceful (PersistentLocalState.LocalState TRState)).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1] at h ⊢
-  rw [run_bind_fst] at h
-  rw [run_bind_snd]
-  have hge1 : ((DY.getEntry k : Traceful TRStEntry).run tr).1 = tr.at? k := by
-    rw [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
-  have hge2 : ((DY.getEntry k : Traceful TRStEntry).run tr).2.val = tr := by
-    rw [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
-  rw [hge1] at h ⊢
-  rcases hat : (tr.at? k : Option TRStEntry) with _ | ⟨⟨ls'⟩⟩
-  · rw [hat] at h; cases h
-  · rw [hat] at h
-    dsimp only at h ⊢
-    rw [DY.Traceful.run_pure] at h ⊢
-    injection h with hls
-    subst hls
-    exact ⟨rfl, hge2⟩
-
 private theorem getLocalState_some_at? {p : Participant} {k : Nat} {st : TRState} {tr : ExecTrace}
     (h : ((PersistentLocalState.getLocalState p k : Traceful TRState).run tr).1 = some st) :
     (tr.at? k : Option TRStEntry) = some ⟨⟨p, st⟩⟩ ∧
-    ((PersistentLocalState.getLocalState p k : Traceful TRState).run tr).2.val = tr := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1] at h ⊢
-  rw [run_bind_fst] at h
-  rw [run_bind_snd]
-  rcases hgs : ((PersistentGlobalState.getGlobalState k :
-      Traceful (PersistentLocalState.LocalState TRState)).run tr).1 with _ | ⟨p', st'⟩
-  · rw [hgs] at h; cases h
-  · obtain ⟨hat, hval⟩ := getGlobalState_some_at? hgs
-    rw [hgs] at h
-    dsimp only at h ⊢
-    rw [hval, run_bind_fst] at h
-    rw [hval, run_bind_snd]
-    by_cases hp : p' = p
-    · subst hp
-      have hg1 : ((«guard» (p' = p') : Traceful Unit).run tr).1 = some () := by
-        simp [«guard», DY.Traceful.run_pure]
-      have hg2 : ((«guard» (p' = p') : Traceful Unit).run tr).2.val = tr := by
-        simp [«guard», DY.Traceful.run_pure]
-      rw [hg1] at h ⊢
-      dsimp only at h ⊢
-      rw [DY.Traceful.run_pure] at h ⊢
-      injection h with hst
-      subst hst
-      exact ⟨hat, hg2⟩
-    · have hg1 : ((«guard» (p' = p) : Traceful Unit).run tr).1 = none := by
-        simp [«guard», hp, DY.Traceful.run_failure]
-      rw [hg1] at h
-      cases h
+    ((PersistentLocalState.getLocalState p k : Traceful TRState).run tr).2.val = tr :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.getLocalState_some_at? h
 
 private theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
     {k : Nat} {tr₀ tr₁ : ExecTrace}
@@ -547,7 +458,7 @@ private theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Part
       at?_le_some hle hat_j₀
     have hj_lt₁ : j < tr₁.length :=
       Nat.lt_of_lt_of_le hj_lt₀ (Trace.length_le _ _ hle)
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+    sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
     rw [hat_k₁]
     dsimp only
     rw [Bool.eq_false_iff]
@@ -608,7 +519,7 @@ private theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Part
     have hdec_ok :
         ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr₀).1.isSome = true := by
       rw [hdec]; rfl
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hdec_ok
+    sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hdec_ok
     obtain ⟨st₀, hget, hrest_ok, hrest_val⟩ := run_bind_some_decomp _ _ tr₀ hdec_ok
     obtain ⟨hat_k, hget_val⟩ := getLocalState_some_at? hget
     rw [hget_val] at hrest_ok hrest_val
@@ -657,11 +568,11 @@ private theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Part
     refine ⟨st₀, j, st', hat_k, Nat.le_trans hle02 (Nat.le_trans hle23 hj1), ?_, hinit, ?_⟩
     · change j < ((Move.act (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val.length
       rw [hpure_val]
-      simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; rw [hrest_val, hrest2_val, hrest3_val]; exact hj2
+      sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; rw [hrest_val, hrest2_val, hrest3_val]; exact hj2
     · change (((Move.act (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val.at? j :
         Option TRStEntry) = _
       rw [hpure_val]
-      simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; rw [hrest_val, hrest2_val, hrest3_val]; exact hat_j
+      sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]; rw [hrest_val, hrest2_val, hrest3_val]; exact hat_j
   | decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped =>
     simp only [Move.stateLoad?, Option.some.injEq, Prod.mk.injEq] at hmi
     rcases hmi with ⟨rfl, rfl, -⟩

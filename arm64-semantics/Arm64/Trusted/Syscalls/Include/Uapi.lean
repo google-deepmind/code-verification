@@ -9,8 +9,9 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.ISA.State
+public import Arm64.Trusted.Linux.State
 public import Arm64.Trusted.Syscalls.Include.Errno
+public import Arm64.Trusted.Pure.Bytes
 
 /-!
 # Shared UAPI Helpers & Syscall Table Dispatcher (`Arm64.Trusted.Syscalls.Include.Uapi`)
@@ -52,15 +53,6 @@ def untaggedAddr (addr : BitVec 64) : BitVec 64 :=
 /-- Largest byte count a single read or write transfers (`MAX_RW_COUNT = INT_MAX & PAGE_MASK =
     0x7ffff000`, `include/linux/fs.h:2447`). -/
 def MAX_RW_COUNT : Nat := 0x7ffff000
-
-/-- Serialize a 32-bit unsigned integer into 4 little-endian bytes. -/
-def leBytes32 (v : BitVec 32) : List (BitVec 8) :=
-  [v.extractLsb' 0 8, v.extractLsb' 8 8, v.extractLsb' 16 8, v.extractLsb' 24 8]
-
-/-- Serialize a 64-bit unsigned integer into 8 little-endian bytes. -/
-def leBytes64 (v : BitVec 64) : List (BitVec 8) :=
-  [v.extractLsb' 0 8, v.extractLsb' 8 8, v.extractLsb' 16 8, v.extractLsb' 24 8,
-   v.extractLsb' 32 8, v.extractLsb' 40 8, v.extractLsb' 48 8, v.extractLsb' 56 8]
 
 namespace Syscall
 

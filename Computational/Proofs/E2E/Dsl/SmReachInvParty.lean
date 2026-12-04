@@ -141,6 +141,23 @@ theorem serializedPartyAddresses_length_le_128 (u : UuidParser) (p q : Party) :
       subst ha
       simp [List.length_append, addrBytes_length]
 
+/-- The serialized party addresses are exactly two 18-byte addresses: `≤ 36` bytes. This is the
+literal-length cap for the inline literal table (`atomicLitTbl w 36`) at the `optBytes32LitE`
+sites (`sendAddrsE`), whose `B 32` type does not bound the length. -/
+theorem serializedPartyAddresses_length_le_36 (u : UuidParser) (p q : Party) :
+    ∀ a ∈ serializedPartyAddresses u p q, a.length ≤ 36 := by
+  intro a ha
+  unfold serializedPartyAddresses at ha
+  cases hs : serviceIdParse u (utf8 (partyAddressName p)) with
+  | none => simp [hs] at ha
+  | some s =>
+    cases hr : serviceIdParse u (utf8 (partyAddressName q)) with
+    | none => simp [hs, hr] at ha
+    | some r =>
+      simp only [hs, hr, bind, Option.bind, pure, Option.mem_def, Option.some.injEq] at ha
+      subst ha
+      simp [List.length_append, addrBytes_length]
+
 private theorem chainKey_messageKeys_seed_length (F : ShaCompress) (ck : ChainKey) :
     (ck.messageKeys F).seed.length = 32 := by
   simp [ChainKey.messageKeys, chainHmac, length_hmacWith]

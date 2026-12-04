@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Google LLC — Licensed under the Apache License, Version 2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mutant #13: Raw-Wire Encrypt-then-MAC Canonicality (signal-msg-canonical-mac) | libsignal Synthetic Mutants</title>
+  <meta name="description" content="How FaithfulWireMacAnd in SignalSessionSecure, cliPqExp, and Lemma 4 CliSpecPqxdh catch signal-msg-canonical-mac when SignalMessage re-encodes protobufs before checking HMAC.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <details class="mobile-nav" id="mobile-nav">
+    <summary>
+      <span>libsignal Synthetic Mutants &mdash; Raw-Wire EtM MAC Canonicality</span>
+      <span>Menu &#9776;</span>
+    </summary>
+    <div class="mobile-nav-menu">
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link active" href="signal-msg-canonical-mac.html" aria-current="page"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+    </div>
+  </details>
+
+  <div class="site-shell">
+    <aside class="sidebar" aria-label="Synthetic mutants navigation">
+      <div class="sidebar-brand">
+        <a href="index.html">
+          <div class="sidebar-title">libsignal Synthetic Mutants</div>
+          <div class="sidebar-subtitle">17 Symbolic &amp; 5 Computational Mutants</div>
+        </a>
+      </div>
+        <div class="nav-group-label">Start Here</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
+          <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="addr-key-leak.html"><span class="nav-num">#01</span><span>MAC Key Leak in Wire Metadata</span></a></li>
+          <li><a class="nav-link" href="unack-prekey-omitted.html"><span class="nav-num">#02</span><span>Omitted PreKey Envelope</span></a></li>
+          <li><a class="nav-link" href="recv-chain-priv-retained.html"><span class="nav-num">#03</span><span>Retained Ratchet Private Keys</span></a></li>
+          <li><a class="nav-link" href="keep-opk.html"><span class="nav-num">#04</span><span>Retained One-Time Pre-Key</span></a></li>
+          <li><a class="nav-link" href="verify-mac-skip.html"><span class="nav-num">#05</span><span>Skipped MAC Verification</span></a></li>
+          <li><a class="nav-link" href="promoted-prekey-headers.html"><span class="nav-num">#06</span><span>Promoted PreKey Identity Check</span></a></li>
+          <li><a class="nav-link" href="implicit-reject-mac.html"><span class="nav-num">#07</span><span>Kyber Implicit-Reject Auth</span></a></li>
+          <li><a class="nav-link" href="evicted-chain-skipped-key.html"><span class="nav-num">#08</span><span>Evicted-Chain Skipped Keys</span></a></li>
+          <li><a class="nav-link" href="zero-base-key-pqxdh.html"><span class="nav-num">#09</span><span>Zero / Low-Order PQXDH Base Key</span></a></li>
+          <li><a class="nav-link" href="pqxdh-kem-ss-omitted.html"><span class="nav-num">#10</span><span>PQXDH ML-KEM-1024 KDF Binding</span></a></li>
+          <li><a class="nav-link" href="dh-ratchet-no-send-step.html"><span class="nav-num">#11</span><span>DH Ratchet Sending Half-Step</span></a></li>
+          <li><a class="nav-link" href="decrypt-clone-not-persisted.html"><span class="nav-num">#12</span><span>Session Commit &amp; Anti-Replay</span></a></li>
+          <li><a class="nav-link active" href="signal-msg-canonical-mac.html" aria-current="page"><span class="nav-num">#13</span><span>Raw-Wire EtM MAC Canonicality</span></a></li>
+          <li><a class="nav-link" href="prekey-start-v3-accept.html"><span class="nav-num">#14</span><span>Downgraded v3 Outer PreKey</span></a></li>
+          <li><a class="nav-link" href="skipped-key-replay.html"><span class="nav-num">#15</span><span>Active-Chain Skipped-Key Replay</span></a></li>
+          <li><a class="nav-link" href="exit1-eager-session-commit.html"><span class="nav-num">#16</span><span>Eager Pre-MAC Session Commit</span></a></li>
+          <li><a class="nav-link" href="pre-abort-stdout-exfil.html"><span class="nav-num">#17</span><span>Pre-Abort Stdout Exfiltration</span></a></li>
+        </ul>
+        <div class="nav-group-label" style="margin-top:0.95rem;">Computational-Only / Out-of-Scope (5)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="spqr-key-drop.html"><span class="nav-num">C01</span><span>Dropped SPQR Message Key</span></a></li>
+          <li><a class="nav-link" href="spqr-send-state-uncommitted.html"><span class="nav-num">C02</span><span>SPQR V1 Send Progression</span></a></li>
+          <li><a class="nav-link" href="base-keys-secret-append.html"><span class="nav-num">C03</span><span>Retained .base-keys Secret Append</span></a></li>
+          <li><a class="nav-link" href="curve-scalar-range-skip.html"><span class="nav-num">C04</span><span>Curve25519 High-Bit Range Skip</span></a></li>
+          <li><a class="nav-link" href="mac-identity-prefix-omitted.html"><span class="nav-num">C05</span><span>66-Byte MAC Identity Prefix</span></a></li>
+        </ul>
+      <div class="sidebar-footer">
+        Target: <code>libsignal v0.105.4</code> (<code>libsignal-cli</code> ARM64 ELF)<br>
+        Specs: <code>Symbolic/Specifications/</code> &amp; <code>Computational/</code>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <article class="article-wrap">
+        <div class="breadcrumb"><a href="index.html">Synthetic Mutants</a> &rsaquo; Mutant #13: signal-msg-canonical-mac</div>
+        <h1>Mutant #13: Raw-Wire Encrypt-then-MAC Canonicality (<code>signal-msg-canonical-mac</code>)</h1>
+        <p class="lead">
+          Unlike <a href="verify-mac-skip.html">Mutant #05 (<code>verify-mac-skip</code>)</a>—which deleted MAC verification completely—this mutant runs the <strong>full, real constant-time HMAC-SHA256 check</strong>, but computes it over a <em>re-serialized canonical protobuf buffer</em> instead of the exact raw bytes received off the wire. Because protobuf parsers and version-byte extractors accept multiple wire encodings for the same logical struct, re-serializing before checking the MAC breaks strong ciphertext integrity (INT-CTXT)—and is caught across all three verification layers.
+        </p>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Mutant ID</span>
+            <span class="meta-value"><code>synthetic-signal-msg-canonical-mac</code><br><span class="tag tag-accent">Caught &amp; Refuted</span></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Rust Target (v0.105.4)</span>
+            <span class="meta-value"><code>rust/protocol/src/protocol.rs:281&ndash;309</code></span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Witness Scenario</span>
+            <span class="meta-value"><code>BugInjection/Mutants/Synthetic/Bug13/witness.json</code><br>(5 CLI calls, non-canonical wire)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Caught By</span>
+            <span class="meta-value"><span class="tag tag-verified">All 3 Verification Layers</span><br><code>Symbolic</code> + <code>cliPqExp</code> + Lemma 4</span>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">1</span> What the Bug Is</h2>
+        <p>
+          In <code>TryFrom&lt;&amp;[u8]&gt; for SignalMessage</code> (<code>rust/protocol/src/protocol.rs</code>), clean <code>libsignal v0.105.4</code> stores <code>serialized: Box::from(value)</code>—preserving the exact network bytes so <code>verify_mac</code> hashes what actually arrived on the wire.
+        </p>
+        <p>
+          This mutant instead reconstructs a fresh <code>canonical</code> byte vector—rewriting the inner version byte&rsquo;s low nibble to <code>CIPHERTEXT_MESSAGE_CURRENT_VERSION</code> (<code>4</code>) and re-encoding the decoded Prost struct—and stores <code>canonical.into_boxed_slice()</code> in <code>serialized</code>:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>rust/protocol/src/protocol.rs (lines 281–309)</strong><span>signal-msg-canonical-mac: re-encodes parsed SignalMessage into a canonical buffer before HMAC verification</span></div>
+          <pre class="is-diff"><code><span class="diff-grid"><span class="code-line">        let proto_structure =</span><span class="code-line">            proto::wire::SignalMessage::decode(&amp;value[1..value.len() - SignalMessage::MAC_LENGTH])</span><span class="code-line">                .map_err(|_| SignalProtocolError::InvalidProtobufEncoding)?;</span><span class="code-line diff-add">+        let mut canonical = Vec::with_capacity(value.len());</span><span class="code-line diff-add">+        canonical.push(((message_version &amp; 0xF) &lt;&lt; 4) | CIPHERTEXT_MESSAGE_CURRENT_VERSION);</span><span class="code-line diff-add">+        proto_structure.encode(&amp;mut canonical).expect(&quot;can always append to a buffer&quot;);</span><span class="code-line diff-add">+        canonical.extend_from_slice(&amp;value[value.len() - SignalMessage::MAC_LENGTH..]);</span><span class="code-line">        ...</span><span class="code-line diff-del">-            serialized: Box::from(value),</span><span class="code-line diff-add">+            serialized: canonical.into_boxed_slice(),</span></span></code></pre>
+        </div>
+
+        <div class="callout callout-impact">
+          <div class="callout-header">Real-World Security Impact: INT-CTXT Packet Malleability &amp; Deduplication Bypass</div>
+          <div class="callout-body">
+            <p>
+              An unprivileged network attacker can mutate any honest ciphertext <code>c</code> into distinct wire packets <code>c&prime; &ne; c</code>—either by flipping the low nibble of the inner version byte (<code>0x44 &rarr; 0x45</code>), using non-canonical varint encodings, or appending unknown protobuf tags dropped by Prost—without invalidating the 8-byte HMAC! Any transport layer, audit log, or replay filter keyed by raw packet hashes sees a brand-new ciphertext while Bob accepts it as authentic.
+            </p>
+          </div>
+        </div>
+
+        <h2><span class="sec-num">2</span> The Witness Trace (as CLI Commands)</h2>
+        <p>
+          Every v4 <code>SignalMessage</code> starts (after the CLI&rsquo;s <code>0x02</code> framing byte) with version byte <code>0x44</code>, whose high nibble (<code>4</code>) is the message version and whose low nibble (<code>4</code>) is ignored during parsing. Flipping <code>0x44 &rarr; 0x45</code> produces a distinct packet <code>c&prime; &ne; c</code>:
+        </p>
+
+        <div class="code-panel">
+          <div class="code-header"><strong>4-Call Ciphertext-Malleability CLI Witness Trace</strong><span>Clean v0.105.4 rejects 1-bit version-nibble flip 0x44 -&gt; 0x45 (exit 1) · Mutant accepts (exit 0)</span></div>
+          <pre><code><span class="code-line"># Setup active whisper session between Alice and Bob, then Alice sends whisper packet c:</span>
+<span class="code-line">$ libsignal-cli send --party alice &lt;&lt;&lt; &quot;secret&quot; &gt; c.whisper    # starts with [0x02, 0x44, ...]</span>
+<span class="code-line"></span>
+<span class="code-line"># Attacker flips 1 bit in the inner version byte&#x27;s low nibble (0x44 -&gt; 0x45) without touching the 8B MAC:</span>
+<span class="code-line">$ python3 -c &#x27;b=bytearray(open(&quot;c.whisper&quot;,&quot;rb&quot;).read()); b[1]=0x45; open(&quot;c_malleated.whisper&quot;,&quot;wb&quot;).write(b)&#x27;</span>
+<span class="code-line"></span>
+<span class="code-line"># Bob receives the malleated ciphertext c_malleated.whisper (c&#x27; != c):</span>
+<span class="code-line">$ libsignal-cli recv --party bob &lt; c_malleated.whisper</span>
+<span class="code-line">#   Clean libsignal v0.105.4: exit 1 (HMAC computed over raw wire [0x45, ...] mismatches Alice&#x27;s tag)</span>
+<span class="code-line">#   Mutant binary:            exit 0 (canonicalizes 0x45 -&gt; 0x44 before HMAC, accepting c&#x27;!)</span></code></pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Check on <code>c_malleated.whisper</code> (<code>0x45</code>)</th>
+                <th>Clean <code>v0.105.4</code></th>
+                <th>Mutant Binary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Buffer passed to <code>compute_mac</code></td>
+                <td>Raw wire slice starting with <code>0x45</code></td>
+                <td>Canonicalized buffer rewritten to <code>0x44</code></td>
+              </tr>
+              <tr>
+                <td><strong>Result of <code>bob recv</code></strong></td>
+                <td><span class="tag tag-verified">exit 1</span> HMAC mismatch</td>
+                <td><span class="tag tag-universal">exit 0</span> Accepts malleated ciphertext!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
+        <p>
+          Both our symbolic wire model and our computational secure-messaging game treat ciphertexts as <strong>exact byte strings on the wire</strong>, never quotienting away non-canonical encodings before MAC verification:
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 820 238" role="img" aria-label="Diagram showing 1-byte version nibble flip 0x44 to 0x45 rejected by Symbolic FaithfulWireMacAnd over raw wire slice and winning INT-CTXT cliInject in Computational cliPqExp">
+            <title>How Raw-Wire MAC Specifications Catch signal-msg-canonical-mac</title>
+            <defs>
+              <marker id="smcm-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#047857"/>
+              </marker>
+              <marker id="smcm-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c"/>
+              </marker>
+            </defs>
+            <rect x="8" y="10" width="804" height="218" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+
+            <!-- Left: Malleated Packet -->
+            <rect x="22" y="34" width="252" height="170" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <text x="148" y="56" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">Malleated Packet c&prime; &ne; c</text>
+            <rect x="36" y="68" width="224" height="44" rx="5" fill="#fff1f2" stroke="#fecdd3"/>
+            <text x="148" y="86" text-anchor="middle" font-family="monospace" font-size="9.6" font-weight="700" fill="#9f1239">[0x02] [0x44 &rarr; 0x45] [proto] [MAC]</text>
+            <text x="148" y="102" text-anchor="middle" font-family="sans-serif" font-size="9.2" fill="#be123c">1-bit flip in inner version low nibble</text>
+            <text x="148" y="132" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#047857">&bull; c&prime; &notin; gs.trans (legal cliInject!)</text>
+            <text x="148" y="150" text-anchor="middle" font-family="monospace" font-size="9.4" fill="#047857">&bull; raw prefix starts with 0x45</text>
+            <text x="148" y="170" text-anchor="middle" font-family="sans-serif" font-size="9.4" font-weight="600" fill="#9f1239">Mutant rewrites 0x45 &rarr; 0x44 (exit 0)</text>
+
+            <path d="M 274 88 L 324 64" fill="none" stroke="#047857" stroke-width="1.7" marker-end="url(#smcm-green)"/>
+            <path d="M 274 150 L 324 170" fill="none" stroke="#be123c" stroke-width="1.7" marker-end="url(#smcm-red)"/>
+
+            <!-- Top Right: Symbolic -->
+            <rect x="330" y="26" width="466" height="82" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+            <text x="563" y="48" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Symbolic: FaithfulWireMacAnd &amp; whisperTrials</text>
+            <text x="563" y="67" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#1e3a8a">Binds <tspan font-family="monospace">&gamma; msg.wire</tspan> to the exact raw wire slice <tspan font-family="monospace">raw.take (raw.length - 8)</tspan> (<tspan font-family="monospace">0x45...</tspan>)</text>
+            <text x="563" y="84" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#1d4ed8">SHA-256 HMAC over 0x45... &ne; Alice&rsquo;s 0x44 tag &rarr; Both Gate 1A &amp; 1B FAIL!</text>
+
+            <!-- Bottom Right: Computational -->
+            <rect x="330" y="122" width="466" height="84" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+            <text x="563" y="144" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Computational: 4-Query INT-CTXT Win in cliPqExp + Lemma 4</text>
+            <text x="563" y="163" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#065f46">Because <tspan font-family="monospace">c&prime; &ne; c</tspan>, <tspan font-family="monospace">c&prime; &notin; gs.trans</tspan>; mutant accepts <tspan font-family="monospace">cliInject(c&prime;)</tspan> with prob 1!</text>
+            <text x="563" y="182" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#047857">Wins cliPqExp (Adv &gt; 1/2) &amp; violates raw-wire EtM in CliSpecPqxdh</text>
+          </svg>
+          <div class="diagram-caption">
+            <strong>Figure 13.1:</strong> Authenticating re-encoded structs instead of raw wire bytes fails <code>FaithfulWireMacAnd</code> and <code>whisperTrials</code> in <code>Symbolic</code>, and gives a 4-query adversary a probability-1 forgery win in <code>cliPqExp</code>.
+          </div>
+        </div>
+
+        <div class="catch-steps">
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>1. <code>FaithfulWireMacAnd</code> Binds HMAC Input to Exact Raw Wire Bytes</span>
+              <span class="tag tag-verified">TraceExplanation.lean</span>
+            </div>
+            <p>
+              In <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>, <code>FaithfulWireMacAnd</code> binds <code>&gamma; msg.wire</code> to the exact prefix <code>raw.take (raw.length - 8)</code> received on stdin (modeling non-canonical protobuf bytes via <code>TrWireMsg.EncodingVariation</code> rather than re-encoding). On both <code>Explains</code> and <code>whisperTrials</code>, HMAC-SHA256 is evaluated on the raw <code>0x45</code>-prefixed slice—which does not match Alice&rsquo;s 8-byte MAC computed over <code>0x44</code>!
+            </p>
+          </div>
+
+          <div class="catch-step">
+            <div class="catch-step-title">
+              <span>2. 4-Query INT-CTXT Forgery Breaks <code>cliPqExp</code> &amp; Lemma 4</span>
+              <span class="tag tag-verified">Computational Layers</span>
+            </div>
+            <p>
+              In <code>cliPqExp</code>, any ciphertext <code>c&prime; &ne; c</code> is absent from <code>gs.trans</code>, making <code>cliInject(c&prime;)</code> an admissible forgery attempt even while <code>c</code> is still in transit. Flipping <code>0x44 &rarr; 0x45</code> keeps <code>sender_ratchet_key</code> unchanged (passing <code>ratchetKeyAdmissible</code>) and wins <code>cliPqExp</code> with probability <code>1</code> (up to <code>&delta;<sub>kem</sub></code>), while Lemma 4 directly rejects accepting the invalid wire MAC.
+            </p>
+          </div>
+        </div>
+
+        <div class="proof-impact-grid three-col">
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p><code>FaithfulWireMacAnd</code> and <code>whisperTrials</code> hash the raw <code>0x45</code> wire prefix, rejecting both honest and collision branches under SHA-256.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Comp Game (<code>cliPqExp</code>)</span><span class="tag tag-universal">Broken</span></div>
+            <p>4-query crypto-free <code>0x44 &rarr; 0x45</code> nibble flip bypasses <code>inTransit</code> and wins INT-CTXT with advantage <code>&gt; 1/2</code>.</p>
+          </div>
+          <div class="proof-layer-card layer-binary">
+            <div class="proof-layer-label"><span>Comp Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
+            <p>Raw-wire Encrypt-then-MAC specification rejects <code>exit 0</code> on <code>c_malleated.whisper</code>.</p>
+          </div>
+        </div>
+
+        <details class="tech-details">
+          <summary>Lean Specification References (<code>signal-msg-canonical-mac</code>)</summary>
+          <div class="tech-details-body">
+            <ul>
+              <li><strong>Symbolic raw-wire binding:</strong> <code>FaithfulWireMacAnd</code> and <code>whisperTrials</code> in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>; <code>EncodingVariation</code> in <code>Symbolic/Specifications/Model/TripleRatchet.lean</code>.</li>
+              <li><strong>Computational INT-CTXT &amp; binary spec:</strong> <code>cliPqExp</code> (<code>inTransit</code> / <code>cliInject</code>) in <code>Computational/Specifications/Game/StatementPq.lean</code> and <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>.</li>
+              <li><strong>Specification-level refutation &amp; artifacts:</strong> Registered in <code>BugInjection/Mutants/Synthetic/bugs.toml</code> (<code>BugInjection/Mutants/Synthetic/Bug13/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug13/NonVacuity.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug13/DisproofSymbolic.lean</code>), with <code>0 sorry</code> specification-level refutation in <code>BugInjection/Proofs/Spec/SyntheticSignalMsgCanonicalMac/Top.lean</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <nav class="pager" aria-label="Page navigation">
+          <a class="pager-link prev" href="decrypt-clone-not-persisted.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">#12: Active-Session State Commit &amp; Anti-Replay (decrypt-clone-not-persisted)</span></a>
+          <a class="pager-link next" href="prekey-start-v3-accept.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">#14: Accepting Downgraded 0x33 (v3) Outer PreKeySignalMessages (prekey-start-v3-accept)</span></a>
+        </nav>
+      </article>
+    </main>
+  </div>
+</body>
+</html>

@@ -1208,7 +1208,7 @@ private lemma simulateQ_implEDFShiftedPaper_fsClamp_fsAtomicB_eq
         FsAtomicBSwap.fsFullImpl_skippedLenLe ae G maxForwardJumps _ st hStLen ((u, es'), st') hmem
       exact ih u q' (by simpa using hmx u) (hSendMx u) es' st' hInv' hVR' hLen' hExt' hExtLen' hSt' hStLen'
 
-theorem prngAdvantage_redPRNGAuthDFShiftedPaperGen_atomic_eq
+theorem redPRNGAuthDFShiftedPaperGen_atomic_eq
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     (lam : Pt) (B0 B_q Δcka qep l t : ℕ) (useSafeCh : Bool)
@@ -1217,18 +1217,10 @@ theorem prngAdvantage_redPRNGAuthDFShiftedPaperGen_atomic_eq
       (BitVec 256) (Fig8C Pt))
     (qAdv : ℕ) (hA : CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q)
     (hSendOk : SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) A) :
-    CryptoGames.PRFPRNG.advantage (rootPRNG C.F encPt)
-      (CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFShiftedPaperGen (dhSchemeFb Dh) (rootPRNG C.F encPt)
-        (fsAtomicB C ℓ encT idOf B0) lam Δcka qep l t useSafeCh A) =
-    CryptoGames.PRFPRNG.advantage (rootPRNG C.F encPt)
-      (CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG C.F encPt)
-        (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) lam Δcka qep l t useSafeCh A) := by
-  suffices hRed :
-      CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFShiftedPaperGen (dhSchemeFb Dh) (rootPRNG C.F encPt)
+    CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFShiftedPaperGen (dhSchemeFb Dh) (rootPRNG C.F encPt)
         (fsAtomicB C ℓ encT idOf B0) lam Δcka qep l t useSafeCh A =
       CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG C.F encPt)
-        (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) lam Δcka qep l t useSafeCh A by
-    rw [hRed]
+        (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) lam Δcka qep l t useSafeCh A := by
   have hA' : A.IsQueryBoundP (ReductionDsl.isGameQuery
       (G := CryptoGames.SM.specDF (PartyState DDHSt Pt (BitVec 256) SS256 RS256)
         (MsgPt ℓ) (BitVec 256) (Header Pt × Ct32))) qAdv := by
@@ -1325,6 +1317,24 @@ theorem prngAdvantage_redPRNGAuthDFShiftedPaperGen_atomic_eq
       (simulateQ_implEDFShiftedPaper_localFs_eq (mo' := mo')
         (FsAtomicBSwap.hooksPRNG_localFsAgree (dhScheme Dh) (rootPRNG C.F encPt) C ℓ encT idOf B0 mo)
         hVRHk hB0 hA' hSendOk es₀ hInv₀ hVR₀)
+
+theorem prngAdvantage_redPRNGAuthDFShiftedPaperGen_atomic_eq
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
+    (lam : Pt) (B0 B_q Δcka qep l t : ℕ) (useSafeCh : Bool)
+    (hB0 : (B_q + 1) * (maxForwardJumps + 1) ≤ B0)
+    (A : CryptoGames.SM.Construction.DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt))
+    (qAdv : ℕ) (hA : CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q)
+    (hSendOk : SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) A) :
+    CryptoGames.PRFPRNG.advantage (rootPRNG C.F encPt)
+      (CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFShiftedPaperGen (dhSchemeFb Dh) (rootPRNG C.F encPt)
+        (fsAtomicB C ℓ encT idOf B0) lam Δcka qep l t useSafeCh A) =
+    CryptoGames.PRFPRNG.advantage (rootPRNG C.F encPt)
+      (CryptoGames.SM.Construction.DeliverForge.redPRNGAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG C.F encPt)
+        (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) lam Δcka qep l t useSafeCh A) := by
+  rw [redPRNGAuthDFShiftedPaperGen_atomic_eq Dh encPt C ℓ encT idOf lam B0 B_q Δcka qep l t
+    useSafeCh hB0 A qAdv hA hqB hSendOk]
 
 theorem fsaeadGame_redFSAuthDFShiftedPaperGen_atomic_eq
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -2447,19 +2457,19 @@ private lemma simulateQ_implEDFShiftedPaper_ckaSync_eq {KR RSt K SS RS M E α : 
       exact OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨u, es'⟩, sc'⟩ hmem =>
         ih _ es' sc' (hPost _ hmem)
 
-theorem ckaAdvantage_authSimDFShiftedPaperGen_atomic_eq
+theorem ckaBranch_authSimDFShiftedPaperGen_atomic_eq
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (B0 B_q Δgame tStarGame Δcka qep l tStarH tStar : ℕ)
+    (lam : Pt) (B0 B_q Δgame tStarGame Δcka qep l tStarH tStar : ℕ) (b : Bool)
     (hB0 : (B_q + 1) * (maxForwardJumps + 1) ≤ B0)
     (A : CryptoGames.SM.Construction.DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
       (BitVec 256) (Fig8C Pt))
     (qAdv : ℕ) (hA : CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q)
     (hSendOk : SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) A) :
-    CryptoGames.CKA.advantage (dhSchemeFb Dh) Δgame tStarGame
+    CryptoGames.CKA.branch (dhSchemeFb Dh) Δgame tStarGame b
       (redCKAAuthDFShiftedPaperGen (dhSchemeFb Dh) (rootPRNG C.F encPt)
         (fsAtomicB C ℓ encT idOf B0) lam Δcka qep l tStarH tStar A) =
-    CryptoGames.CKA.advantage (dhScheme Dh) Δgame tStarGame
+    CryptoGames.CKA.branch (dhScheme Dh) Δgame tStarGame b
       (redCKAAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG C.F encPt)
         (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps)
         lam Δcka qep l tStarH tStar A) := by
@@ -2535,7 +2545,7 @@ theorem ckaAdvantage_authSimDFShiftedPaperGen_atomic_eq
           (hooksCKAShifted_localFsAgree (dhSchemeFb Dh) (rootPRNG C.F encPt) C ℓ encT idOf B0
             l tStarH)
           hVRHk hB0 hA' hSendOk es₀ hInv₀ hVR₀)
-  rw [hFsSwap, CryptoGames.CKA.advantage_eq_boolDist, CryptoGames.CKA.advantage_eq_boolDist]
+  rw [hFsSwap]
   have hBranch : ∀ b : Bool,
       CryptoGames.CKA.branch (dhSchemeFb Dh) Δgame tStarGame b
         (redCKAAuthDFShiftedPaperGen (dhSchemeFb Dh) (rootPRNG C.F encPt)
@@ -2618,7 +2628,29 @@ theorem ckaAdvantage_authSimDFShiftedPaperGen_atomic_eq
         { g := { st := fun P => match P with | .A => vA | .B => vB, b := false }, h := h₁ }
         sc₀ (hSyncInit vA vB rfl)
       exact congrArg (· >>= _) hSim
-  rw [hBranch true, hBranch false]
+  exact hBranch b
+
+theorem ckaAdvantage_authSimDFShiftedPaperGen_atomic_eq
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
+    (lam : Pt) (B0 B_q Δgame tStarGame Δcka qep l tStarH tStar : ℕ)
+    (hB0 : (B_q + 1) * (maxForwardJumps + 1) ≤ B0)
+    (A : CryptoGames.SM.Construction.DeliverForge.AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt))
+    (qAdv : ℕ) (hA : CryptoGames.SM.Construction.DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q)
+    (hSendOk : SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) A) :
+    CryptoGames.CKA.advantage (dhSchemeFb Dh) Δgame tStarGame
+      (redCKAAuthDFShiftedPaperGen (dhSchemeFb Dh) (rootPRNG C.F encPt)
+        (fsAtomicB C ℓ encT idOf B0) lam Δcka qep l tStarH tStar A) =
+    CryptoGames.CKA.advantage (dhScheme Dh) Δgame tStarGame
+      (redCKAAuthDFShiftedPaperGen (dhScheme Dh) (rootPRNG C.F encPt)
+        (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps)
+        lam Δcka qep l tStarH tStar A) := by
+  rw [CryptoGames.CKA.advantage_eq_boolDist, CryptoGames.CKA.advantage_eq_boolDist,
+    ckaBranch_authSimDFShiftedPaperGen_atomic_eq Dh encPt C ℓ encT idOf lam B0 B_q Δgame tStarGame
+      Δcka qep l tStarH tStar true hB0 A qAdv hA hqB hSendOk,
+    ckaBranch_authSimDFShiftedPaperGen_atomic_eq Dh encPt C ℓ encT idOf lam B0 B_q Δgame tStarGame
+      Δcka qep l tStarH tStar false hB0 A qAdv hA hqB hSendOk]
 
 /-! ## Advantage and `FsOk` bridges -/
 

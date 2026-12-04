@@ -1202,11 +1202,19 @@ structure FgAuthSimState (S : Setup) where
   | .recvOPK k j o msg =>
     let rRec : AuthRespRecord :=
       { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-    fgRunRecvOPKAuthGdh S maxLen k j o msg { st with respRecs := rRec :: st.respRecs }
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: st.respRecs
+      else st.respRecs
+    fgRunRecvOPKAuthGdh S maxLen k j o msg { st with respRecs := respRecs' }
   | .recvNoOPK k j l msg =>
     let rRec : AuthRespRecord :=
       { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-    fgRunRecvNoOPKAuthGdh S maxLen k j l msg { st with respRecs := rRec :: st.respRecs }
+    let respRecs' :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+        rRec :: st.respRecs
+      else st.respRecs
+    fgRunRecvNoOPKAuthGdh S maxLen k j l msg { st with respRecs := respRecs' }
   | .roQuery secrets => fgRoQueryAuthGdh maxLen secrets st
   | .roRootQuery rk dh => fgRoRootQueryAuthGdh maxLen rk dh st
   | .revealDhSecrets => return (.noneResp, st)

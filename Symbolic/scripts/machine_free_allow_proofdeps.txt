@@ -1,59 +1,57 @@
 # Proof-dependency run exact per-constant `[MODEL]` allow-list (`Symbolic/scripts/machine_free_allow_proofdeps.txt`).
-# Signed by GK row 100 (initial 4 + 3 pre-signed SpqrModel projections; `SpqrModel.spqr`, also pre-signed by
-# row 100, added under GK row 219au) and row 109 (A1-ext 23 entries). 31 entries.
+# Audited `[MODEL]` entries for `SpqrModel`, `LibsignalTripleRatchetRepr`, and `LibsignalAesCbc` (31 entries).
 # Used ONLY by the proof-dependency run (`--criterion`, `--emit-proofdeps`, `--check-proofdeps`, `--root-report`),
 # NEVER by the frozen CLI statement run (`Symbolic/scripts/machine_free_allow.txt`).
 # If any pinned source file changes blob, `machine_free_check.py` fails closed (exit 1) until re-signed.
-# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchetRepr.lean = e1b0ceb39e3a3afd4b546809ac9a729fabf98835
-# blob-pin: LibsignalBinary/Specifications/LibsignalAesCbc.lean = 16ebb1b56f6ddd264615dda79470e9c72e330764
-# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchet.lean = 2956fed482979e23b0b7531e132b1bce6c5a3382
+# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchetRepr.lean = 05c603bfc1ad088c1be61bdb51d045c19f14cdf4
+# blob-pin: LibsignalBinary/Specifications/LibsignalAesCbc.lean = 2208be43fa68c84d420f91389f8e3d8a9de9fa84
+# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchet.lean = 8b7ba8baa79d64264e9de3cda636e2098dbd1853
 # Re-pinned after dead-declaration removal; no pinned constant changed.
 # Re-pinned after trust-banner comment edits in LibsignalTripleRatchetRepr.lean and LibsignalAesCbc.lean; no line moved, no pinned constant changed.
 # Re-pinned after the computational-TCB rename (`scripts/rename_computational_tcb.tsv`): identifier renames in all three files, no line added or removed, no pinned constant renamed or changed.
-# Re-pinned again after the TCB docstring rewrite: comment-only edits to all three files; code lines shifted (l.NNN references below remapped), no pinned constant changed.
+# Re-pinned after the TCB docstring rewrite: comment-only edits to all three files; code lines shifted (l.NNN references below remapped), no pinned constant changed.
 # Re-pinned after the Lean module-system port: `module` / `public import` / `import all` header lines and `@[expose] public section` added; l.NNN references below shifted accordingly; no pinned constant changed.
-# Re-pinned after the `lake shake` import narrowing: header import lines only (LibsignalTripleRatchetRepr: `-- shake: keep` comment on 1 import; LibsignalTripleRatchet: 2 `public import` lines removed, so l.NNN references below shift by −2); no pinned constant changed (statement hashes identical).
+# Re-pinned after `lake shake` import narrowing: header import lines only; no pinned constant changed (statement hashes identical).
 # Re-pinned after moving proof-side definitions to *ProofDefs and removing unused opens (l.NNN references below remapped by declaration); no pinned constant changed.
-# Re-pinned after the trust-banner edit of LibsignalTripleRatchet.lean (`zeroizeSecretHook` left the hook table): comment-only, 5 docstring lines rewritten, no line added or removed, l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after the trust-banner edit of LibsignalTripleRatchet.lean (stock `ld.lld` cutover: `zeroizeSecretHook` left the hook table): comment-only, no pinned constant changed.
 # Re-pinned after the B2→B3 trust-banner edit of LibsignalAesCbc.lean: comment-only docstring edit, code lines shift +3 (l.NNN references below remapped to 61/65/68), no pinned constant changed (.olean.hash unchanged).
 # Re-pinned after retiring dead fixed-image tripleRatchetProg / entryOf / fixed-image specs: l.NNN references below remapped (415->377, 424->385, 682->565), no pinned constant changed.
-# Re-pinned after docstring cleanup of LibsignalAesCbc.lean (replaced `cliHookTablePlaced is empty` with `under the panic-only cliExternsPlacedSig`): comment-only, 1 line rewritten in place, l.NNN references unchanged, no pinned constant changed.
-# Re-pinned for the trust-banner docstring of LibsignalTripleRatchet.lean (`pubFromSecretHook`/`diffieHellmanHook`/`readVec32` outside headline closures; `cliHookTablePlaced` in `CliBinaryPqPlaced.lean`): comment-only, 5 lines in place, l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after pure-severing and B2 banner edit: legacy Arm64/ProofLib defs removed from all three files; l.NNN references below remapped; no pinned [MODEL] constant changed.
+# Re-pinned after Spec/ dead-declaration pruning: SeedsLen32 moved to Proofs/TripleRatchet/Seeds/Model.lean and unreferenced legacy defs deleted from LibsignalTripleRatchet.lean; remaining SpqrModel [MODEL] constants unchanged (remapped to l.32/l.40).
 # require-tag: [MODEL]
 
-# --- LibsignalTripleRatchet.lean @ 2956fed482979e23b0b7531e132b1bce6c5a3382 (GK row 100) ---
-CryptoVerification.LibsignalTripleRatchet.SpqrModel : [MODEL] row 100 l.377 pure SPQR protocol model record over byte lists; no memory/layout/hook
-CryptoVerification.LibsignalTripleRatchet.SpqrModel.mk : [MODEL] row 100 l.377 constructor of pure SpqrModel record; no memory/layout/hook
-CryptoVerification.LibsignalTripleRatchet.SpqrModel.send : [MODEL] row 100 l.377 projection SpqrModel.send (pure byte-list step); no memory/layout/hook
-CryptoVerification.LibsignalTripleRatchet.SpqrModel.recv : [MODEL] row 100 pre-signed l.377 projection SpqrModel.recv (pure byte-list step); reached by PqDir*
-CryptoVerification.LibsignalTripleRatchet.SpqrModel.recvPanics : [MODEL] row 100 pre-signed l.377 projection SpqrModel.recvPanics (pure Bool predicate); reached by PqDir*
-CryptoVerification.LibsignalTripleRatchet.SpqrModel.sendPanics : [MODEL] row 100 pre-signed l.377 projection SpqrModel.sendPanics (pure Bool predicate); reached by PqDir*
-CryptoVerification.LibsignalTripleRatchet.SeedsLen32 : [MODEL] row 100 l.565 pure length=32 predicate on model SessionState seeds; no memory/layout/hook
-CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqr : [MODEL] row 100 pre-signed l.385 Spqr instance built from SpqrModel's pure fields (init := fun _ _ => [], send, recv, sendPanics, recvPanics); no memory/layout/hook; added under GK row 219au
+# --- LibsignalTripleRatchet.lean @ 8b7ba8baa79d64264e9de3cda636e2098dbd1853 ---
+CryptoVerification.LibsignalTripleRatchet.SpqrModel : [MODEL] row 100 l.32 pure SPQR protocol model record over byte lists; no memory/layout/hook
+CryptoVerification.LibsignalTripleRatchet.SpqrModel.mk : [MODEL] row 100 l.32 constructor of pure SpqrModel record; no memory/layout/hook
+CryptoVerification.LibsignalTripleRatchet.SpqrModel.send : [MODEL] row 100 l.32 projection SpqrModel.send (pure byte-list step); no memory/layout/hook
+CryptoVerification.LibsignalTripleRatchet.SpqrModel.recv : [MODEL] row 100 pre-signed l.32 projection SpqrModel.recv (pure byte-list step); reached by PqDir*
+CryptoVerification.LibsignalTripleRatchet.SpqrModel.recvPanics : [MODEL] row 100 pre-signed l.32 projection SpqrModel.recvPanics (pure Bool predicate); reached by PqDir*
+CryptoVerification.LibsignalTripleRatchet.SpqrModel.sendPanics : [MODEL] row 100 pre-signed l.32 projection SpqrModel.sendPanics (pure Bool predicate); reached by PqDir*
+CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqr : [MODEL] row 100 pre-signed l.40 Spqr instance built from SpqrModel's pure fields (init := fun _ _ => [], send, recv, sendPanics, recvPanics); no memory/layout/hook; added under GK row 219au
 
-# --- LibsignalTripleRatchetRepr.lean @ e1b0ceb39e3a3afd4b546809ac9a729fabf98835 (GK row 109 A1-ext) ---
-CryptoVerification.LibsignalTripleRatchetRepr.utf8 : [MODEL] l.110 String literal -> its UTF-8 bytes (String.toUTF8 mapped to BitVec 8); pure
-CryptoVerification.LibsignalTripleRatchetRepr.UuidParser : [MODEL] l.316 abbrev type List (BitVec 8) -> Option (List.Vector (BitVec 8) 16); no term content
-CryptoVerification.LibsignalTripleRatchetRepr.ServiceIdParser : [MODEL] l.312 abbrev type List (BitVec 8) -> Option (Bool x List.Vector (BitVec 8) 16); no term content
-CryptoVerification.LibsignalTripleRatchetRepr.hexNibble : [MODEL] l.339 one hex digit byte -> its nibble or none (BitVec 8 sub/or/compare); pure
-CryptoVerification.LibsignalTripleRatchetRepr.decodeHex : [MODEL] l.346 structural recursion on List (BitVec 8): pairs of hex digits -> bytes (Option monad); pure
-CryptoVerification.LibsignalTripleRatchetRepr.decodeHex._f : [MODEL] compiler-generated structural-recursion functional of decodeHex (l.346); same body
-CryptoVerification.LibsignalTripleRatchetRepr.decodeHex.match_1 : [MODEL] compiler-generated matcher of decodeHex's pattern `hi :: lo :: rest | _` (l.347-352)
-CryptoVerification.LibsignalTripleRatchetRepr.decodeHex._sparseCasesOn_1 : [MODEL] compiler-generated List casesOn helper of decodeHex's match (l.347-352)
-CryptoVerification.LibsignalTripleRatchetRepr.decodeHex32 : [MODEL] l.355 decodeHex then length-16 check -> List.Vector (BitVec 8) 16; pure
-CryptoVerification.LibsignalTripleRatchetRepr.parseSimple : [MODEL] l.359 32-byte input -> decodeHex32; pure
-CryptoVerification.LibsignalTripleRatchetRepr.hyphen : [MODEL] l.363 the byte 0x2d ('-'); constant data
-CryptoVerification.LibsignalTripleRatchetRepr.parseHyphenated : [MODEL] l.367 36-byte input with '-' at 8/13/18/23 -> decodeHex32 of the 32 digits (List take/drop/getElem?); pure
-CryptoVerification.LibsignalTripleRatchetRepr.urnPrefix : [MODEL] l.375 utf8 "urn:uuid:"; constant data
-CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse : [MODEL] l.379 uuid::Uuid::try_parse by input length 32/36/38/45 -> parseSimple / parseHyphenated; pure
-CryptoVerification.LibsignalTripleRatchetRepr.pniPrefix : [MODEL] l.394 utf8 "PNI:"; constant data
-CryptoVerification.LibsignalTripleRatchetRepr.hyphenatedLength : [MODEL] l.403 the Nat 36; constant data
-CryptoVerification.LibsignalTripleRatchetRepr.tryParseHyphenated : [MODEL] l.407 length = 36 then the given UuidParser else none; pure
-CryptoVerification.LibsignalTripleRatchetRepr.serviceIdParse : [MODEL] l.417 strip "PNI:" prefix (List.isPrefixOf/drop) then tryParseHyphenated, tagged Bool; pure
-CryptoVerification.LibsignalTripleRatchetRepr.kindByte : [MODEL] l.427 Bool -> 1#8 / 0#8; pure (docstring cites offsets, body does not)
-CryptoVerification.LibsignalTripleRatchetRepr.addrBytes : [MODEL] l.431 kind byte :: uuid bytes ++ [device]; pure list construction
+# --- LibsignalTripleRatchetRepr.lean @ 6cb8c811eb4b6f8573e3407777677998cd97bab3 ---
+CryptoVerification.LibsignalTripleRatchetRepr.utf8 : [MODEL] l.140 String literal -> its UTF-8 bytes (String.toUTF8 mapped to BitVec 8); pure
+CryptoVerification.LibsignalTripleRatchetRepr.UuidParser : [MODEL] l.188 abbrev type List (BitVec 8) -> Option (List.Vector (BitVec 8) 16); no term content
+CryptoVerification.LibsignalTripleRatchetRepr.ServiceIdParser : [MODEL] l.185 abbrev type List (BitVec 8) -> Option (Bool x List.Vector (BitVec 8) 16); no term content
+CryptoVerification.LibsignalTripleRatchetRepr.hexNibble : [MODEL] l.194 one hex digit byte -> its nibble or none (BitVec 8 sub/or/compare); pure
+CryptoVerification.LibsignalTripleRatchetRepr.decodeHex : [MODEL] l.201 structural recursion on List (BitVec 8): pairs of hex digits -> bytes (Option monad); pure
+CryptoVerification.LibsignalTripleRatchetRepr.decodeHex._f : [MODEL] compiler-generated structural-recursion functional of decodeHex (l.201); same body
+CryptoVerification.LibsignalTripleRatchetRepr.decodeHex.match_1 : [MODEL] compiler-generated matcher of decodeHex's pattern `hi :: lo :: rest | _` (l.202-207)
+CryptoVerification.LibsignalTripleRatchetRepr.decodeHex._sparseCasesOn_1 : [MODEL] compiler-generated List casesOn helper of decodeHex's match (l.202-207)
+CryptoVerification.LibsignalTripleRatchetRepr.decodeHex32 : [MODEL] l.210 decodeHex then length-16 check -> List.Vector (BitVec 8) 16; pure
+CryptoVerification.LibsignalTripleRatchetRepr.parseSimple : [MODEL] l.214 32-byte input -> decodeHex32; pure
+CryptoVerification.LibsignalTripleRatchetRepr.hyphen : [MODEL] l.218 the byte 0x2d ('-'); constant data
+CryptoVerification.LibsignalTripleRatchetRepr.parseHyphenated : [MODEL] l.222 36-byte input with '-' at 8/13/18/23 -> decodeHex32 of the 32 digits (List take/drop/getElem?); pure
+CryptoVerification.LibsignalTripleRatchetRepr.urnPrefix : [MODEL] l.230 utf8 "urn:uuid:"; constant data
+CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse : [MODEL] l.234 uuid::Uuid::try_parse by input length 32/36/38/45 -> parseSimple / parseHyphenated; pure
+CryptoVerification.LibsignalTripleRatchetRepr.pniPrefix : [MODEL] l.244 utf8 "PNI:"; constant data
+CryptoVerification.LibsignalTripleRatchetRepr.hyphenatedLength : [MODEL] l.251 the Nat 36; constant data
+CryptoVerification.LibsignalTripleRatchetRepr.tryParseHyphenated : [MODEL] l.255 length = 36 then the given UuidParser else none; pure
+CryptoVerification.LibsignalTripleRatchetRepr.serviceIdParse : [MODEL] l.261 strip "PNI:" prefix (List.isPrefixOf/drop) then tryParseHyphenated, tagged Bool; pure
+CryptoVerification.LibsignalTripleRatchetRepr.kindByte : [MODEL] l.268 Bool -> 1#8 / 0#8; pure (docstring cites offsets, body does not)
+CryptoVerification.LibsignalTripleRatchetRepr.addrBytes : [MODEL] l.272 kind byte :: uuid bytes ++ [device]; pure list construction
 
-# --- LibsignalAesCbc.lean @ 16ebb1b56f6ddd264615dda79470e9c72e330764 (GK row 109 A1-ext) ---
-CryptoVerification.LibsignalAesCbc.toLEBytes : [MODEL] l.61 the n little-endian bytes of a BitVec (List.ofFn of extractLsb'); pure; already trusted as statement text of libsignal_binary_e2e (file banner)
-CryptoVerification.LibsignalAesCbc.blockToBytes : [MODEL] l.65 abbrev toLEBytes 16 on a CBC Block; pure
-CryptoVerification.LibsignalAesCbc.bytesToKey : [MODEL] l.68 foldr shift/or of bytes into a 256-bit AesKey; pure
+# --- LibsignalAesCbc.lean @ 2208be43fa68c84d420f91389f8e3d8a9de9fa84 ---
+CryptoVerification.LibsignalAesCbc.toLEBytes : [MODEL] l.46 the n little-endian bytes of a BitVec (List.ofFn of extractLsb'); pure; already trusted as statement text of libsignal_binary_e2e (file banner)
+CryptoVerification.LibsignalAesCbc.blockToBytes : [MODEL] l.50 abbrev toLEBytes 16 on a CBC Block; pure
+CryptoVerification.LibsignalAesCbc.bytesToKey : [MODEL] l.53 foldr shift/or of bytes into a 256-bit AesKey; pure

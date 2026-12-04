@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Defs
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model
-public import ProofLib
 
 /-!
 # Decoded Message Length on Well-Formed Decoders

@@ -9,10 +9,12 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Session.StatementComposed
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.ReductionDsl.IoHonest -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Session.StatementComposed
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.ReductionDsl.Soundness
@@ -101,7 +103,7 @@ theorem gRedBounded_mono_budget
     {In ShallowIn Out ShallowOut : ReductionDsl.Ty S}
     {R : ReductionDsl.CostedReduction O I Src C In ShallowIn Out ShallowOut}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ} {q qOut B₁ B₂ : ℕ}
-    (hB : B₁ ≤ B₂)
+    (hB : B₁ ≤ B₂) (hIo : ReductionDsl.IoHonest O I C)
     (h : GRedBounded R wTag wSamp q qOut B₁) :
     GRedBounded R wTag wSamp q qOut B₂ :=
   CryptoVerification.E2E.Costed.gRedBounded_of_bounds R wTag wSamp q qOut B₂
@@ -110,6 +112,24 @@ theorem gRedBounded_mono_budget
     h.2.2.1
     h.2.2.2.1
     h.2.2.2.2.1
+    h.2.2.2.2.2.1
+    h.2.2.2.2.2.2.1
+    hIo
+
+/-- Closes an `IoHonest` goal for the session / Fig. 8 `(Ops, Iface, Codec)` triples. -/
+local macro "fig8_io" : tactic => `(tactic| first
+  | apply ReductionDsl.fig8SmIface_sm_ioHonest
+  | apply ReductionDsl.ckaTargetIface_sm_ioHonest
+  | apply ReductionDsl.prngTargetIface_sm_ioHonest
+  | apply ReductionDsl.fsaeadHeaderIface_sm_ioHonest
+  | apply ReductionDsl.ckaTargetIface_ioHonest
+  | apply ReductionDsl.prngTargetIface_ioHonest
+  | apply ReductionDsl.fsaeadHeaderIface_ioHonest
+  | apply ReductionDsl.fig8SmIfaceDF_fig8_ioHonest
+  | apply ReductionDsl.fig8SmIface_session_ioHonest
+  | apply ReductionDsl.fig8SmIfaceDF_session_ioHonest
+  | apply ReductionDsl.coinOnlyIface_session_ioHonest
+  | apply ReductionDsl.extractPtPrfIface_session_ioHonest)
 
 /-! ## Clamped sub-bundle lifting -/
 
@@ -184,42 +204,42 @@ theorem clampFig8CostedReds_bounds {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
   rcases hdummy with ⟨hd1, hd2, hd3, hd4, hd5, hd6, hd7, hd8, hd9, hd10,
     hd11, hd12, hd13, hd14, hd15, hd16, hd17, hd18⟩
   have hB := ratchetCostBudget_mono_qep (q := q) hqep
-  refine ⟨gRedBounded_mono_budget hB hb1,
+  refine ⟨gRedBounded_mono_budget hB (by fig8_io) hb1,
     fun i hi => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb2 i h)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb2 i h)
       · exact hd2 i hi,
     fun tL htL => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb3 tL h)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb3 tL h)
       · exact hd3 tL htL,
     fun tL htL t ht => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb4 tL h.1 t h.2)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb4 tL h.1 t h.2)
       · exact hd4 tL htL t ht,
     fun tL htL t ht j hj stage la => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb5 tL h.1 t h.2 j hj stage la)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb5 tL h.1 t h.2 j hj stage la)
       · exact hd5 tL htL t ht j hj stage la,
     fun i hi tL htL => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb6 i h tL htL)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb6 i h tL htL)
       · exact hd6 i hi tL htL,
     fun i hi tL htL => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb7 i h tL htL)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb7 i h tL htL)
       · exact hd7 i hi tL htL,
     fun i hi tL htL => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb8 i h tL htL)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb8 i h tL htL)
       · exact hd8 i hi tL htL,
     fun i hi => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb9 i h)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb9 i h)
       · exact hd9 i hi,
     fun i hi => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
-      · exact gRedBounded_mono_budget hB (hb10 i h)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb10 i h)
       · exact hd10 i hi,
     fun tL htL A hA => by
       dsimp only [clampFig8CostedReds]; split_ifs with h
@@ -274,7 +294,7 @@ theorem clampDFRed_gRedBounded
     {ιS : Type} {Src : OracleSpec ιS} {C : ReductionDsl.GameCodec S Src}
     {In ShallowIn Out ShallowOut : ReductionDsl.Ty S}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ}
-    {q qOut qep_c qep : ℕ} (hqep : qep_c ≤ qep)
+    {q qOut qep_c qep : ℕ} (hqep : qep_c ≤ qep) (hIo : ReductionDsl.IoHonest O I C)
     {base : Option ℕ → ℕ → ReductionDsl.CostedReduction O I Src C In ShallowIn Out ShallowOut}
     {dummy : ReductionDsl.CostedReduction O I Src C In ShallowIn Out ShallowOut}
     (hbase : ∀ t < qep_c + 2, ∀ tL ∈ admissibleLastLeakGuesses 2 t,
@@ -286,7 +306,7 @@ theorem clampDFRed_gRedBounded
   intro t _ht tL htL
   unfold clampDFRed
   split_ifs with hlt
-  · exact gRedBounded_mono_budget hB (hbase t hlt tL htL)
+  · exact gRedBounded_mono_budget hB hIo (hbase t hlt tL htL)
   · exact hdummy
 
 @[expose] def clampDFFsRed
@@ -308,7 +328,7 @@ theorem clampDFFsRed_gRedBounded
     {ιS : Type} {Src : OracleSpec ιS} {C : ReductionDsl.GameCodec S Src}
     {In ShallowIn Out ShallowOut : ReductionDsl.Ty S}
     {wTag : I.Tag → ℕ} {wSamp : I.smp.Samp → ℕ}
-    {q qOut qep_c qep : ℕ} (hqep : qep_c ≤ qep)
+    {q qOut qep_c qep : ℕ} (hqep : qep_c ≤ qep) (hIo : ReductionDsl.IoHonest O I C)
     {base : Bool → Bool → ℕ → Option ℕ → ℕ →
       ReductionDsl.CostedReduction O I Src C In ShallowIn Out ShallowOut}
     {dummy : ReductionDsl.CostedReduction O I Src C In ShallowIn Out ShallowOut}
@@ -322,7 +342,7 @@ theorem clampDFFsRed_gRedBounded
   intro t _ht tL htL j hj stage la
   unfold clampDFFsRed
   split_ifs with hlt
-  · exact gRedBounded_mono_budget hB (hbase t hlt tL htL j hj stage la)
+  · exact gRedBounded_mono_budget hB hIo (hbase t hlt tL htL j hj stage la)
   · exact hdummy
 
 /-! ## Program abbreviations -/
@@ -436,6 +456,8 @@ theorem dummyFig8SmRed_gRedBounded {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
     (I : ReductionDsl.Iface (ReductionDsl.atomicSig ℓ Pt) T)
     (hu : I.uCost = 1)
     (hsmp : I.smp = ReductionDsl.atomicSamplers ℓ Pt)
+    (hIo : ReductionDsl.IoHonest (ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) I
+      (ReductionDsl.fig8SmCodec ℓ Pt))
     (wTag : I.Tag → ℕ) (wSamp : I.smp.Samp → ℕ) (q qOut qep : ℕ) :
     GRedBounded (dummyFig8SmRed ℓ C Dh encPt encT lam I) wTag wSamp q qOut
       (ratchetCostBudget q qep) := by
@@ -443,6 +465,8 @@ theorem dummyFig8SmRed_gRedBounded {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
     (ratchetCostBudget q qep) ?_ ?_ ?_
     (ReductionDsl.atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (hsmp ▸ ReductionDsl.atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) hIo
   · have hcost :
         (dummyFig8SmRed ℓ C Dh encPt encT lam I).totalCost q = 4 + q * 37 + 2 := by
       simp [dummyFig8SmRed, ReductionDsl.CostedReduction.totalCost,
@@ -481,6 +505,8 @@ theorem dummyFig8SmDFRed_gRedBounded
     (I : ReductionDsl.Iface (ReductionDsl.atomicSig ℓ Pt) T)
     (hu : I.uCost = 1)
     (hsmp : I.smp = ReductionDsl.atomicSamplers ℓ Pt)
+    (hIo : ReductionDsl.IoHonest (ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) I
+      (ReductionDsl.fig8SmCodecDF ℓ Pt))
     (wTag : I.Tag → ℕ) (wSamp : I.smp.Samp → ℕ) (q qOut qep : ℕ) :
     GRedBounded (dummyFig8SmDFRed ℓ C Dh encPt encT lam I) wTag wSamp q qOut
       (ratchetCostBudget q qep) := by
@@ -488,6 +514,8 @@ theorem dummyFig8SmDFRed_gRedBounded
     (ratchetCostBudget q qep) ?_ ?_ ?_
     (ReductionDsl.atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
     (hsmp ▸ ReductionDsl.atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) hIo
   · have hcost :
         (dummyFig8SmDFRed ℓ C Dh encPt encT lam I).totalCost q = 4 + q * 37 + 2 := by
       simp [dummyFig8SmDFRed, ReductionDsl.CostedReduction.totalCost,
@@ -594,19 +622,24 @@ theorem dummyFig8CostedReds_bounds {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
     fig8CostedBounds q qep (dummyFig8CostedReds Dh encPt C codec ℓ encT idOf lam) := by
   dsimp only [fig8CostedBounds, dummyFig8CostedReds, CryptoGames.CKA.MakesAtMostQueries,
     CryptoGames.PRFPRNG.MakesAtMostQueries, CryptoGames.FSAEAD.MakesAtMostQueries]
-  exact ⟨dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q q qep,
-    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q q qep,
-    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) qep,
+  exact ⟨dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io) _ _ q q qep,
+    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io) _ _ q q qep,
+    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+        _ _ q (2 * q) qep,
     fun _ _ _ _ =>
-      dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) qep,
+      dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io) _ _ q (2 + 2 * q) qep,
     fun _ _ _ _ _ _ _ _ =>
-      dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) qep,
-    fun _ _ _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) qep,
-    fun _ _ _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) qep,
+      dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io) _ _ q (2 * q) qep,
+    fun _ _ _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+        _ _ q (2 * q) qep,
+    fun _ _ _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+        _ _ q (2 * q) qep,
     fun _ _ _ _ =>
-      dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) qep,
-    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) qep,
-    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) qep,
+      dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io) _ _ q (2 + 2 * q) qep,
+    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+        _ _ q (2 * q) qep,
+    fun _ _ => dummyFig8SmRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+        _ _ q (2 * q) qep,
     fun _ _ A hA =>
       dummyFig8SmRed_queryBound ℓ C Dh encPt encT lam _ (fun _ => rfl) (fun _ => by rintro ⟨⟩) A hA,
     fun _ _ _ _ A hA =>
@@ -819,11 +852,11 @@ theorem clampSessionCostedReductions_bounded
       (dummyFig8CostedReds_bounds Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
         q (qep + 1)),
     fsCostedBounds_mono_qep hqep1 hb3,
-    gRedBounded_mono_budget hB hb4,
-    gRedBounded_mono_budget hB hb5,
-    gRedBounded_mono_budget hB hb6,
-    gRedBounded_mono_budget hB hb7,
-    gRedBounded_mono_budget hB hb8,
+    gRedBounded_mono_budget hB (by fig8_io) hb4,
+    gRedBounded_mono_budget hB (by fig8_io) hb5,
+    gRedBounded_mono_budget hB (by fig8_io) hb6,
+    gRedBounded_mono_budget hB (by fig8_io) hb7,
+    gRedBounded_mono_budget hB (by fig8_io) hb8,
     ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro t ht
     by_cases hlt : t < (qep_c + 1) + 2
@@ -832,16 +865,19 @@ theorem clampSessionCostedReductions_bounded
       rcases hb9 t ht_c with ⟨hc1, hc2, hc3⟩
       refine ⟨?_, ?_, fun j hj stage la => ?_⟩
       · rw [clampSessionCostedReductions_B_cka_of_lt qep_c base hlt]
-        exact gRedBounded_mono_budget hB hc1
+        exact gRedBounded_mono_budget hB (by fig8_io) hc1
       · rw [clampSessionCostedReductions_B_prng_of_lt qep_c base hlt]
-        exact gRedBounded_mono_budget hB hc2
+        exact gRedBounded_mono_budget hB (by fig8_io) hc2
       · rw [clampSessionCostedReductions_B_fs_of_lt qep_c base hlt]
-        exact gRedBounded_mono_budget hB (hc3 j hj stage la)
+        exact gRedBounded_mono_budget hB (by fig8_io) (hc3 j hj stage la)
     · simp only [clampSessionCostedReductions, clampDFRed, clampDFFsRed, hlt, ↓reduceIte]
-      exact ⟨dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) (qep + 1),
-        dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) (qep + 1),
+      exact ⟨dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+          _ _ q (2 + 2 * q) (qep + 1),
+        dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+            _ _ q (2 + 2 * q) (qep + 1),
         fun _ _ _ _ =>
-          dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) (qep + 1)⟩
+          dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+              _ _ q (2 * q) (qep + 1)⟩
   · intro t ht
     by_cases hlt : t < (qep_c + 1) + 2
     · have ht_c : t ∈ Finset.Ico 3 ((qep_c + 1) + 2) :=
@@ -849,30 +885,36 @@ theorem clampSessionCostedReductions_bounded
       rcases hb10 t ht_c with ⟨hc1, hc2, hc3⟩
       refine ⟨?_, ?_, fun j hj stage la => ?_⟩
       · rw [clampSessionCostedReductions_B_cka_of_lt qep_c base hlt]
-        exact gRedBounded_mono_budget hB hc1
+        exact gRedBounded_mono_budget hB (by fig8_io) hc1
       · rw [clampSessionCostedReductions_B_prng_of_lt qep_c base hlt]
-        exact gRedBounded_mono_budget hB hc2
+        exact gRedBounded_mono_budget hB (by fig8_io) hc2
       · rw [clampSessionCostedReductions_B_fs_of_lt qep_c base hlt]
-        exact gRedBounded_mono_budget hB (hc3 j hj stage la)
+        exact gRedBounded_mono_budget hB (by fig8_io) (hc3 j hj stage la)
     · simp only [clampSessionCostedReductions, clampDFRed, clampDFFsRed, hlt, ↓reduceIte]
-      exact ⟨dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) (qep + 1),
-        dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) (qep + 1),
+      exact ⟨dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+          _ _ q (2 + 2 * q) (qep + 1),
+        dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+            _ _ q (2 + 2 * q) (qep + 1),
         fun _ _ _ _ =>
-          dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) (qep + 1)⟩
+          dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+              _ _ q (2 * q) (qep + 1)⟩
   · intro tL _htL par
     refine ⟨?_, fun t _ht => ?_⟩
     · dsimp only [clampSessionCostedReductions]
       split_ifs with htL_c
-      · exact gRedBounded_mono_budget hB (hb11 tL htL_c par).1
-      · exact dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) (qep + 1)
+      · exact gRedBounded_mono_budget hB (by fig8_io) (hb11 tL htL_c par).1
+      · exact dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+          _ _ q (2 + 2 * q) (qep + 1)
     · dsimp only [clampSessionCostedReductions]
       refine ⟨?_, fun j hj stage la => ?_⟩
       · split_ifs with hmem_c
-        · exact gRedBounded_mono_budget hB ((hb11 tL hmem_c.1 par).2 t hmem_c.2).1
-        · exact dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 + 2 * q) (qep + 1)
+        · exact gRedBounded_mono_budget hB (by fig8_io) ((hb11 tL hmem_c.1 par).2 t hmem_c.2).1
+        · exact dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+            _ _ q (2 + 2 * q) (qep + 1)
       · split_ifs with hmem_c
-        · exact gRedBounded_mono_budget hB (((hb11 tL hmem_c.1 par).2 t hmem_c.2).2 j hj stage la)
-        · exact dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl _ _ q (2 * q) (qep + 1)
+        · exact gRedBounded_mono_budget hB (by fig8_io) (((hb11 tL hmem_c.1 par).2 t hmem_c.2).2 j hj stage la)
+        · exact dummyFig8SmDFRed_gRedBounded ℓ C Dh encPt encT lam _ rfl rfl (by fig8_io)
+            _ _ q (2 * q) (qep + 1)
   · intro t ht A hA
     by_cases hlt : t < (qep_c + 1) + 2
     · have ht_c : t ∈ Finset.Ico 2 ((qep_c + 1) + 2) :=

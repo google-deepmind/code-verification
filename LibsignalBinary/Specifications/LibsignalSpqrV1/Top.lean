@@ -17,8 +17,8 @@ public import LibsignalBinary.Specifications.LibsignalTripleRatchet
 /-!
 # SPQR V1: top-level protocol model (`src/lib.rs`)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use only part of this file (see
-`Computational/docs/TRUSTED_BASE.md`): the rest (`toSpqrRecvModel`, `SecretOutput` and its
+**Trusted in part.** The theorems of `Computational/Theorems/` and `Symbolic/Theorems/` use only
+part of this file (see `Computational/docs/TRUSTED_BASE.md`): the rest (`SecretOutput` and its
 accessors, `CurrentVersion` / `currentVersion`, `decodeVarintChecked`, `decodeVarintCheckedLoop`,
 `sendPanicsB`, `recvPanicsSaltB`, and the error-conversion helpers `fromEncodingError`,
 `fromSerializeError`, `fromAuthenticatorError` of `Error`, `SpqrApiError` and `SpqrApiResult`) is
@@ -28,9 +28,8 @@ Models `spqr/src/lib.rs` over `PqRatchetStatePB` and `SpqrApiDeps`: API records 
 `Recv`), version and initialization (`stateVersion`, `decodeState`, `initInner`, `initialState`,
 `currentVersion`), top-level `send` (`sendAfterStates`) and `recv`, explicit panic type
 `SpqrApiPanic` and predicates (`sendPanicsPureB`, `recvPanicsB`), adapters `toSpqrModel` and
-`toSpqrRecvModel` (DEV-SPQR2, DEV-LS25), empty-state agreement (`recv_empty_state`,
-`toSpqrModel_recv_empty`, `not_toSpqrModel_recvPanics_empty`), and kernel-checked guards
-(`guard_version_and_types`, `guard_varint_and_preamble`).
+`toSpqrRecvModel` (DEV-SPQR2, DEV-LS25), and empty-state agreement (`recv_empty_state`,
+`toSpqrModel_recv_empty`, `not_toSpqrModel_recvPanics_empty`).
 -/
 
 @[expose] public section

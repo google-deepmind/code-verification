@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Game.StatementPqOomGame
-public import Computational.Specifications.Session.StatementSession
-public import Computational.Specifications.Composition.StatementModel
+public import Computational.Proofs.LegacySpec.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Composition.StatementModel
 public import Computational.Specifications.Assumptions.KeyInd1KeyReal
 import Computational.Proofs.LibsignalCli.StatementPqSecure
 import Computational.Proofs.LibsignalCli.CliPqAdapterDefs

@@ -26,15 +26,16 @@ import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Alice Identity-Key Trace Invariant
@@ -80,7 +81,7 @@ def TraceAliceIk (a : Participant) (tr : ExecTrace) : Prop :=
   ∀ j (hj : j < tr.length), AliceIkEntryOk a (tr.at j hj)
 
 theorem traceAliceIk_nil (a : Participant) : TraceAliceIk a (DY.Trace.nil : ExecTrace) :=
-  fun _ hj => by simp [Symbolic.DYBridge.DY.Trace.length_eq_1] at hj
+  fun _ hj => by simp [DY.Trace.length_eq_1] at hj
 
 theorem traceAliceIk_append {a : Participant} {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
     (hent : AliceIkEntryOk a (TraceEntryHas.inj e)) (htr : TraceAliceIk a tr) :
@@ -89,8 +90,8 @@ theorem traceAliceIk_append {a : Participant} {E : Type} [ExecTraceTypes.Has E] 
   intro j hj
   by_cases hlt : j < tr.length
   · rw [← DY.Trace.at_le tr (tr.append e) j hlt hle]; exact htr j hlt
-  · have heq : j = tr.length := by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] at hj; omega
-    subst heq; simpa [Symbolic.DYBridge.DY.Trace.append_eq_1, DY.Trace.snoc, Symbolic.DYBridge.DY.Trace.at_eq_2, Symbolic.DYBridge.DY.Trace.nil_length_not_lt, Symbolic.DYBridge.DY.Trace.length_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2] using hent
+  · have heq : j = tr.length := by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj; omega
+    subst heq; simpa [DY.Trace.append_eq_1, DY.Trace.snoc, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, DY.Trace.length_eq_1, DY.Trace.length_eq_2] using hent
 
 def TracefulAliceIk (a : Participant) {α : Type} (Q : α → Prop) (x : Traceful α) : Prop :=
   ∀ tr : ExecTrace, TraceAliceIk a tr →
@@ -139,7 +140,7 @@ theorem tracefulAliceIk_traceLength {a : Participant} :
 theorem TracefulAliceIk.getEntry_any {a : Participant} {E : Type} [ExecTraceTypes.Has E] (j : Nat) :
     TracefulAliceIk a (fun (_ : E) => True) (getEntry j : Traceful E) := by
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.getEntry_eq_1]
   erw [DY.Traceful.run_mk]
   dsimp only
   cases (tr.at? j : Option E) <;> exact ⟨htr, fun _ _ => trivial⟩
@@ -147,7 +148,7 @@ theorem TracefulAliceIk.getEntry_any {a : Participant} {E : Type} [ExecTraceType
 theorem TracefulAliceIk.getEntry_st (a : Participant) (j : Nat) :
     TracefulAliceIk a (fun (e : IkStEntry) => AliceTRIk a e.st) (getEntry j) := by
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.getEntry_eq_1]
   erw [DY.Traceful.run_mk]
   dsimp only
   rcases h : (tr.at? j : Option IkStEntry) with _ | e
@@ -161,7 +162,7 @@ theorem TracefulAliceIk.getEntry_st (a : Participant) (j : Nat) :
 theorem TracefulAliceIk.getEntry_pq (a : Participant) (j : Nat) :
     TracefulAliceIk a (fun (e : IkPQStEntry) => AlicePQIk a e.st) (getEntry j) := by
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.getEntry_eq_1]
+  simp only [DY.getEntry_eq_1]
   erw [DY.Traceful.run_mk]
   dsimp only
   rcases h : (tr.at? j : Option IkPQStEntry) with _ | e
@@ -174,7 +175,7 @@ theorem TracefulAliceIk.getEntry_pq (a : Participant) (j : Nat) :
 
 theorem TracefulAliceIk.receiveMessage {a : Participant} (j : Nat) :
     TracefulAliceIk a (fun _ => True) (Network.receiveMessage j) := by
-  rw [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  rw [DY.Network.receiveMessage_eq_1]
   exact TracefulAliceIk.bind (TracefulAliceIk.getEntry_any j) fun _ _ => TracefulAliceIk.pure trivial
 
 theorem tracefulAliceIk_receiveSignalMsg {a : Participant} (msgIdx : Nat) :
@@ -187,8 +188,8 @@ theorem tracefulAliceIk_receiveSignalMsg {a : Participant} (msgIdx : Nat) :
 theorem TracefulAliceIk.getLocalState (a p : Participant) (j : Nat) :
     TracefulAliceIk a (fun (st : TRState) => p = a → st.myIk = serializedIk (dhPk (randTerm 0 32)))
       (PersistentLocalState.getLocalState p j) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1]
   exact TracefulAliceIk.bind (TracefulAliceIk.bind (TracefulAliceIk.getEntry_st a j) fun _ he =>
     TracefulAliceIk.pure (Q := fun (ls : PersistentLocalState.LocalState TRState) => AliceTRIk a ls) he)
     fun ls hls => TracefulAliceIk.bind (TracefulAliceIk.guardP (ls.participant = p)) fun _ hp =>
@@ -197,8 +198,8 @@ theorem TracefulAliceIk.getLocalState (a p : Participant) (j : Nat) :
 theorem TracefulAliceIk.getLocalStatePQ (a p : Participant) (j : Nat) :
     TracefulAliceIk a (fun (st : PQXDHState) => p = a → st.kind = .identity → st.sk = randTerm 0 32)
       (PersistentLocalState.getLocalState p j) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1,
+    DY.PersistentGlobalState.getGlobalState_eq_1]
   exact TracefulAliceIk.bind (TracefulAliceIk.bind (TracefulAliceIk.getEntry_pq a j) fun _ he =>
     TracefulAliceIk.pure (Q := fun (ls : PersistentLocalState.LocalState PQXDHState) => AlicePQIk a ls) he)
     fun ls hls => TracefulAliceIk.bind (TracefulAliceIk.guardP (ls.participant = p)) fun _ hp =>
@@ -221,8 +222,8 @@ theorem TracefulAliceIk.lookupIdentity {a : Participant} (p : Participant) (j : 
 theorem TracefulAliceIk.genRand {a : Participant} (n : Nat) :
     TracefulAliceIk a (fun _ => True) (DY.Random.genRand n) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   dsimp only
   erw [DY.Traceful.run_pure]
@@ -231,15 +232,15 @@ theorem TracefulAliceIk.genRand {a : Participant} (n : Nat) :
 theorem TracefulAliceIk.sendMessage {a : Participant} (msg : DY.Bytes) :
     TracefulAliceIk a (fun _ => True) (Network.sendMessage msg) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1, Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   exact ⟨traceAliceIk_append ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ htr, fun _ _ => trivial⟩
 
 theorem TracefulAliceIk.logEvent {a : Participant} (ev : TREvent) :
     TracefulAliceIk a (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   dsimp only
   erw [DY.Traceful.run_pure]
@@ -248,8 +249,8 @@ theorem TracefulAliceIk.logEvent {a : Participant} (ev : TREvent) :
 theorem TracefulAliceIk.logEventPQ {a : Participant} (ev : PQXDHEvent) :
     TracefulAliceIk a (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   dsimp only
   erw [DY.Traceful.run_pure]
@@ -258,8 +259,8 @@ theorem TracefulAliceIk.logEventPQ {a : Participant} (ev : PQXDHEvent) :
 theorem TracefulAliceIk.logEventC {a : Participant} (ev : DY.Libsignal.Composed.ComposedEvent) :
     TracefulAliceIk a (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro _ htr
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   dsimp only
   erw [DY.Traceful.run_pure]
@@ -269,9 +270,9 @@ theorem TracefulAliceIk.storeLocalState {a : Participant} (p : Participant) {st 
     (hst : p = a → st.myIk = serializedIk (dhPk (randTerm 0 32))) :
     TracefulAliceIk a (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   refine ⟨traceAliceIk_append ⟨?_, fun _ h => (by cases h)⟩ htr, fun _ _ => trivial⟩
   intro e h; rw [proj_inj_ik] at h; injection h with h; subst h; exact hst
@@ -280,9 +281,9 @@ theorem TracefulAliceIk.storeLocalStatePQ {a : Participant} (p : Participant) {s
     (hst : p = a → st.kind = .identity → st.sk = randTerm 0 32) :
     TracefulAliceIk a (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   intro tr htr
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1]
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1]
   erw [DY.Traceful.run_mk]
   refine ⟨traceAliceIk_append ⟨fun _ h => (by cases h), ?_⟩ htr, fun _ _ => trivial⟩
   intro e h; rw [proj_inj_ik] at h; injection h with h; subst h; exact hst
@@ -320,7 +321,7 @@ theorem tracefulAliceIk_ensureReceiverChain {a p : Participant} {st : TRState} (
     (hst : p = a → st.myIk = serializedIk (dhPk (randTerm 0 32))) :
     TracefulAliceIk a (fun (res : TRState × RecvChain × Bool) => p = a → res.1.myIk = serializedIk (dhPk (randTerm 0 32)))
       (ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor, DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; split
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor, DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; split
   · exact TracefulAliceIk.pure hst
   · refine TracefulAliceIk.bind (Q₁ := fun (x : TRState × RecvChain) => p = a → x.1.myIk = serializedIk (dhPk (randTerm 0 32))) ?_
       fun ⟨_, _⟩ hst' => TracefulAliceIk.pure hst'
@@ -343,7 +344,7 @@ theorem tracefulAliceIk_messageEncrypt {a : Participant} (me : Participant) (sta
 theorem tracefulAliceIk_messageDecrypt {a : Participant} (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) :
     TracefulAliceIk a (fun _ => True) (messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine TracefulAliceIk.bind (TracefulAliceIk.getLocalState a me stateIdx) fun _ hst₀ =>
     TracefulAliceIk.bind (tracefulAliceIk_receiveSignalMsg msgIdx) fun msg _ =>
     TracefulAliceIk.bind (tracefulAliceIk_ensureReceiverChain msg.ratchetKey hst₀) fun res hst => ?_
@@ -415,7 +416,7 @@ theorem tracefulAliceIk_aliceStart {a₀ : Participant} (a b : Participant)
       apply TracefulAliceIk.bind (TracefulAliceIk.genRand 32); intro entropy _
       rcases aliceAgreement ikA ek ikB spk pqpk opk entropy with ⟨ct, keys⟩; try dsimp only
       exact TracefulAliceIk.pure fun ha => congrArg dhPk (hikA ha rfl)
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TracefulAliceIk.bind hhs fun o ho =>
     TracefulAliceIk.bind (TracefulAliceIk.genRand 32) fun dhsA _ => ?_
   rcases createChain o.keys.rk o.spk dhsA with ⟨rkA, cksA⟩; dsimp only
@@ -448,7 +449,7 @@ theorem tracefulAliceIk_bobStart {a₀ : Participant} (b a : Participant) (kh : 
       apply TracefulAliceIk.bind (TracefulAliceIk.guardP _); intro _ _; split
       · exact TracefulAliceIk.pure fun hb => congrArg dhPk (hikB hb rfl)
       · exact TracefulAliceIk.failure
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine TracefulAliceIk.bind hhs fun o ho =>
     TracefulAliceIk.bind (tracefulAliceIk_receiveSignalMsg mh.msg) fun msg _ =>
     TracefulAliceIk.bind
@@ -500,8 +501,8 @@ private theorem traceAliceIk_registerIdentity_at {a : Participant} (p : Particip
         TracefulAliceIk.storeLocalStatePQ p (fun hpa _ => by dsimp only [ik]; rw [hp hpa])
     have hgen : (DY.Random.genRand 32).run tr =
         (some ik, ⟨tr.append (RndE 32), DY.Trace.append_le tr _⟩) := by
-      simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-        Symbolic.DYBridge.DY.appendEntry_eq_1]
+      simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+        DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
       dsimp only
       erw [DY.Traceful.run_pure]
@@ -515,7 +516,7 @@ private theorem traceAliceIk_setupTrace (r₀ : ProtocolSetup) (hNe : r₀.alice
     TraceAliceIk r₀.alice (setupTrace r₀) := by
   have htr1 : TraceAliceIk r₀.alice (TR.setupTr1 r₀.alice) := by
     have h := traceAliceIk_registerIdentity_at r₀.alice (traceAliceIk_nil r₀.alice)
-      (fun _ => Symbolic.DYBridge.DY.Trace.length_eq_1)
+      (fun _ => DY.Trace.length_eq_1)
     rwa [(runs_registerIdentity_a r₀.alice).2] at h
   have htr2 : TraceAliceIk r₀.alice (TR.setupTr2 r₀.alice r₀.bob) := by
     have h := traceAliceIk_registerIdentity_at r₀.bob htr1 (fun hba => False.elim (hNe hba.symm))

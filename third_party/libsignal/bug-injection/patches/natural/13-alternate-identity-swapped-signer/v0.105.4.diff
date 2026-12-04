@@ -1,0 +1,18 @@
+diff --git a/rust/protocol/src/identity_key.rs b/rust/protocol/src/identity_key.rs
+index 6dfc712..9a4a88a 100644
+--- a/rust/protocol/src/identity_key.rs
++++ b/rust/protocol/src/identity_key.rs
+@@ -59,11 +59,11 @@ impl IdentityKey {
+     ///
+     /// `signature` must be calculated from [`IdentityKeyPair::sign_alternate_identity`].
+     pub fn verify_alternate_identity(&self, other: &IdentityKey, signature: &[u8]) -> Result<bool> {
+-        Ok(self.public_key.verify_signature_for_multipart_message(
++        Ok(other.public_key.verify_signature_for_multipart_message(
+             &[
+                 ALTERNATE_IDENTITY_SIGNATURE_PREFIX_1,
+                 ALTERNATE_IDENTITY_SIGNATURE_PREFIX_2,
+-                &other.serialize(),
++                &self.serialize(),
+             ],
+             signature,
+         ))

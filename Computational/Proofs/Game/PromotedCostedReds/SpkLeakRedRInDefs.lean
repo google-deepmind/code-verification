@@ -24,6 +24,7 @@ public import Computational.Proofs.E2E.Dsl.StartAndExtSmAux -- proof-setup: allo
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 
 /-!
@@ -231,6 +232,8 @@ theorem spkLeakRedU_gRedBounded (Pt : Type) (ℓ q qep : ℕ) :
     (spkLeakRedU_totalCost_le Pt ℓ q qep)
     ((spkLeakRedU_size_le Pt ℓ).trans (Nat.le_add_right _ _)) ?_
     (atomicPureOps_sizeHonest ℓ Pt) (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt) (ReductionDsl.atomicPureOps_noTbl ℓ Pt)
+    (ReductionDsl.extractPtPrfBaseIface_ioHonest ℓ Pt)
   rw [spkLeakRedU_totalQueries]
 
 theorem spkLeakRedU_gRedBounded_q (Pt : Type) (ℓ q qep : ℕ) :
@@ -241,6 +244,8 @@ theorem spkLeakRedU_gRedBounded_q (Pt : Type) (ℓ q qep : ℕ) :
     (spkLeakRedU_totalCost_q_le Pt ℓ q qep)
     ((spkLeakRedU_size_le Pt ℓ).trans (Nat.le_add_right _ _)) ?_
     (atomicPureOps_sizeHonest ℓ Pt) (atomicBaseSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt) (ReductionDsl.atomicPureOps_noTbl ℓ Pt)
+    (ReductionDsl.extractPtPrfBaseIface_ioHonest ℓ Pt)
   rw [spkLeakRedU_totalQueries]
 
 private theorem spkLeakRedU_impl_run (Pt : Type) (ℓ : ℕ)
@@ -2041,6 +2046,9 @@ theorem spkLeakRed_gRedBounded_of_clamp (ℓ q qep : ℕ) {qep' : ℕ}
     (spkLeakRed_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem spkLeakRed_gRedBounded_of_le (ℓ q qep : ℕ) {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
@@ -2052,6 +2060,9 @@ theorem spkLeakRed_gRedBounded_of_le (ℓ q qep : ℕ) {qep' : ℕ}
     (spkLeakRed_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 /-- `GRedBounded` for `spkLeakRed` at `ratchetCostBudget q qep` under `qep ≤ q + 10`. -/
 theorem spkLeakRed_gRedBounded (ℓ q qep : ℕ) (hqep : qep ≤ q + 10) :
@@ -2218,6 +2229,9 @@ theorem spkLeakRed_gRedBounded_tier1 (ℓ q qep : ℕ) (hqep : qep ≤ q + 10) :
     (spkLeakRed_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 end SpkLeakRed
 end Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs

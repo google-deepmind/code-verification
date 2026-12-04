@@ -24,6 +24,21 @@ public section
 
 set_option autoImplicit false
 
+namespace CryptoVerification.LibsignalTripleRatchet
+
+/-- What upstream `spqr::send` does on an empty state (`spqr/src/lib.rs:264–271, 495–501`). -/
+structure SpqrModel.SendEmptyOk (S : SpqrModel) : Prop where
+  send : ∀ rest, S.send [] rest = some ([], none, [])
+  draws : ∀ rest, S.draws [] rest = 0
+  noPanic : ∀ rest, ¬ S.sendPanics [] rest
+
+/-- What upstream `spqr::recv` does on an empty state (`spqr/src/lib.rs:355–380, 495–505`). -/
+structure SpqrModel.RecvEmptyOk (S : SpqrModel) : Prop where
+  recv : ∀ msg, S.recv [] msg = LibsignalSpqr.spqrRecvEmpty msg
+  noPanic : ∀ msg, ¬ S.recvPanics [] msg
+
+end CryptoVerification.LibsignalTripleRatchet
+
 namespace CryptoVerification.LibsignalSpqrV1
 
 open CryptoVerification.LibsignalTripleRatchet

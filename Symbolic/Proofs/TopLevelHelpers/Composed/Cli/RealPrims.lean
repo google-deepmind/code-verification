@@ -12,31 +12,24 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 public import Symbolic.Specifications.Refinement.ElfBinding
 public import Symbolic.Specifications.Security.Binary
-import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.AsmLevelSecurityElf
-import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsBridge
+import Symbolic.Proofs.Keygen.RefinementKeygen
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsSecBridge
-import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsWitness
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RefinementElf
+import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RefinementPreservation
 
 /-!
 # Real-Primitive Headline Proofs (`RP-TOP`)
 
-Proves the three real-primitive headline proof obligations (`RealPrimsAdmissible`,
-`CompRefinesCliBinaryReal cliElfBytes`, and `SignalSessionSecureReal cliElfBytes`, blueprint node
-`RP-TOP`):
+Proves the three canonical directory-opaque `keygen` real-primitive headline proof obligations
+(`RealPrimsAdmissible`, `CompRefinesCliBinary cliElfBytes`, and `SignalSessionSecure cliElfBytes`,
+blueprint node `RP-TOP`):
 
-1. `real_prims_admissible_proof`: delegates to `RealPrimsWitness.real_prims_admissible_witness`,
-   witnessing an extern interpretation `realCliInterp` that satisfies `ExternContractsHoldCli` and
-   matches `realCliHooks` (`RealPrimsMatch`).
-2. `comp_refines_cli_real_proof`: combines `real_prims_admissible_proof` and `comp_refines_cli_proof`
-   via `RealPrimsBridge.compRefinesCliBinaryReal_of_binary`.
-3. `signal_session_secure_real_proof`: combines `real_prims_admissible_proof` and
-   `signal_session_secure_proof` via `RealPrimsSecBridge.signalSessionSecureReal_of_binary`.
-
-- **Status**: `done` (Falsification: end-to-end signature composition and non-vacuity checks across
-  `RP-ADM`, `RP-REF`, and `RP-SEC`; no counterexample).
-- **Handoff**: Complete with `0 sorry`; feeds `Symbolic/Theorems/Refinement.lean` and
-  `Symbolic/Theorems/Security.lean`.
+1. `real_prims_admissible_proof`: delegates to
+   `Symbolic.Proofs.Keygen.RefinementKeygen.real_prims_admissible_kg_proof`.
+2. `comp_refines_cli_proof`: delegates to `comp_refines_cli_elf_proof`.
+3. `signal_session_secure_proof`: applies `comp_refinement_preservation_cli_proof` to
+   `model_security_proof` and `comp_refines_cli_proof` via
+   `RealPrimsSecBridge.signalSessionSecure_of_refines`.
 -/
 
 public section
@@ -46,18 +39,19 @@ set_option autoImplicit false
 namespace Symbolic.Proofs.TopLevelHelpers.Composed.Cli
 
 open CryptoVerification.SignalSession (cliElfBytes)
-open DY.Libsignal.Composed.Refinement.Cli (RealPrimsAdmissible CompRefinesCliBinaryReal)
-open DY.Libsignal.Composed.Security (SignalSessionSecureReal)
+open DY.Libsignal.Composed.Refinement.Cli (RealPrimsAdmissible CompRefinesCliBinary)
+open DY.Libsignal.Composed.Security (SignalSessionSecure)
 
 theorem real_prims_admissible_proof : RealPrimsAdmissible :=
-  RealPrimsWitness.real_prims_admissible_witness
+  Symbolic.Proofs.Keygen.RefinementKeygen.real_prims_admissible_kg_proof
 
-theorem comp_refines_cli_real_proof : CompRefinesCliBinaryReal cliElfBytes :=
-  RealPrimsBridge.compRefinesCliBinaryReal_of_binary
-    real_prims_admissible_proof comp_refines_cli_proof
+theorem comp_refines_cli_proof : CompRefinesCliBinary cliElfBytes :=
+  comp_refines_cli_elf_proof
 
-theorem signal_session_secure_real_proof : SignalSessionSecureReal cliElfBytes :=
-  RealPrimsSecBridge.signalSessionSecureReal_of_binary
-    real_prims_admissible_proof signal_session_secure_proof
+theorem signal_session_secure_proof : SignalSessionSecure cliElfBytes :=
+  RealPrimsSecBridge.signalSessionSecure_of_refines
+    model_security_proof
+    comp_refinement_preservation_cli_proof
+    comp_refines_cli_proof
 
 end Symbolic.Proofs.TopLevelHelpers.Composed.Cli

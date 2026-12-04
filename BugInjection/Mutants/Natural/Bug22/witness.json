@@ -1,0 +1,13 @@
+{
+  "comment": "Natural mutant nsb-syn-22 (RatchetState::consume_message_key persists chain_key.clone() instead of chain_key.next_chain_key()): Alice initiates and sends counter 0 ('hello bob'), which Bob receives. Clean v0.105.4 advances Bob's receiver_chains[0].chain_key to ck_1; the mutant persists consumed ck_0 on disk, exposed via KeyInRecord alongside spqr before a rejected empty-stdin recv.",
+  "setup_seed": 23209,
+  "rng_seed": 41,
+  "calls": [
+    {"entry": "init", "b": {"honest_bundle": true}},
+    {"entry": "send", "who": 0, "b": {"utf8": "hello bob"}},
+    {"entry": "recv", "who": 1, "b": {"message_of": 1}},
+    {"entry": "leak", "who": 1, "secret": {"chain_key": 0}},
+    {"entry": "leak", "who": 1, "secret": "spqr"},
+    {"entry": "recv", "who": 1, "b": {"hex": ""}}
+  ]
+}

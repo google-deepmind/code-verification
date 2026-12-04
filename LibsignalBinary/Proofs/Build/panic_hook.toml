@@ -1,0 +1,130 @@
+# Translation configuration for `libsignal-cli` `std::panicking::panic_with_hook` supplement (`rust-obj2lean`).
+
+obj_name = "libsignal_panic_hook"
+title = "`libsignal-cli` panic_with_hook supplement"
+target = "aarch64-unknown-linux-musl"
+namespace_prefix = "LibsignalBinary.Generated.PanicHook"
+hashed_inputs = [
+  "panic_hook.toml",
+  "build_panic_hook.sh",
+  "../../../scripts/cli-elf-stock",
+  "../../../third_party/libsignal/libsignal-session/Cargo.toml",
+  "../../../third_party/libsignal/libsignal-session/Cargo.lock",
+  "../../../third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock",
+]
+build_script = "build_panic_hook.sh"
+c_archives = ["build/libwave_panic_hook.a"]
+
+[[sysroot_objects]]
+crate = "core"
+name = "core_ph"
+roots = [
+  "_RNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nul",
+]
+
+[[sysroot_objects]]
+crate = "std"
+name = "std_ph"
+roots = [
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking15panic_with_hook",
+  "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count8increase",
+  "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count17is_zero_slow_path",
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking12default_hook",
+  "_RNvNtCsiKaSbYLw9fL_3std5panic19get_backtrace_style",
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking14payload_as_str",
+  "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio22try_set_output_capture",
+  "_RNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock",
+  "_RNvXs3_NtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unixNtB5_6StderrNtNtBb_2io5Write5write",
+  "_RNvXs3_NtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unixNtB5_6StderrNtNtBb_2io5Write14write_vectored",
+  "_RNvXs_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB4_19FormatStringPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload3get",
+  "_RNvXs_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB4_19FormatStringPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload8take_box",
+  "_RNvXs0_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_19FormatStringPayloadNtNtCs2kXltWtc1W_4core3fmt7Display3fmt",
+  "_RNvXs1_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_16StaticStrPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload8take_box",
+  "_RNvXs2_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_16StaticStrPayloadNtNtCs2kXltWtc1W_4core3fmt7Display3fmt",
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK",
+]
+
+[atoms]
+atoms_file = "GeneratedLean/PanicHookAtoms.lean"
+prefix = "lsPanicHook"
+exports = [
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking15panic_with_hook",
+  "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count8increase",
+  "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count17is_zero_slow_path",
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking12default_hook",
+  "_RNvNtCsiKaSbYLw9fL_3std5panic19get_backtrace_style",
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking14payload_as_str",
+  "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio22try_set_output_capture",
+  "_RNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock",
+  "_RNvXs3_NtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unixNtB5_6StderrNtNtBb_2io5Write5write",
+  "_RNvXs3_NtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unixNtB5_6StderrNtNtBb_2io5Write14write_vectored",
+  "_RNvXs_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB4_19FormatStringPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload3get",
+  "_RNvXs_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB4_19FormatStringPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload8take_box",
+  "_RNvXs0_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_19FormatStringPayloadNtNtCs2kXltWtc1W_4core3fmt7Display3fmt",
+  "_RNvXs1_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_16StaticStrPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload8take_box",
+  "_RNvXs2_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_16StaticStrPayloadNtNtCs2kXltWtc1W_4core3fmt7Display3fmt",
+  "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK",
+  "_RNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nul",
+  "__aarch64_ldadd4_rel",
+  "__aarch64_swp1_relax",
+  "__aarch64_cas1_relax",
+  "getenv",
+  "strchrnul",
+  "strncmp",
+]
+extern_boundary = [
+  "_RNvNtNtNtCsiKaSbYLw9fL_3std12backtrace_rs5print17_print_fmt_sync",
+  "_RNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace10_print_fmt",
+  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync6rwlock5futexNtB2_6RwLock14read_contended",
+  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync6rwlock5futexNtB2_6RwLock22wake_writer_or_readers",
+  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync5mutex5futexNtB2_5Mutex14lock_contended",
+  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync5mutex5futexNtB2_5Mutex4wake",
+  "_RNvMs5_NtNtNtCsiKaSbYLw9fL_3std4sync6poison5mutexINtB5_5MutexINtNtCshlmZ2E5RoO1_5alloc3vec3VechEE4lockBb_",
+  "_RNvMsn_NtCshlmZ2E5RoO1_5alloc4syncINtB5_3ArcINtNtNtNtCsiKaSbYLw9fL_3std4sync6poison5mutex5MutexINtNtB7_3vec3VechEEE9drop_slowBP_",
+  "_RINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc4sync3ArcINtNtNtNtCsiKaSbYLw9fL_3std4sync6poison5mutex5MutexINtNtBF_3vec3VechEEEEB1h_",
+  "_RNvNtCs2kXltWtc1W_4core9panicking16panic_in_cleanup",
+  "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop",
+  "_Unwind_Resume",
+  "_RNvCs1njKG4L9aB3_7___rustc10rust_panic",
+  "_RNvCs1njKG4L9aB3_7___rustc12___rust_abort",
+  "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc",
+  "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc",
+  "_RNvCs1njKG4L9aB3_7___rustc18___rust_start_panic",
+  "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2",
+  "_RNvNtCshlmZ2E5RoO1_5alloc5alloc18handle_alloc_error",
+  "_RNvNtCshlmZ2E5RoO1_5alloc7raw_vec12handle_error",
+  "_RNvNtCs2kXltWtc1W_4core3fmt5write",
+  "_RNvNtCs2kXltWtc1W_4core9panicking9panic_fmt",
+  "_RNvNtNtCs2kXltWtc1W_4core5slice5index16slice_index_fail",
+  "_RNvNtNtCs2kXltWtc1W_4core5slice6memchr7memchr",
+  "_RNvXsb_NtCs2kXltWtc1W_4core3fmtNtB5_9FormatterNtB5_5Write9write_str",
+  "_RNvXsd_NtNtNtCs2kXltWtc1W_4core3fmt3num3impyNtB9_7Display3fmt",
+  "_RNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmt",
+  "_RNvXs8_NtCs2kXltWtc1W_4core3fmtNtB5_9ArgumentsNtB5_7Display3fmt",
+  "_RNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsiKaSbYLw9fL_3std",
+  "_RNvXNtCs2kXltWtc1W_4core3anyReNtB2_3Any7type_idCsiKaSbYLw9fL_3std",
+  "_RNvNtCsiKaSbYLw9fL_3std7process5abort",
+  "_RNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_fmtBa_",
+  "_RNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBa_",
+  "_RINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6result6ResultuNtNtNtB4_2io5error5ErrorEECsiKaSbYLw9fL_3std",
+  "_RINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNvNtCsiKaSbYLw9fL_3std2io17default_write_fmt7AdapterINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEEBH_",
+  "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT",
+  "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio19OUTPUT_CAPTURE_USED_0",
+  "_RNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions12OS_FUNCTIONS",
+  "_RNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions16get_os_functions",
+  "_RNvNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions13set_functions19set_functions_inner",
+  "__aarch64_cas4_acq",
+  "__aarch64_swp4_rel",
+  "__aarch64_ldadd8_relax",
+  "__aarch64_have_lse_atomics",
+  "__environ",
+  "__errno_location",
+  "gettid",
+  "memcpy",
+  "strlen",
+  "syscall",
+  "write",
+  "writev",
+]
+bind_strong_exports = false
+cone_only = false

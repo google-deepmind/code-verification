@@ -3,7 +3,7 @@ name = "libsignal-bug-harness"
 version = "0.1.0"
 edition = "2024"
 publish = false
-# The generic witness replayer of the bug-injection framework (`Symbolic/BugInjection/README.md`):
+# The generic witness replayer of the bug-injection framework (`BugInjection/README.md`):
 # drives the `libsignal-cli` CLI binary on provisioned party directories from a witness-input file
 # and records the machine events of the statement's event table, as JSON. `scripts/bug_injection.py`
 # builds it against the control (libsignal v0.105.4) and each mutant (with a bug's patch).

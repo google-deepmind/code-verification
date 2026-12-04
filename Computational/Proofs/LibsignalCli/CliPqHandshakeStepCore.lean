@@ -20,7 +20,6 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap
 import Mathlib.Algebra.Order.Ring.Star
-import ProofLib.SepLogic.WP.StepsCore
 
 public section
 

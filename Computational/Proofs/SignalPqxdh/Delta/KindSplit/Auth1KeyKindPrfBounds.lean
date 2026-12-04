@@ -13,10 +13,12 @@ import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.KindedCost
 import Computational.Proofs.ReductionDsl.KindedDispatch
 import Computational.Proofs.SignalPqxdh.AtomicLift
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfFix
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
-public import Computational.Specifications.Pqxdh.Security.Auth.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
+import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 
 /-!
 # Cost, Query, Block, and Per-Kind Bounds for One-Key Auth `ck`, `mk`, and `int`
@@ -29,6 +31,8 @@ per-query-kind step-cost bounds for the shadow-indexed reductions `prfCk1KeyKind
 namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfBounds
 
 public section
+
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ioHonest_auth_hmacPrf ioHonest_auth_msgKeyPrf ioHonest_auth_prim)
 
 set_option autoImplicit false
 
@@ -65,15 +69,22 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKC
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase (
   avl_split_budget_le)
 
-private theorem stepCostBudget_ge (S : Setup) (b : QueryBudget) :
-    65536 * b.q_total ^ 2 + 131072 * b.q_total + 65536 +
+/-- Lower bound on `stepCostBudget` for any lead `L ≤ stepCostLead`. -/
+private theorem stepCostBudget_ge_of_lead {L : Nat}
+    (hL : L ≤ _root_.SignalPqxdh.Security.stepCostLead) (S : Setup) (b : QueryBudget) :
+    L * b.q_total ^ 2 + 2 * L * b.q_total + L +
         32768 * (b.q_total * min b.q_total S.N_dh) + 32768 * min b.q_total S.N_dh +
         32768 * (b.q_total * min b.q_total S.N_sess_tot) +
         1024 * Nat.log 2 S.N_sess_tot +
         2048 * (min b.q_total S.N_dh) ^ 2 ≤
       stepCostBudget S b := by
-  have hEq : stepCostBudget S b =
-      (65536 * b.q_total ^ 2 + 131072 * b.q_total + 65536 +
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le hL S b)
+  have hEq : L * (b.q_total + 1) * (b.q_total + 1) +
+        2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) +
+        2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
+        2 ^ 11 * min b.q_total S.N_dh ^ 2 +
+        2 ^ 8 * min b.q_total S.N_dh * min b.q_total S.N_sess_tot =
+      (L * b.q_total ^ 2 + 2 * L * b.q_total + L +
         32768 * (b.q_total * min b.q_total S.N_dh) + 32768 * min b.q_total S.N_dh +
         32768 * (b.q_total * min b.q_total S.N_sess_tot) +
         1024 * Nat.log 2 S.N_sess_tot +
@@ -81,10 +92,20 @@ private theorem stepCostBudget_ge (S : Setup) (b : QueryBudget) :
       (32768 * min b.q_total S.N_sess_tot +
         1024 * (b.q_total * Nat.log 2 S.N_dh) + 1024 * Nat.log 2 S.N_dh +
         1024 * (b.q_total * Nat.log 2 S.N_sess_tot) +
-        256 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) := by
-    unfold stepCostBudget; dsimp only; ring
+        256 * (min b.q_total S.N_dh * min b.q_total S.N_sess_tot)) := by ring
   rw [hEq]
   exact Nat.le_add_right _ _
+
+private theorem stepCostBudget_ge (S : Setup) (b : QueryBudget) :
+    65536 * b.q_total ^ 2 + 131072 * b.q_total + 65536 +
+        32768 * (b.q_total * min b.q_total S.N_dh) + 32768 * min b.q_total S.N_dh +
+        32768 * (b.q_total * min b.q_total S.N_sess_tot) +
+        1024 * Nat.log 2 S.N_sess_tot +
+        2048 * (min b.q_total S.N_dh) ^ 2 ≤
+      stepCostBudget S b := by
+  have h := stepCostBudget_ge_of_lead (L := 65536)
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead S b
+  omega
 
 theorem prfCk1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     (prfCk1KeyKindProg S b).totalCost b.q_total ≤ stepCostBudget S b := by
@@ -100,17 +121,19 @@ theorem prfCk1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudg
   have hCodec : (authCodec S).codecCost = 32 := rfl
   rw [hCodec, Nat.max_eq_right (by omega)]
   have hStep : (prfCkKindHandleC S F).cost + 32 ≤
-      56612 + 29597 * b.q_total + 24000 * min b.q_total S.N_dh := by omega
+      151112 + 38829 * b.q_total + 32768 * min b.q_total S.N_dh := by omega
   have hMul : b.q_total * ((prfCkKindHandleC S F).cost + 32) ≤
-      56612 * b.q_total + 29597 * b.q_total ^ 2 +
-        24000 * (b.q_total * min b.q_total S.N_dh) := by
+      151112 * b.q_total + 38829 * b.q_total ^ 2 +
+        32768 * (b.q_total * min b.q_total S.N_dh) := by
     calc b.q_total * ((prfCkKindHandleC S F).cost + 32)
-      _ ≤ b.q_total * (56612 + 29597 * b.q_total + 24000 * min b.q_total S.N_dh) :=
+      _ ≤ b.q_total * (151112 + 38829 * b.q_total + 32768 * min b.q_total S.N_dh) :=
         Nat.mul_le_mul_left b.q_total hStep
-      _ = 56612 * b.q_total + 29597 * b.q_total ^ 2 +
-            24000 * (b.q_total * min b.q_total S.N_dh) := by ring
+      _ = 151112 * b.q_total + 38829 * b.q_total ^ 2 +
+            32768 * (b.q_total * min b.q_total S.N_dh) := by ring
   have hKdhSq : (min F.K_on S.N_dh) ^ 2 ≤ (min b.q_total S.N_dh) ^ 2 := Nat.pow_le_pow_left hKdh 2
   have hKonSq : F.K_on ^ 2 ≤ b.q_total ^ 2 := Nat.pow_le_pow_left hKon 2
+  have hq2 : 2 * b.q_total ≤ b.q_total ^ 2 + 1 := by
+    zify; nlinarith [sq_nonneg ((b.q_total : ℤ) - 1)]
   clear hHandle0 hStep hKro hCap hCodec
   refine le_trans ?_ (stepCostBudget_ge S b)
   omega
@@ -130,26 +153,27 @@ theorem prfMsgKeys1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : Quer
   have hCodec : (authCodec S).codecCost = 32 := rfl
   rw [hCodec, Nat.max_eq_right (by omega)]
   have hStep : (prfMkKindHandleC S F).cost + 32 ≤
-      55812 + 34329 * b.q_total + 32768 * min b.q_total S.N_dh := by omega
+      235112 + 70329 * b.q_total + 32768 * min b.q_total S.N_dh := by omega
   have hMul : b.q_total * ((prfMkKindHandleC S F).cost + 32) ≤
-      55812 * b.q_total + 34329 * b.q_total ^ 2 +
+      235112 * b.q_total + 70329 * b.q_total ^ 2 +
         32768 * (b.q_total * min b.q_total S.N_dh) := by
     calc b.q_total * ((prfMkKindHandleC S F).cost + 32)
-      _ ≤ b.q_total * (55812 + 34329 * b.q_total + 32768 * min b.q_total S.N_dh) :=
+      _ ≤ b.q_total * (235112 + 70329 * b.q_total + 32768 * min b.q_total S.N_dh) :=
         Nat.mul_le_mul_left b.q_total hStep
-      _ = 55812 * b.q_total + 34329 * b.q_total ^ 2 +
+      _ = 235112 * b.q_total + 70329 * b.q_total ^ 2 +
             32768 * (b.q_total * min b.q_total S.N_dh) := by ring
   have hKdhSq : (min F.K_on S.N_dh) ^ 2 ≤ (min b.q_total S.N_dh) ^ 2 := Nat.pow_le_pow_left hKdh 2
   have hKonSq : F.K_on ^ 2 ≤ b.q_total ^ 2 := Nat.pow_le_pow_left hKon 2
   clear hHandle0 hStep hKro hMdQ hCap hCodec
-  refine le_trans ?_ (stepCostBudget_ge S b)
+  refine le_trans ?_ (stepCostBudget_ge_of_lead
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le S b)
   omega
 
 theorem prfHmac1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     (prfHmac1KeyKindProg S b).totalCost b.q_total ≤ stepCostBudget S b := by
   dsimp only [prfHmac1KeyKindProg, CostedReduction.totalCost]
   set F := AuthKindFuels.ofBudget S b
-  have hInit := prfHmacKindInitC_cost_le S
+  have hInit := prfHmacKindInitC_cost_le S b
   have hHandle0 := prfHmacKindHandleC_cost_le S F
   have hFinish0 := prfHmacKindFinishC_cost_le F
   have hKon : F.K_on ≤ b.q_total := AuthKindFuels.K_on_le_q_total S b
@@ -160,22 +184,24 @@ theorem prfHmac1KeyKindProg_totalCost_le_stepCostBudget (S : Setup) (b : QueryBu
   have hCodec : (authCodec S).codecCost = 32 := rfl
   rw [hCodec, Nat.max_eq_right (by omega)]
   have hStep : (prfHmacKindHandleC S F).cost + 32 ≤
-      67612 + 24611 * b.q_total + 3300 * min b.q_total S.N_dh +
+      1051612 + 171611 * b.q_total + 3300 * min b.q_total S.N_dh +
         15500 * min b.q_total S.N_sess_tot := by omega
   have hMul : b.q_total * ((prfHmacKindHandleC S F).cost + 32) ≤
-      67612 * b.q_total + 24611 * b.q_total ^ 2 +
+      1051612 * b.q_total + 171611 * b.q_total ^ 2 +
         3300 * (b.q_total * min b.q_total S.N_dh) +
         15500 * (b.q_total * min b.q_total S.N_sess_tot) := by
     calc b.q_total * ((prfHmacKindHandleC S F).cost + 32)
-      _ ≤ b.q_total * (67612 + 24611 * b.q_total + 3300 * min b.q_total S.N_dh +
+      _ ≤ b.q_total * (1051612 + 171611 * b.q_total + 3300 * min b.q_total S.N_dh +
             15500 * min b.q_total S.N_sess_tot) :=
         Nat.mul_le_mul_left b.q_total hStep
-      _ = 67612 * b.q_total + 24611 * b.q_total ^ 2 +
+      _ = 1051612 * b.q_total + 171611 * b.q_total ^ 2 +
             3300 * (b.q_total * min b.q_total S.N_dh) +
             15500 * (b.q_total * min b.q_total S.N_sess_tot) := by ring
   have hKonSq : F.K_on ^ 2 ≤ b.q_total ^ 2 := Nat.pow_le_pow_left hKon 2
+  have hqq : b.q_total ≤ b.q_total ^ 2 := Nat.le_self_pow (by decide) _
   clear hHandle0 hStep hKro hKdh hKsess hCap hCodec
-  refine le_trans ?_ (stepCostBudget_ge S b)
+  refine le_trans ?_ (stepCostBudget_ge_of_lead
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le S b)
   omega
 
 theorem prfCk1KeyKindProg_q_prim (S : Setup) (b : QueryBudget) :
@@ -204,7 +230,7 @@ theorem prfHmac1KeyKindProg_q_prim (S : Setup) (b : QueryBudget) :
     (prfHmac1KeyKindProg S b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b := by
   let F := AuthKindFuels.ofBudget S b
-  have hI := prfHmacKindInitC_queries_prim_le S
+  have hI := prfHmacKindInitC_queries_prim_le S b
   have hH := prfHmacKindHandleC_queries_prim_le S F
   have hF := prfHmacKindFinishC_queries_prim_le F
   dsimp only [prfHmac1KeyKindProg, CostedReduction.totalQueries]
@@ -215,21 +241,27 @@ theorem prfCk1KeyKindProg_blocks (S : Setup) (b : QueryBudget) (ℓ : Nat) :
     GRedBlockBounded S b ℓ (prfCk1KeyKindProg S b) :=
   gredBlockBounded_atomic_of_totalCost_le pqAtomicSamplers_sizeHonest
     one_le_pqAuthPrimIface_qCost one_le_pqAtomicSamplers_sCost S b ℓ (prfCk1KeyKindProg S b)
-    (prfCk1KeyKindProg_totalCost_le_stepCostBudget S b) (prfCk1KeyKindProg_size_le S b)
+    (prfCk1KeyKindProg_totalCost_le_stepCostBudget S b) (prfCk1KeyKindProg_size_le S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_prim S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b)
+    (Auth1KeyKindPrfFixCk.prfCk1KeyKindProg_fix S b)
 
 theorem prfMsgKeys1KeyKindProg_blocks (S : Setup) (b : QueryBudget) (ℓ : Nat) :
     GRedBlockBounded S b ℓ (prfMsgKeys1KeyKindProg S b) :=
   gredBlockBounded_atomic_of_totalCost_le pqAtomicSamplers_sizeHonest
     (one_le_pqAuthChalIface_qCost one_le_msgKeyPrfOracle_qCost) one_le_pqAtomicSamplers_sCost
     S b ℓ (prfMsgKeys1KeyKindProg S b)
-    (prfMsgKeys1KeyKindProg_totalCost_le_stepCostBudget S b) (prfMsgKeys1KeyKindProg_size_le S b)
+    (prfMsgKeys1KeyKindProg_totalCost_le_stepCostBudget S b) (prfMsgKeys1KeyKindProg_size_le S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_msgKeyPrf S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b)
+    (Auth1KeyKindPrfFixMk.prfMsgKeys1KeyKindProg_fix S b)
 
 theorem prfHmac1KeyKindProg_blocks (S : Setup) (b : QueryBudget) (ℓ : Nat) :
     GRedBlockBounded S b ℓ (prfHmac1KeyKindProg S b) :=
   gredBlockBounded_atomic_of_totalCost_le pqAtomicSamplers_sizeHonest
     (one_le_pqAuthChalIface_qCost one_le_hmacPrfOracle_qCost) one_le_pqAtomicSamplers_sCost
     S b ℓ (prfHmac1KeyKindProg S b)
-    (prfHmac1KeyKindProg_totalCost_le_stepCostBudget S b) (prfHmac1KeyKindProg_size_le S b)
+    (prfHmac1KeyKindProg_totalCost_le_stepCostBudget S b) (prfHmac1KeyKindProg_size_le S b) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqIoF_auth_hmacPrf S)
+    (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicSamplers_fixHonest S b)
+    (Auth1KeyKindPrfFixHm.prfHmac1KeyKindProg_fix S b)
 
 theorem prfCk1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
     (prfCk1KeyKindProg S b).CostBoundedByKind authQueryKind (authKindCounts b)
@@ -255,14 +287,17 @@ theorem prfCk1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   have hCodec : (authCodec S).codecCost = 32 := rfl
   rw [hQ0, hQ1, hCodec, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
   rw [hKdh, hKon] at hFin ⊢
-  have hOn : F.M_on * (29000 + 20300 * F.M_on + 24000 * F.M_dh + 797 * F.K_ro +
+  have hMdhOn : F.M_dh ≤ F.M_on := ofBudget_M_dh_le_M_on S b
+  have hOn : F.M_on * (123500 + 20300 * F.M_on + 42000 * F.M_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 2080) + 32) ≤
-      F.M_on * (29012 + 21097 * F.M_on + 24000 * F.M_dh + 797 * F.M_off +
+      F.M_on * (123512 + 30329 * F.M_on + 32768 * F.M_dh + 797 * F.M_off +
         (8500 * bits F.K_cap + 2100)) :=
     Nat.mul_le_mul_left F.M_on (by omega)
   have hOff : F.M_off * (4420 * bits F.K_cap + 1650 + 32) ≤
       F.M_off * (4420 * bits F.K_cap + 1750) :=
     Nat.mul_le_mul_left F.M_off (by omega)
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+    _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _ _)
   change (prfCkKindInitC S b).cost + _ + _ + (prfCkKindFinishC S F).cost ≤
     2 ^ 16 * (F.M_on + 1) * (F.M_on + 1) +
       2 ^ 15 * (F.M_on + 1) * (F.M_dh + F.M_sess) +
@@ -297,16 +332,18 @@ theorem prfMsgKeys1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   have hCodec : (authCodec S).codecCost = 32 := rfl
   rw [hQ0, hQ1, hCodec, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
   rw [hKdh, hKon] at hFin ⊢
-  have hOn : F.M_on * (28200 + 20300 * F.M_on + 37500 * F.M_dh + 797 * F.K_ro +
+  have hOn : F.M_on * (207500 + 20300 * F.M_on + 73500 * F.M_dh + 797 * F.K_ro +
         (8500 * bits F.K_cap + 2080) + 32) ≤
-      F.M_on * (28212 + 25829 * F.M_on + 32768 * F.M_dh + 797 * F.M_off +
+      F.M_on * (207512 + 61829 * F.M_on + 32768 * F.M_dh + 797 * F.M_off +
         (8500 * bits F.K_cap + 2100)) :=
     Nat.mul_le_mul_left F.M_on (by omega)
   have hOff : F.M_off * (4420 * bits F.K_cap + 1650 + 32) ≤
       F.M_off * (4420 * bits F.K_cap + 1750) :=
     Nat.mul_le_mul_left F.M_off (by omega)
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le _ _ _)
   change (prfMkKindInitC S b).cost + _ + _ + (prfMkKindFinishC S F).cost ≤
-    2 ^ 16 * (F.M_on + 1) * (F.M_on + 1) +
+    498016 * (F.M_on + 1) * (F.M_on + 1) +
       2 ^ 15 * (F.M_on + 1) * (F.M_dh + F.M_sess) +
       2 ^ 10 * (F.M_on + F.M_off + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
       2 ^ 13 * (F.M_off + F.M_on) * (bits F.K_cap + 4) +
@@ -324,7 +361,7 @@ theorem prfHmac1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
         (by omega : _ ≤ 4420 * bits (AuthKindFuels.ofBudget S b).K_cap + 1650)) ?_
   dsimp only [prfHmac1KeyKindProg]
   set F := AuthKindFuels.ofBudget S b
-  have hInit := prfHmacKindInitC_cost_le S
+  have hInit := prfHmacKindInitC_cost_le S b
   have hFin := prfHmacKindFinishC_cost_le F
   have hKon : F.K_on = F.M_on := AuthKindFuels.K_on_eq_M_on S b
   have hKdh : min F.K_on S.N_dh = F.M_dh := AuthKindFuels.min_K_on_N_dh S b
@@ -340,16 +377,19 @@ theorem prfHmac1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   rw [hQ0, hQ1, hCodec, Nat.max_eq_right (by omega), Nat.max_eq_right (by omega)]
   rw [hKon] at hFin
   rw [hKdh, hKsess, hKon]
-  have hOn : F.M_on * (40000 + 15000 * F.M_on + 3300 * F.M_dh + 15500 * F.M_sess +
+  have hOn : F.M_on * (1024000 + 162000 * F.M_on + 3300 * F.M_dh + 15500 * F.M_sess +
         1111 * F.K_ro + (8500 * bits F.K_cap + 2080) + 32) ≤
-      F.M_on * (40012 + 16111 * F.M_on + 3300 * F.M_dh + 15500 * F.M_sess +
+      F.M_on * (1024012 + 163111 * F.M_on + 3300 * F.M_dh + 15500 * F.M_sess +
         1111 * F.M_off + (8500 * bits F.K_cap + 2100)) :=
     Nat.mul_le_mul_left F.M_on (by omega)
   have hOff : F.M_off * (4420 * bits F.K_cap + 1650 + 32) ≤
       F.M_off * (4420 * bits F.K_cap + 1750) :=
     Nat.mul_le_mul_left F.M_off (by omega)
-  change (prfHmacKindInitC S).cost + _ + _ + (prfHmacKindFinishC F).cost ≤
-    2 ^ 16 * (F.M_on + 1) * (F.M_on + 1) +
+  have hMM : F.M_on ≤ F.M_on ^ 2 := Nat.le_self_pow (by decide) _
+  refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
+    _root_.SignalPqxdh.Security.stepCostLead_floor_le _ _ _)
+  change (prfHmacKindInitC S b).cost + _ + _ + (prfHmacKindFinishC F).cost ≤
+    498016 * (F.M_on + 1) * (F.M_on + 1) +
       2 ^ 15 * (F.M_on + 1) * (F.M_dh + F.M_sess) +
       2 ^ 10 * (F.M_on + F.M_off + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) +
       2 ^ 13 * (F.M_off + F.M_on) * (bits F.K_cap + 4) +

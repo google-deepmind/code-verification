@@ -9,12 +9,9 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Process.Overrides
-public import LibsignalBinary.Specifications.CryptoGames.AEAD.Aes256
-public import LibsignalBinary.Specifications.CryptoGames.DH.X25519
-public import LibsignalBinary.Specifications.CryptoGames.Hash.Sha512
-public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
-public import LibsignalBinary.Specifications.SignalSession.CliProcess
+public import Arm64.Trusted.Process.Semantics
+public import LibsignalBinary.Specifications.SignalSession.CliElfRun
+public import LibsignalBinary.Specifications.SignalSession.CliRun
 public import LibsignalBinary.Specifications.SignalSession.PqDirNoMatch
 
 @[expose] public section
@@ -25,234 +22,97 @@ set_option autoImplicit false
 # Whole-process correctness of the `libsignal-cli` ELF (PQXDH mode)
 
 **Trusted: the statement.** Read it in full (see `Computational/docs/TRUSTED_BASE.md`).
-`CliPqxdhBinaryCorrect bytes` states that `bytes` parses as an `ElfImage` (`ElfImage.parse`),
-all 23 `.symtab` addresses resolve via `resolveCliElfAddrs` (`Arm64.Process.parseSymtabFull` and
-`Arm64.Process.resolveSym`: 18 Rust panic entry points and 5 `libcrux_ml_kem` `SampleNTT` entry
-points), and for all model extras `X : UnreachedPqxdhPrimitives`, the ELF-direct process
-`cliRunElf elf addrs` (starting directly from plain `elf.loadState (cliProcessInputs i)` with zero
-initial memory patches) is total except on `.OutOfMemory` (`CliReachesOOMElf elf addrs`, DEV-CLI15)
-or `SampleNTT` seed divergence (`CliReachesSampleNttStuckElf elf addrs`, DEV-CLI22) and satisfies
-`CliSpecPqxdh` (`PqDir.lean`) and `CliSpecPqxdhNoMatch` (`PqDirNoMatch.lean`, DEV-CLI11) at the
-closed primitive bundle `realPEParams` (`realCrypto`, `realPqxdhPrims`: FIPS 180-4 SHA-256 /
-SHA-512 compression, FIPS 197 AES-256, RFC 7748 X25519, round-3 Kyber-1024, and FIPS 203 ML-KEM-768
-incremental).
+`CliPqxdhBinaryCorrect bytes` states that `bytes` parses as an `ElfImage` (`ElfImage.parse`)
+and, for all model extras `X : UnreachedPqxdhPrimitives`, the hook-free, unpatched `Program.pureMem`
+process `cliRun elf` (starting directly from plain `elf.loadState (cliProcessInputs i)` with zero
+instruction overrides, zero external hooks, and zero initial memory patches) is total (including
+`.OutOfMemory` freedom under the 1 GiB physical-memory budget) except on `SampleNTT` seed divergence
+(`CliReachesSampleNttStuck elf`, DEV-CLI22) and satisfies `CliSpecPqxdh` (`PqDir.lean`) and
+`CliSpecPqxdhNoMatch` (`PqDirNoMatch.lean`, DEV-CLI11) at the closed primitive bundle `realPEParams`
+(`realCrypto`, `realPqxdhPrims`: FIPS 180-4 SHA-256 / SHA-512 compression, FIPS 197 AES-256,
+RFC 7748 X25519, round-3 Kyber-1024, and FIPS 203 ML-KEM-768 incremental).
 
-The run uses no library placement (`Obj.MultiPlacement` / `libsignalSessionLib`) and no initial
-memory patches: every instruction except the 18 Rust panic entry points (`cliPanicSymbolsPlaced`,
-DEV-E7)—including `aes` and SPQR's CPU feature probes on the pinned auxv (`AT_HWCAP = 0x1b`,
-`AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`), all cryptographic primitives (including ARMv8 hardware AES
-and SPQR `PMULL` GF(2¹⁶)), allocator, libc, and I/O routines—is fetched from plain loaded ELF
-memory. The 23 addresses (18 panic entry points and 5 `SampleNTT` entries) are read directly from
-the ELF's `.symtab`.
+Every instruction is fetched directly from plain loaded ELF memory, including stock Rust `std` panic
+formatting and abort (`panic_with_hook` → `abort_internal` → `.Signaled 6`), `aes`, `sha2`, SPQR's
+`Once::call`, and `std_detect` LSE CPU-feature probes on the pinned auxv (`AT_HWCAP = 0x2319fb`,
+`AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`), all cryptographic primitives (ARMv8 hardware AES, SHA-256,
+SHA-512, and SPQR `PMULL` GF(2¹⁶)), ARMv8.1+ LSE outline atomics, the `musl` `mallocng` allocator,
+libc, and I/O routines. The 6 `SampleNTT` `.symtab` addresses are resolved uniquely by name
+(`Obj.lookupUnique`) only inside the `CliReachesSampleNttStuck` excuse.
 
 ## Scope exclusions
 
-* `keygen` (`PqDir.lean`) and usage-error paths (`CliRejectsMalformedCommandLine`).
+* Usage-error paths (`CliRejectsMalformedCommandLine`) and `keygen` with `n > 100`.
 * Party states outside `PqxdhPartyInSpecDomain`; `init` when a session already exists (DEV-C-PREV);
   non-canonical pre-key messages (DEV-CLI3); inputs of `2^32` bytes or more (`2^32 - 2048` for a
   pre-key message's inner message).
 * After an accepted pre-key `recv` over a non-matching session: the written session file bytes and
   all subsequent calls on that directory (DEV-CLI11).
-* Outputs and files on runs that reach `.OutOfMemory` (DEV-CLI15).
-* Termination, outputs, and files on runs that reach one of the 5 `libcrux_ml_kem` `SampleNTT` entry
-  points with a non-terminating SHAKE-128 matrix seed (`CliReachesSampleNttStuckElf`, DEV-CLI22).
-* CPUs with ATOMICS/LSE (`AT_HWCAP = 0x1b`, `AT_HWCAP2 = 0` in `cliProcessInputs`: FP, ASIMD, AES,
-  and PMULL enabled while LSE bit 8 is `0`, so `.init_array` `RUST_LSE_INIT` leaves outline atomics
-  on the LL/SC path rather than ARMv8.1+ LSE; DEV-CLI10).
+* Termination, outputs, and files on runs that reach one of the 6 `libcrux_ml_kem` `SampleNTT` entry
+  points with a non-terminating SHAKE-128 matrix seed (`CliReachesSampleNttStuck`, DEV-CLI22).
+* CPUs with other `AT_HWCAP` / `AT_HWCAP2` configurations than the pinned Armv8.2-A crypto baseline
+  (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0` in `cliProcessInputs`: `FP | ASIMD | AES | PMULL | SHA1 |
+  SHA2 | CRC32 | ATOMICS | CPUID | ASIMDRDM | DCPOP | SHA3 | SHA512`, enabling ARMv8 hardware AES,
+  SHA-256, SHA-512, SPQR `PMULL`, and ARMv8.1+ LSE outline atomics; DEV-CLI10).
 
 ## Deviations of a run of the ELF
 
-**DEV-M6 (machine model): fixed stack, heap, and `mmap` layout.** The ELF image `elf` is loaded
-at its static segment addresses (for the pinned non-PIE ELF `cliElfBytes`, linked with stock
-`ld.lld` under `cli-elf/stock/stock_c2.ld` at load base `0x400000`). The process gets an 8 MiB
-stack with its top at `0x7fff_ffff_0000` (DEV-CLI7), the auxiliary vector of
-`SignalSession/Process.lean` (`AT_RANDOM` = 16 zero bytes, `AT_HWCAP` = `0x1b` enabling FP, ASIMD,
-AES, and PMULL while keeping LSE bit 8 `= 0`, `AT_HWCAP2` = `0`), empty initial signal mask and
-pending set with default dispositions (launch assumption E1), `mmap` slots from `0x6000_0000_0000`,
-and `brk` starting at `elf.brkStart`. A real kernel places the
-stack, `brk`, and the `mmap` area at random addresses. Effect: out of scope: no claim for another
-stack/`mmap`/`brk` layout.
+**DEV-M6 (machine model): fixed stack, heap, and `mmap` layout.** `elf.loadState` maps the ELF
+segments at their program-header virtual addresses and gives the process an 8 MiB stack topped at
+`0x7fff_ffff_0000` (DEV-CLI7), 1 GiB physical memory (`physMemAvail = 2 ^ 30`), the auxiliary
+vector of `SignalSession/Process.lean` (`AT_RANDOM` = 16 zero bytes, `AT_HWCAP` = `0x2319fb`, the
+Armv8.2-A crypto baseline `FP | ASIMD | AES | PMULL | SHA1 | SHA2 | CRC32 | ATOMICS | CPUID |
+ASIMDRDM | DCPOP | SHA3 | SHA512`, `AT_HWCAP2` = `0`), empty initial signal mask and pending set
+with default dispositions, `mmap` slots from `0x6000_0000_0000`, and `brk` starting at
+`elf.brkStart`. A real kernel places the stack, `brk`, and the `mmap` area at random addresses and
+supplies CPU-dependent auxiliary vector flags. Effect: out of scope: no claim for another
+stack/`mmap`/`brk` layout or other `AT_HWCAP`/`AT_HWCAP2` values.
 
 **DEV-M7 (machine model): this ELF and its build.** The closed headline claims are about the ELF
 pinned by SHA-256 in `CliElf.lean` (`cliElfBytes`): libsignal v0.105.4's `libsignal-cli` CLI built
-from source by `scripts/cli-elf-stock --stdbin --build` from
-`third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock` (rustc 1.98.1 and
-its `aarch64-unknown-linux-musl` `self-contained/` CRT objects and `libc.a`, stock LLVM `ld.lld`
-22.1.8 `--no-relax` under `cli-elf/stock/stock_c2.ld`, zig 0.16.0 for `rdl_shim.S` including
-abort-only `rust_begin_unwind`/`__rust_alloc_error_handler` shims `b abort`, `std-main`, and
-`libsignal-session/translation.toml` plus `cli/io/translation.toml`, with ARMv8 hardware AES and
-SPQR `PMULL` autodetection and the software SHA-2 backend). Effect: out of scope: production builds,
-other compilers and other flags are not covered.
+from source by `scripts/cli-elf-stock --stdbin --build` (`inputs_stock_stdbin.lock`) with rustc
+1.98.1 and its `aarch64-unknown-linux-musl` `libstd`, `self-contained/` CRT objects, and `libc.a`
+(`musl_vmlock_free`), stock `rust-lld` `--no-relax --build-id=none`, and ARMv8 hardware AES,
+SHA-256, SHA-512, SPQR `PMULL`, and LSE outline-atomics autodetection (zero external trap stubs).
+Effect: out of scope: production builds, other compilers and other flags are not covered.
 
 **DEV-M11 (machine model): each call is a fresh process.** Each `init` / `send` / `recv` in
-`cliRunElf elf addrs` runs from plain `elf.loadState (cliProcessInputs i)` under `cliProgElf addrs`
-to `exit_group` or `SIGABRT`, with constant clock `UNIX_EPOCH`. Effect: out of scope for long-lived
-processes.
+`cliRun elf` runs from `elf.loadState` under `Program.pureMem` to `exit_group` or `SIGABRT`, with
+constant clock `UNIX_EPOCH`. Effect: out of scope for long-lived processes.
 
-**DEV-E7 (machine model): Rust panic entry points intercepted as `SIGABRT`.** Calls to the 18
-crate-referenced Rust panic entry points (`cliPanicSymbolsPlaced`, resolved from `.symtab` into
-`addrs.panicAddrs`) are intercepted by `cliProgElf addrs` (`abortOnPanic Rust.panicked`) and
-reported as `ExecStatus.Signaled 6#7` (`SIGABRT`, exit 134) without executing the linked panic
-handler body (in the pinned ELF, the linked bodies reach musl `abort` only via the abort-only
-`rdl_shim.S` handlers `rust_begin_unwind` from `panic_fmt` and `__rust_alloc_error_handler` from
-`handle_alloc_error`; the real ELF writes no stderr panic message either, so this is not a
-modelling gap, and `Outcome` checks only signal 6 / exit 134).
+**DEV-E7 (machine model): the ELF aborts where the model panics.** Protocol-model panics map to
+`aborted` (`SIGABRT`, signal `6`, exit status `134` in `OutcomeMatchesProcess`, `CliProcess.lean`).
+Effect: availability only; none on confidentiality or integrity.
 
-**DEV-CLI10 (machine model): pinned auxiliary vector (`AT_HWCAP = 0x1b`, `AT_HWCAP2 = 0`).**
-`CliRunsToElf` starts from plain `elf.loadState (cliProcessInputs i)` with no initial `.data`
-patch, and both `aes` 0.9.1 and SPQR's `Once::call` probe execute `getauxval(AT_HWCAP)` against the
-initial stack auxiliary vector (running ARMv8 hardware AES and SPQR `PMULL` GF(2¹⁶), while
-`ATOMICS/LSE = 0` keeps outline atomics on LL/SC). Effect: out of scope for ARMv8.1+ LSE or other
-`AT_HWCAP` values (also covers DEV-M17).
+**DEV-CLI10 (machine model): pinned auxiliary vector (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`).**
+`CliRunsTo` starts from plain `elf.loadState (cliProcessInputs i)` with no initial `.data` patch,
+and `aes` 0.9.1, `sha2` 0.11.0, SPQR's `Once::call` probe, and `std_detect` `.init_array`
+`RUST_LSE_INIT` execute against the initial stack auxiliary vector (running ARMv8 hardware AES,
+SHA-256, SHA-512, SPQR `PMULL` GF(2¹⁶), and ARMv8.1+ LSE outline atomics). Effect: out of scope for
+other `AT_HWCAP` / `AT_HWCAP2` values (also covers DEV-M17).
 
-**DEV-CLI22 (machine model): unbounded `SampleNTT` rejection loop in `libcrux_ml_kem`.** With all
-non-panic code executing from loaded ELF memory (`cliProgElf addrs`), the 5 matrix-sampling entry
-points in `libcrux_ml_kem` (Kyber-1024 `encapsulate` / `decapsulate` and incremental ML-KEM-768
-`from_seed` / `encapsulate1` / `decapsulate_compressed_key`) execute `sampling::sample_from_xof`
-(`while !done` over SHAKE-128 12-bit candidates `< 3329`). Runs whose deterministic trajectory
-reaches one of these 5 entry points in `.Running` status with a matrix seed that never yields 256
-coefficients (`MlKemSampleNttStuckAtElf`, `CliReachesSampleNttStuckElf`) are excused from
-termination in `CliPqxdhElfCorrect` and `CliElfProgress` (`ElfBinding.lean`), and counted via
-`exc? := some (CliReachesSampleNttStuckElf elf addrs)` in `CliPqxdhElfSecure`
-(`StatementPqElf.lean`). Effect: availability only; the headline security bound gains a
-`2·CliPqxdhFlagProb` SampleNTT-divergence term.
+**DEV-CLI22 (machine model): unbounded `SampleNTT` rejection loop in `libcrux_ml_kem`.** Under
+`Program.pureMem` (0 hooks), the 6 matrix-sampling entry points in `libcrux_ml_kem` (Kyber-1024
+`encapsulate` / `decapsulate` / `generate_key_pair` and incremental ML-KEM-768 `from_seed` /
+`encapsulate1` / `decapsulate_compressed_key`) execute `sampling::sample_from_xof` (`while !done`
+over SHAKE-128 12-bit candidates `< 3329`). Runs whose deterministic trajectory reaches one of
+these 6 uniquely resolved `.symtab` entry points (`Obj.lookupUnique sym elf.symbols = some u.pc`)
+in `.Running` status with a matrix seed that never yields 256 accepted coefficients
+(`MlKemSampleNttStuckAt`, `CliReachesSampleNttStuck`) are excused from termination in
+`CliPqxdhElfCorrect` and `CliElfProgress` (`ElfBinding.lean`), and counted via
+`exc? := some (CliReachesSampleNttStuck elf)` in `CliPqxdhElfSecure` (`StatementPqElf.lean`).
+Effect: availability only; the headline security bound gains a `2·CliPqxdhFlagProb`
+SampleNTT-divergence term.
 -/
 
 namespace CryptoVerification.SignalSession
 
 open Arm64 Arm64.Process
-open CryptoGames.LibsignalSession (Crypto)
-open CryptoVerification.E2E
-
-/-! ## Closed Cryptographic Primitive Bundle -/
-
-/-- Closed `Crypto` primitives executed by the linked `libsignal-cli` ELF: FIPS 180-4 SHA-256
-compression, FIPS 197 AES-256, and RFC 7748 X25519. -/
-def realCrypto : Crypto where
-  F := CryptoVerification.LibsignalSpqrV1.sha256Compress
-  E := CryptoGames.AES256.aes256Enc
-  D := CryptoGames.AES256.aes256Dec
-  X := CryptoGames.RFC7748.x25519Ref
-  pubKey := CryptoGames.RFC7748.x25519PubFromSecretRef
-
-/-- Closed `PqxdhPrims` primitives executed by the linked `libsignal-cli` ELF: FIPS 180-4 SHA-512
-compression, `libcrux` Kyber-1024 (round 3), and FIPS 203 ML-KEM-768 incremental. -/
-noncomputable def realPqxdhPrims : PqxdhPrims where
-  F512 := CryptoGames.SHA512.sha512CompressState
-  encaps := CryptoGames.MLKEM.kyber1024EncapsVec
-  decaps := CryptoGames.MLKEM.kyber1024DecapsVec
-  K := CryptoGames.MLKEM.mlkem768Incremental
-
-/-- Closed `PEParams` primitive bundle (`⟨realCrypto, realPqxdhPrims⟩`) executed by the linked
-`libsignal-cli` ELF. -/
-noncomputable def realPEParams : PEParams := ⟨realCrypto, realPqxdhPrims⟩
-
-/-! ## Mangled ELF `.symtab` Symbol Names -/
-
-/-- The `18` mangled Rust panic entry-point symbols intercepted as `SIGABRT` (DEV-E7). -/
-def cliPanicSymbolsPlaced : List String :=
-  ["_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedjjEB4_",
-   "_RINvNtCskxtBwYRO61I_4core9panicking13assert_failedyyEB4_",
-   "_RNvNtCs69KKACWg7bl_5alloc5alloc18handle_alloc_error",
-   "_RNvNtCs69KKACWg7bl_5alloc7raw_vec12handle_error",
-   "_RNvNtCskxtBwYRO61I_4core6option13expect_failed",
-   "_RNvNtCskxtBwYRO61I_4core6option13unwrap_failed",
-   "_RNvNtCskxtBwYRO61I_4core6result13unwrap_failed",
-   "_RNvNtCskxtBwYRO61I_4core9panicking18panic_bounds_check",
-   "_RNvNtCskxtBwYRO61I_4core9panicking19assert_failed_inner",
-   "_RNvNtCskxtBwYRO61I_4core9panicking5panic",
-   "_RNvNtCskxtBwYRO61I_4core9panicking9panic_fmt",
-   "_RNvNtNtCskxtBwYRO61I_4core5slice5index16slice_index_fail",
-   "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_add_overflow",
-   "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_mul_overflow",
-   "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_shl_overflow",
-   "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const24panic_const_sub_overflow",
-   "_RNvNtNtCskxtBwYRO61I_4core9panicking11panic_const28panic_const_async_fn_resumed",
-   "_RNvNvMs_NtCs69KKACWg7bl_5alloc3vecINtB6_3VecppE6remove13assert_failed"]
-
-/-- Mangled `.symtab` name of `libcrux_ml_kem` Kyber-1024 `encapsulate` (`SampleNTT` entry). -/
-abbrev kyberEncapsElfSym : String :=
-  "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem9mlkem10245kyber11encapsulate"
-
-/-- Mangled `.symtab` name of `libcrux_ml_kem` Kyber-1024 `decapsulate` (`SampleNTT` entry). -/
-abbrev kyberDecapsElfSym : String :=
-  "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem9mlkem10245kyber11decapsulate"
-
-/-- Mangled `.symtab` name of `libcrux_ml_kem` ML-KEM-768 incremental `from_seed` (`SampleNTT`). -/
-abbrev mlkemFromSeedElfSym : String :=
-  "_RNvMs0_NtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed"
-
-/-- Mangled `.symtab` name of `libcrux_ml_kem` ML-KEM-768 incremental `encapsulate1` (`SampleNTT`). -/
-abbrev mlkemEncaps1ElfSym : String :=
-  "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental12encapsulate1"
-
-/-- Mangled `.symtab` name of `libcrux_ml_kem` ML-KEM-768 incremental `decapsulate_compressed_key`. -/
-abbrev mlkemDecapsElfSym : String :=
-  "_RNvNtNtCs1mK0QScfTrZ_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key"
-
-/-! ## Fail-Closed `.symtab` Resolution -/
-
-/-- Resolved ELF `.symtab` addresses for the `libsignal-cli` ELF run: the `18` Rust panic entry
-points (DEV-E7) and the `5` `libcrux_ml_kem` `SampleNTT` entry points (DEV-CLI22). -/
-structure CliElfAddrs where
-  panicAddrs : List Nat
-  kyberEncapsVa : BitVec 64
-  kyberDecapsVa : BitVec 64
-  mlkemFromSeedVa : BitVec 64
-  mlkemEncaps1Va : BitVec 64
-  mlkemDecapsVa : BitVec 64
-  deriving DecidableEq, Repr
-
-/-- Fail-closed resolution of all 23 `.symtab` function addresses used by the `libsignal-cli` ELF
-run specification from raw ELF `bytes` and parsed `elf` (with pairwise distinctness across the 18
-panic sites and the 5 `SampleNTT` entry points). -/
-def resolveCliElfAddrs (bytes : List (BitVec 8)) (elf : ElfImage) :
-    Except String CliElfAddrs := do
-  let (syms, shdrs) ← parseSymtabFull bytes
-  let panicAddrs ← cliPanicSymbolsPlaced.mapM (resolveSym elf syms shdrs)
-  let kyberEncaps ← resolveSym elf syms shdrs kyberEncapsElfSym
-  let kyberDecaps ← resolveSym elf syms shdrs kyberDecapsElfSym
-  let mlkemFromSeed ← resolveSym elf syms shdrs mlkemFromSeedElfSym
-  let mlkemEncaps1 ← resolveSym elf syms shdrs mlkemEncaps1ElfSym
-  let mlkemDecaps ← resolveSym elf syms shdrs mlkemDecapsElfSym
-  if !(cliPanicSymbolsPlaced.Nodup ∧
-      (panicAddrs ++ [kyberEncaps, kyberDecaps, mlkemFromSeed, mlkemEncaps1, mlkemDecaps]).Nodup) then
-    .error "cli: duplicate panic symbol or function address"
-  return {
-    panicAddrs
-    kyberEncapsVa := BitVec.ofNat 64 kyberEncaps
-    kyberDecapsVa := BitVec.ofNat 64 kyberDecaps
-    mlkemFromSeedVa := BitVec.ofNat 64 mlkemFromSeed
-    mlkemEncaps1Va := BitVec.ofNat 64 mlkemEncaps1
-    mlkemDecapsVa := BitVec.ofNat 64 mlkemDecaps
-  }
-
-/-! ## ELF-Direct Execution Model -/
-
-/-- The 18 Rust panic overrides mapping each panic entry point to `SIGABRT` (`abortOnPanic`). -/
-def cliPanicOverrides : List (String × (State → State)) :=
-  cliPanicSymbolsPlaced.map (fun s => (s, abortOnPanic Rust.panicked))
-
-/-- ELF-direct program: supervisor calls go to `execSyscall`, the 18 resolved Rust panic entry
-points abort with `SIGABRT`, and every other instruction is fetched from loaded ELF memory. -/
-def cliProgElf (addrs : CliElfAddrs) : Program :=
-  overrideProgram execSyscall cliPanicOverrides addrs.panicAddrs
-
-/-- ELF-direct process run relation for `elf` at resolved `.symtab` addresses `addrs` from plain
-`elf.loadState (cliProcessInputs i)` (no initial `.data` patch). -/
-def CliRunsToElf (elf : ElfImage) (addrs : CliElfAddrs) (i : Inputs) (o : Outcome) : Prop :=
-  ∃ s0, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-    ProcessRunsTo (cliProgElf addrs) s0 (OutcomeMatchesProcess o)
-
-open Classical in
-/-- ELF-direct deterministic process runner for `elf` at resolved `.symtab` addresses `addrs`. -/
-noncomputable def cliRunElf (elf : ElfImage) (addrs : CliElfAddrs) : CliRun := fun i =>
-  if h : ∃ o, CliRunsToElf elf addrs i o then some (Classical.choose h) else none
-
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
+open CryptoVerification.E2E
 open CryptoVerification.LibsignalProtoCodec
 
-/-! ## The PQXDH-mode input domain, `.OutOfMemory`, and `SampleNTT` divergence -/
+/-! ## The PQXDH-mode input domain (`init`/`send`/`recv` + `keygen`) -/
 
 /-- **The inputs of the PQXDH-mode specs at model primitives `W`**: the inputs of the calls of
 `CliSpecPqxdh`'s five clauses and of `CliSpecPqxdhNoMatch`, for a party state `st` in the domain
@@ -280,62 +140,25 @@ def CliPqxdhInputs (W : PEParams) (i : Inputs) : Prop :=
         c.length < 2 ^ 32 ∧ c.head? ≠ some wireWhisper ∧ c.head? ≠ some wirePrekey ∧
         i = pqRecvInputs W st c rc))
 
-/-- Run on `i` reaches `s.status = .OutOfMemory` (`brk` / `mmap` / `mprotect` / `mremap`
-exhaustion) from plain `s0` (DEV-CLI15). By determinism of `Step`, reaching `.OutOfMemory` forces
-`cliRunElf elf addrs i = none` and excludes `.Exception`, `.Halted`, and divergence. -/
-def CliReachesOOMElf (elf : ElfImage) (addrs : CliElfAddrs) (i : Inputs) : Prop :=
-  ∃ s0 s, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-    Steps (cliProgElf addrs) s0 s ∧
-    s.status = .OutOfMemory
+/-- **`keygen` inputs** (`keygen <P> <n>`, `0 ≤ n ≤ 100`, with exact `452 + 352 * n`-byte coin
+tape on an empty party directory). -/
+def CliPqxdhKeygenInputs (i : Inputs) : Prop :=
+  ∃ (P : Party) (n : Nat) (_hn : n ≤ 100) (t : List.Vector (BitVec 8) (keygenTapeLen n)),
+    i = pqKeygenInputs P n t
 
-/-- The 5 `libcrux_ml_kem` entry points that run `SampleNTT` (`sample_from_xof`), addressed directly
-from `.symtab` (`addrs`). At entry `u` (AAPCS64 `x0`, and `x1` for `encapsulate1`'s length),
-`MlKemSampleNttStuckAtElf addrs u` says the call's `SHAKE-128` matrix seed never yields 256
-coefficients `< 3329`. -/
-def MlKemSampleNttStuckAtElf (addrs : CliElfAddrs) (u : State) : Prop :=
-  (u.pc = addrs.kyberEncapsVa ∧
-    ¬ CryptoGames.MLKEM.Kyber1024EncapsTerminates (u.mem.readBytes (u.readReg64 .x0) 1568)) ∨
-  (u.pc = addrs.kyberDecapsVa ∧
-    ¬ CryptoGames.MLKEM.Kyber1024DecapsTerminates (u.mem.readBytes (u.readReg64 .x0) 3168)) ∨
-  (u.pc = addrs.mlkemFromSeedVa ∧
-    ¬ CryptoGames.MLKEM.Mlkem768FromSeedTerminates
-        ⟨u.mem.readBytes (u.readReg64 .x0) 64, Memory.readBytes_length _ _ _⟩) ∨
-  (u.pc = addrs.mlkemEncaps1Va ∧
-    ¬ CryptoGames.MLKEM.Mlkem768Encaps1Terminates
-        (u.mem.readBytes (u.readReg64 .x0) (u.readReg64 .x1).toNat)) ∨
-  (u.pc = addrs.mlkemDecapsVa ∧
-    ¬ CryptoGames.MLKEM.Mlkem768DecapsTerminates
-        ⟨u.mem.readBytes (u.readReg64 .x0) 2400, Memory.readBytes_length _ _ _⟩)
+/-- Combined PQXDH + `keygen` CLI input domain (`init`/`send`/`recv` or `keygen`). -/
+def CliPqxdhInputsWithKeygen (W : PEParams) (i : Inputs) : Prop :=
+  CliPqxdhInputs W i ∨ CliPqxdhKeygenInputs i
 
-/-- Run on `i` reaches a running state at one of the 5 `SampleNTT` entry points whose matrix seed
-never terminates (DEV-CLI22). -/
-def CliReachesSampleNttStuckElf (elf : ElfImage) (addrs : CliElfAddrs) (i : Inputs) : Prop :=
-  ∃ s0 u, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-    Steps (cliProgElf addrs) s0 u ∧
-    u.status = .Running ∧ MlKemSampleNttStuckAtElf addrs u
+/-! ## Specs total except `SampleNTT` seed divergence (DEV-CLI22) -/
 
-/-- Excused abort / divergence predicate for PQXDH-mode correctness: `.OutOfMemory` (DEV-CLI15) or
-non-terminating `SampleNTT` seed (DEV-CLI22). -/
-def cliExcusedElf (elf : ElfImage) (addrs : CliElfAddrs) (i : Inputs) : Prop :=
-  CliReachesOOMElf elf addrs i ∨ CliReachesSampleNttStuckElf elf addrs i
-
-/-! ## Specs total except `.OutOfMemory` (DEV-CLI15) or `SampleNTT` seed divergence (DEV-CLI22) -/
-
-/-- **The outcome of `run` on `i` meets `P`, or `run` has no outcome on an excused input**
-(DEV-CLI15, DEV-CLI22: total except `.OutOfMemory` or `SampleNTT` seed divergence): either
-`run i = some o` with `P o`, or `run i = none` and `exc i`. With `exc := fun _ => False` it is
-equivalent to `∃ o, run i = some o ∧ P o`, and with `P := (· = e)` it is equivalent to
-`run i = some e`. -/
-def OutcomeOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (i : Inputs) (P : Outcome → Prop) : Prop :=
-  (∃ o, run i = some o ∧ P o) ∨ (run i = none ∧ exc i)
-
-/-- **`CliSpecPqxdh` total except `.OutOfMemory` or `SampleNTT` seed divergence (DEV-CLI15,
-DEV-CLI22).** `CliSpecPqxdh run X W` (`PqDir.lean`) with each clause's conclusion `run i = some e`
-replaced by `OutcomeOrExcusedAbort exc run i (· = e)`: on the clause's input `i` the run is total
-with exactly the clause's outcome, except when `run i = none` and `i` is excused (`exc i`). The five
-clauses are `CliSpecPqxdh`'s (1. `init`, 2. `send`, 3. `recv` of `2 ‖ c`, 4. `recv` of a typed
-pre-key message with no session or a matching one, 5. `recv` of any other first byte or of nothing),
-in the same order, with the same binders, hypotheses and outcomes, including the `stdinCapBytes` /
+/-- **`CliSpecPqxdh` total except excused divergence (DEV-CLI22).** `CliSpecPqxdh run X W`
+(`PqDir.lean`) with each clause's conclusion `run i = some e` replaced by
+`OutcomeOrExcusedAbort exc run i (· = e)`: on the clause's input `i` the run is total with exactly
+the clause's outcome, except when `run i = none` and `i` is excused (`exc i`). The five clauses are
+`CliSpecPqxdh`'s (1. `init`, 2. `send`, 3. `recv` of `2 ‖ c`, 4. `recv` of a typed pre-key message
+with no session or a matching one, 5. `recv` of any other first byte or of nothing), in the same
+order, with the same binders, hypotheses and outcomes, including the `stdinCapBytes` /
 `maxPlaintextBytes` rejections (DEV-CLI21). With `exc := fun _ => False` it is equivalent to
 `CliSpecPqxdh run X W`. -/
 def CliSpecPqxdhOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) : Prop :=
@@ -374,11 +197,11 @@ def CliSpecPqxdhOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (X : Unrea
             else
               .exited 1 [] (filesOf (pqRecvInputs W st c rc).files)))
 
-/-- **`CliSpecPqxdhNoMatch` total except `.OutOfMemory` or `SampleNTT` seed divergence (DEV-CLI15,
-DEV-CLI22).** `CliSpecPqxdhNoMatch run X W` (`PqDirNoMatch.lean`) with its conclusion
-`∃ o, run i = some o ∧ OutcomeMatchesModelExceptPath …` replaced by `OutcomeOrExcusedAbort exc run i …`,
-with the same binders, hypotheses and outcomes, including the `stdinCapBytes` rejection (DEV-CLI21).
-With `exc := fun _ => False` it is equivalent to `CliSpecPqxdhNoMatch run X W`. -/
+/-- **`CliSpecPqxdhNoMatch` total except excused divergence (DEV-CLI22).** `CliSpecPqxdhNoMatch run X W`
+(`PqDirNoMatch.lean`) with its conclusion `∃ o, run i = some o ∧ OutcomeMatchesModelExceptPath …`
+replaced by `OutcomeOrExcusedAbort exc run i …`, with the same binders, hypotheses and outcomes,
+including the `stdinCapBytes` rejection (DEV-CLI21). With `exc := fun _ => False` it is equivalent to
+`CliSpecPqxdhNoMatch run X W`. -/
 def CliSpecPqxdhNoMatchOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) :
     Prop :=
   ∀ st : PqParty, PqxdhPartyInSpecDomain W st →
@@ -393,18 +216,108 @@ def CliSpecPqxdhNoMatchOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (X 
               (sessionFile (partyAddress st.party.other))
               (pqRecvPrekeyModel X W { st with session := none } m rc) o)
 
-/-- **ELF-direct PQXDH-mode correctness** for `elf` at resolved `.symtab` addresses `addrs`, total
-except `.OutOfMemory` (DEV-CLI15) or `SampleNTT` seed divergence (DEV-CLI22). -/
-def CliPqxdhElfCorrect (elf : ElfImage) (addrs : CliElfAddrs) : Prop :=
-  ∀ X : UnreachedPqxdhPrimitives,
-    CliSpecPqxdhOrExcusedAbort (cliExcusedElf elf addrs) (cliRunElf elf addrs) X realPEParams ∧
-    CliSpecPqxdhNoMatchOrExcusedAbort (cliExcusedElf elf addrs) (cliRunElf elf addrs) X realPEParams
+/-- **`CliSpecPqxdhKeygen` total except excused divergence (DEV-CLI22):** for every party `P`,
+`0 ≤ n ≤ 100`, and `452 + 352 * n`-byte coin tape `t`, `keygen <P> <n>` exits `0` with
+`pqKeygenExpectedOutcome` or is excused by `exc` (non-terminating `SampleNTT` seed on one of the
+`n + 1` Kyber-1024 keygens). -/
+def CliSpecPqxdhKeygenOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (W : PEParams) : Prop :=
+  ∀ (P : Party) (n : Nat), n ≤ 100 →
+    ∀ t : List.Vector (BitVec 8) (keygenTapeLen n),
+      OutcomeOrExcusedAbort exc run (pqKeygenInputs P n t)
+        (· = pqKeygenExpectedOutcome W P n t)
 
-/-- **ELF-direct PQXDH-mode correctness of raw ELF `bytes`:** `bytes` parses as `elf`, the 23
-`.symtab` addresses resolve via `resolveCliElfAddrs`, and `CliPqxdhElfCorrect elf addrs` holds. -/
+/-- **Directory read-equivalence framing for `init`/`send`/`recv` up to `SampleNTT` seed
+divergence (DEV-CLI22):** replacing any canonical `CliSpecPqxdh` or `CliSpecPqxdhNoMatch` input
+`i₁` with an `InputsFsValid`, `FsReadEquiv` partner `i₂` (omitting empty `.base-keys` files and/or
+carrying untouched `public/*` files, with the same `argv` and `stdin`) yields an
+`OutcomeDirReadEquiv`-matching outcome for `i₁`'s expected model outcome, except when `run i₂ = none`
+and `i₂` is excused (`exc i₂`). -/
+def CliSpecDirReadEquiv (exc : Inputs → Prop) (run : CliRun)
+    (X : UnreachedPqxdhPrimitives) (W : PEParams) : Prop :=
+  ∀ st : PqParty, PqxdhPartyInSpecDomain W st →
+    (∀ (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen) (i₂ : Inputs),
+      let i₁ := pqInitInputs W st b t
+      st.session = none → InputsFsValid i₂ → i₁.argv = i₂.argv → i₁.stdin = i₂.stdin →
+      FsReadEquiv (initFsState (cliProcessInputs i₁)) (initFsState (cliProcessInputs i₂)) →
+      OutcomeOrExcusedAbort exc run i₂
+        (OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
+          (pqxdhExpectedOutcome W i₁ (pqInitModel X W st b t)))) ∧
+    (∀ (m : List (BitVec 8)) (r : List.Vector (BitVec 8) 64) (i₂ : Inputs),
+      let i₁ := pqSendInputs W st m r
+      m.length < 2 ^ 32 → InputsFsValid i₂ → i₁.argv = i₂.argv → i₁.stdin = i₂.stdin →
+      FsReadEquiv (initFsState (cliProcessInputs i₁)) (initFsState (cliProcessInputs i₂)) →
+      OutcomeOrExcusedAbort exc run i₂
+        (OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
+          (if m.length > stdinCapBytes then
+            .exited 2 [] (filesOf i₁.files)
+          else if m.length > maxPlaintextBytes then
+            .exited 1 [] (filesOf i₁.files)
+          else
+            pqxdhExpectedOutcome W i₁ (pqSendModel W st m r.toList)))) ∧
+    (∀ (c : List (BitVec 8)) (rc : BitVec 256) (i₂ : Inputs),
+      let i₁ := pqRecvInputs W st (wireWhisper :: c) rc
+      c.length < 2 ^ 32 → InputsFsValid i₂ → i₁.argv = i₂.argv → i₁.stdin = i₂.stdin →
+      FsReadEquiv (initFsState (cliProcessInputs i₁)) (initFsState (cliProcessInputs i₂)) →
+      OutcomeOrExcusedAbort exc run i₂
+        (OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
+          (if (wireWhisper :: c).length > stdinCapBytes then
+            .exited 2 [] (filesOf i₁.files)
+          else
+            pqxdhExpectedOutcome W i₁ (pqRecvWhisperModel W st c rc)))) ∧
+    (∀ (m : PreKeyMessageFields) (rc : BitVec 256) (i₂ : Inputs),
+      let i₁ := pqRecvInputs W st (wirePrekey :: m.bytes) rc
+      m.inner.length + 2048 < 2 ^ 32 →
+      (∀ x g, st.session = some (x, g) → PqSessionMatches x g m) →
+      InputsFsValid i₂ → i₁.argv = i₂.argv → i₁.stdin = i₂.stdin →
+      FsReadEquiv (initFsState (cliProcessInputs i₁)) (initFsState (cliProcessInputs i₂)) →
+      OutcomeOrExcusedAbort exc run i₂
+        (OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
+          (if (wirePrekey :: m.bytes).length > stdinCapBytes then
+            .exited 2 [] (filesOf i₁.files)
+          else
+            pqxdhExpectedOutcome W i₁ (pqRecvPrekeyModel X W st m rc)))) ∧
+    (∀ (c : List (BitVec 8)) (rc : BitVec 256) (i₂ : Inputs),
+      let i₁ := pqRecvInputs W st c rc
+      c.length < 2 ^ 32 → c.head? ≠ some wireWhisper → c.head? ≠ some wirePrekey →
+      InputsFsValid i₂ → i₁.argv = i₂.argv → i₁.stdin = i₂.stdin →
+      FsReadEquiv (initFsState (cliProcessInputs i₁)) (initFsState (cliProcessInputs i₂)) →
+      OutcomeOrExcusedAbort exc run i₂
+        (OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
+          (if c.length > stdinCapBytes then
+            .exited 2 [] (filesOf i₁.files)
+          else
+            .exited 1 [] (filesOf i₁.files)))) ∧
+    (∀ (x : RecordExtras) (g : GhostState Bytes), st.session = some (x, g) →
+      ∀ (m : PreKeyMessageFields) (rc : BitVec 256) (i₂ : Inputs),
+        let i₁ := pqRecvInputs W st (wirePrekey :: m.bytes) rc
+        m.inner.length + 2048 < 2 ^ 32 → ¬ PqSessionMatches x g m →
+        InputsFsValid i₂ → i₁.argv = i₂.argv → i₁.stdin = i₂.stdin →
+        FsReadEquiv (initFsState (cliProcessInputs i₁)) (initFsState (cliProcessInputs i₂)) →
+        OutcomeOrExcusedAbort exc run i₂
+          (fun o₂ => if (wirePrekey :: m.bytes).length > stdinCapBytes then
+              OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
+                (.exited 2 [] (filesOf i₁.files)) o₂
+            else
+              ∃ o₁, OutcomeMatchesModelExceptPath W i₁ (sessionFile (partyAddress st.party.other))
+                (pqRecvPrekeyModel X W { st with session := none } m rc) o₁ ∧
+                OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files) o₁ o₂))
+
+/-- **Whole-process PQXDH + SPQR + `keygen` functional correctness of `elf` up to `SampleNTT` seed
+divergence (DEV-CLI22).** For every model extras `X : UnreachedPqxdhPrimitives`, the
+`Program.pureMem` process `cliRun elf` is total (including `.OutOfMemory` freedom under the 1 GiB
+physical-memory budget) and meets `CliSpecPqxdh`, `CliSpecPqxdhNoMatch`, `CliSpecPqxdhKeygen`, and
+`CliSpecDirReadEquiv` at `realPEParams` except on inputs where the run reaches a non-terminating
+`SampleNTT` entry (`CliReachesSampleNttStuck elf`, 6 targets, DEV-CLI22). -/
+def CliPqxdhElfCorrect (elf : ElfImage) : Prop :=
+  ∀ X : UnreachedPqxdhPrimitives,
+    CliSpecPqxdhOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) X realPEParams ∧
+    CliSpecPqxdhNoMatchOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) X realPEParams ∧
+    CliSpecPqxdhKeygenOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) realPEParams ∧
+    CliSpecDirReadEquiv (CliReachesSampleNttStuck elf) (cliRun elf) X realPEParams
+
+/-- **Whole-process PQXDH + SPQR + `keygen` binary correctness of `bytes`:** `bytes` parses as an
+`ElfImage` satisfying `CliPqxdhElfCorrect`. -/
 def CliPqxdhBinaryCorrect (bytes : List (BitVec 8)) : Prop :=
-  ∃ elf addrs, ElfImage.parse bytes = .ok elf ∧
-    resolveCliElfAddrs bytes elf = .ok addrs ∧
-    CliPqxdhElfCorrect elf addrs
+  ∃ elf, ElfImage.parse bytes = .ok elf ∧ CliPqxdhElfCorrect elf
 
 end CryptoVerification.SignalSession

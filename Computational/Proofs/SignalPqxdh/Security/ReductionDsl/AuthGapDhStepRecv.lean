@@ -364,15 +364,29 @@ theorem fgRecvB_eval_opk (U V : Bytes) (useDh1 : Bool) (t sIdx : Nat)
   have hx' : @Env.get pqSig Δ (.prod .nat (.prod .nat (.prod .nat preKeyMsgTy))) env
       (@Ext.wk Γ₂ Δ h₂ (.prod .nat (.prod .nat (.prod .nat preKeyMsgTy))) x) =
       (k.val, (j.val, (o.val, preKeyMsgToVal msg))) := hx
-  simp only [fgRecvB, letV, Comp.eval_letC]
-  refine (agR_recvC_opk S K _
-    { st with respRecs :=
-        { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
-        st.respRecs } Var.vz x k j o msg ?_ ?_ ⟨hB.base, hB.raw_le, hB.pows_le⟩).trans ?_
-  · simp only [v, Expr.eval, Ext.refl_wk, Env.get_vz, hsim, hx', fgSimToVal,
-      preKeyMsgToVal, preKeyMsgV, hdrV, respRecToVal, List.map_cons]
-  · simp only [Ext.step_wk, Env.get_vs, hx']
-  · simp only [fgAuthStep]
+  simp only [fgRecvB, Comp.eval, v, eval_natEq, pmHdr, hdIkAPk, hdEkAPk, aNone,
+    Expr.eval_bytesLen, Expr.eval, hx', hsim, preKeyMsgToVal, preKeyMsgV, hdrV]
+  by_cases h32 : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true
+  · simp only [h32, Bool.not_true, Bool.false_eq_true, ↓reduceIte, letV, Comp.eval_letC]
+    refine (agR_recvC_opk S K _
+      { st with respRecs :=
+          { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
+          st.respRecs } Var.vz x k j o msg ?_ ?_ ⟨hB.base, hB.raw_le, hB.pows_le⟩).trans ?_
+    · simp only [Expr.eval, Ext.refl_wk, Env.get_vz, hsim, hx', fgSimToVal,
+        preKeyMsgToVal, preKeyMsgV, hdrV, respRecToVal, List.map_cons]
+    · simp only [Ext.step_wk, Env.get_vs, hx']
+    · simp only [fgAuthStep, h32, ↓reduceIte]
+  · have h32f : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = false :=
+      Bool.eq_false_iff.mpr h32
+    have hHdrF : (!(msg.hdr.spkId == UInt32.ofNat j.val &&
+        msg.hdr.pqspkId == UInt32.ofNat j.val &&
+        msg.hdr.opkId? == some (UInt32.ofNat o.val) &&
+        msg.hdr.ikAPk.length == 32 &&
+        msg.hdr.ekAPk.length == 32 &&
+        msg.ephAPk.length == 32)) = true := by
+      rcases Bool.and_eq_false_iff.mp h32f with h1 | h1 <;> simp [h1]
+    simp only [h32f, Bool.not_false, ↓reduceIte, fgAuthStep, fgRunRecvOPKAuthGdh, hHdrF,
+      Bool.false_eq_true, map_pure, authRespToVal, authRenc]
 
 theorem fgRecvB_eval_noopk (U V : Bytes) (useDh1 : Bool) (t sIdx : Nat)
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy)
@@ -386,15 +400,29 @@ theorem fgRecvB_eval_noopk (U V : Bytes) (useDh1 : Bool) (t sIdx : Nat)
   have hx' : @Env.get pqSig Δ (.prod .nat (.prod .nat (.prod .nat preKeyMsgTy))) env
       (@Ext.wk Γ₂ Δ h₂ (.prod .nat (.prod .nat (.prod .nat preKeyMsgTy))) x) =
       (k.val, (j.val, (l.val, preKeyMsgToVal msg))) := hx
-  simp only [fgRecvB, letV, Comp.eval_letC]
-  refine (agR_recvC_noopk S K _
-    { st with respRecs :=
-        { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
-        st.respRecs } Var.vz x k j l msg ?_ ?_ ⟨hB.base, hB.raw_le, hB.pows_le⟩).trans ?_
-  · simp only [v, Expr.eval, Ext.refl_wk, Env.get_vz, hsim, hx', fgSimToVal,
-      preKeyMsgToVal, preKeyMsgV, hdrV, respRecToVal, List.map_cons]
-  · simp only [Ext.step_wk, Env.get_vs, hx']
-  · simp only [fgAuthStep]
+  simp only [fgRecvB, Comp.eval, v, eval_natEq, pmHdr, hdIkAPk, hdEkAPk, aNone,
+    Expr.eval_bytesLen, Expr.eval, hx', hsim, preKeyMsgToVal, preKeyMsgV, hdrV]
+  by_cases h32 : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true
+  · simp only [h32, Bool.not_true, Bool.false_eq_true, ↓reduceIte, letV, Comp.eval_letC]
+    refine (agR_recvC_noopk S K _
+      { st with respRecs :=
+          { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
+          st.respRecs } Var.vz x k j l msg ?_ ?_ ⟨hB.base, hB.raw_le, hB.pows_le⟩).trans ?_
+    · simp only [Expr.eval, Ext.refl_wk, Env.get_vz, hsim, hx', fgSimToVal,
+        preKeyMsgToVal, preKeyMsgV, hdrV, respRecToVal, List.map_cons]
+    · simp only [Ext.step_wk, Env.get_vs, hx']
+    · simp only [fgAuthStep, h32, ↓reduceIte]
+  · have h32f : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = false :=
+      Bool.eq_false_iff.mpr h32
+    have hHdrF : (!(msg.hdr.spkId == UInt32.ofNat j.val &&
+        msg.hdr.pqspkId == UInt32.ofNat j.val &&
+        msg.hdr.opkId? == none &&
+        msg.hdr.ikAPk.length == 32 &&
+        msg.hdr.ekAPk.length == 32 &&
+        msg.ephAPk.length == 32)) = true := by
+      rcases Bool.and_eq_false_iff.mp h32f with h1 | h1 <;> simp [h1]
+    simp only [h32f, Bool.not_false, ↓reduceIte, fgAuthStep, fgRunRecvNoOPKAuthGdh, hHdrF,
+      Bool.false_eq_true, map_pure, authRespToVal, authRenc]
 
 end Recv
 

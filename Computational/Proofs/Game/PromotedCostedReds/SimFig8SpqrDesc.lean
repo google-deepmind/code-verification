@@ -1183,19 +1183,275 @@ private theorem spqrChainRecvKeyComp_ub {Γ}
         (e2eEDescUB (Pt := Pt) ch + e2eEDescUB (Pt := Pt) epoch + e2eEDescUB (Pt := Pt) index + 28000) :=
   cdesc_eq_hide (spqrChainRecvKeyComp_ub (Pt := Pt) I ch epoch index).2
 
+private theorem spqrResolveChainComp_ub {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT)) :
+    cdepth (spqrResolveChainComp I vn? ch?) ≤ edepth vn? + edepth ch? + 2 ∧
+    e2eCDescUB (Pt := Pt) (spqrResolveChainComp I vn? ch?) ≤
+      e2eEDescUB (Pt := Pt) vn? + e2eEDescUB (Pt := Pt) ch? + 600 := by
+  refine ⟨?_, ?_⟩
+  · simp [spqrResolveChainComp]; omega
+  · simp [spqrResolveChainComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT]
+    omega
+
+@[local simp] private theorem cdepth_spqrResolveChainComp_eq {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT)) :
+    cdepth (spqrResolveChainComp I vn? ch?) =
+      cdepthHide (spqrResolveChainComp I vn? ch?) (edepth vn? + edepth ch? + 2) :=
+  cdepth_eq_hide (spqrResolveChainComp_ub (Pt := Pt) I vn? ch?).1
+
+@[local simp] private theorem cdesc_spqrResolveChainComp_eq {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT)) :
+    e2eCDescUB (Pt := Pt) (spqrResolveChainComp I vn? ch?) =
+      e2eCDescHide (Pt := Pt) (spqrResolveChainComp I vn? ch?)
+        (e2eEDescUB (Pt := Pt) vn? + e2eEDescUB (Pt := Pt) ch? + 600) :=
+  cdesc_eq_hide (spqrResolveChainComp_ub (Pt := Pt) I vn? ch?).2
+
+private theorem spqrAddEpochOptComp_ub {Γ}
+    (ch : Expr (e2eOps ℓ P C K decT encT) Γ spqrChainT)
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256))) :
+    cdepth (spqrAddEpochOptComp I ch epSec?) ≤ edepth ch + edepth epSec? + 4 ∧
+    e2eCDescUB (Pt := Pt) (spqrAddEpochOptComp I ch epSec?) ≤
+      e2eEDescUB (Pt := Pt) ch + e2eEDescUB (Pt := Pt) epSec? + 600 := by
+  refine ⟨?_, ?_⟩
+  · simp [spqrAddEpochOptComp]; omega
+  · simp [spqrAddEpochOptComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT]
+
+@[local simp] private theorem cdepth_spqrAddEpochOptComp_eq {Γ}
+    (ch : Expr (e2eOps ℓ P C K decT encT) Γ spqrChainT)
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256))) :
+    cdepth (spqrAddEpochOptComp I ch epSec?) =
+      cdepthHide (spqrAddEpochOptComp I ch epSec?) (edepth ch + edepth epSec? + 4) :=
+  cdepth_eq_hide (spqrAddEpochOptComp_ub (Pt := Pt) I ch epSec?).1
+
+@[local simp] private theorem cdesc_spqrAddEpochOptComp_eq {Γ}
+    (ch : Expr (e2eOps ℓ P C K decT encT) Γ spqrChainT)
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256))) :
+    e2eCDescUB (Pt := Pt) (spqrAddEpochOptComp I ch epSec?) =
+      e2eCDescHide (Pt := Pt) (spqrAddEpochOptComp I ch epSec?)
+        (e2eEDescUB (Pt := Pt) ch + e2eEDescUB (Pt := Pt) epSec? + 600) :=
+  cdesc_eq_hide (spqrAddEpochOptComp_ub (Pt := Pt) I ch epSec?).2
+
+private theorem spqrRunSendChainComp_ub {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT))
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256)))
+    (msgEpoch : Expr (e2eOps ℓ P C K decT encT) Γ U64) :
+    cdepth (spqrRunSendChainComp I vn? ch? epSec? msgEpoch) ≤
+      edepth vn? + edepth ch? + edepth epSec? + edepth msgEpoch + 21 ∧
+    e2eCDescUB (Pt := Pt) (spqrRunSendChainComp I vn? ch? epSec? msgEpoch) ≤
+      e2eEDescUB (Pt := Pt) vn? + e2eEDescUB (Pt := Pt) ch? + e2eEDescUB (Pt := Pt) epSec? +
+        e2eEDescUB (Pt := Pt) msgEpoch + 13000 := by
+  refine ⟨?_, ?_⟩
+  · simp [spqrRunSendChainComp]
+    simp only [cdepthHide_def]; omega
+  · simp [spqrRunSendChainComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT]
+    simp only [e2eCDescHide_def]; omega
+
+@[local simp] private theorem cdepth_spqrRunSendChainComp_eq {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT))
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256)))
+    (msgEpoch : Expr (e2eOps ℓ P C K decT encT) Γ U64) :
+    cdepth (spqrRunSendChainComp I vn? ch? epSec? msgEpoch) =
+      cdepthHide (spqrRunSendChainComp I vn? ch? epSec? msgEpoch)
+        (edepth vn? + edepth ch? + edepth epSec? + edepth msgEpoch + 21) :=
+  cdepth_eq_hide (spqrRunSendChainComp_ub (Pt := Pt) I vn? ch? epSec? msgEpoch).1
+
+@[local simp] private theorem cdesc_spqrRunSendChainComp_eq {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT))
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256)))
+    (msgEpoch : Expr (e2eOps ℓ P C K decT encT) Γ U64) :
+    e2eCDescUB (Pt := Pt) (spqrRunSendChainComp I vn? ch? epSec? msgEpoch) =
+      e2eCDescHide (Pt := Pt) (spqrRunSendChainComp I vn? ch? epSec? msgEpoch)
+        (e2eEDescUB (Pt := Pt) vn? + e2eEDescUB (Pt := Pt) ch? + e2eEDescUB (Pt := Pt) epSec? +
+          e2eEDescUB (Pt := Pt) msgEpoch + 13000) :=
+  cdesc_eq_hide (spqrRunSendChainComp_ub (Pt := Pt) I vn? ch? epSec? msgEpoch).2
+
 private theorem spqrSendComp_ub {Γ}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ
       (.prod (CryptoVerification.E2E.Costed.B 32) CryptoVerification.E2E.Costed.BV512)) :
     cdepth (spqrSendComp I e) ≤ edepth e + 28 ∧
     e2eCDescUB (Pt := Pt) (spqrSendComp I e) ≤ e2eEDescUB (Pt := Pt) e + 18000 := by
   refine ⟨?_, ?_⟩
-  · simp [spqrSendComp, spqrRunSendChainComp, spqrResolveChainComp, spqrAddEpochOptComp]
+  · simp [spqrSendComp]
     simp only [cdepthHide_def]; omega
-  · simp [spqrSendComp, spqrRunSendChainComp, spqrResolveChainComp, spqrAddEpochOptComp,
-      spqrChainT, spqrEpochLinkT, spqrDirT, spqrPrevEntryT, spqrParamsT,
-      CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U32,
-      CryptoVerification.E2E.Costed.U64, CryptoVerification.E2E.Costed.BV256]
+  · simp [spqrSendComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, CryptoVerification.E2E.Costed.BV512,
+      spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT, spqrEpochLinkT, spqrChainT, spqrStatePartsT]
     simp only [e2eCDescHide_def]; omega
+
+private theorem spqrRecvGreaterComp_ub {Γ}
+    (parts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
+    cdepth (spqrRecvGreaterComp I parts msgIdx) ≤ edepth parts + edepth msgIdx + 35 ∧
+    e2eCDescUB (Pt := Pt) (spqrRecvGreaterComp I parts msgIdx) ≤
+      e2eEDescUB (Pt := Pt) parts + e2eEDescUB (Pt := Pt) msgIdx + 30000 := by
+  refine ⟨?_, ?_⟩
+  · simp [spqrRecvGreaterComp]
+    simp only [cdepthHide_def]; omega
+  · simp [spqrRecvGreaterComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT, spqrStatePartsT]
+    simp only [e2eCDescHide_def]; omega
+
+@[local simp] private theorem cdepth_spqrRecvGreaterComp_eq {Γ}
+    (parts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
+    cdepth (spqrRecvGreaterComp I parts msgIdx) =
+      cdepthHide (spqrRecvGreaterComp I parts msgIdx) (edepth parts + edepth msgIdx + 35) :=
+  cdepth_eq_hide (spqrRecvGreaterComp_ub (Pt := Pt) I parts msgIdx).1
+
+@[local simp] private theorem cdesc_spqrRecvGreaterComp_eq {Γ}
+    (parts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
+    e2eCDescUB (Pt := Pt) (spqrRecvGreaterComp I parts msgIdx) =
+      e2eCDescHide (Pt := Pt) (spqrRecvGreaterComp I parts msgIdx)
+        (e2eEDescUB (Pt := Pt) parts + e2eEDescUB (Pt := Pt) msgIdx + 30000) :=
+  cdesc_eq_hide (spqrRecvGreaterComp_ub (Pt := Pt) I parts msgIdx).2
+
+private theorem spqrRecvPrepStateComp_ub {Γ}
+    (parts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgVer curVer : Expr (e2eOps ℓ P C K decT encT) Γ U8)
+    (stillNeg : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
+    cdepth (spqrRecvPrepStateComp I parts msgVer curVer stillNeg) ≤
+      edepth parts + edepth msgVer + edepth curVer + edepth stillNeg + 7 ∧
+    e2eCDescUB (Pt := Pt) (spqrRecvPrepStateComp I parts msgVer curVer stillNeg) ≤
+      e2eEDescUB (Pt := Pt) parts + e2eEDescUB (Pt := Pt) msgVer +
+        e2eEDescUB (Pt := Pt) curVer + e2eEDescUB (Pt := Pt) stillNeg + 3500 := by
+  refine ⟨?_, ?_⟩
+  · simp [spqrRecvPrepStateComp]
+    simp only [cdepthHide_def]; omega
+  · simp [spqrRecvPrepStateComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT, spqrStatePartsT]
+    simp only [e2eCDescHide_def]; omega
+
+@[local simp] private theorem cdepth_spqrRecvPrepStateComp_eq {Γ}
+    (parts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgVer curVer : Expr (e2eOps ℓ P C K decT encT) Γ U8)
+    (stillNeg : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
+    cdepth (spqrRecvPrepStateComp I parts msgVer curVer stillNeg) =
+      cdepthHide (spqrRecvPrepStateComp I parts msgVer curVer stillNeg)
+        (edepth parts + edepth msgVer + edepth curVer + edepth stillNeg + 7) :=
+  cdepth_eq_hide (spqrRecvPrepStateComp_ub (Pt := Pt) I parts msgVer curVer stillNeg).1
+
+@[local simp] private theorem cdesc_spqrRecvPrepStateComp_eq {Γ}
+    (parts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgVer curVer : Expr (e2eOps ℓ P C K decT encT) Γ U8)
+    (stillNeg : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
+    e2eCDescUB (Pt := Pt) (spqrRecvPrepStateComp I parts msgVer curVer stillNeg) =
+      e2eCDescHide (Pt := Pt) (spqrRecvPrepStateComp I parts msgVer curVer stillNeg)
+        (e2eEDescUB (Pt := Pt) parts + e2eEDescUB (Pt := Pt) msgVer +
+          e2eEDescUB (Pt := Pt) curVer + e2eEDescUB (Pt := Pt) stillNeg + 3500) :=
+  cdesc_eq_hide (spqrRecvPrepStateComp_ub (Pt := Pt) I parts msgVer curVer stillNeg).2
+
+private theorem spqrRunRecvChainComp_ub {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT))
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256)))
+    (msgEpoch : Expr (e2eOps ℓ P C K decT encT) Γ U64)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
+    cdepth (spqrRunRecvChainComp I vn? ch? epSec? msgEpoch msgIdx) ≤
+      edepth vn? + edepth ch? + edepth epSec? + edepth msgEpoch + edepth msgIdx + 37 ∧
+    e2eCDescUB (Pt := Pt) (spqrRunRecvChainComp I vn? ch? epSec? msgEpoch msgIdx) ≤
+      e2eEDescUB (Pt := Pt) vn? + e2eEDescUB (Pt := Pt) ch? + e2eEDescUB (Pt := Pt) epSec? +
+        e2eEDescUB (Pt := Pt) msgEpoch + e2eEDescUB (Pt := Pt) msgIdx + 31000 := by
+  refine ⟨?_, ?_⟩
+  · simp [spqrRunRecvChainComp]
+    simp only [cdepthHide_def]; omega
+  · simp [spqrRunRecvChainComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT]
+    simp only [e2eCDescHide_def]; omega
+
+@[local simp] private theorem cdepth_spqrRunRecvChainComp_eq {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT))
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256)))
+    (msgEpoch : Expr (e2eOps ℓ P C K decT encT) Γ U64)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
+    cdepth (spqrRunRecvChainComp I vn? ch? epSec? msgEpoch msgIdx) =
+      cdepthHide (spqrRunRecvChainComp I vn? ch? epSec? msgEpoch msgIdx)
+        (edepth vn? + edepth ch? + edepth epSec? + edepth msgEpoch + edepth msgIdx + 37) :=
+  cdepth_eq_hide (spqrRunRecvChainComp_ub (Pt := Pt) I vn? ch? epSec? msgEpoch msgIdx).1
+
+@[local simp] private theorem cdesc_spqrRunRecvChainComp_eq {Γ}
+    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrVnT))
+    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ (.opt spqrChainT))
+    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ
+      (.opt (.prod U64 CryptoVerification.E2E.Costed.BV256)))
+    (msgEpoch : Expr (e2eOps ℓ P C K decT encT) Γ U64)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
+    e2eCDescUB (Pt := Pt) (spqrRunRecvChainComp I vn? ch? epSec? msgEpoch msgIdx) =
+      e2eCDescHide (Pt := Pt) (spqrRunRecvChainComp I vn? ch? epSec? msgEpoch msgIdx)
+        (e2eEDescUB (Pt := Pt) vn? + e2eEDescUB (Pt := Pt) ch? + e2eEDescUB (Pt := Pt) epSec? +
+          e2eEDescUB (Pt := Pt) msgEpoch + e2eEDescUB (Pt := Pt) msgIdx + 31000) :=
+  cdesc_eq_hide (spqrRunRecvChainComp_ub (Pt := Pt) I vn? ch? epSec? msgEpoch msgIdx).2
+
+private theorem spqrRecvV1BodyComp_ub {Γ}
+    (stateParts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgEp : Expr (e2eOps ℓ P C K decT encT) Γ U64)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32)
+    (msgRem : Expr (e2eOps ℓ P C K decT encT) Γ (CryptoVerification.E2E.Costed.B 32)) :
+    cdepth (spqrRecvV1BodyComp I stateParts msgEp msgIdx msgRem) ≤
+      edepth stateParts + edepth msgEp + edepth msgIdx + edepth msgRem + 44 ∧
+    e2eCDescUB (Pt := Pt) (spqrRecvV1BodyComp I stateParts msgEp msgIdx msgRem) ≤
+      e2eEDescUB (Pt := Pt) stateParts + e2eEDescUB (Pt := Pt) msgEp +
+        e2eEDescUB (Pt := Pt) msgIdx + e2eEDescUB (Pt := Pt) msgRem + 34000 := by
+  refine ⟨?_, ?_⟩
+  · simp [spqrRecvV1BodyComp]
+    simp only [cdepthHide_def]; omega
+  · simp [spqrRecvV1BodyComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT, spqrStatePartsT]
+    simp only [e2eCDescHide_def]; omega
+
+@[local simp] private theorem cdepth_spqrRecvV1BodyComp_eq {Γ}
+    (stateParts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgEp : Expr (e2eOps ℓ P C K decT encT) Γ U64)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32)
+    (msgRem : Expr (e2eOps ℓ P C K decT encT) Γ (CryptoVerification.E2E.Costed.B 32)) :
+    cdepth (spqrRecvV1BodyComp I stateParts msgEp msgIdx msgRem) =
+      cdepthHide (spqrRecvV1BodyComp I stateParts msgEp msgIdx msgRem)
+        (edepth stateParts + edepth msgEp + edepth msgIdx + edepth msgRem + 44) :=
+  cdepth_eq_hide (spqrRecvV1BodyComp_ub (Pt := Pt) I stateParts msgEp msgIdx msgRem).1
+
+@[local simp] private theorem cdesc_spqrRecvV1BodyComp_eq {Γ}
+    (stateParts : Expr (e2eOps ℓ P C K decT encT) Γ spqrStatePartsT)
+    (msgEp : Expr (e2eOps ℓ P C K decT encT) Γ U64)
+    (msgIdx : Expr (e2eOps ℓ P C K decT encT) Γ U32)
+    (msgRem : Expr (e2eOps ℓ P C K decT encT) Γ (CryptoVerification.E2E.Costed.B 32)) :
+    e2eCDescUB (Pt := Pt) (spqrRecvV1BodyComp I stateParts msgEp msgIdx msgRem) =
+      e2eCDescHide (Pt := Pt) (spqrRecvV1BodyComp I stateParts msgEp msgIdx msgRem)
+        (e2eEDescUB (Pt := Pt) stateParts + e2eEDescUB (Pt := Pt) msgEp +
+          e2eEDescUB (Pt := Pt) msgIdx + e2eEDescUB (Pt := Pt) msgRem + 34000) :=
+  cdesc_eq_hide (spqrRecvV1BodyComp_ub (Pt := Pt) I stateParts msgEp msgIdx msgRem).2
 
 private theorem spqrRecvComp_ub {Γ}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ
@@ -1203,15 +1459,12 @@ private theorem spqrRecvComp_ub {Γ}
     cdepth (spqrRecvComp I e) ≤ edepth e + 55 ∧
     e2eCDescUB (Pt := Pt) (spqrRecvComp I e) ≤ e2eEDescUB (Pt := Pt) e + 75000 := by
   refine ⟨?_, ?_⟩
-  · simp [spqrRecvComp, spqrRecvGreaterComp, spqrRecvPrepStateComp, spqrRecvV1BodyComp,
-      spqrRunRecvChainComp, spqrResolveChainComp, spqrAddEpochOptComp]
+  · simp [spqrRecvComp]
     simp only [cdepthHide_def]; omega
-  · simp [spqrRecvComp, spqrRecvGreaterComp, spqrRecvPrepStateComp, spqrRecvV1BodyComp,
-      spqrRunRecvChainComp, spqrResolveChainComp, spqrAddEpochOptComp,
-      spqrStatePartsT, spqrVnT, spqrChainT, spqrEpochLinkT, spqrDirT, spqrPrevEntryT,
-      spqrParamsT, spqrPreambleT, CryptoVerification.E2E.Costed.B,
-      CryptoVerification.E2E.Costed.U8, CryptoVerification.E2E.Costed.U32,
-      CryptoVerification.E2E.Costed.U64, CryptoVerification.E2E.Costed.BV256]
+  · simp [spqrRecvComp, CryptoVerification.E2E.Costed.B, CryptoVerification.E2E.Costed.U8,
+      CryptoVerification.E2E.Costed.U32, CryptoVerification.E2E.Costed.U64,
+      CryptoVerification.E2E.Costed.BV256, spqrVnT, spqrParamsT, spqrPrevEntryT, spqrDirT,
+      spqrEpochLinkT, spqrChainT, spqrStatePartsT]
     simp only [e2eCDescHide_def]; omega
 
 end SpqrSimBounds

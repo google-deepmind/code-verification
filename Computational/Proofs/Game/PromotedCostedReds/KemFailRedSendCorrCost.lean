@@ -978,7 +978,7 @@ private theorem bits_mono_le {a b : ℕ} (h : a ≤ b) : bits a ≤ bits b := by
 omit [SampleableType Pt] in
 private theorem swapPairsStepE_cost {Γ : List (Ty ASig)} :
     (swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γ)).cost = 14380 := by
+      (decT := decT) (lam := lam) (Γ := Γ)).cost = 14444 := by
   have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
   have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
@@ -995,7 +995,7 @@ private theorem swapPairsStepE_cost {Γ : List (Ty ASig)} :
 omit [SampleableType Pt] in
 private theorem issue1275ScanStepE_cost {Γ : List (Ty ASig)} :
     (issue1275ScanStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γ)).cost = 1080 := by
+      (decT := decT) (lam := lam) (Γ := Γ)).cost = 1096 := by
   have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
   have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   simp only [issue1275ScanStepE, bytes2EqLitE, boolOrE, SimFig8State.eLet,
@@ -1011,7 +1011,7 @@ private theorem issue1275ScanStepE_cost {Γ : List (Ty ASig)} :
 
 private theorem issue1275FixEsC_cost {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     (issue1275FixEsC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) esE).cost ≤ esE.cost + 15022000 := by
+      (decT := decT) (lam := lam) esE).cost ≤ esE.cost + 15091000 := by
   have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
   have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
@@ -1041,7 +1041,7 @@ theorem honestExchangeFailsAtomicC_cost {Γ : List (Ty ASig)}
     (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) :
     (honestExchangeFailsAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) seedE randE).cost ≤
-      seedE.cost + randE.cost + 15085000 := by
+      seedE.cost + randE.cost + 15160000 := by
   let Γ1 := Ty.prod (_root_.ReductionDsl.AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
   let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
   have hfix := issue1275FixEsC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -1059,7 +1059,7 @@ theorem stepKemFailSendAtomicC_cost (q : ℕ) {Γ : List (Ty ASig)}
     (rqE : Expr AOps Γ BV512) :
     (stepKemFailSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) q trE qBE rqE).cost ≤
-      trE.cost + qBE.cost + rqE.cost + 4 * q + 15100000 := by
+      trE.cost + qBE.cost + rqE.cost + 4 * q + 15180000 := by
   let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ
   let Γ1 := Γ0
   let Γc := BV512 :: Ty.sum BV512 (.prod BV512 BV256) ::

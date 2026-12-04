@@ -20,16 +20,16 @@ import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
 import DY.Actions.Random
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Composed Triple Ratchet Invariants and Bridges
@@ -59,20 +59,20 @@ theorem CompSessionOriginInv.preserves_exposeKey
   refine Preserves.bind_getLocalState_tr me stH fun st tr₀ hInv₀ hst₀ => ?_
   obtain ⟨hrIdx, hrk, _, _⟩ := hInv₀.storedOK me st stH hst₀
   rcases k with _ | _ | _ | pk
-  · simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+  · simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact (hInv₀.append_exposedRK ⟨hrIdx, hrk⟩).append_other rfl rfl rfl
-  · simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+  · simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact (hInv₀.append_tr_inert (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ h; cases h) (by intro _ _ _ _ _ _ _ h; cases h)).append_other rfl rfl rfl
-  · simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+  · simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact (hInv₀.append_tr_inert (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ h; cases h) (by intro _ _ _ _ _ _ _ h; cases h)).append_other rfl rfl rfl
@@ -80,9 +80,9 @@ theorem CompSessionOriginInv.preserves_exposeKey
     rcases findRecvChain st.recv pk with _ | c
     · simp only [DY.Traceful.run_failure]
       exact hInv₀
-    · simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1,
+    · simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.Network.sendMessage_eq_1,
+        DY.appendEntry_eq_1,
         DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
       exact (hInv₀.append_tr_inert (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
         (by intro _ _ _ _ _ _ h; cases h) (by intro _ _ _ _ _ _ _ h; cases h)).append_other rfl rfl rfl
@@ -92,15 +92,15 @@ theorem CompSessionOriginInv.preserves_exposeSpqr (me : Participant) (stH : Nat)
   unfold DY.Libsignal.TripleRatchet.exposeSpqr
   refine Preserves.bind (Preserves.getLocalState_tr _ _) fun _ => ?_
   refine Preserves.bind (fun _ h => by
-    simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1,
+    simp only [DY.ProtocolEvent.logEvent_eq_1,
+      DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact h.append_tr_inert (by intro _ _ _ h; cases h)
       (by intro _ _ _ h; cases h) (by intro _ _ _ _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ _ h; cases h)) fun _ => ?_
   exact fun _ h => by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact h.append_other rfl rfl rfl
 
 theorem CompSessionOriginInv.preserves_exposeSkipped (evH : Nat) :
@@ -112,15 +112,15 @@ theorem CompSessionOriginInv.preserves_exposeSkipped (evH : Nat) :
   | SkippedKeyStored s pk n seed rIdx src =>
     refine Preserves.bind (Preserves.guardTrace _) fun _ => ?_
     refine Preserves.bind (fun _ h => by
-      simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1,
+      simp only [DY.ProtocolEvent.logEvent_eq_1,
+        DY.appendEntry_eq_1,
         DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
       exact h.append_tr_inert (by intro _ _ _ h; cases h)
         (by intro _ _ _ h; cases h) (by intro _ _ _ _ _ _ h; cases h)
         (by intro _ _ _ _ _ _ _ h; cases h)) fun _ => ?_
     exact fun _ h => by
-      simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-        Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+      simp only [DY.Network.sendMessage_eq_1,
+        DY.appendEntry_eq_1, DY.Traceful.run_mk]
       exact h.append_other rfl rfl rfl
   | _ => exact Preserves.failure
 

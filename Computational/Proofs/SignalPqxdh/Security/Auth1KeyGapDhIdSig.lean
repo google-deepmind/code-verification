@@ -487,6 +487,32 @@ theorem fgAuthSimInvSig1Key_ext (S : Setup) (b : QueryBudget) (P : Primitives)
   unfold extractBundleForgery
   rw [isHonestUncorruptedPeer_clearPrincipalsTargetSign, isHonestUncorruptedPeer_erasePrincipalsFg]
 
+theorem fgAuthSimInvSig1Key_extB5 (S : Setup) (b : QueryBudget) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (k : ℕ) (sk : Bytes) (hsk : sk.length = 32) (rem : ℕ)
+    (hst : AuthFgCutoffState S) (st : FgAuth1KeySimState S)
+    (hInv : FgAuthSimInvSig1Key S b P hP k sk hsk rem hst st) (bundle : PreKeyBundleInput) :
+    extractBundleForgeryB5 P k (P.sigPkGen sk) st.sim.base.principals st.sim.base.spkBundles
+        bundle none =
+      extractBundleForgeryB5 P k (P.sigPkGen sk) hst.base.principals hst.base.spkBundles bundle
+        none := by
+  unfold extractBundleForgeryB5
+  split_ifs
+  · exact fgAuthSimInvSig1Key_ext S b P hP k sk hsk rem hst st hInv bundle
+  · rfl
+
+theorem fgAuthSimInvSig1Key_ecKeys (S : Setup) (b : QueryBudget) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (k : ℕ) (sk : Bytes) (hsk : sk.length = 32) (rem : ℕ)
+    (hst : AuthFgCutoffState S) (st : FgAuth1KeySimState S)
+    (hInv : FgAuthSimInvSig1Key S b P hP k sk hsk rem hst st) :
+    (∀ kv ∈ hst.base.principals, ∃ sk0, kv.2.ikAPk = P.x25519Base sk0) ∧
+    (∀ kv ∈ hst.base.spkBundles, ∃ sk0, kv.2.spkPk = P.x25519Base sk0) ∧
+    (∀ kv ∈ hst.base.advKeys, ∃ sk0, kv.2 = P.x25519Base sk0) := by
+  rcases hInv with ⟨_, _, hInvL, -, -⟩
+  rcases hInvL.1 with ⟨_, _, hAdvEq, _, _, _, _, _, _, hPrins, hSpks, _, _⟩
+  exact ⟨fun kv hkv => ⟨kv.2.secIKA0, (hPrins kv hkv).2.1⟩,
+    fun kv hkv => ⟨kv.2.spkSk, (hSpks kv hkv).2.1⟩,
+    fun kv hkv => ⟨kv.1, (hAdvEq.2.2 kv hkv).2⟩⟩
+
 theorem fgAuthSimInvSig1Key_signed (S : Setup) (b : QueryBudget) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (k : ℕ) (sk : Bytes) (hsk : sk.length = 32) (rem : ℕ)
     (hst : AuthFgCutoffState S) (st : FgAuth1KeySimState S)

@@ -6,8 +6,8 @@
 # limitations under the License.
 
 # Headline theorems whose union defines the module trust banners (`trusted_banners.csv`,
-# `Computational/docs/TRUSTED_BASE.md` §3): the headline theorems of `Computational/Theorems/`
-# (`Lemmas` + `Main`, excluding the non-headline intermediate lemma
+# `Computational/docs/TRUSTED_BASE.md` §3): the promoted abstract word-RAM headline theorems of
+# `Computational/Theorems/` (`Lemmas` + `Main`, excluding the non-headline intermediate lemma
 # `libsignal_cli_pq_secure_elf_binary_any_kem`) plus the `CliElfLib` headlines of
 # `Symbolic/Theorems/` (`Refinement` + `Security`). Pass via
 # `./scripts/trusted-closure.sh --headlines-file scripts/trust_banner_headlines.txt --out-dir DIR`
@@ -15,9 +15,14 @@
 
 L1 SignalPqxdh.Security.headlineδ Computational.Theorems.Lemmas
 L2 CryptoVerification.E2E.session_secure Computational.Theorems.Lemmas
-L3 CryptoVerification.E2E.model_secure_costed Computational.Theorems.Lemmas
+L3 CryptoVerification.E2E.model_secure_abstract Computational.Theorems.Lemmas
 KyberDelta CryptoVerification.E2E.kyber1024_kem_delta_correct Computational.Theorems.Lemmas
 Main CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_elf_binary Computational.Theorems.Main
+ConcreteC1 CryptoVerification.LibsignalCli.libsignal_cli_pq_concrete_secure_clause1 Computational.Theorems.Main
+AttackC1 CryptoVerification.LibsignalCli.libsignal_cli_pq_attack_breaks_clause1 Computational.Theorems.Main
+ConcreteC2 CryptoVerification.LibsignalCli.libsignal_cli_pq_concrete_secure_clause2 Computational.Theorems.Main
+AttackC2 CryptoVerification.LibsignalCli.libsignal_cli_pq_attack_breaks_clause2 Computational.Theorems.Main
 L4 CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct Computational.Theorems.Main
+SymAdmReal Proven.Refinement.real_prims_admissible Symbolic.Theorems.Refinement
 SymRefines Proven.Refinement.comp_refines_cli Symbolic.Theorems.Refinement
 SymSecure Proven.Security.signal_session_secure Symbolic.Theorems.Security

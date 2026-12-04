@@ -19,7 +19,7 @@ Witnesses `CompExternsSatisfiableCli` and `RealAes256ContractsSatisfiable`: ther
 interpretation `interp` and CLI hooks `W` satisfying `ExternInterpretationTotalOnUsedSymbols`,
 `ExternContractsHoldCli`, and `HooksMatchPlaced` (`HooksMatchInterpretation` with
 `W.C.E = CryptoGames.AES256.aes256Enc` and `W.C.D = CryptoGames.AES256.aes256Dec`), showing that
-the universal `(interp, W)` hypotheses of `comp_refines_cli_placed` and `signal_session_secure_placed`
+the universal `(interp, W)` hypotheses of `comp_refines_cli` and `signal_session_secure`
 are non-vacuous.
 -/
 

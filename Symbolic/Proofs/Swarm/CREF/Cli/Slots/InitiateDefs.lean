@@ -13,6 +13,7 @@ public import Symbolic.Proofs.Swarm.CREF.Initiate.EntryPure -- proof-setup: allo
 import all Init.Data.Repr
 import all Init.Data.String.Defs
 public import Symbolic.Proofs.Refinement.Composed.Cli.LeakRecordsCompat -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.AddressParamDefs
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure
 
@@ -43,6 +44,10 @@ open CryptoVerification.E2E
 open CryptoVerification.SignalSession
 open Symbolic.Swarm.CREF (entropyBytes)
 open Symbolic.Swarm.CREF.CliPure (initiateDrawsOfCoins initiateDrawsOfCoins_lengths initiateDrawsOfCoins_nonempty initiateDrawsOfCoins_flatten)
+open LibsignalBinary.Proofs.Cli.AddressParamDefs
+  (encodeDirFor PqxdhPartyInSpecDomainFor encodeDirFor_partyAddress
+   pqxdhPartyInSpecDomainFor_partyAddress_iff validCliAddress_partyAddress
+   textBytes_validCliAddress validCliAddress_text_length)
 
 export Symbolic.Swarm.CREF.CliPure (initiateDrawsOfCoins initiateDrawsOfCoins_lengths initiateDrawsOfCoins_nonempty initiateDrawsOfCoins_flatten)
 export DY.Libsignal.Composed.Refinement.Cli (ModelAgree)
@@ -286,13 +291,19 @@ private theorem cli_textBytes_eq (s : String) :
   apply BitVec.eq_of_toNat_eq
   simp
 
-theorem encodeDir_of_alicePqParty {interp : ExternInterpretation} {P : PEParams}
+theorem encodeDirFor_of_alicePqParty {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
-    {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {st : PqParty} (halice : AlicePqParty interp r st) :
-    encodeDir P st =
-      commonFiles interp r r.alice ++
+    {r : ProtocolSetup} (hwf : ProtocolSetupWF r) (aA aB : Address)
+    {st : PqParty} (halice : AlicePqParty interp r st) :
+    encodeDirFor P aA aB st =
+      [(addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes aA.text),
+       (identityKeyPairFile,
+         CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
+           ⟨ecKey (pubBytes interp (secretBytes r 0)), secretBytes r 0⟩),
+       (registrationIdFile, CryptoVerification.SignalSession.le32 r.regIdA),
+       (identityFile aB.name, ecKey (pubBytes interp (secretBytes r 1)))] ++
         match st.session with
-        | some (x, g) => [(sessionPathOf r r.alice, encodeRecordUnderExtras (fun _ => x) g)]
+        | some (x, g) => [(sessionFile aB, encodeRecordUnderExtras (fun _ => x) g)]
         | none => [] := by
   have hpub1_len : (pubBytes interp (secretBytes r 1)).length = 32 :=
     hEq.x25519_public_key_length _
@@ -301,30 +312,52 @@ theorem encodeDir_of_alicePqParty {interp : ExternInterpretation} {P : PEParams}
     Proofs.libsignal.Hooks2.vec32_toList_of_length_32' _ hpub1_len
   have hvec0 : (vec32 (secretBytes r 0)).toList = secretBytes r 0 :=
     Proofs.libsignal.Hooks2.vec32_toList_of_length_32' _ (secretBytes_0_length hwf)
-  unfold encodeDir commonFiles
+  unfold encodeDirFor
   rw [halice.party_eq, halice.me_eq, halice.peerId_eq, halice.signed_nil,
       halice.oneTime_nil, halice.kyberOneTime_nil, halice.kyberLastResort_nil]
-  simp only [List.map_nil, List.flatten_nil, List.append_nil]
-  have haddr : addrOf r r.alice = partyAddress .A := by
-    unfold addrOf nameOf partyAddress partyAddressName aliceUuid
-    simp
-  have hpeer : peerNameOf r r.alice = partyAddressName Party.A.other := by
-    unfold peerNameOf partyAddressName Party.other bobUuid
-    simp
-  have hsessPath : sessionFile (partyAddress Party.A.other) = sessionPathOf r r.alice := by
-    unfold sessionPathOf peerOf peerNameOf partyAddress partyAddressName Party.other bobUuid
-    simp
-  have hidSec : idSecret r r.alice = secretBytes r 0 := by simp [idSecret, ProtocolSetup.ikASecBytes]
-  have hpSec : peerIdSecret r r.alice = secretBytes r 1 := by simp [peerIdSecret, ProtocolSetup.ikBSecBytes]
-  have hreg : regIdOf r r.alice = r.regIdA := by simp [regIdOf]
+  simp only [List.map_nil, List.flatten_nil, List.append_nil,
+    LibsignalBinary.Proofs.Cli.AddressParamDefs.addrOfParty, Party.other]
   have hser1 : (⟨⟨vec32 (pubBytes interp (secretBytes r 1))⟩⟩ : IdentityKey).serialize =
       ecKey (pubBytes interp (secretBytes r 1)) := by
     unfold IdentityKey.serialize PublicKey.serialize djbType ecKey
     rw [hvec1]
     rfl
-  rw [haddr, cli_textBytes_eq, hidSec, hpSec, hreg, hpeer, hsessPath,
-      keyPairOf_alice_pubKey_eq hagree hwf, hvec0, hser1]
+  rw [cli_textBytes_eq, keyPairOf_alice_pubKey_eq hagree hwf, hvec0, hser1]
   cases st.session <;> simp
+
+theorem encodeDirFor_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams}
+    (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
+    {r : ProtocolSetup} (hwf : ProtocolSetupWF r) (aA aB : Address) :
+    encodeDirFor P aA aB (aliceInitPqParty interp r) =
+      [(addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes aA.text),
+       (identityKeyPairFile,
+         CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
+           ⟨ecKey (pubBytes interp (secretBytes r 0)), secretBytes r 0⟩),
+       (registrationIdFile, CryptoVerification.SignalSession.le32 r.regIdA),
+       (identityFile aB.name, ecKey (pubBytes interp (secretBytes r 1)))] := by
+  simpa [aliceInitPqParty] using
+    encodeDirFor_of_alicePqParty hagree hEq hwf aA aB (alicePqParty_aliceInitPqParty interp r)
+
+theorem encodeDir_of_alicePqParty {interp : ExternInterpretation} {P : PEParams}
+    (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
+    {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {st : PqParty} (halice : AlicePqParty interp r st) :
+    encodeDir P st =
+      commonFiles interp r r.alice ++
+        match st.session with
+        | some (x, g) => [(sessionPathOf r r.alice, encodeRecordUnderExtras (fun _ => x) g)]
+        | none => [] := by
+  rw [← encodeDirFor_partyAddress, encodeDirFor_of_alicePqParty hagree hEq hwf _ _ halice]
+  unfold commonFiles
+  have haddr : addrOf r r.alice = partyAddress .A := by
+    unfold addrOf nameOf partyAddress partyAddressName aliceUuid; simp
+  have hpeer : peerNameOf r r.alice = (partyAddress .B).name := by
+    unfold peerNameOf partyAddress partyAddressName bobUuid; simp
+  have hsessPath : sessionFile (partyAddress .B) = sessionPathOf r r.alice := by
+    unfold sessionPathOf peerOf peerNameOf partyAddress partyAddressName bobUuid; simp
+  have hidSec : idSecret r r.alice = secretBytes r 0 := by simp [idSecret, ProtocolSetup.ikASecBytes]
+  have hpSec : peerIdSecret r r.alice = secretBytes r 1 := by simp [peerIdSecret, ProtocolSetup.ikBSecBytes]
+  have hreg : regIdOf r r.alice = r.regIdA := by simp [regIdOf]
+  rw [haddr, hpeer, hsessPath, hidSec, hpSec, hreg]
 
 theorem encodeDir_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
@@ -446,16 +479,48 @@ theorem commonFiles_alice_fileCapBytes {interp : ExternInterpretation}
   · show (ecKey (pubBytes interp (peerIdSecret r r.alice))).length ≤ fileCapBytes
     simp [peerIdSecret, ProtocolSetup.ikBSecBytes, ecKey, hpub1, fileCapBytes]
 
-theorem wfPq_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams}
+theorem wfPqFor_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
-    {r : ProtocolSetup} (hwf : ProtocolSetupWF r) :
-    PqxdhPartyInSpecDomain P (aliceInitPqParty interp r) := by
-  unfold PqxdhPartyInSpecDomain
+    {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {aA aB : Address}
+    (haA : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidCliAddress aA) :
+    PqxdhPartyInSpecDomainFor P aA aB (aliceInitPqParty interp r) := by
+  unfold PqxdhPartyInSpecDomainFor
   refine ⟨(fun _ _ hs => nomatch hs), ?_,
     by simp [aliceInitPqParty], by simp [aliceInitPqParty],
     by simp [aliceInitPqParty], by simp [aliceInitPqParty]⟩
-  rw [encodeDir_aliceInitPqParty hagree hEq hwf]
+  rw [encodeDirFor_aliceInitPqParty hagree hEq hwf aA aB]
   intro f hf
-  exact ⟨commonFiles_alice_bounded hEq hwf f hf, fun _ => commonFiles_alice_fileCapBytes hEq hwf f hf⟩
+  have hpub0 : (pubBytes interp (secretBytes r 0)).length = 32 := hEq.x25519_public_key_length _
+  have hpub1 : (pubBytes interp (secretBytes r 1)).length = 32 := hEq.x25519_public_key_length _
+  have hsec0 : (secretBytes r 0).length = 32 := secretBytes_0_length hwf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl
+  · have hlen_txt : (DY.Libsignal.Composed.Refinement.Cli.textBytes aA.text).length ≤ 40 := by
+      rw [← cli_textBytes_eq, textBytes_validCliAddress haA]
+      unfold Arm64.Process.bytesOfString
+      simp only [List.length_map, String.length_toList]
+      exact (validCliAddress_text_length haA).2
+    exact ⟨by dsimp only; omega, fun _ => by dsimp only; unfold fileCapBytes; omega⟩
+  · have hb1 := encodeBytes3_length_le 1 (ecKey (pubBytes interp (secretBytes r 0)))
+    have hb2 := encodeBytes3_length_le 2 (secretBytes r 0)
+    have hec : (ecKey (pubBytes interp (secretBytes r 0))).length = 33 := by
+      simp [ecKey, hpub0]
+    have hlen_id :
+        (CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
+          ⟨ecKey (pubBytes interp (secretBytes r 0)), secretBytes r 0⟩).length ≤ 110 := by
+      unfold CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
+      simp only [List.length_append]
+      rw [hec] at hb1; rw [hsec0] at hb2; omega
+    exact ⟨by dsimp only; omega, fun _ => by dsimp only; unfold fileCapBytes; omega⟩
+  · exact ⟨by simp [CryptoVerification.SignalSession.le32],
+      fun _ => by simp [CryptoVerification.SignalSession.le32, fileCapBytes]⟩
+  · exact ⟨by simp [ecKey, hpub1], fun _ => by simp [ecKey, hpub1, fileCapBytes]⟩
+
+theorem wfPq_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams}
+    (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
+    {r : ProtocolSetup} (hwf : ProtocolSetupWF r) :
+    PqxdhPartyInSpecDomain P (aliceInitPqParty interp r) :=
+  pqxdhPartyInSpecDomainFor_partyAddress_iff.mp
+    (wfPqFor_aliceInitPqParty hagree hEq hwf (validCliAddress_partyAddress .A))
 
 end Symbolic.Swarm.CREF.Cli.Slots

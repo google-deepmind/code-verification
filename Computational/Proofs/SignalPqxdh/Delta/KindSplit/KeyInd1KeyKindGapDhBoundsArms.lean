@@ -19,7 +19,7 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGa
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeySigKem
 public import Computational.Specifications.Pqxdh.Bound
-public import Computational.Specifications.Pqxdh.Security.Headline
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
 
 /-!
 # Arm-Level Cost and Program-Size Bounds for `fgKeyInd1KeyGapDhKindAtomicProg`
@@ -1151,7 +1151,8 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_size_le_aux (S : Setup) (b : QueryBudget
   have hCostGe : 6 * b.q_total + 4 ≤ stepCostBudget S b := by
     have h1 : 6 * b.q_total + 4 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) :=
       Nat.le.intro (k := 65536 * b.q_total ^ 2 + 131066 * b.q_total + 65532) (by ring)
-    unfold stepCostBudget; dsimp only
+    refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
+      _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
     exact h1.trans (Nat.le_add_right _ _ |>.trans (Nat.le_add_right _ _ |>.trans
       (Nat.le_add_right _ _ |>.trans (Nat.le_add_right _ _))))
   have hbSent : bits (keyIndSentinel S b) ≤ bits (stepCostBudget S b) :=

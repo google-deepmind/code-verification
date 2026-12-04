@@ -630,19 +630,14 @@ private theorem shcr_hInit (S : Setup) (b : QueryBudget)
     ∀ as' ∈ support ((shcrAuth1KeyKindProg S b).init.eval (.cons x .nil)),
       AuthShcrInv S b 0 as'.2 := by
   let F := AuthKindFuels.ofBudget S b
-  have hInitDef :
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrReductionAuthProg S F.K_on F.K_on).init =
-        (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrReductionAuthProg S b.q_total b.q_total).init :=
-    rfl
   dsimp only [shcrAuth1KeyKindProg, shcrOldAtomicProg,
     Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms.shcrKindInitC,
     Computational.Proofs.SignalPqxdh.AtomicLift.liftAuth2Stage,
     _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrAuth1KeyDslProg,
     _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrReductionAuthProg1Key,
     Comp.eval]
-  rw [hInitDef]
   set mInit := (mapComp tlAuthPrim
-    (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrReductionAuthProg S b.q_total b.q_total).init).eval
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC S b.q_total)).eval
     (.cons x .nil)
   constructor
   · rw [map_bind]
@@ -655,7 +650,7 @@ private theorem shcr_hInit (S : Setup) (b : QueryBudget)
     subst has'
     obtain ⟨v, hv, rfl⟩ := mem_support_mapComp_tlAuthPrim (Γ := [.prod (B 1568) (B 3168)])
       (t := .prod .unit shcrStTy)
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrReductionAuthProg S b.q_total b.q_total).init
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC S b.q_total)
       (.cons x .nil) us hus
     have hvProps :
         AuthBaseValOnlineBounded 0 v.2.1 ∧
@@ -663,7 +658,7 @@ private theorem shcr_hInit (S : Setup) (b : QueryBudget)
         valRootRoCache v.2.1 = [] ∧
         v.2.2.2.2.2.2.1 = [] ∧
         v.2.2.2.2.2.2.2.1 = [] := by
-      dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrReductionAuthProg] at hv
+      dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC] at hv
       split_ifs at hv
       · rw [hs_bindV_eval] at hv
         simp only [Comp.eval, support_bind, Set.mem_iUnion, support_pure,

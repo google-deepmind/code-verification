@@ -1,0 +1,207 @@
+# Registry of the historical upstream `libsignal` bugs (`BugInjection/Historical/README.md`).
+# Read by `scripts/bug_injection.py`. Google-authored; the patches it names under
+# `third_party/libsignal/bug-injection/patches/historical/` are libsignal's (AGPL-3.0-only).
+#
+# [[bug]]: a Rust diff.
+#   id, folder, title, source  bug identifier, local folder, plain-language title, and reference
+#   fix_commit, fix_subject    literal 40-hex upstream libsignal fix commit and subject
+#                              (`verify-patches --online` checks it against signalapp/libsignal)
+#   upstream_patch             optional when `port_patch` + `port_patch_sha256` are provided;
+#                              repo-relative path to the fix commit's diff, byte-identical to
+#                              https://github.com/signalapp/libsignal/commit/<fix_commit>.diff;
+#                              applied REVERSED it reintroduces the bug
+#   upstream_patch_sha256      its sha256 (required when `upstream_patch` is set)
+#   port_patch                 repo-relative path to the same reversal ported to v0.105.4
+#   port_patch_sha256          its sha256 (required when `upstream_patch` is omitted)
+#   summary                    plain-language description of the bug and attack trace
+#
+# [[witness]]: evidence that a bug violates a statement.
+#   id                         unique witness identifier
+#   bug                        the [[bug]] it is for
+#   statement                  fully qualified Lean statement negated on the mutant's ELF bytes
+#   inputs                     manifest-relative path to the attacker scenario (`<Folder>/witness.json`)
+#   expect                     `live`, `refuted-by-control`, or `not-expressible`
+#   spec_half                  where the machine-checked spec-half `(S)` proof lives
+#   notes                      plain-language explanation of the witness trace and refutation
+
+[base]
+# The libsignal revision every image in this repository is compiled from.
+libsignal_tag = "v0.105.4"
+libsignal_commit = "b2a5c30f3245c1bcad04b27b1e752a38321c793d"
+
+[[bug]]
+id = "cheval26-small-subgroup"
+folder = "SmallSubgroup"
+title = "PQXDH responder accepts non-canonical initiator base keys (small-subgroup / high-bit replay)"
+source = "Cheval, Jacomme, Richards 2026, section 3.2.2 (small subgroup attack, footnote 2) and 3.2.3"
+fix_commit = "5293caa6cad81566b80f3c3731857bedaa78737b"
+fix_subject = "protocol: Check that base keys are torsion free and in range"
+upstream_patch = "third_party/libsignal/bug-injection/patches/historical/cheval26-small-subgroup/upstream-5293caa6cad81566b80f3c3731857bedaa78737b.diff"
+upstream_patch_sha256 = "2437dc5426eb4a62e50811f8c7bbc792a41d34826db466c3761441e02ff257c8"
+port_patch = "third_party/libsignal/bug-injection/patches/historical/cheval26-small-subgroup/v0.105.4.diff"
+summary = """
+When Bob receives a PreKeySignalMessage, `pqxdh_accept` must verify that Alice's ephemeral
+Curve25519 `base_key` is canonical and torsion-free before running X25519, because `base_key`
+identifies the session while X25519 silently ignores bit 255 and clears low-order torsion.
+Reverting fix `5293caa6` removes that check: an attacker flips bit 255 on Alice's `base_key`,
+and the mutant Bob still derives Alice's keys and accepts (`exit = 0`), whereas clean
+`libsignal v0.105.4` rejects (`exit = 1`).
+"""
+
+[[bug]]
+id = "cheval26-weak-state"
+folder = "WeakState"
+title = "Failed PreKey message falls back to older sessions and persists unconfirmed (weak) state"
+source = "Cheval, Jacomme, Richards 2026, section 3.2.1 (weak states forced storage, trace B.1-B.4, footnote 1)"
+fix_commit = "cd361186fba60c83186262d91b03af608fb8c7c3"
+fix_subject = "Don't bother trying to decrypt a PreKey message with older sessions"
+upstream_patch = "third_party/libsignal/bug-injection/patches/historical/cheval26-weak-state/upstream-cd361186fba60c83186262d91b03af608fb8c7c3.diff"
+upstream_patch_sha256 = "50175b57da72e6dcb989fe116894f9b626f74d3ba11c733a29f1172df2287a14"
+port_patch = "third_party/libsignal/bug-injection/patches/historical/cheval26-weak-state/v0.105.4.diff"
+summary = """
+When a PreKeySignalMessage introduces an unknown `base_key`, clean `libsignal v0.105.4` only
+tries decrypting the inner ciphertext with that new session. Reverting fix `cd361186` restores
+fallback trial decryption against Bob's older sessions: an attacker splices a fresh session's
+PQXDH header onto an inner ciphertext from Alice's earlier session, and the mutant Bob accepts
+via his older session's cached skipped key (`exit = 0`) while persisting the unconfirmed session
+state, whereas clean `libsignal v0.105.4` rejects (`exit = 1`).
+"""
+
+[[bug]]
+id = "cv2fstar26-wrong-receiver-uks"
+folder = "WrongReceiverUks"
+title = "PreKeySignalMessage does not bind the recipient ProtocolAddress into the inner SignalMessage MAC (wrong-receiver Unknown Key-Share)"
+source = "Blanchet, Fromherz, Jacomme, Lipp, Mera 2026 (CV2F*, ACM CCS '26), section 5.4.1 (wrong-receiver UKS, trusted server)"
+fix_commit = "98794de745091d678d2d1e72988eda3903e73e90"
+fix_subject = "1:1 decryption takes local address"
+port_patch = "third_party/libsignal/bug-injection/patches/historical/cv2fstar26-wrong-receiver-uks/v0.105.4.diff"
+port_patch_sha256 = "c35b7c3be5b0ca98351c2d58290ba32974e4b3854d3ef7971344e12cbf11775d"
+summary = """
+Before `libsignal v0.91.0`, the inner `SignalMessage` of a `PreKeySignalMessage` did not bind
+the recipient's `(ServiceId, DeviceId)` address under the message MAC, allowing a wrong-receiver
+Unknown Key-Share (UKS) attack even under a trusted server (CV2F*, Section 5.4.1). Reverting fix
+`98794de7` restores pre-`98794de7` behavior: Alice omits protobuf field 6 (`addresses`) when
+sending (producing a 1758-byte PreKeySignalMessage instead of 1796 bytes in clean `v0.105.4`),
+and decryption skips endpoint-address verification.
+"""
+
+[[bug]]
+id = "cv2fstar26-wrong-sender-uks"
+folder = "WrongSenderUks"
+title = "PreKeySignalMessage binds only the recipient ProtocolAddress and omits the sender ProtocolAddress from the inner SignalMessage MAC (wrong-sender Unknown Key-Share)"
+source = "Blanchet, Fromherz, Jacomme, Lipp, Mera 2026 (CV2F*, ACM CCS '26), section 5.4.2 (wrong-sender UKS, malicious server)"
+fix_commit = "81afdfe2fa581edf74b1f7bc4e477d938071b613"
+fix_subject = "MAC sender ID"
+port_patch = "third_party/libsignal/bug-injection/patches/historical/cv2fstar26-wrong-sender-uks/v0.105.4.diff"
+port_patch_sha256 = "a5d3446301bb580fdd31c02388172038d3d78cf6fb95eb65fdb45d85c28489b6"
+summary = """
+Commit `98794de7` bound the recipient's 18-byte address in protobuf field 6 of the inner
+`SignalMessage`, but still omitted the sender's address, leaving non-Sealed-Sender messages
+vulnerable to a malicious-server wrong-sender Unknown Key-Share (UKS) attack (CV2F*,
+Section 5.4.2). Reverting fix `81afdfe2` restores that intermediate state: Alice serializes and
+checks only the 18-byte recipient address in field 6 (producing a 1778-byte PreKeySignalMessage
+instead of 1796 bytes with both sender and recipient addresses in clean `v0.105.4`).
+"""
+
+[[witness]]
+id = "cheval26-small-subgroup-high-bit-cli"
+bug = "cheval26-small-subgroup"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "SmallSubgroup/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Cheval26SmallSubgroupHighBitComp443/RealDisproof.lean)"
+notes = """
+Alice initiates a session from Bob's honest pre-key bundle and sends a PreKeySignalMessage
+(calls 0–1). An active network attacker sets bit 255 on the 32-byte Curve25519 `base_key`
+inside that PreKeySignalMessage, producing a non-canonical encoding (`>= p25519`) that still
+passes outer wire parsing (`CanonicalPreKey` and `ValidCall`), and delivers it to Bob (call 2).
+The mutant accepts (`exit = 0`) because X25519 masks bit 255 and derives Alice's exact handshake
+keys; clean `libsignal v0.105.4` rejects (`exit = 1`) because the base key is out of range.
+In the symbolic model, `PQXDH.bobHandshake`'s `isCanonicalKey` guard rejects non-canonical
+base keys, and `bobTrials` is empty on out-of-range keys, so neither `Explains` nor any
+collision excuse accounts for the trace. Both `(S)` (`BugInjection/Proofs/Spec/Cheval26SmallSubgroupHighBitComp443/RealDisproof.lean`)
+and `(I)` (`BugInjection/Proofs/Binary/Cheval26SmallSubgroupHighBitCli.lean`) are kernel-checked
+with zero `sorry`s, proving `¬ SignalSessionSecure mutantCliElfBytes`.
+"""
+
+[[witness]]
+id = "cheval26-weak-state-idx1-cli"
+bug = "cheval26-weak-state"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "WeakState/witness.json"
+expect = "live"
+spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean)"
+notes = """
+Alice initiates session S1 and sends two PreKeySignalMessages (calls 0–2). Bob receives the
+second message first (call 3), caching the skipped counter-0 / SPQR-index-1 key in his S1
+session file. Alice then clears her session file (`clear`, emitting no event), initiates a
+fresh session S2, and sends an S2 PreKeySignalMessage (calls 4–5). Finally, an active attacker
+splices S2's PQXDH header (`ek2`, `ct2`) onto Alice's first S1 inner ciphertext and delivers it
+to Bob while Bob holds S1 (call 6). The mutant falls back to Bob's older S1 session, decrypts
+the inner ciphertext with the cached skipped key (`exit = 0`), and persists the unconfirmed S2
+state; clean `libsignal v0.105.4` rejects (`exit = 1`).
+In the symbolic model, `PathFaithfulAt` forces call 6 to match `bobStart` on the unknown
+`ek2 ≠ ek1`, where MAC verification fails under S2's handshake keys, and real-primitive/SPQR
+certificates close every collision excuse. Both `(S)` (`BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean`)
+and `(I)` (`BugInjection/Proofs/Binary/Cheval26WeakStateIdx1Cli.lean`) are kernel-checked with
+zero `sorry`s, proving `¬ SignalSessionSecure mutantCliElfBytes`.
+"""
+
+[[witness]]
+id = "cv2fstar26-wrong-receiver-uks-cli"
+bug = "cv2fstar26-wrong-receiver-uks"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "WrongReceiverUks/witness.json"
+expect = "live"
+spec_half = "open (statement at CliSetupMatchesReal in BugInjection/Proofs/Binary/WrongReceiverUks/Nodes.lean; proof left as sorry)"
+notes = """
+2-call CLI witness (`[alice init, alice send]`) for `cv2fstar26-wrong-receiver-uks` (reversing
+`98794de7`, CV2F* Section 5.4.1). Although the full UKS attack in CV2F* Section 5.4.1 involves a
+third party, 2-party `SignalSessionSecure` explicitly enforces the wire-level defense that blocks
+it: on every `preKeySend`, `GhostWF` (`TraceExplanation.lean`) pins protobuf field 6 (`addresses`)
+of the inner `SignalMessage` to the 36-byte `Cli.serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩`
+(covered by the inner MAC). The mutant restores pre-`98794de7` behavior (`addresses = None` on send
+and `verify_mac` without address verification on decrypt), so Alice's Call 1 `PreKeySignalMessage`
+omits protobuf field 6 completely (1758 bytes) whereas clean `libsignal v0.105.4` emits all 36
+bytes (1796 bytes).
+(1) No model run satisfies `Explains`: Call 1 is an exit-0 `.send` emitting a `0x03`-prefixed
+`PreKeySignalMessage`, so `RunMatches` + `GhostWF` + `SendMatches` + `trWireBytes` force the 38
+bytes before the 8-byte MAC of the inner `SignalMessage` to equal
+`encodeField 6 0 0 (.bytes (serializeAddresses alice bob))`, contradicting the mutant's omitted
+field 6 (the same byte-level refutation structure already proved for `synthetic-addr-key-leak-cli`).
+(2) `CollisionAfterExplainedPrefix` is ruled out on the 2-call `[init, send]` trace with `< 32`-byte
+plaintext (`hello bob`, 9 bytes) by `not_collisionAfterExplainedPrefix_init_send_lt32`.
+Note: because 2-party `SignalSessionSecure` models only `(aliceUuid.1, bobUuid.1)` and does not
+enforce field-6 verification on receive, this witness catches the bug on the send side rather than
+via a 3-party receive-side UKS replay.
+"""
+
+[[witness]]
+id = "cv2fstar26-wrong-sender-uks-cli"
+bug = "cv2fstar26-wrong-sender-uks"
+statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
+inputs = "WrongSenderUks/witness.json"
+expect = "live"
+spec_half = "open (statement at CliSetupMatchesReal in BugInjection/Proofs/Binary/WrongSenderUks/Nodes.lean; proof left as sorry)"
+notes = """
+2-call CLI witness (`[alice init, alice send]`) for `cv2fstar26-wrong-sender-uks` (reversing
+`81afdfe2`, CV2F* Section 5.4.2). Although the full malicious-server UKS attack in CV2F* Section
+5.4.2 involves a third party, 2-party `SignalSessionSecure` explicitly enforces the wire-level
+defense that blocks it: on every `preKeySend`, `GhostWF` (`TraceExplanation.lean`) pins protobuf
+field 6 (`addresses`) of the inner `SignalMessage` to the 36-byte
+`Cli.serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩` (`sender [18B] || recipient [18B]`, covered
+by the inner MAC). The mutant restores post-`98794de7` / pre-`81afdfe2` behavior (serializing and
+verifying only the 18-byte recipient address), so Alice's Call 1 `PreKeySignalMessage` emits an
+18-byte field 6 (`bobUuid || 1`, omitting `aliceUuid || 1`; 1778 bytes) whereas clean `libsignal
+v0.105.4` emits all 36 bytes (1796 bytes), and `cv2fstar26-wrong-receiver-uks` omits field 6
+entirely (1758 bytes).
+(1) No model run satisfies `Explains`: Call 1's `RunMatches` + `GhostWF` + `SendMatches` +
+`trWireBytes` force the 38 bytes before the 8-byte MAC of the inner `SignalMessage` to equal
+`encodeField 6 0 0 (.bytes (serializeAddresses alice bob))`, contradicting the mutant's 18-byte
+recipient-only field 6.
+(2) `CollisionAfterExplainedPrefix` is ruled out on the 2-call `[init, send]` trace with `< 32`-byte
+plaintext (`hello bob`, 9 bytes) by `not_collisionAfterExplainedPrefix_init_send_lt32`.
+Note: because 2-party `SignalSessionSecure` models only `(aliceUuid.1, bobUuid.1)` and does not
+enforce field-6 verification on receive, this witness catches the bug on the send side rather than
+via a 3-party receive-side UKS replay.
+"""

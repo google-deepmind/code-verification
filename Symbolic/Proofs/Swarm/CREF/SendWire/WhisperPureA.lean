@@ -29,16 +29,16 @@ import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.SendWire.ModelSteps
 import Symbolic.Proofs.Swarm.CREF.TR.RecordBytesInj
 import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.RoleSnapshots -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.PureCanon -- proof-setup: allow-public-import
 
@@ -159,22 +159,22 @@ theorem xlastSent_anti : QAnti XLastSent :=
 theorem xest_sendMessage (b : DY.Bytes) : XEst XLastSent (DY.Network.sendMessage b) := by
   intro tr
   have hrun : ((DY.Network.sendMessage b).run tr).2.val = tr.append (⟨b⟩ : DY.Network.ExecEntryT) := by
-    simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]
   dsimp only [XEst, XLastSent]
   rw [hrun]
   have hlen : (tr.append (⟨b⟩ : DY.Network.ExecEntryT)).length = tr.length + 1 := by
-    simp only [Symbolic.DYBridge.DY.Trace.append_eq_1, Symbolic.DYBridge.DY.Trace.length_eq_2]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   refine ⟨by omega, b, ?_⟩
-  rw [hlen, Nat.add_sub_cancel, Symbolic.DYBridge.DY.Trace.getMessageSentAt_eq_1,
+  rw [hlen, Nat.add_sub_cancel, DY.Trace.getMessageSentAt_eq_1,
     DY.Trace.at?_append tr (⟨b⟩ : DY.Network.ExecEntryT)]
 
 theorem xtotal_storeLocalState (me : Participant) (st : TRState) :
     XTotal (PersistentLocalState.storeLocalState me st) := fun tr =>
   ⟨tr.length, by
-    simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-      Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-      Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk]⟩
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+      DY.PersistentGlobalState.storeGlobalState_eq_1,
+      DY.appendEntry_eq_1, DY.Traceful.run_mk]⟩
 
 theorem xtotal_logMessageKeyAndStore (me : Participant) (s : TripleRatchet.SessionInfo)
     (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r p : Nat)
@@ -428,7 +428,7 @@ instance subFunction_gRandom_whisper (interpretation : ExternInterpretation) (S 
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, allFuns,
-      Symbolic.DYBridge.DY.Bytes.PartialFunction.combine_eq]
+      DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 theorem snd_encrypt_vis_match {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}

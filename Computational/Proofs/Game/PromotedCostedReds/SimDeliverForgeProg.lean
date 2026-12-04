@@ -13,7 +13,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeBase
 public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanCoupling -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanCouplingBounds
 public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStep -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed  -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedLoopAndCost
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEClamp -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperCKA

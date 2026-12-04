@@ -11,6 +11,7 @@ module
 
 public import Symbolic.Proofs.Swarm.CREF.SendWire.Ghosts -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.SendWire.WhisperPureA -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import Symbolic.Proofs.Swarm.CREF.Cli.DirStepAux
 import Symbolic.Proofs.Swarm.CREF.Cli.DirStepBridge
@@ -69,14 +70,18 @@ open _root_.DY.Libsignal.TripleRatchet (TRState isCurrentSnapshot)
 open CryptoVerification.E2E (PEParams encodeRecordUnderExtras pqxdhSessionParams)
 open CryptoVerification.SignalSession
   (Inputs Address partyAddress encodeDir filesOf pqSendInputs pqSendModel)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs
+  (UAMode ExplainsM ReadCollisionCliM CollisionAfterExplainedPrefixM
+   UASlotPostM XlateInvSpecM explainsM_iff uaInvM_iff uaSlotPostM_iff
+   xlateInvSpecM_iff collisionAtCliM_append)
 open Symbolic.Proofs.Swarm.UA.Defs
   (UASlotPost UAInv XlateInvSpec AliceRecordPendingInSession
    callsOf flatEvents failedSend runOk)
 open Symbolic.Proofs.Swarm.UA.Base
   (callsOf_append callsOf_run_call schedFits_of_append flatEvents_append flatEvents_run_call
-   callStarts_flatEvents_length collisionAtCli_append)
+   callStarts_flatEvents_length)
 open Symbolic.Proofs.Swarm.UA.PendingPreKey
-  (aliceNotPendingOn_of_explains_append aliceRecordPendingInSession_of_explains_append
+  (aliceNotPendingOn_of_explainsM_append aliceRecordPendingInSession_of_explainsM_append
    aliceRecordPendingInSession_of_not_pending pendingPreKey_eq_none_of_initiator_false
    handshakeSessionValid_reachable modelRunWF_reachable)
 open Symbolic.Swarm.CREF
@@ -108,15 +113,15 @@ attribute [local instance 2000]
   _root_.DY.Libsignal.Composed.HasExecBytes.toPQXDHExecBytes _root_.DY.Libsignal.Composed.toTripleRatchet
   _root_.DY.Libsignal.Composed.toPQXDHSpqr
 
-/-- Step-level clean-explanation extension for an exit-`0` Whisper `send` run. -/
-@[expose] def WhisperEncryptStepSpec : Prop :=
+/-- Parametric step-level clean-explanation extension for an exit-`0` Whisper `send` run. -/
+@[expose] def WhisperEncryptStepSpecM (m : UAMode) : Prop :=
   ∀ {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g₀ : Ghost} {ss₀ : List Step} {vis₀ : List VisEntry} {evs_pre : List CliEvent}
     {ev : RunEvent} {p : Participant} {peer : Address} {out coins : HwBytes}
     {stateIdx₀ : Nat} {st₀ : TRState},
     ProtocolSetupWF r → SemReady interp' r S →
-    ExplainsClassical interp' r S g₀ ss₀ vis₀ evs_pre →
-    ¬ ReadCollisionCliClassical interp' r S g₀ ss₀ evs_pre →
+    ExplainsM m interp' r S g₀ ss₀ vis₀ evs_pre →
+    ¬ ReadCollisionCliM m interp' r S g₀ ss₀ evs_pre →
     ev.party = p →
     ev.cmd = .send peer →
     ev.exit = some (0, out) →
@@ -132,8 +137,12 @@ attribute [local instance 2000]
       (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.encMsg st₀ coins.length
         (runTrace r ss₀).length) →
     ∃ g' ss' vis',
-      ExplainsClassical interp' r S g' ss' vis' (evs_pre ++ [.run ev]) ∧
-      ¬ ReadCollisionCliClassical interp' r S g' ss' (evs_pre ++ [.run ev])
+      ExplainsM m interp' r S g' ss' vis' (evs_pre ++ [.run ev]) ∧
+      ¬ ReadCollisionCliM m interp' r S g' ss' (evs_pre ++ [.run ev])
+
+/-- Step-level clean-explanation extension for an exit-`0` Whisper `send` run. -/
+@[expose] def WhisperEncryptStepSpec : Prop :=
+  WhisperEncryptStepSpecM .classical
 
 private theorem postSend_not_pending
     {interp' : ExternInterpretation} {P : PEParams} (hb' : ModelHookBridge interp' P)
@@ -221,11 +230,10 @@ private theorem send_run_noStart {r : ProtocolSetup} {c : CliCall} {peer : Addre
     rw [hc_eq] at hc
     cases hc
 
-/-- Invariant preservation for an exit-`0` Whisper `send` run (`¬ PureRecPending` on the caller's
-clean record). -/
-theorem send_w_branch
-    (hXInv : XlateInvSpec)
-    (hWStep : WhisperEncryptStepSpec)
+/-- Parametric invariant preservation for an exit-`0` Whisper `send` run (`¬ PureRecPending`). -/
+theorem send_w_branchM {mode : UAMode}
+    (hXInv : XlateInvSpecM mode)
+    (hWStep : WhisperEncryptStepSpecM mode)
     (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
     (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P) (hwf : ProtocolSetupWF r)
     {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
@@ -246,7 +254,8 @@ theorem send_w_branch
     (hcode0 : code = 0)
     (hnpend_t : ∀ rec_, t_clean.leakRecords r c.party = some rec_ →
       ¬ Symbolic.Swarm.CREF.CliPure.SndPure.PureRecPending rec_) :
-    UASlotPost interp P r t t_clean c code out files accepted evs_pre := by
+    UASlotPostM mode interp P r t t_clean c code out files accepted evs_pre := by
+  rw [uaSlotPostM_iff]
   subst hcode0
   let interp' := interpOfParams interp P
   let S := compSemOf interp' r
@@ -324,10 +333,11 @@ theorem send_w_branch
       have hflat_ev : flatEvents evs = flatEvents evs_pre ++ (cliEntryEvents c ++ cliExitEvents c 0 out) := by
         rw [flatEvents_append, flatEvents_run_call c 0 out hfail]
       refine ⟨t_clean', accepted', hsim', fun who ok hsched hinv => ?_⟩
-      by_cases hcol_post : CollisionAfterExplainedPrefixClassical interp' r S evs
+      rw [uaInvM_iff] at hinv ⊢
+      by_cases hcol_post : CollisionAfterExplainedPrefixM mode interp' r S evs
       · exact Or.inl hcol_post
       · rcases hinv with hcol_pre | ⟨hlive, hpend_all, g₀, ss₀, vis₀, hex₀, hnrc₀⟩
-        · exact absurd (collisionAtCli_append [.run ev] hcol_pre) hcol_post
+        · exact absurd (collisionAtCliM_append [.run ev] hcol_pre) hcol_post
         · have hsched_pre := schedFits_of_append (b := [(c.party, true)]) (by rwa [← hcalls])
           let k := (callsOf evs_pre).length
           have hk_cs : (callStarts (flatEvents evs_pre)).length = k :=
@@ -349,7 +359,7 @@ theorem send_w_branch
             exact hlive_step who ok hwho hlive trivial hok
           have hReady : SemReady interp' r S := compSemOf_ready interp' r hwf
           obtain ⟨τ₀, ms₀, hex_cli₀, hnrc_cli₀, htr_eq, _, _, _⟩ :=
-            hXInv hwf hReady hsched_pre hex₀ hnrc₀
+            (xlateInvSpecM_iff (m := mode)).mp hXInv hwf hReady hsched_pre hex₀ hnrc₀
           have hc₀ := explainsCli_toClean hex_cli₀ hnrc_cli₀
           obtain ⟨hrel₀, _⟩ := hlive.cutRel τ₀ ⟨g₀, ms₀, hex_cli₀, hnrc_cli₀⟩
           have hooo₀ : SpqrOooBounded g_st.session.pqRatchetState := by
@@ -406,7 +416,7 @@ theorem send_w_branch
               · rw [hrec_alice', Option.some.injEq] at hrec
                 subst hrec
                 exact postSend_not_pending hb' hwf_st hsess hlen31 hp_b hooo₀ hcoins hmod' sess hcan
-              · exact aliceNotPendingOn_of_explains_append hwf hex hnrc (send_run_noStart hcmd)
+              · exact aliceNotPendingOn_of_explainsM_append hwf hex hnrc (send_run_noStart hcmd)
                   fun ss₁ vis₁ hex₁ hnrc₁ =>
                     (hpend_all g ss₁ vis₁ hex₁ hnrc₁ rec_
                       (Symbolic.Swarm.CREF.Cli.pqSession x g_st) (hpA ▸ hleak_rec)
@@ -418,7 +428,7 @@ theorem send_w_branch
                   rw [hdirs_alice', hdirs_alice]
                   simp [CliTurn.after, Ne.symm hpA]
                 simp [CliTurn.records, hd_same]
-              exact aliceRecordPendingInSession_of_explains_append hwf hex hnrc
+              exact aliceRecordPendingInSession_of_explainsM_append hwf hex hnrc
                 (by intro ev' hev'
                     simp only [List.mem_singleton, CliEvent.run.injEq] at hev'
                     subst hev'
@@ -439,7 +449,8 @@ theorem send_w_branch
                   rw [hrole₀ c.party st₀ stateIdx₀ hat₀]
                   exact decide_eq_false hpA
                 exact pendingPreKey_eq_none_of_initiator_false
-                  (handshakeSessionValid_reachable (modelRunWF_reachable hex₀.2.2.1))
+                  (handshakeSessionValid_reachable
+                    (modelRunWF_reachable ((explainsM_iff (m := mode)).mp hex₀).2.2.1))
                   (htr_eq ▸ hat₀) hinit_false
             rw [htr_eq] at hst₀ hcur₀ hmsg
             have hinp_eq : (runEventOf c (some (0, out))).input = c.stdin := by
@@ -452,5 +463,34 @@ theorem send_w_branch
               hcoins_pref hcoins_len
               (by rw [← hinp_eq] at hmsg; exact hmsg)
     · cases h01
+
+/-- Invariant preservation for an exit-`0` Whisper `send` run (`¬ PureRecPending` on the caller's
+clean record). -/
+theorem send_w_branch
+    (hXInv : XlateInvSpec)
+    (hWStep : WhisperEncryptStepSpec)
+    (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
+    (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P) (hwf : ProtocolSetupWF r)
+    {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
+    {code : Nat} {out : HwBytes} {files : DirectorySnapshot}
+    {accepted : List HwBytes} {evs_pre : List CliEvent}
+    (hsim : PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted)
+    (hp : c.party = r.alice ∨ c.party = r.bob)
+    (hcmd : c.cmd = .send (peerOf r c.party))
+    (hbun : c.bundle = [])
+    (hcoins : c.coins.length = 64)
+    (hsb : c.stdin.length < 2 ^ 32)
+    (hfb : FilesBounded (t.dirs c.party))
+    (hbca : BobCallAllowed r t c)
+    (hsent : t.sent.length < 2 ^ 32 - 1)
+    (hrec_ne : t.records r c.party ≠ none)
+    (hin : InputsFor c (t.dirs c.party) i)
+    (hRel : PqModelRel interp P i (some (.exited code out files)))
+    (hcode0 : code = 0)
+    (hnpend_t : ∀ rec_, t_clean.leakRecords r c.party = some rec_ →
+      ¬ Symbolic.Swarm.CREF.CliPure.SndPure.PureRecPending rec_) :
+    UASlotPost interp P r t t_clean c code out files accepted evs_pre :=
+  send_w_branchM (mode := .classical) hXInv hWStep interp P r hext hagree hwf hsim hp hcmd hbun
+    hcoins hsb hfb hbca hsent hrec_ne hin hRel hcode0 hnpend_t
 
 end Symbolic.Proofs.Swarm.UA.SendW

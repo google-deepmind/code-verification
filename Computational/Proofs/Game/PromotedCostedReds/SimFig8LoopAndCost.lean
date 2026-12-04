@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedLoopAndCost -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Ratchet.LibsignalSimDF
 import Computational.Proofs.ReductionDsl.SM.GameCosted
@@ -17,7 +18,7 @@ public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.
 import Computational.Proofs.SpqrV1Sync.SendTotal
 import Computational.Proofs.SpqrV1Sync.SendTotalExtras
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC
-public import Computational.Specifications.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Session.StatementComposed  -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Session.UniformStart
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement
 import Computational.Proofs.E2E.Dsl.ClampsLossless
@@ -1042,6 +1043,9 @@ theorem simFig8ProgOfStep_gRedBounded_of_budget {ℓ : ℕ} {Pt : Type}
     (simFig8ProgOfStep_totalQueries_le C K Dh encPt encT decT lam q step hstep_q)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.fig8SmIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 private theorem ratchetCostBudget_mono_qep_fig8 {q qep₁ qep₂ : ℕ} (h : qep₁ ≤ qep₂) :
     ratchetCostBudget q qep₁ ≤ ratchetCostBudget q qep₂ := by
@@ -1107,6 +1111,9 @@ theorem simFig8ProgOfStep_gRedBounded_of_clamp {ℓ : ℕ} {Pt : Type}
     (simFig8ProgOfStep_totalQueries_le C K Dh encPt encT decT lam q step hstep_q)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.fig8SmIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem simFig8ProgOfStep_size_le_of_qep_le {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1167,6 +1174,9 @@ theorem simFig8ProgOfStep_gRedBounded_of_size {ℓ : ℕ} {Pt : Type}
     (simFig8ProgOfStep_totalQueries_le C K Dh encPt encT decT lam q step hstep_q)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.fig8SmIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   apply size_le_budget_of_log_cost (C₀ := 2 ^ 22) (C₁ := 2 ^ 11) (by decide) (by decide)
   unfold simFig8ProgOfStep
   split_ifs with hℓ
@@ -1233,6 +1243,9 @@ theorem simFig8ProgOfStep_gRedBounded_of_budget_linear {ℓ : ℕ} {Pt : Type}
     (simFig8ProgOfStep_totalQueries_le C K Dh encPt encT decT lam q step hstep_q)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.fig8SmIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem simFig8ProgOfStep_gRedBounded_of_clamp_linear {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1261,6 +1274,9 @@ theorem simFig8ProgOfStep_gRedBounded_of_clamp_linear {ℓ : ℕ} {Pt : Type}
     (simFig8ProgOfStep_totalQueries_le C K Dh encPt encT decT lam q step hstep_q)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.fig8SmIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem simFig8ProgOfStep_gRedBounded_of_qep_le_linear {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]

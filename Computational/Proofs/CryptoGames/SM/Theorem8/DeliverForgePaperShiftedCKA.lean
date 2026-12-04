@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedFS -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma9
-import ProofLib.SepLogic.WP.StateNorm
 import Computational.Proofs.CryptoGames.FSAEAD.HybridLazy
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Start

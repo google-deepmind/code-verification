@@ -778,7 +778,7 @@ attribute [local irreducible] stepSingleInstC
     letV (.fst (.snd (.snd (.snd (v s))))) fun insts =>
     letV (.fst (.snd (.snd (.snd (.snd (v s)))))) fun metas =>
     letV (.snd (.snd (.snd (.snd (.snd (v s)))))) fun tail =>
-    letV (drvInstCleanDrvStateE qStart nCorr (v adv) (v insts) (v metas) (v ix)) fun cl =>
+    letV (drvInstCleanDrvStateE qStart nCorr (.fst (v adv)) (v insts) (v metas) (v ix)) fun cl =>
       .ite (.not (v cl))
         (.ret (.pair emptySmRespE (v s)))
         (caseOptV (listGetOptE qStart (v insts) (v ix))

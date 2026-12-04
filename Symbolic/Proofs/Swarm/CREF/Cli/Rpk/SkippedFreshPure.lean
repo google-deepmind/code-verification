@@ -28,15 +28,15 @@ import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Xpl.PrefixReach
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Pre-Start Skipped-Seed Freshness
@@ -91,7 +91,7 @@ theorem rpkSF_eventLoggedAt_tr_of_quietPre {r : ProtocolSetup} {ms₀ pre : List
     {ev : TREvent} {i : Nat}
     (hev : (runTraceMoves r (ms₀ ++ pre)).EventLoggedAt ev i) :
     (runTraceMoves r ms₀).EventLoggedAt ev i := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rw [runTrace_append, rpkSF_at?_tr_of_quiet hpre i] at hev
   exact hev
 
@@ -107,10 +107,10 @@ theorem rpkSF_mem_bobDoneBaseKeys_of_eventLoggedAt {tr : ExecTrace}
   rw [rpkT_bobDoneBaseKeys_eq, List.mem_filterMap]
   refine ⟨doneIdx, List.mem_range.2 hlt, ?_⟩
   unfold rpkT_bdKey
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hev
   have hget : tr.getEventAt PQXDHEvent doneIdx =
       some (PQXDHEvent.BobDone b' a' ikB ikA spkSk pqsk opk ek ct keys) := by
-    simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1, hev]
+    simp only [DY.Trace.getEventAt_eq_1, hev]
   rw [hget]
 
 /-- `bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk` has a `CompChainRootFrom1`

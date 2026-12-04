@@ -42,10 +42,10 @@ import Symbolic.Proofs.Swarm.CREF.TR.MessageKeyCurrentInv
 import Symbolic.Proofs.Swarm.CREF.TR.PureRecvStepBridge
 import Symbolic.Proofs.Swarm.CREF.TR.TrStateRkCkIk
 import Symbolic.Proofs.Swarm.CREF.Xpl.RatchetHit
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.EquationalTheory.KdfExtract
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 import Symbolic.Proofs.Swarm.CREF.Cli.HooksBridge
 
 /-!
@@ -103,7 +103,7 @@ private theorem mem_blk_of_rng_cons_accept
     rw [List.mem_take_iff_getElem]
     exact ⟨k' + 1, by simp at hlt ⊢; omega, hget⟩
 
-private theorem binarySessionDecryptOk_tryDecryptW
+theorem binarySessionDecryptOk_tryDecryptW
     {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted sent : List HwBytes} {records : Participant → Option HwBytes}
     {me : Participant} {st st' : PqParty} {d_me : DirectorySnapshot}
@@ -267,7 +267,7 @@ private theorem skipped_seed_shape_eq_false
     Symbolic.Swarm.COMPOSED.CompRatchet.consumeMessageKey_compSchedule hcNew_sched hcons_mod
   have hrIdx_cNew : cNew.rIdx - 1 = st₀.rIdx + 1 := rfl
   rw [hrIdx_cNew] at hroot_mod
-  rw [← Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hsk
+  rw [← DY.Trace.EventLoggedAt_eq_1] at hsk
   obtain ⟨_hs_pos, _, _doneIdx_s, ikm_s, dh₁_s, ck₀_s, hs_s, hroot_s, hseed_s⟩ :=
     hInv.eventOK (_root_.DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
       (st₀.sessionInfo me) pk_s msg.counter seed_s rIdx_s srcIdx) ⟨skIdx, hsk⟩
@@ -384,14 +384,14 @@ private theorem recvCollision_of_binTrial_and_modelRatchet
           (fun _ h => absurd h List.not_mem_nil) seed_mod (by
             subst hm_form
             show ((({ salt := km, ikm := mm } : _root_.DY.KdfExtract.KdfExtract.SubF _root_.DY.Bytes).pack).view? _root_.DY.Random.Random).isNone = true
-            rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _root_.DY.Random.Random ({ salt := km, ikm := mm } : _root_.DY.KdfExtract.KdfExtract.SubF _root_.DY.Bytes)]; rfl)
+            rw [DY.BytesView.view?_pack_eq_none _root_.DY.Random.Random ({ salt := km, ikm := mm } : _root_.DY.KdfExtract.KdfExtract.SubF _root_.DY.Bytes)]; rfl)
         rwa [List.append_nil] at h
       have hb_npt : seed_bin ∉ plaintextTerms (runVis r ms₁) := by
         have h := Symbolic.Swarm.CREF.TR.G1.not_mem_ptAtoms_of_view_random_isNone r ms₁ []
           (fun _ h => absurd h List.not_mem_nil) seed_bin (by
             subst hb_form
             show ((({ salt := kb, ikm := mb } : _root_.DY.KdfExtract.KdfExtract.SubF _root_.DY.Bytes).pack).view? _root_.DY.Random.Random).isNone = true
-            rw [Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _root_.DY.Random.Random ({ salt := kb, ikm := mb } : _root_.DY.KdfExtract.KdfExtract.SubF _root_.DY.Bytes)]; rfl)
+            rw [DY.BytesView.view?_pack_eq_none _root_.DY.Random.Random ({ salt := kb, ikm := mb } : _root_.DY.KdfExtract.KdfExtract.SubF _root_.DY.Bytes)]; rfl)
         rwa [List.append_nil] at h
       refine ⟨_, List.mem_flatMap.mpr ⟨t, List.mem_cons_self .., hm_t⟩,
         _, List.mem_append_right _ hb_new,
@@ -626,7 +626,7 @@ private theorem binTrial_of_tryDecryptW_noDraws
       cases hsk
     have hget_sk : (runTraceMoves r ms₁).getEventAt _root_.DY.Libsignal.TripleRatchet.TREvent skIdx =
         some (.SkippedKeyStored (st₀.sessionInfo me) pk_s msg.counter seed_s rIdx_s srcIdx) := by
-      simp only [Symbolic.DYBridge.DY.Trace.getEventAt_eq_1]
+      simp only [DY.Trace.getEventAt_eq_1]
       rw [hsk]
     let ctx_sk := Stage1Wire.skippedTrialCtx st₀ (ownKeys r (runTraceMoves r ms₁) st₀ msg) (st₀.sessionInfo me) seed_s
     have hctx_sk : ctx_sk ∈ whisperTrials interp' r S g₁ (runTraceMoves r ms₁) msg :=

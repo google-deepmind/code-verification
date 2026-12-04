@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.StatementPqElf
+public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.LibsignalCli.StatementPqSecure
 public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore
 import Computational.Tests.NonVacuity.PqHeadlineSatisfiable

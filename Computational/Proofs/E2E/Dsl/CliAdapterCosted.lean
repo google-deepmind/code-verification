@@ -14,7 +14,7 @@ public import Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs -- proof-setup: 
 public import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1 -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.CliPqAdapterDefs
 public import Computational.Specifications.Assumptions.KeyInd1KeyRo
-public import Computational.Specifications.Session.StatementSession
+public import Computational.Proofs.LegacySpec.Session.StatementSession  -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.ClampsLossless
 import Computational.Proofs.E2E.Dsl.SmReachInv
 import Computational.Proofs.E2E.Dsl.SmReachInvParty
@@ -793,7 +793,7 @@ theorem eval_guardPromoteExpr {Γ : List (Ty (e2eSig ℓ))}
               (drvMirrorTy S ℓ))))))
 
 /-- List-backed `ReductionDsl.CostedReduction` adapter `cliToModelAdapterProg`. -/
-def cliToModelAdapterProg {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
+@[expose] def cliToModelAdapterProg {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     CliToModelAdapterProgHonest S ℓ decT encT where
   σ := cliAdapterStateTy S ℓ
@@ -907,7 +907,7 @@ private theorem cliAdapterDlArm_cost_le :
     cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost,
     cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
     Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0]
+  rw [hB32, hB0, show ((32 : ℕ+) : ℕ) = 32 from rfl]
   omega
 
 private theorem cliAdapterIjArm_cost_le :
@@ -919,7 +919,7 @@ private theorem cliAdapterIjArm_cost_le :
     cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost,
     cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
     Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0, hBCap]
+  rw [hB32, hB0, hBCap, show ((32 : ℕ+) : ℕ) = 32 from rfl]
   omega
 
 theorem handle_only_cost_cliToModelAdapterProg_le :
@@ -1874,21 +1874,28 @@ private theorem drvNoWhisperTrans_compositionLocalStart {S : SignalPqxdh.Setup} 
   · simp only [support_pure, Set.mem_singleton_iff] at hout
     subst hout
     exact h
-  · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-    rcases hout with ⟨⟨kr1, st1⟩, -, ⟨kr2, st2⟩, -, ac, -, rfl⟩
-    unfold CryptoVerification.E2E.bhE2EFinishStartSpk
-    split
-    · split_ifs
-      · intro d hd gs hgs
-        rcases List.mem_append.mp hd with hd0 | hd1
-        · exact h d hd0 gs hgs
-        · simp only [List.mem_singleton] at hd1
-          subst hd1
-          rcases Option.mem_map.mp hgs with ⟨b, -, rfl⟩
-          intro rec_ hrec
-          simp [CryptoGames.SM.initState] at hrec
+  · simp only [mem_support_bind_iff] at hout
+    rcases hout with ⟨⟨kr1, st1⟩, -, hout⟩
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨kr2, st2⟩, -, ac, -, rfl⟩
+      unfold CryptoVerification.E2E.bhE2EFinishStartSpk
+      split
+      · split_ifs
+        · intro d hd gs hgs
+          rcases List.mem_append.mp hd with hd0 | hd1
+          · exact h d hd0 gs hgs
+          · simp only [List.mem_singleton] at hd1
+            subst hd1
+            rcases Option.mem_map.mp hgs with ⟨b, -, rfl⟩
+            intro rec_ hrec
+            simp [CryptoGames.SM.initState] at hrec
+        · exact h
       · exact h
-    · exact h
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hout
+      subst hout; exact h
 
 private theorem epMgmt_trans_eq {ℓ : ℕ}
     {gs s1 : CryptoGames.SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
@@ -3485,15 +3492,21 @@ private theorem compositionLocalStart_base_mirror {S : SignalPqxdh.Setup} {ℓ :
   · simp only [support_pure, Set.mem_singleton_iff] at hout
     subst hout
     exact ⟨hd, hMir⟩
-  · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-    rcases hout with ⟨⟨kr1, st1⟩, h1, ⟨kr2, st2⟩, h2, ac, -, rfl⟩
-    have hMir2 : MirrorKiInv d st2 :=
-      mirrorKiInv_mono (mirrorKiInv_mono hMir (hKi.mono _ σ.st kr1 st1 h1))
-        (hKi.mono _ st1 kr2 st2 h2)
-    unfold CryptoVerification.E2E.bhE2EFinishStartSpk
-    split
-    · split_ifs <;> exact ⟨hd, hMir2⟩
-    · exact ⟨hd, hMir2⟩
+  · simp only [mem_support_bind_iff] at hout
+    rcases hout with ⟨⟨kr1, st1⟩, h1, hout⟩
+    have hMir1 : MirrorKiInv d st1 := mirrorKiInv_mono hMir (hKi.mono _ σ.st kr1 st1 h1)
+    cases kr1 with
+    | drKeyResp dk =>
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨kr2, st2⟩, h2, ac, -, rfl⟩
+      have hMir2 : MirrorKiInv d st2 := mirrorKiInv_mono hMir1 (hKi.mono _ st1 kr2 st2 h2)
+      unfold CryptoVerification.E2E.bhE2EFinishStartSpk
+      split
+      · split_ifs <;> exact ⟨hd, hMir2⟩
+      · exact ⟨hd, hMir2⟩
+    | _ =>
+      simp only [support_pure, Set.mem_singleton_iff] at hout
+      subst hout; exact ⟨hd, hMir1⟩
 
 private structure AdapterCouplingInv {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (C : Crypto) (K : MlKem)
@@ -3617,7 +3630,7 @@ abbrev CoinLogM : Type → Type := WriterT (List (BitVec 512)) ProbComp
     let σ ← get
     if !bhDrvKiQueryOk P σ.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted σ.instMeta u | _ => false) then
+    else if CryptoVerification.E2E.bhKiRefusedByInstMeta σ.instMeta kq then
       return .noneResp
     else
       let (kr, st') ← StateT.lift (liftM ((ki kq).run σ.st))
@@ -3878,8 +3891,7 @@ private theorem forgetCoinS1_cliE2EDrvImplWithCoinLogged {S : SignalPqxdh.Setup}
     simp only [forgetCoinS1_run, StateT.run_bind, StateT.run_get, pure_bind]
     cases (!bhDrvKiQueryOk P σ.toModelDriverBase kq)
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases kq <;> dsimp only <;>
-        (try simp only [Bool.false_eq_true, ↓reduceIte]) <;> (try split_ifs) <;>
+      split_ifs <;>
         simp [StateT.run_pure, StateT.run_bind, StateT.run_monadLift, monadLift_self,
           StateT.run_set, StateT.run_map]
     · simp [StateT.run_pure]
@@ -4079,7 +4091,7 @@ private def cliE2EDrvImplWithLogState {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : 
     let s ← get
     if !bhDrvKiQueryOk P s.1.toModelDriverBase kq then
       return .noneResp
-    else if (match kq with | .corruptIK u => bhNoOpkRespPromoted s.1.instMeta u | _ => false) then
+    else if CryptoVerification.E2E.bhKiRefusedByInstMeta s.1.instMeta kq then
       return .noneResp
     else
       let p ← liftM ((ki kq).run s.1.st)
@@ -4119,8 +4131,7 @@ private theorem step_cliE2EDrvImplWithCoinLogged_eq_logState
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases (!bhDrvKiQueryOk P σ.toModelDriverBase kq)
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases kq <;> dsimp only <;>
-        (try simp only [Bool.false_eq_true, ↓reduceIte]) <;> (try split_ifs) <;>
+      split_ifs <;>
         simp only [StateT.run_bind, StateT.run_lift, StateT.run_monadLift, monadLift_self,
           StateT.run_set, StateT.run_pure, WriterT.run_bind, WriterT.run_pure, run_liftM_prob,
           map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind, List.empty_eq,
@@ -4482,9 +4493,7 @@ private theorem run_simulateQ_drv_ki {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : T
           (.inr (.inl (.inl kq)))))).run (σ_e2e, log) =
     (if !CryptoVerification.E2E.bhDrvKiQueryOk P σ_e2e.toModelDriverBase kq then
       pure (.noneResp, (σ_e2e, log))
-     else if (match kq with
-       | .corruptIK u => CryptoVerification.E2E.bhNoOpkRespPromoted σ_e2e.instMeta u
-       | _ => false) then
+     else if CryptoVerification.E2E.bhKiRefusedByInstMeta σ_e2e.instMeta kq then
       pure (.noneResp, (σ_e2e, log))
      else
       (ki kq).run σ_e2e.st >>= fun p =>
@@ -4494,9 +4503,7 @@ private theorem run_simulateQ_drv_ki {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : T
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases !CryptoVerification.E2E.bhDrvKiQueryOk P σ_e2e.toModelDriverBase kq
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    cases (match kq with
-      | .corruptIK u => CryptoVerification.E2E.bhNoOpkRespPromoted σ_e2e.instMeta u
-      | _ => false)
+    cases CryptoVerification.E2E.bhKiRefusedByInstMeta σ_e2e.instMeta kq
     · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
     · simp only [↓reduceIte, StateT.run_pure]
@@ -4860,9 +4867,7 @@ private theorem step_eq_ki {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     rw [keyIndQdec_keyIndQenc, keyIndRdec_keyIndRenc]
   cases hok : !CryptoVerification.E2E.bhDrvKiQueryOk P σ_e2e.toModelDriverBase kq
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    cases hprom : (match kq with
-      | .corruptIK u => CryptoVerification.E2E.bhNoOpkRespPromoted σ_e2e.instMeta u
-      | _ => false)
+    cases hprom : CryptoVerification.E2E.bhKiRefusedByInstMeta σ_e2e.instMeta kq
     · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
       refine ⟨?_, ?_⟩
       · simp only [map_bind, map_pure]
@@ -5982,7 +5987,7 @@ private theorem cliAdapterDlArmTbl_cost_le {S : SignalPqxdh.Setup} {ℓ : ℕ} {
     isEmptyBytesExpr, cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr,
     Comp.cost, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2,
     Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0]
+  rw [hB32, hB0, show ((32 : ℕ+) : ℕ) = 32 from rfl]
   omega
 
 private theorem cliAdapterIjArmTbl_cost_le {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -5995,7 +6000,7 @@ private theorem cliAdapterIjArmTbl_cost_le {S : SignalPqxdh.Setup} {ℓ : ℕ} {
     cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost,
     cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
     Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0, hBCap]
+  rw [hB32, hB0, hBCap, show ((32 : ℕ+) : ℕ) = 32 from rfl]
   omega
 
 theorem totalCost_cliToModelAdapterProgTbl_le_bhAdapterCostBudget
@@ -7980,9 +7985,7 @@ private theorem step_eq_ki_tbl {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
       exact hLen u j b hq hr
   cases hok : !CryptoVerification.E2E.bhDrvKiQueryOk P σ_e2e.toModelDriverBase kq
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    cases hprom : (match kq with
-      | .corruptIK u => CryptoVerification.E2E.bhNoOpkRespPromoted σ_e2e.instMeta u
-      | _ => false)
+    cases hprom : CryptoVerification.E2E.bhKiRefusedByInstMeta σ_e2e.instMeta kq
     · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
       refine ⟨?_, ?_⟩
       · simp only [map_bind, map_pure]

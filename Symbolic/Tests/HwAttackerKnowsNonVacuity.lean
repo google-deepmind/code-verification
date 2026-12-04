@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Security.AsmSecure
+public import Symbolic.Proofs.LegacyFromInit.AsmSecure
 import Symbolic.Proofs.Tests.CliNonvacuity.HwAttackerKnows
 
 /-!

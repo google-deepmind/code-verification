@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import Symbolic.Proofs.Swarm.UA.Core.VariantDefs
 public import Symbolic.Proofs.Swarm.UA.Defs
 import Symbolic.Proofs.Swarm.CREF.Cli.World.LeakPure
 import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure
@@ -20,7 +21,8 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredTraceExplanation -- proof-se
 /-!
 # Prefix Explanation Translation
 
-Proves `xlate_inv : XlateInvSpec`: every clean `ExplainsClassical` prefix explanation of `evs`
+Proves `xlate_inv_m {m : UAMode} : (m = .full → BrkMovesExist) → XlateInvSpecM m` and its
+classical instantiation `xlate_inv : XlateInvSpec`: every clean prefix explanation of `evs`
 translates to a clean `ExplainsCli` explanation of `flatEvents evs` with identical `Ghost`,
 `runTrace`, `honestSalts`, `prefixTerms`, and `plaintextTerms`.
 -/
@@ -42,6 +44,11 @@ open Symbolic.Swarm.CREF (SemReady)
 open _root_.DY.Libsignal.TripleRatchet (parseTrSignalMsg)
 open Symbolic.Proofs.Swarm.UA.Defs (XlateInvSpec runOk flatEntry flatExit failedSend
   flatEvent flatEvents callsOf SchedFits)
+open Symbolic.Proofs.Swarm.UA.Core.VariantDefs (UAMode EnvMatchesM MatchesEventsAtM
+  MatchesEventsM ReadCollisionCliM XlateInvSpecM BrkMovesExist matchesEventsAtM_nil
+  matchesEventsAtM_run1 matchesEventsAtM_run0 matchesEventsAtM_env matchesEventsAtM_rec
+  matchesEventsM_snoc_rejected matchesEventsM_snoc_env envMatchesM_leak_iff explainsM_iff
+  readCollisionCliM_iff xlateInvSpecM_iff)
 open Symbolic.Proofs.Swarm.UA.XlateSteps (
   VisSendPtEq visSendPtEq_refl visSendPtEq_append visSendPtEq_reject_nil
   ptAtoms_eq_of_visSendPtEq principalTerms_eq_of_visSendPtEq prefixTerms_eq_of_visSendPtEq
@@ -56,21 +63,21 @@ open Symbolic.Proofs.Swarm.UA.XlateSteps (
   run_bind_pure_isSome run_bind_pure_snd messageEncrypt_fail_not_ok aliceStart_ok_trOfOut
   bobStart_newRandoms_32 messageDecrypt_newRandoms_32 messageDecryptSkipped_newRandoms_32
   list_split_of_getElem? NoReadColAt not_readCollision_of_noReadColAt
-  readColMove_vis_pos noReadColAt_snoc matchesEvents_append_invisible
+  readColMove_vis_pos noReadColAt_snoc
   callStarts_eq_of_coinSplit honestKeysFrom_append honestKeysOf_append
   PrekeyCallsPos prekeyCallsPos_snoc pathFaithful_append_of_prekeyCallsPos
   OutcomeFaithfulCli2 outcomeFaithfulCli2_snoc rngLengthsFaithfulCli_snoc
   StateLoadSub stateLoadSub_append_steps stateLoadSub_snoc_none stateLoadSub_snoc_step
-  AccInv accInv_nil accInv_step_network accInv_step_invisible_list)
+  AccInvM accInvM_nil accInvM_step_invisible_list accInvM_step_brk accInvM_step_invert)
 
-private theorem accInv_step_run0 {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool} {g : Ghost}
+private theorem accInvM_step_run0 {m : UAMode} {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {evs_acc evs_rem : List CliEvent} {ev : RunEvent}
     {ss_acc : List Step} {vis_acc : List VisEntry} {τ : List MachineEvent} {ms : List Move}
     (hsched : SchedFits (callsOf (evs_acc ++ .run ev :: evs_rem)) who ok)
     (hrej : RunRejected ev)
-    (h : AccInv interp r S who ok g evs_acc ss_acc vis_acc τ ms) :
-    ∃ τ' ms', AccInv interp r S who ok g (evs_acc ++ [.run ev]) ss_acc vis_acc τ' ms' := by
+    (h : AccInvM m interp r S who ok g evs_acc ss_acc vis_acc τ ms) :
+    ∃ τ' ms', AccInvM m interp r S who ok g (evs_acc ++ [.run ev]) ss_acc vis_acc τ' ms' := by
   have hrok : runOk ev = false := by
     unfold runOk; split
     · next out heq => exact False.elim (hrej out heq)
@@ -81,7 +88,7 @@ private theorem accInv_step_run0 {interp : ExternInterpretation} {r : ProtocolSe
         rw [Symbolic.Proofs.Swarm.UA.Base.flatEvents_append,
           Symbolic.Proofs.Swarm.UA.Base.flatEvents_run_failedSend hfs, List.append_nil]
         exact h.cs
-      mev := Symbolic.Proofs.Swarm.UA.Base.matchesEvents_snoc_rejected hrej h.mev }⟩
+      mev := matchesEventsM_snoc_rejected hrej h.mev }⟩
   · have hfs_f : failedSend ev = false := Bool.eq_false_iff.mpr hfs
     have hcmd_not_send : ∀ peer, ev.cmd ≠ .send peer := by
       intro peer hc; simp [failedSend, hc, hrok] at hfs_f
@@ -90,7 +97,7 @@ private theorem accInv_step_run0 {interp : ExternInterpretation} {r : ProtocolSe
         flatEvent, hfs_f, flatEntry, flatExit]
       cases hc : ev.cmd with
       | send peer => exact False.elim (hcmd_not_send peer hc)
-      | init _ _ | recv _ =>
+      | init _ _ | recv _ | keygen _ _ =>
         cases hex : ev.exit with
         | none => rfl
         | some pr =>
@@ -135,57 +142,43 @@ private theorem accInv_step_run0 {interp : ExternInterpretation} {r : ProtocolSe
       vpt := by
         rw [runVis_snoc, hvis_rej, ← List.append_nil vis_acc]
         exact visSendPtEq_append h.vpt visSendPtEq_reject_nil
-      mev := Symbolic.Proofs.Swarm.UA.Base.matchesEvents_snoc_rejected hrej h.mev
+      mev := matchesEventsM_snoc_rejected hrej h.mev
       sload := stateLoadSub_snoc_none h.sload rfl
     }⟩
 
-private theorem matchesEventsAt_snoc_env {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {initIds : Option BundlePreKeyIds} {s : Step} {ev : EnvEvent} {v : List VisEntry}
-    {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (h : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis)
-    (hem : EnvMatchesClassical interp r S g (runSteps ss tr) s ev v) :
-    MatchesEventsClassicalAt interp r S g initIds tr (ss ++ [s]) (evs ++ [.env ev]) (vis ++ v) := by
-  induction h with
-  | nil hinv =>
-    simpa using MatchesEventsClassicalAt.env hinv hem (.nil (by simp))
-  | run1 hp hrm _ ih =>
-    rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, runSteps] at hem
-    simpa [List.append_assoc] using MatchesEventsClassicalAt.run1 hp hrm (ih hem)
-  | run0 hp hrej _ ih =>
-    rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append] at hem
-    simpa [List.append_assoc] using MatchesEventsClassicalAt.run0 hp hrej (ih hem)
-  | env hp hem' _ ih =>
-    rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, runSteps] at hem
-    simpa [List.append_assoc] using MatchesEventsClassicalAt.env hp hem' (ih hem)
-
-private theorem matchesEvents_snoc_env {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {s : Step} {ev : EnvEvent} {v : List VisEntry}
-    {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (h : MatchesEventsClassical interp r S g tr ss evs vis)
-    (hem : EnvMatchesClassical interp r S g (runSteps ss tr) s ev v) :
-    MatchesEventsClassical interp r S g tr (ss ++ [s]) (evs ++ [.env ev]) (vis ++ v) :=
-  matchesEventsAt_snoc_env h hem
-
-private theorem matchesEventsAt_snoc_run1 {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+private theorem matchesEventsAtM_snoc_run1 {m : UAMode} {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {initIds : Option BundlePreKeyIds} {s : Step} {ev : RunEvent} {v : List VisEntry}
     {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (h : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis)
+    (h : MatchesEventsAtM m interp r S g initIds tr ss evs vis)
     (hrm : RunMatches interp r S g (runSteps ss tr) s ev v (evs.foldl stepBundleIds initIds)) :
-    MatchesEventsClassicalAt interp r S g initIds tr (ss ++ [s]) (evs ++ [.run ev]) (vis ++ v) := by
-  induction h with
-  | nil hinv =>
-    simpa using MatchesEventsClassicalAt.run1 hinv hrm (.nil (by simp))
-  | run1 hp hrm' _ ih =>
-    rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, runSteps, List.foldl_cons,
-      Symbolic.Proofs.Swarm.UA.Base.stepBundleIds_run_of_runMatches hrm'] at hrm
-    simpa [List.append_assoc] using MatchesEventsClassicalAt.run1 hp hrm' (ih hrm)
-  | run0 hp hrej _ ih =>
-    rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, List.foldl_cons,
-      Symbolic.Proofs.Swarm.UA.Base.stepBundleIds_run_of_runRejected hrej] at hrm
-    simpa [List.append_assoc] using MatchesEventsClassicalAt.run0 hp hrej (ih hrm)
-  | env hp hem _ ih =>
-    rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, runSteps, List.foldl_cons] at hrm
-    simpa [List.append_assoc, stepBundleIds] using MatchesEventsClassicalAt.env hp hem (ih hrm)
+    MatchesEventsAtM m interp r S g initIds tr (ss ++ [s]) (evs ++ [.run ev]) (vis ++ v) := by
+  refine matchesEventsAtM_rec
+    (P := fun initIds tr ss evs vis =>
+      RunMatches interp r S g (runSteps ss tr) s ev v (evs.foldl stepBundleIds initIds) →
+      MatchesEventsAtM m interp r S g initIds tr (ss ++ [s]) (evs ++ [.run ev]) (vis ++ v))
+    (fun _ _ _ hinv hrm' => by
+      simpa using matchesEventsAtM_run1 hinv hrm' (matchesEventsAtM_nil (by simp)))
+    (fun _ _ _ _ _ _ _ _ _ hp hrm' _ ih hrm0 => by
+      rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, runSteps, List.foldl_cons,
+        Symbolic.Proofs.Swarm.UA.Base.stepBundleIds_run_of_runMatches hrm'] at hrm0
+      simpa [List.append_assoc] using matchesEventsAtM_run1 hp hrm' (ih hrm0))
+    (fun _ _ _ _ _ _ _ hp hrej _ ih hrm0 => by
+      rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, List.foldl_cons,
+        Symbolic.Proofs.Swarm.UA.Base.stepBundleIds_run_of_runRejected hrej] at hrm0
+      simpa [List.append_assoc] using matchesEventsAtM_run0 hp hrej (ih hrm0))
+    (fun _ _ _ _ _ _ _ _ _ hp hem _ ih hrm0 => by
+      rw [Symbolic.Proofs.Swarm.UA.Base.runSteps_append, runSteps, List.foldl_cons] at hrm0
+      simpa [List.append_assoc, stepBundleIds] using matchesEventsAtM_env hp hem (ih hrm0))
+    h hrm
+
+theorem matchesEventsM_snoc_run1 {m : UAMode} {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {s : Step} {ev : RunEvent} {v : List VisEntry}
+    {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
+    (h : MatchesEventsM m interp r S g tr ss evs vis)
+    (hrm : RunMatches interp r S g (runSteps ss tr) s ev v (activeBundleIds evs)) :
+    MatchesEventsM m interp r S g tr (ss ++ [s]) (evs ++ [.run ev]) (vis ++ v) :=
+  matchesEventsAtM_snoc_run1 h hrm
 
 theorem matchesEvents_snoc_run1 {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {s : Step} {ev : RunEvent} {v : List VisEntry}
@@ -193,7 +186,7 @@ theorem matchesEvents_snoc_run1 {interp : ExternInterpretation} {r : ProtocolSet
     (h : MatchesEventsClassical interp r S g tr ss evs vis)
     (hrm : RunMatches interp r S g (runSteps ss tr) s ev v (activeBundleIds evs)) :
     MatchesEventsClassical interp r S g tr (ss ++ [s]) (evs ++ [.run ev]) (vis ++ v) :=
-  matchesEventsAt_snoc_run1 h hrm
+  matchesEventsM_snoc_run1 (m := .classical) h hrm
 
 private def stepLeakMove : Step → Move
   | .compromiseIK q idx => .compromiseIK q idx
@@ -226,20 +219,18 @@ private theorem stepLeakMove_props {r : ProtocolSetup} {s : Step} {tr : ExecTrac
       erw [stepIn_next]; exact run_bind_pure_snd _ tr
     · first | exact hloc | trivial
 
-private theorem accInv_step_env {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool} {g : Ghost}
-    {evs_acc : List CliEvent} {ev : EnvEvent} {s : Step} {v : List VisEntry}
+private theorem accInvM_step_leak {m : UAMode} {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost}
+    {evs_acc : List CliEvent} {p : Participant} {k : HwBytes} {s : Step} {v : List VisEntry}
     {ss_acc : List Step} {vis_acc : List VisEntry} {τ : List MachineEvent} {ms : List Move}
     (hs_pre : s.PreCond (runTrace r ss_acc))
     (hs_loc : s.LocalOk (runTrace r ss_acc))
-    (hem : EnvMatchesClassical interp r S g (runTrace r ss_acc) s ev v)
-    (h : AccInv interp r S who ok g evs_acc ss_acc vis_acc τ ms) :
-    ∃ τ' ms', AccInv interp r S who ok g (evs_acc ++ [.env ev]) (ss_acc ++ [s]) (vis_acc ++ v)
-      τ' ms' := by
-  cases ev <;> try exact False.elim hem
-  rename_i p k
+    (hem : EnvMatchesM m interp r S g (runTrace r ss_acc) s (.leak p k) v)
+    (h : AccInvM m interp r S who ok g evs_acc ss_acc vis_acc τ ms) :
+    ∃ τ' ms', AccInvM m interp r S who ok g (evs_acc ++ [.env (.leak p k)]) (ss_acc ++ [s])
+      (vis_acc ++ v) τ' ms' := by
   have hem0 := hem
-  obtain ⟨_, hlk, _, hv_eq, ve, rfl, hbme⟩ := hem
+  obtain ⟨_, hlk, _, hv_eq, ve, rfl, hbme⟩ := (envMatchesM_leak_iff (m := m)).mp hem
   have htr_m := h.tr_eq
   obtain ⟨hlk_m, hnxt, hvis_eq, hm_ok, hm_party, hm_ppath, hm_sload, hm_nrc⟩ :=
     stepLeakMove_props (r := r) (tr := runTraceMoves r ms) hlk (by rwa [htr_m])
@@ -289,9 +280,67 @@ private theorem accInv_step_env {interp : ExternInterpretation} {r : ProtocolSet
     vpt := by
       rw [runVis_snoc, hm_vis]
       exact visSendPtEq_append h.vpt (visSendPtEq_refl [ve])
-    mev := matchesEvents_snoc_env h.mev (by simpa [runTrace] using hem0)
+    mev := by
+      simpa only [List.append_nil] using matchesEventsM_snoc_env (pre := []) h.mev
+        (fun _ hx => nomatch hx) (by simpa [runTrace, runSteps] using hem0)
     sload := stateLoadSub_append_steps (stateLoadSub_snoc_none h.sload hm_sload) [s]
   }⟩
+
+private theorem accInvM_step_env {m : UAMode} {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost}
+    (hbrk : m = .full → BrkMovesExist)
+    {evs_acc : List CliEvent} {ev : EnvEvent} {s : Step} {v : List VisEntry}
+    {ss_acc : List Step} {vis_acc : List VisEntry} {τ : List MachineEvent} {ms : List Move}
+    (hs_pre : s.PreCond (runTrace r ss_acc))
+    (hs_loc : s.LocalOk (runTrace r ss_acc))
+    (hem : EnvMatchesM m interp r S g (runTrace r ss_acc) s ev v)
+    (h : AccInvM m interp r S who ok g evs_acc ss_acc vis_acc τ ms) :
+    ∃ τ' ms', AccInvM m interp r S who ok g (evs_acc ++ [.env ev]) (ss_acc ++ [s]) (vis_acc ++ v)
+      τ' ms' := by
+  have hvpt_leak : ∀ (ve : VisEntry), ve.kind = .leak → VisSendPtEq [] [ve] := by
+    intro ve hk
+    exact ⟨by simp [hk], by simp [hk]⟩
+  cases ev with
+  | leak p k => exact accInvM_step_leak hs_pre hs_loc hem h
+  | breakDH =>
+    cases m with
+    | classical => exact False.elim hem
+    | full =>
+      obtain ⟨rfl, rfl⟩ := hem
+      obtain ⟨mv, hm⟩ := (hbrk rfl).1
+      exact ⟨τ, ms ++ [mv], by
+        simpa only [List.append_nil] using accInvM_step_brk
+          (ev := .breakDH) hm (.inl rfl) hs_pre rfl ⟨rfl, rfl⟩ h⟩
+  | breakKEM =>
+    cases m with
+    | classical => exact False.elim hem
+    | full =>
+      obtain ⟨rfl, rfl⟩ := hem
+      obtain ⟨mv, hm⟩ := (hbrk rfl).2
+      exact ⟨τ, ms ++ [mv], by
+        simpa only [List.append_nil] using accInvM_step_brk
+          (ev := .breakKEM) hm (.inr rfl) hs_pre rfl ⟨rfl, rfl⟩ h⟩
+  | invertDH pk sk =>
+    cases m with
+    | classical => exact False.elim hem
+    | full =>
+      have hem0 : EnvMatches interp r S g (runTrace r ss_acc) s (.invertDH pk sk) v := hem
+      obtain ⟨hh, rfl, hok, _, _, ve, rfl, hbme⟩ := hem
+      obtain ⟨mv, hm⟩ := accInvM_step_invert
+        (ev := .invertDH pk sk) (.inl ⟨hh, rfl⟩) hok hs_pre rfl (hvpt_leak ve hbme.1.symm)
+        hem0 h
+      exact ⟨τ, ms ++ [mv], hm⟩
+  | invertKEM pk sk =>
+    cases m with
+    | classical => exact False.elim hem
+    | full =>
+      have hem0 : EnvMatches interp r S g (runTrace r ss_acc) s (.invertKEM pk sk) v := hem
+      obtain ⟨hh, rfl, hok, _, _, ve, rfl, hbme⟩ := hem
+      obtain ⟨mv, hm⟩ := accInvM_step_invert
+        (ev := .invertKEM pk sk) (.inr ⟨hh, rfl⟩) hok hs_pre rfl (hvpt_leak ve hbme.1.symm)
+        hem0 h
+      exact ⟨τ, ms ++ [mv], hm⟩
+  | registerCorrupt _ _ => cases m <;> exact False.elim hem
 
 theorem stepsWF_split_append :
     ∀ (pre ss : List Step) (tr : ExecTrace),
@@ -301,13 +350,31 @@ theorem stepsWF_split_append :
     simp only [List.cons_append, StepsWF, runSteps, stepsWF_split_append pre ss (s.next tr),
       and_assoc]
 
-theorem readColMove_iff_decryptMsgIdx? {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move} {e : MachineEvent} {m : Move} :
-    MoveReadsCollidingMsg interp r S g pre e m ↔
-      ∃ msgIdx b t, m.decryptMsgIdx? = some msgIdx ∧ RecvMsgBody e b ∧
-        (runTraceMoves r pre).getMessageSentAt msgIdx = some t ∧
-        RecvCollision interp r S g pre t := by
-  cases m <;> simp [MoveReadsCollidingMsg, Move.decryptMsgIdx?]
+private theorem readColMove_cases {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move} {e : MachineEvent} {m : Move}
+    (h : MoveReadsCollidingMsg interp r S g pre e m) :
+    (∃ msgIdx b t, m.decryptMsgIdx? = some msgIdx ∧ RecvMsgBody e b ∧
+      (runTraceMoves r pre).getMessageSentAt msgIdx = some t ∧
+      RecvCollision interp r S g pre t) ∨
+    (∃ b₀ a₀ kh₀ reg₀ mh₀ pq₀ sp₀ sh₀ b p ek ct msg,
+      m = .bobStart b₀ a₀ kh₀ reg₀ mh₀ pq₀ sp₀ sh₀ ∧
+      e = .recv b ∧
+      parsePreKeyWire b = some p ∧
+      (runTraceMoves r pre).getMessageSentAt mh₀.ek = some ek ∧
+      (runTraceMoves r pre).getMessageSentAt mh₀.ct = some ct ∧
+      (runTraceMoves r pre).getMessageSentAt mh₀.msg = some msg ∧
+      _root_.DY.Libsignal.Composed.Refinement.KyberMismatchOn interp r S g p ⟨ek, ct, msg⟩) := by
+  cases m <;> simp only [MoveReadsCollidingMsg] at h
+  case bobStart b₀ a₀ kh₀ reg₀ mh₀ pq₀ sp₀ sh₀ =>
+    obtain ⟨_, b, p, ek, ct, msg, he, hp, hek, hct, hmsg, hkm⟩ := h
+    exact Or.inr ⟨b₀, a₀, kh₀, reg₀, mh₀, pq₀, sp₀, sh₀, b, p, ek, ct, msg,
+      rfl, he, hp, hek, hct, hmsg, hkm⟩
+  case decrypt me si msgIdx pq sp w =>
+    obtain ⟨b, t, hb, ht, hc⟩ := h
+    exact Or.inl ⟨msgIdx, b, t, rfl, hb, ht, hc⟩
+  case decryptSkipped me si msgIdx sk pq sp w =>
+    obtain ⟨b, t, hb, ht, hc⟩ := h
+    exact Or.inl ⟨msgIdx, b, t, rfl, hb, ht, hc⟩
 
 theorem forall₂_rng_of_bytesMatchEntry {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds} :
@@ -342,6 +409,9 @@ private structure PartyMoveBundle (interp : ExternInterpretation) (r : ProtocolS
     (promote = true ↔ ∃ ek ∈ bobDoneBaseKeys tr,
       ecKey (gamma interp S g ek) = p.baseKey.take 33)
   dec_eq : m.decryptMsgIdx? = s.decryptMsgIdx?
+  bobMh_eq : ∀ b₀ a₀ kh₀ reg₀ mh₀ pq₀ sp₀ sh₀,
+    m = .bobStart b₀ a₀ kh₀ reg₀ mh₀ pq₀ sp₀ sh₀ →
+    s = .bobStart b₀ a₀ kh₀ reg₀ mh₀ pq₀ sp₀
   not_rej : ∀ ds, m ≠ .reject ds
 
 theorem forall₂_append_join {α β : Type} {R : α → β → Prop} :
@@ -488,6 +558,7 @@ private theorem exists_partyMoveBundle {interp : ExternInterpretation} {r : Prot
               simp [rngEntry] at ht; exact ⟨tr.length + 2, ht.symm⟩
       ppath_ok := fun _ _ hp => nomatch hp
       dec_eq := rfl
+      bobMh_eq := fun _ _ _ _ _ _ _ _ h => nomatch h
       not_rej := fun _ h => nomatch h
     }⟩
   case bobStart b a kh regIdxA mh pqIdx spqrMsgIdx =>
@@ -569,6 +640,7 @@ private theorem exists_partyMoveBundle {interp : ExternInterpretation} {r : Prot
         have hnk := hpath_at p hpw
         exact ⟨fun h => Bool.noConfusion h, fun hk => False.elim (hnk hk)⟩
       dec_eq := rfl
+      bobMh_eq := fun _ _ _ _ _ _ _ _ h => by injection h; subst_vars; rfl
       not_rej := fun _ h => nomatch h
     }⟩
   case messageEncrypt me stateIdx coinsLen pqIdx =>
@@ -655,6 +727,7 @@ private theorem exists_partyMoveBundle {interp : ExternInterpretation} {r : Prot
         · have hk := exposures_kind hexp; rw [hvr_k] at hk; cases hk
       ppath_ok := fun _ _ hp => nomatch hp
       dec_eq := rfl
+      bobMh_eq := fun _ _ _ _ _ _ _ _ h => nomatch h
       not_rej := fun _ h => nomatch h
     }⟩
   case messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx =>
@@ -702,6 +775,7 @@ private theorem exists_partyMoveBundle {interp : ExternInterpretation} {r : Prot
         subst hp
         exact ⟨fun _ => hpath_at p hpw, fun _ => rfl⟩
       dec_eq := rfl
+      bobMh_eq := fun _ _ _ _ _ _ _ _ h => nomatch h
       not_rej := fun _ h => nomatch h
     }⟩
   case messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx =>
@@ -750,11 +824,12 @@ private theorem exists_partyMoveBundle {interp : ExternInterpretation} {r : Prot
         subst hp
         exact ⟨fun _ => hpath_at p hpw, fun _ => rfl⟩
       dec_eq := rfl
+      bobMh_eq := fun _ _ _ _ _ _ _ _ h => nomatch h
       not_rej := fun _ h => nomatch h
     }⟩
 
-private theorem accInv_step_run1 {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool} {g : Ghost}
+private theorem accInvM_step_run1 {m : UAMode} {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {evs_acc evs_rem : List CliEvent} {ev : RunEvent} {s : Step} {v : List VisEntry}
     {ss_acc : List Step} {vis_acc : List VisEntry} {τ : List MachineEvent} {ms : List Move}
     (hsched : SchedFits (callsOf (evs_acc ++ .run ev :: evs_rem)) who ok)
@@ -765,12 +840,11 @@ private theorem accInv_step_run1 {interp : ExternInterpretation} {r : ProtocolSe
     (hsf_step : ∀ (i : Nat) (si : Step) (p : Participant) (k : Nat) (b : Bool),
       ss_acc[i]? = some si → si.stateLoad? = some (p, k, true) →
       si.ok (runTrace r (ss_acc.take i)) = true → s.stateLoad? = some (p, k, b) → False)
-    (hnrc_step : ∀ (out b : HwBytes) (msgIdx : Nat) (t : _root_.DY.Bytes),
-      (∃ peer, ev.cmd = .recv peer) → ev.exit = some (0, out) → RecvBody ev.input b →
-      s.decryptMsgIdx? = some msgIdx → (runTrace r ss_acc).getMessageSentAt msgIdx = some t →
-      ¬ RecvCollisionOn interp r S g (runTrace r ss_acc) vis_acc (honestSaltsOf r ss_acc) t)
-    (h : AccInv interp r S who ok g evs_acc ss_acc vis_acc τ ms) :
-    ∃ τ' ms', AccInv interp r S who ok g (evs_acc ++ [.run ev]) (ss_acc ++ [s]) (vis_acc ++ v)
+    (hnrc_step : (∃ peer, ev.cmd = .recv peer) →
+      ¬ _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp r S g
+        (runTrace r ss_acc) vis_acc (honestSaltsOf r ss_acc) ev.input s)
+    (h : AccInvM m interp r S who ok g evs_acc ss_acc vis_acc τ ms) :
+    ∃ τ' ms', AccInvM m interp r S who ok g (evs_acc ++ [.run ev]) (ss_acc ++ [s]) (vis_acc ++ v)
       τ' ms' := by
   have htr_m := h.tr_eq
   have hreach_tr : (runTrace r ss_acc).Reachable reachability := by
@@ -805,7 +879,7 @@ private theorem accInv_step_run1 {interp : ExternInterpretation} {r : ProtocolSe
     unfold OutputsMatch at houts_om
     unfold flatExit
     cases hc : ev.cmd with
-    | init _ _ =>
+    | init _ _ | keygen _ _ =>
       simp only [hexit, hc] at houts_om ⊢
       subst houts_om
       exact ⟨.nil, .nil, rfl, fun _ hvo => nomatch hvo⟩
@@ -930,22 +1004,39 @@ private theorem accInv_step_run1 {interp : ExternInterpretation} {r : ProtocolSe
     refine noReadColAt_snoc (m := m) h.clean.1.1 h.nr fun e τ₂ hblk_eq hcol => ?_
     have he_eq : e = e_in := (List.cons.inj hblk_eq).1.symm
     subst he_eq
-    obtain ⟨msgIdx, b_col, t_col, hm_dec, hrmb, hmsg, hrcol⟩ :=
-      readColMove_iff_decryptMsgIdx?.mp hcol
-    have hs_dec : s.decryptMsgIdx? = some msgIdx := hb.dec_eq ▸ hm_dec
-    have hcmd_recv : ∃ peer, ev.cmd = .recv peer := by
-      cases s <;> simp [Step.decryptMsgIdx?] at hs_dec <;>
-        (cases hc : ev.cmd <;> simp [Step.FitsCmd, hc] at hs_fits; exact ⟨_, rfl⟩)
-    obtain ⟨peer, hc_recv⟩ := hcmd_recv
-    have he_in_r : e_in = .recv ev.input := by dsimp only [e_in]; rw [hc_recv]
-    rw [he_in_r] at hrmb
-    rw [htr_m] at hmsg
-    have hrcol_on : RecvCollisionOn interp r S g (runTrace r ss_acc) vis_acc
-        (honestSaltsOf r ss_acc) t_col :=
-      (recvCollision_iff htr_m (congrArg (_root_.DY.Spqr.zeroKey :: ·) h.keys_eq)
-        (prefixTerms_eq_of_visSendPtEq r _ h.vpt) (ptAtoms_eq_of_visSendPtEq h.vpt)).mp hrcol
-    exact hnrc_step out b_col msgIdx t_col ⟨peer, hc_recv⟩ hexit
-      ((recvBody_iff ev.input b_col).mpr hrmb) hs_dec hmsg hrcol_on
+    rcases readColMove_cases hcol with
+        ⟨msgIdx, b_col, t_col, hm_dec, hrmb, hmsg, hrcol⟩ |
+        ⟨b₀, a₀, kh₀, reg₀, mh₀, pq₀, sp₀, sh₀, b_col, p, ek, ct, msg,
+          hm_eq, he_in_eq, hp, hek, hct, hmsg, hkm⟩
+    · have hs_dec : s.decryptMsgIdx? = some msgIdx := hb.dec_eq ▸ hm_dec
+      have hcmd_recv : ∃ peer, ev.cmd = .recv peer := by
+        cases s <;> simp [Step.decryptMsgIdx?] at hs_dec <;>
+          (cases hc : ev.cmd <;> simp [Step.FitsCmd, hc] at hs_fits; exact ⟨_, rfl⟩)
+      obtain ⟨peer, hc_recv⟩ := hcmd_recv
+      have he_in_r : e_in = .recv ev.input := by dsimp only [e_in]; rw [hc_recv]
+      rw [he_in_r] at hrmb
+      rw [htr_m] at hmsg
+      have hrcol_on : RecvCollisionOn interp r S g (runTrace r ss_acc) vis_acc
+          (honestSaltsOf r ss_acc) t_col :=
+        (recvCollision_iff htr_m (congrArg (_root_.DY.Spqr.zeroKey :: ·) h.keys_eq)
+          (prefixTerms_eq_of_visSendPtEq r _ h.vpt) (ptAtoms_eq_of_visSendPtEq h.vpt)).mp hrcol
+      have hrb : RecvBody ev.input b_col := (recvBody_iff ev.input b_col).mpr hrmb
+      refine hnrc_step ⟨peer, hc_recv⟩ ?_
+      cases s <;> simp [Step.decryptMsgIdx?] at hs_dec
+      all_goals
+        subst hs_dec
+        exact ⟨b_col, t_col, hrb, hmsg, hrcol_on⟩
+    · have hs_eq := hb.bobMh_eq _ _ _ _ _ _ _ _ hm_eq
+      subst hs_eq
+      have hcmd_recv : ∃ peer, ev.cmd = .recv peer := by
+        cases hc : ev.cmd <;> simp [Step.FitsCmd, hc] at hs_fits; exact ⟨_, rfl⟩
+      obtain ⟨peer, hc_recv⟩ := hcmd_recv
+      have he_in_r : e_in = .recv ev.input := by dsimp only [e_in]; rw [hc_recv]
+      rw [he_in_r] at he_in_eq
+      injection he_in_eq with hinput_eq
+      subst hinput_eq
+      rw [htr_m] at hek hct hmsg
+      exact hnrc_step ⟨peer, hc_recv⟩ ⟨p, ek, ct, msg, hp, hek, hct, hmsg, hkm⟩
   refine ⟨τ ++ blk, ms ++ [m], {
     cs := by
       rw [Symbolic.Proofs.Swarm.UA.Base.flatEvents_append]
@@ -970,7 +1061,7 @@ private theorem accInv_step_run1 {interp : ExternInterpretation} {r : ProtocolSe
     vpt := by
       rw [runVis_snoc, hm_vis_m]
       exact visSendPtEq_append h.vpt (visSendPtEq_refl v)
-    mev := matchesEvents_snoc_run1 h.mev (by simpa [runTrace] using hrm0)
+    mev := matchesEventsM_snoc_run1 h.mev (by simpa [runTrace] using hrm0)
     sload := stateLoadSub_snoc_step h.sload hb.sload_eq (by rw [htr_m, hb.act_ok])
   }⟩
 
@@ -984,11 +1075,12 @@ theorem schedFits_prefix {c₁ c₂ : List (Participant × Bool)}
   · have hlt : i < c₁.length := (List.getElem?_eq_some_iff.mp hi).1
     exact h.2 i p b ((List.getElem?_append_left hlt).trans hi)
 
-private theorem accInv_walk {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool} {g : Ghost}
+private theorem accInvM_walk {m : UAMode} {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost}
+    (hbrk : m = .full → BrkMovesExist)
     {initIds₀ : Option BundlePreKeyIds}
     {tr₀ : ExecTrace} {ss_rem : List Step} {evs_rem : List CliEvent} {vs_rem : List VisEntry}
-    (hmev : MatchesEventsClassicalAt interp r S g initIds₀ tr₀ ss_rem evs_rem vs_rem) :
+    (hmev : MatchesEventsAtM m interp r S g initIds₀ tr₀ ss_rem evs_rem vs_rem) :
     ∀ {evs_acc : List CliEvent} {ss_acc : List Step} {vis_acc : List VisEntry}
       {τ : List MachineEvent} {ms : List Move},
       initIds₀ = activeBundleIds evs_acc →
@@ -997,63 +1089,31 @@ private theorem accInv_walk {interp : ExternInterpretation} {r : ProtocolSetup} 
       GhostWF g (vis_acc ++ vs_rem) →
       StepsWF ss_rem (runTrace r ss_acc) →
       StepsStateFaithful r (ss_acc ++ ss_rem) →
-      ¬ ReadCollisionCliClassical interp r S g (ss_acc ++ ss_rem) (evs_acc ++ evs_rem) →
-      AccInv interp r S who ok g evs_acc ss_acc vis_acc τ ms →
-      ∃ τ' ms', AccInv interp r S who ok g (evs_acc ++ evs_rem) (ss_acc ++ ss_rem)
+      ¬ ReadCollisionCliM m interp r S g (ss_acc ++ ss_rem) (evs_acc ++ evs_rem) →
+      AccInvM m interp r S who ok g evs_acc ss_acc vis_acc τ ms →
+      ∃ τ' ms', AccInvM m interp r S who ok g (evs_acc ++ evs_rem) (ss_acc ++ ss_rem)
         (vis_acc ++ vs_rem) τ' ms' := by
-  induction hmev with
-  | nil hinv =>
-    intro evs_acc ss_acc vis_acc τ ms _ _ _ _ hwf_rem _ _ hacc
-    obtain ⟨ms', h1⟩ := accInv_step_invisible_list (rest := []) hinv (by simpa using hwf_rem) hacc
+  refine matchesEventsAtM_rec
+    (P := fun initIds₀ tr₀ ss_rem evs_rem vs_rem =>
+      ∀ {evs_acc : List CliEvent} {ss_acc : List Step} {vis_acc : List VisEntry}
+        {τ : List MachineEvent} {ms : List Move},
+        initIds₀ = activeBundleIds evs_acc →
+        tr₀ = runTrace r ss_acc →
+        SchedFits (callsOf (evs_acc ++ evs_rem)) who ok →
+        GhostWF g (vis_acc ++ vs_rem) →
+        StepsWF ss_rem (runTrace r ss_acc) →
+        StepsStateFaithful r (ss_acc ++ ss_rem) →
+        ¬ ReadCollisionCliM m interp r S g (ss_acc ++ ss_rem) (evs_acc ++ evs_rem) →
+        AccInvM m interp r S who ok g evs_acc ss_acc vis_acc τ ms →
+        ∃ τ' ms', AccInvM m interp r S who ok g (evs_acc ++ evs_rem) (ss_acc ++ ss_rem)
+          (vis_acc ++ vs_rem) τ' ms')
+    ?_ ?_ ?_ ?_ hmev
+  · intro _ _ _ hinv evs_acc ss_acc vis_acc τ ms _ _ _ _ hwf_rem _ _ hacc
+    obtain ⟨ms', h1⟩ := accInvM_step_invisible_list (rest := []) hinv (by simpa using hwf_rem) hacc
     exact ⟨τ, ms', by simpa using h1⟩
-  | @run0 initIds tr_cur pre ss ev evs vs hinv hrej _ ih =>
-    intro evs_acc ss_acc vis_acc τ ms hids₀ htr₀ hsched hgwf hwf_rem hsf_all hnrc_all hacc
-    obtain ⟨ms₁, h1⟩ := accInv_step_invisible_list (rest := ss) hinv hwf_rem hacc
-    obtain ⟨τ₂, ms₂, h2⟩ := accInv_step_run0 (evs_rem := evs) hsched hrej h1
-    have hids₀' : initIds = activeBundleIds (evs_acc ++ [.run ev]) := by
-      dsimp only [activeBundleIds] at hids₀ ⊢
-      rw [List.foldl_append, List.foldl_cons, List.foldl_nil,
-        Symbolic.Proofs.Swarm.UA.Base.stepBundleIds_run_of_runRejected hrej, ← hids₀]
-    have htr₀' : runSteps pre tr_cur = runTrace r (ss_acc ++ pre) := by
-      rw [htr₀, Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
-    have hwf_ss : StepsWF ss (runTrace r (ss_acc ++ pre)) := by
-      rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
-      exact ((stepsWF_split_append pre ss (runTrace r ss_acc)).mp hwf_rem).2
-    obtain ⟨τ', ms', h3⟩ := ih hids₀' htr₀'
-      (by simpa [List.append_assoc] using hsched)
-      hgwf hwf_ss
-      (by simpa [List.append_assoc] using hsf_all)
-      (by simpa [List.append_assoc] using hnrc_all) h2
-    exact ⟨τ', ms', by simpa [List.append_assoc] using h3⟩
-  | @env initIds tr_cur pre s ss ev evs v vs hinv hem _ ih =>
-    intro evs_acc ss_acc vis_acc τ ms hids₀ htr₀ hsched hgwf hwf_rem hsf_all hnrc_all hacc
-    obtain ⟨ms₁, h1⟩ := accInv_step_invisible_list (rest := s :: ss) hinv hwf_rem hacc
-    have hwf_s : StepsWF (s :: ss) (runTrace r (ss_acc ++ pre)) := by
-      rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
-      exact ((stepsWF_split_append pre (s :: ss) (runTrace r ss_acc)).mp hwf_rem).2
-    have hem' : EnvMatchesClassical interp r S g (runTrace r (ss_acc ++ pre)) s ev v := by
-      rwa [Symbolic.Proofs.Swarm.UA.Base.runTrace_append, ← htr₀]
-    obtain ⟨τ₂, ms₂, h2⟩ := accInv_step_env hwf_s.1 hwf_s.2.1 hem' h1
-    have hids₀' : initIds = activeBundleIds (evs_acc ++ [.env ev]) := by
-      dsimp only [activeBundleIds] at hids₀ ⊢
-      rw [List.foldl_append, List.foldl_cons, List.foldl_nil]; exact hids₀
-    have htr₀' : s.next (runSteps pre tr_cur) = runTrace r ((ss_acc ++ pre) ++ [s]) := by
-      rw [htr₀, ← Symbolic.Proofs.Swarm.UA.Base.runTrace_append r ss_acc pre,
-        Symbolic.Proofs.Swarm.UA.Base.runTrace_append r (ss_acc ++ pre) [s]]
-      rfl
-    have hwf_ss : StepsWF ss (runTrace r ((ss_acc ++ pre) ++ [s])) := by
-      rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append r (ss_acc ++ pre) [s]]
-      exact hwf_s.2.2
-    obtain ⟨τ', ms', h3⟩ := ih hids₀' htr₀'
-      (by simpa [List.append_assoc] using hsched)
-      (by simpa [List.append_assoc] using hgwf)
-      hwf_ss
-      (by simpa [List.append_assoc] using hsf_all)
-      (by simpa [List.append_assoc] using hnrc_all) h2
-    exact ⟨τ', ms', by simpa [List.append_assoc] using h3⟩
-  | @run1 initIds tr_cur pre s ss ev evs v vs hinv hrm _ ih =>
-    intro evs_acc ss_acc vis_acc τ ms hids₀ htr₀ hsched hgwf hwf_rem hsf_all hnrc_all hacc
-    obtain ⟨ms₁, h1⟩ := accInv_step_invisible_list (rest := s :: ss) hinv hwf_rem hacc
+  · intro initIds tr_cur pre s ss ev evs v vs hinv hrm _ ih
+      evs_acc ss_acc vis_acc τ ms hids₀ htr₀ hsched hgwf hwf_rem hsf_all hnrc_all hacc
+    obtain ⟨ms₁, h1⟩ := accInvM_step_invisible_list (rest := s :: ss) hinv hwf_rem hacc
     have hwf_s : StepsWF (s :: ss) (runTrace r (ss_acc ++ pre)) := by
       rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
       exact ((stepsWF_split_append pre (s :: ss) (runTrace r ss_acc)).mp hwf_rem).2
@@ -1078,16 +1138,14 @@ private theorem accInv_walk {interp : ExternInterpretation} {r : ProtocolSetup} 
       have hok_all : si.ok (runTrace r ((ss_acc ++ (pre ++ s :: ss)).take i)) = true := by
         rw [htot, List.take_append_of_le_length (Nat.le_of_lt hlt)]; exact hok
       exact hsf_all i (ss_acc ++ pre).length si s p k b hlt hsi_all hsj_all hsil hok_all hsl
-    have hnrc_step : ∀ (out b : HwBytes) (msgIdx : Nat) (t : _root_.DY.Bytes),
-        (∃ peer, ev.cmd = .recv peer) → ev.exit = some (0, out) → RecvBody ev.input b →
-        s.decryptMsgIdx? = some msgIdx →
-        (runTrace r (ss_acc ++ pre)).getMessageSentAt msgIdx = some t →
-        ¬ RecvCollisionOn interp r S g (runTrace r (ss_acc ++ pre)) vis_acc
-            (honestSaltsOf r (ss_acc ++ pre)) t := by
-      intro out b msgIdx t hcmd hexit hrb hdec hmsg hrcol
-      exact hnrc_all ⟨evs_acc, ev, evs, ss_acc ++ pre, ss, s, vis_acc, msgIdx, out, b, t,
-        rfl, by simp [List.append_assoc], hcmd, hexit, hrb, h1.mev, hdec, hmsg, hrcol⟩
-    obtain ⟨τ₂, ms₂, h2⟩ := accInv_step_run1 hsched hgwf_v hwf_s.1 hwf_s.2.1 hrm'
+    have hnrc_step : (∃ peer, ev.cmd = .recv peer) →
+        ¬ _root_.DY.Libsignal.Composed.Refinement.Cli.StepReadsCollisionOn interp r S g
+          (runTrace r (ss_acc ++ pre)) vis_acc (honestSaltsOf r (ss_acc ++ pre)) ev.input s := by
+      intro hcmd hrcol
+      obtain ⟨out, hexit⟩ := hrm.2.2.2.2.2.1
+      exact hnrc_all ((readCollisionCliM_iff (m := m)).mpr ⟨evs_acc, ev, evs, ss_acc ++ pre, ss, s,
+        vis_acc, out, rfl, by simp [List.append_assoc], hcmd, hexit, h1.mev, hrcol⟩)
+    obtain ⟨τ₂, ms₂, h2⟩ := accInvM_step_run1 hsched hgwf_v hwf_s.1 hwf_s.2.1 hrm'
       hsf_step hnrc_step h1
     have hids₀' : nextBundleIds initIds ev = activeBundleIds (evs_acc ++ [.run ev]) := by
       dsimp only [activeBundleIds] at hids₀ ⊢
@@ -1107,20 +1165,70 @@ private theorem accInv_walk {interp : ExternInterpretation} {r : ProtocolSetup} 
       (by simpa [List.append_assoc] using hsf_all)
       (by simpa [List.append_assoc] using hnrc_all) h2
     exact ⟨τ', ms', by simpa [List.append_assoc] using h3⟩
+  · intro initIds tr_cur pre ss ev evs vs hinv hrej _ ih
+      evs_acc ss_acc vis_acc τ ms hids₀ htr₀ hsched hgwf hwf_rem hsf_all hnrc_all hacc
+    obtain ⟨ms₁, h1⟩ := accInvM_step_invisible_list (rest := ss) hinv hwf_rem hacc
+    obtain ⟨τ₂, ms₂, h2⟩ := accInvM_step_run0 (evs_rem := evs) hsched hrej h1
+    have hids₀' : initIds = activeBundleIds (evs_acc ++ [.run ev]) := by
+      dsimp only [activeBundleIds] at hids₀ ⊢
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil,
+        Symbolic.Proofs.Swarm.UA.Base.stepBundleIds_run_of_runRejected hrej, ← hids₀]
+    have htr₀' : runSteps pre tr_cur = runTrace r (ss_acc ++ pre) := by
+      rw [htr₀, Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
+    have hwf_ss : StepsWF ss (runTrace r (ss_acc ++ pre)) := by
+      rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
+      exact ((stepsWF_split_append pre ss (runTrace r ss_acc)).mp hwf_rem).2
+    obtain ⟨τ', ms', h3⟩ := ih hids₀' htr₀'
+      (by simpa [List.append_assoc] using hsched)
+      hgwf hwf_ss
+      (by simpa [List.append_assoc] using hsf_all)
+      (by simpa [List.append_assoc] using hnrc_all) h2
+    exact ⟨τ', ms', by simpa [List.append_assoc] using h3⟩
+  · intro initIds tr_cur pre s ss ev evs v vs hinv hem _ ih
+      evs_acc ss_acc vis_acc τ ms hids₀ htr₀ hsched hgwf hwf_rem hsf_all hnrc_all hacc
+    obtain ⟨ms₁, h1⟩ := accInvM_step_invisible_list (rest := s :: ss) hinv hwf_rem hacc
+    have hwf_s : StepsWF (s :: ss) (runTrace r (ss_acc ++ pre)) := by
+      rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append]
+      exact ((stepsWF_split_append pre (s :: ss) (runTrace r ss_acc)).mp hwf_rem).2
+    have hem' : EnvMatchesM m interp r S g (runTrace r (ss_acc ++ pre)) s ev v := by
+      rwa [Symbolic.Proofs.Swarm.UA.Base.runTrace_append, ← htr₀]
+    obtain ⟨τ₂, ms₂, h2⟩ := accInvM_step_env hbrk hwf_s.1 hwf_s.2.1 hem' h1
+    have hids₀' : initIds = activeBundleIds (evs_acc ++ [.env ev]) := by
+      dsimp only [activeBundleIds] at hids₀ ⊢
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil]; exact hids₀
+    have htr₀' : s.next (runSteps pre tr_cur) = runTrace r ((ss_acc ++ pre) ++ [s]) := by
+      rw [htr₀, ← Symbolic.Proofs.Swarm.UA.Base.runTrace_append r ss_acc pre,
+        Symbolic.Proofs.Swarm.UA.Base.runTrace_append r (ss_acc ++ pre) [s]]
+      rfl
+    have hwf_ss : StepsWF ss (runTrace r ((ss_acc ++ pre) ++ [s])) := by
+      rw [Symbolic.Proofs.Swarm.UA.Base.runTrace_append r (ss_acc ++ pre) [s]]
+      exact hwf_s.2.2
+    obtain ⟨τ', ms', h3⟩ := ih hids₀' htr₀'
+      (by simpa [List.append_assoc] using hsched)
+      (by simpa [List.append_assoc] using hgwf)
+      hwf_ss
+      (by simpa [List.append_assoc] using hsf_all)
+      (by simpa [List.append_assoc] using hnrc_all) h2
+    exact ⟨τ', ms', by simpa [List.append_assoc] using h3⟩
 
-/-- Every clean `ExplainsClassical` prefix explanation translates to a clean `ExplainsCli`
-explanation with identical `runTrace`, `honestSalts`, `prefixTerms`, and `plaintextTerms`. -/
-theorem xlate_inv : XlateInvSpec := by
+/-- Parametric prefix-explanation translation for both classical and full break/invert modes. -/
+theorem xlate_inv_m {m : UAMode} (hbrk : m = .full → BrkMovesExist) : XlateInvSpecM m := by
+  rw [xlateInvSpecM_iff]
   intro interp' r S who ok evs g ss vis hwf hS hsched hexp hnrc
-  obtain ⟨hcompat, hgwf, ⟨_, _, hswf, hssf⟩, hmev⟩ := hexp
-  obtain ⟨τ, ms, hf⟩ := accInv_walk hmev (evs_acc := []) (ss_acc := []) (vis_acc := [])
+  obtain ⟨hcompat, hgwf, ⟨_, _, hswf, hssf⟩, hmev⟩ := (explainsM_iff (m := m)).mp hexp
+  obtain ⟨τ, ms, hf⟩ := accInvM_walk hbrk hmev (evs_acc := []) (ss_acc := []) (vis_acc := [])
     rfl rfl (by simpa using hsched) (by simpa using hgwf) (by simpa [runTrace, runSteps] using hswf)
-    (by simpa using hssf) (by simpa using hnrc) (accInv_nil hwf hS who ok hcompat)
+    (by simpa using hssf) (by simpa using hnrc) (accInvM_nil hwf hS who ok hcompat)
   exact ⟨τ, ms,
     ⟨hf.cs, hf.clean.1.1, ⟨hf.clean.1.2, hf.out2⟩, hf.rng32⟩,
     hf.clean.2, hf.tr_eq,
     congrArg (_root_.DY.Spqr.zeroKey :: ·) hf.keys_eq,
     prefixTerms_eq_of_visSendPtEq r (runTrace r ss) hf.vpt,
     ptAtoms_eq_of_visSendPtEq hf.vpt⟩
+
+/-- Every clean `ExplainsClassical` prefix explanation translates to a clean `ExplainsCli`
+explanation with identical `runTrace`, `honestSalts`, `prefixTerms`, and `plaintextTerms`. -/
+theorem xlate_inv : XlateInvSpec :=
+  xlate_inv_m (m := .classical) (fun h => nomatch h)
 
 end Symbolic.Proofs.Swarm.UA.XlateInv

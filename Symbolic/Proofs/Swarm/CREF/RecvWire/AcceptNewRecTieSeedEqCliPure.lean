@@ -26,6 +26,7 @@ import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
+import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
 # Skipped-Key vs. Chain-Step Seed Equality Bridges
@@ -89,18 +90,8 @@ private theorem verifyMacWithAddresses_eq_true_iff_cli (F)
   simp [CryptoGames.LibsignalSession.SignalMessage.verifyMacWithAddresses]
 
 private theorem a2b_tryFrom_serialized_eq {body : HwBytes} {m : SignalMessage}
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body := by
-  simp only [SignalMessage.tryFrom, bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
-    MonadExceptOf.throw] at htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry; · cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  split at htry <;> try cases htry
-  rfl
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) : m.serialized = body :=
+  _root_.Symbolic.Proofs.Swarm.SharedHelpers.tryFrom_serialized_eq htry
 
 /-- Extracts the consumed chain seed, `findRecvChain` lookup, ratchet-key byte match, and own-key
 MAC byte equality from a successful chain-step evaluation. -/

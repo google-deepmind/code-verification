@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSpqrWindowHonest
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.E2E.Pqxdh.Initiator.ModelBridge -- shake: keep
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RoundTrip -- shake: keep
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSpqrCorrect -- shake: keep
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto

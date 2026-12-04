@@ -22,7 +22,7 @@ import Symbolic.Proofs.Swarm.CREF.SendWire.WhisperPure
 import Symbolic.Proofs.Swarm.CREF.Stage1Wire
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaReach
 import Symbolic.Proofs.Swarm.CREF.Xpl.PrefixReach
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import Symbolic.Proofs.Swarm.CREF.OpkRelC -- proof-setup: allow-public-import
 
 /-!
@@ -49,7 +49,7 @@ open DY.Libsignal.HwEvents (MachineEvent)
 open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli)
 open Symbolic.Swarm.CREF.SendWire
 open CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.LibsignalSession CryptoVerification.LibsignalProtoCodec
+open CryptoVerification.LibsignalProtoCodec
 open Proofs.libsignal.SR
 open Proofs.libsignal.Hooks2 (cryptoOf' cryptoOf'_F)
 open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
@@ -281,7 +281,7 @@ private theorem pureTRRecordStateInv_snoc_encrypt_wrap_single
     obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, hsu, hru, hgam⟩ := hsk c hc k hk
     have hsk_lt : skIdx < (runTraceMoves r₀ ms₁).length := by
       have hlog' := hlog
-      rw [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hlog'
+      rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
       have := DY.Trace.at?_eq_some_implies_length_le (EntryT := TR.TREntry) (runTraceMoves r₀ ms₁) skIdx
       rw [hlog'] at this; exact this
     exact ⟨pk, rIdx, srcIdx, skIdx, seed,

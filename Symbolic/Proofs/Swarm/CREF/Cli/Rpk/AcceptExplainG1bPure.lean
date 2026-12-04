@@ -27,8 +27,9 @@ import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeIdInv
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkK
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpqrRkForgedMac
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptExplainLeafA
 
 /-!
 # Honest-Send MAC Branch for Pre-Key Session Start
@@ -61,41 +62,6 @@ attribute [local instance 2000]
   DY.Libsignal.Composed.instHasExecBytes
   DY.Libsignal.Composed.instHasExecTrace
 
-private theorem g1b_eq_of_uOf_eq_canonical {A B : HwBytes} (hA : A.length = 32)
-    (hB : B.length = 32)
-    (hAc : DY.X25519.leValue (A.map BitVec.toNat) < DY.X25519.p25519)
-    (hBc : DY.X25519.leValue (B.map BitVec.toNat) < DY.X25519.p25519)
-    (hu : x25519UCoord A = x25519UCoord B) : A = B := by
-  have hp := TR.p25519_lt
-  have hAB : DY.X25519.leValue (A.map BitVec.toNat) = DY.X25519.leValue (B.map BitVec.toNat) := by
-    unfold x25519UCoord DY.X25519.uCoord at hu
-    rwa [Nat.mod_eq_of_lt (by omega : DY.X25519.leValue (A.map BitVec.toNat) < 2 ^ 255),
-      Nat.mod_eq_of_lt (by omega : DY.X25519.leValue (B.map BitVec.toNat) < 2 ^ 255),
-      Nat.mod_eq_of_lt hAc, Nat.mod_eq_of_lt hBc] at hu
-  rw [← TR.RecvRep.leBytes_leValue A, ← TR.RecvRep.leBytes_leValue B, hA, hB, hAB]
-
-private theorem g1b_gamma_variant_pack (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (v : DY.X25519.Variant.SubF DY.Bytes) :
-    gamma i S g v.pack =
-      variantBytes (DY.Libsignal.Refinement.torsionShift i (gamma i S g v.key) v.torsion)
-        v.variation := by
-  unfold gamma gamma'
-  rw [DY.Bytes.rec_eq (concretizeVariant i) (concretizeAll i S g)]
-  rfl
-
-private theorem g1b_torsionShift_length (i : ExternInterpretation) (point : HwBytes) (t : Fin 8) :
-    (DY.Libsignal.Refinement.torsionShift i point t).length = point.length := by
-  unfold DY.Libsignal.Refinement.torsionShift
-  split
-  · rfl
-  · rename_i h
-    have hlen : point.length = 32 := by revert h; simp
-    split
-    · split
-      · rename_i q _ hq; omega
-      · rfl
-    · rfl
-
 private theorem g1b_gamma_x25519Key_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold i)
     (hPubCanon : X25519PubCanonical i)
@@ -104,44 +70,8 @@ private theorem g1b_gamma_x25519Key_eq (i : ExternInterpretation) (S : OpaqueSym
     (hkey : DY.X25519.normalizeX25519Key ek = DY.DiffieHellman.dhPk sk)
     (hek_canon : DY.X25519.leValue ((gamma i S g ek).map BitVec.toNat) < DY.X25519.p25519)
     (hek_tf : DY.Libsignal.PQXDH.Refinement.X25519TorsionFree (gamma i S g ek)) :
-    gamma i S g (DY.X25519.normalizeX25519Key ek) = gamma i S g ek := by
-  unfold DY.X25519.normalizeX25519Key at hkey ⊢
-  cases hview : ek.view? DY.X25519.Variant.SubF with
-  | none => rfl
-  | some x =>
-    simp only [hview] at hkey ⊢
-    have hpack : x.pack = ek := by
-      have hp := DY.Bytes.pack_view? DY.X25519.Variant.SubF ek
-      simpa [hview] using hp
-    have hgamma_ek : gamma i S g ek =
-        variantBytes (DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion)
-          x.variation := by
-      rw [← hpack, g1b_gamma_variant_pack]
-    have hl_key : (gamma i S g x.key).length = 32 := by
-      rw [hkey, TR.gamma_dhPk]
-      exact hEq.x25519_public_key_length (clamp (gamma i S g sk))
-    have hk_canon : DY.X25519.leValue ((gamma i S g x.key).map BitVec.toNat) < DY.X25519.p25519 := by
-      rw [hkey, TR.gamma_dhPk]
-      exact hPubCanon (clamp (gamma i S g sk))
-    have hl_ts :
-        (DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion).length = 32 := by
-      rw [g1b_torsionShift_length, hl_key]
-    have hs := TR.variantBytes_spec _ hl_ts x.variation
-    have hl_ek : (gamma i S g ek).length = 32 := by
-      rw [hgamma_ek]; exact hs.1
-    have hu_ek_ts : x25519UCoord (gamma i S g ek) =
-        x25519UCoord (DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion) := by
-      rw [hgamma_ek]; exact hs.2
-    have hu_eq : x25519UCoord (gamma i S g ek) = x25519UCoord (gamma i S g x.key) := by
-      by_contra hne
-      have hvk : gamma i S g x.key =
-          (i DY.Libsignal.Refinement.x25519PublicKeySymbol [clamp (gamma i S g sk)]).getD [] := by
-        rw [hkey, TR.gamma_dhPk]
-      unfold x25519UCoord at hu_ek_ts hne
-      rw [hvk] at hu_ek_ts hne
-      exact hRej (clamp (gamma i S g sk)) x.torsion (gamma i S g ek)
-        hl_ek hu_ek_ts hne hek_tf
-    exact (g1b_eq_of_uOf_eq_canonical hl_ek hl_key hek_canon hk_canon hu_eq).symm
+    gamma i S g (DY.X25519.normalizeX25519Key ek) = gamma i S g ek :=
+  _root_.Symbolic.Swarm.CREF.leaf_gamma_x25519Key_eq i S g hEq hPubCanon hRej ek sk hkey hek_canon hek_tf
 
 private theorem g1b_spqrRecv_init_salt {a q m m' st salt : DY.Bytes} {idx : UInt32}
     (hm' : DY.Spqr.spqrEmptyMsg m' = false)
@@ -162,14 +92,8 @@ private theorem g1b_spqrRecv_init_salt {a q m m' st salt : DY.Bytes} {idx : UInt
 
 private theorem g1b_spineRk_mono {B B' : Bool → DY.Bytes → Prop}
     (hB : ∀ c m, B c m → B' c m) {b : Bool} {u : DY.Bytes}
-    (hu : SpineRk B b u) : SpineRk B' b u := by
-  induction hu with
-  | hsRk h => exact .hsRk (hB _ _ h)
-  | hsCk h => exact .hsCk (hB _ _ h)
-  | rkStep1 hrk hh ih => exact .rkStep1 ih hh
-  | rkStep2 hrk hh ih => exact .rkStep2 ih hh
-  | ckStep1 _ ih => exact .ckStep1 ih
-  | ckStep2 _ ih => exact .ckStep2 ih
+    (hu : SpineRk B b u) : SpineRk B' b u :=
+  _root_.Symbolic.Swarm.CREF.TR.G1.Spine.SpineRk.mono hB hu
 
 set_option linter.unusedVariables false in
 theorem rpk_bsG1bHonestSendCase
@@ -203,6 +127,7 @@ theorem rpk_bsG1bHonestSendCase
     (hseed_ak : ¬ seed'.AttackerKnows (runTraceMoves r ms))
     (hCase : MacInv.BsG1bHonestSendCase interpretation r S g ms msg' seed' salt') :
     ∃ (x : PreKeyRep) (msg : TRSignalMsg) (pqSalt m : DY.Bytes),
+      x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g ms b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -313,9 +238,9 @@ theorem rpk_bsG1bHonestSendCase
     dsimp only [t']
     rw [TR.gamma_concat, TR.gamma_concat, hwire_gamma]
   have hv_var : (dhPk (randTerm t_e 32)).view? DY.X25519.Variant.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   have hv_lit : (dhPk (randTerm t_e 32)).view? DY.Literal.Literal.SubF = none :=
-    Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+    DY.BytesView.view?_pack_eq_none _ _
   have hkk : DY.X25519.normalizeX25519Key (DY.X25519.normalizeX25519Key x'.ek) = DY.X25519.normalizeX25519Key x'.ek := by
     rw [hek_key]
     simp only [DY.X25519.normalizeX25519Key, hv_var]
@@ -348,7 +273,7 @@ theorem rpk_bsG1bHonestSendCase
     unfold TR.bobSaltSeed
     simp only [hk_tr, hparse₁, hc_tr, hcmk₁, hspqr₁, Bind.bind, Option.bind, Pure.pure]
   refine ⟨{ ek := DY.X25519.normalizeX25519Key x'.ek, ct := x'.ct, msg := t' }, msg₁, pqSalt_s, m_s,
-    ⟨attackerKnows_x25519Key hek_ak, hct_ak, ?_, ?_, p₀, hp₀, ?_⟩, ?_, hparse₁, ?_, hbss₁,
+    rfl, ⟨attackerKnows_x25519Key hek_ak, hct_ak, ?_, ?_, p₀, hp₀, ?_⟩, ?_, hparse₁, ?_, hbss₁,
     hpq_ak, ?_, ?_, ?_⟩
   · dsimp only [t']; rw [hmac_eq]; exact ht'_ak
   · obtain ⟨p₁, hp₁, hbase, hkyb, hmsgb⟩ := hmatch

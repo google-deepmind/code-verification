@@ -9,38 +9,37 @@ limitations under the License.
 
 module
 
-public import Std.Tactic.BVDecide
-public meta import Std.Tactic.BVDecide.Reflect
-
 /-!
-# Deliberately Unsound Fixtures for Kernel Axiom Audit
+# Negative-Test Fixtures for `ProofLib.Testing.AxiomAudit` (`Role::Fixture`)
 
-Isolated fixture declarations using `sorry`, custom axioms, `native_decide`, and `bv_decide` to
-serve as negative test inputs that `#axiom_audit` must flag.
+Deliberately introduces custom axioms (`fixtureCustomAx` and `fixtureNatAx`) to test fail-closed
+detection across module-sealed theorems (`exportedAxiomsExt`) and transitive blame attribution
+across exposed definitions in `#axiom_audit_module!` and `#axiom_audit_modules!`. Importable
+**only** by `ProofLib.Testing.AxiomAudit`.
 -/
 
-@[expose] public section
+set_option autoImplicit false
 
-namespace Testing.AxiomAudit.Tests
+public section
 
-theorem clean_thm (a b : Nat) : a + b = b + a := Nat.add_comm a b
+namespace ProofLib.Testing.AxiomAudit.Fixtures
 
-set_option warn.sorry false in
-theorem sorry_thm : (1 : Nat) = 2 := by sorry
+/-- Deliberate custom axiom fixture for negative `#axiom_audit` tests. -/
+axiom fixtureCustomAx : True
 
-axiom custom_ax : (1 : Nat) = 1
+/-- Module-sealed theorem whose axiom cone is audited via `.olean` `exportedAxiomsExt`. -/
+theorem fixtureSealedThm : True :=
+  fixtureCustomAx
 
-theorem uses_custom : (1 : Nat) = 1 := custom_ax
+/-- Deliberate value-level axiom fixture testing `defnInfo` auditing. -/
+axiom fixtureNatAx : Nat
 
-theorem uses_native : (10 : Nat) < 11 := by native_decide
+/-- Exposed noncomputable definition directly introducing `fixtureNatAx`. -/
+@[expose] noncomputable def fixtureDef : Nat :=
+  fixtureNatAx + 1
 
-theorem uses_bv_decide (x y : BitVec 8) : (x ^^^ y) + 2 * (x &&& y) = x + y := by bv_decide
+/-- Transitive caller whose blame traces back to `fixtureDef`. -/
+@[expose] noncomputable def fixtureDefCaller : Nat :=
+  fixtureDef + 1
 
-/-- Downstream theorem: blame must point at `uses_bv_decide`, not at the downstream theorem. -/
-theorem downstream (x y : BitVec 8) : (x ^^^ y) + 2 * (x &&& y) + 0 = x + y :=
-  (BitVec.add_zero _).trans (uses_bv_decide x y)
-
-set_option warn.sorry false in
-private theorem priv_sorry : (2 : Nat) = 3 := by sorry
-
-end Testing.AxiomAudit.Tests
+end ProofLib.Testing.AxiomAudit.Fixtures

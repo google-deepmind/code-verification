@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanOracle -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SessionIoFacts
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperChallSim -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.SendShortC -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Fig8Atomic
@@ -519,6 +520,9 @@ theorem simDeliverForgeProgOfStep_gRedBounded_of_clamp {ℓ : ℕ} {Pt : Type}
     (simDeliverForgeProgOfStep_totalQueries_le C K Dh encPt encT decT lam q step hstep_q)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
+    (ReductionDsl.fig8SmIfaceDF_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
 
 theorem simDeliverForgeProgOfStep_gRedBounded_of_qep_le {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]

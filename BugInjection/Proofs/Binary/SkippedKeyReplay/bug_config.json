@@ -1,0 +1,142 @@
+{
+  "bug_id": "synthetic-skipped-key-replay",
+  "impl_subdir": "SkippedKeyReplay",
+  "spec_ident": "skrSpec",
+  "valid_thm": "skrSpec_valid",
+  "impl_trace_mod": "BugInjection.Proofs.Spec.SyntheticSkippedKeyReplay.ImplTrace",
+  "calls": {
+    "100": {
+      "run_thm": "skrRunK0",
+      "real_inp_expr": "skrFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf skrKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "skrKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastKgInpA",
+        "skrKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "skrRunK1",
+      "real_inp_expr": "skrFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf skrKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "skrKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastKgInpB",
+        "skrKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "skrRun0",
+      "real_inp_expr": "skrFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf skrFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "skrFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastInp0",
+        "skrFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "skrRun1",
+      "real_inp_expr": "skrFastInp1",
+      "real_out_expr": ".exited 0 skrFastOut1 (filesOf skrFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastInp1",
+      "default_fast_stdout": "skrFastOut1",
+      "default_out_files": "skrFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastInp1",
+        "skrFastOut1",
+        "skrFiles1"
+      ],
+      "exit_code": 0
+    },
+    "2": {
+      "run_thm": "skrRun2",
+      "real_inp_expr": "skrFastInp2",
+      "real_out_expr": ".exited 0 skrFastOut2 (filesOf skrFiles2)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastInp2",
+      "default_fast_stdout": "skrFastOut2",
+      "default_out_files": "skrFiles2",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastInp2",
+        "skrFastOut2",
+        "skrFiles2"
+      ],
+      "exit_code": 0
+    },
+    "3": {
+      "run_thm": "skrRun3",
+      "real_inp_expr": "skrFastInp3",
+      "real_out_expr": ".exited 0 skrFastOut3 (filesOf skrFiles3)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastInp3",
+      "default_fast_stdout": "skrFastOut3",
+      "default_out_files": "skrFiles3",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastInp3",
+        "skrFastOut3",
+        "skrFiles3"
+      ],
+      "exit_code": 0
+    },
+    "4": {
+      "run_thm": "skrRun4",
+      "real_inp_expr": "skrFastInp4",
+      "real_out_expr": ".exited 0 skrFastOut4 (filesOf skrFiles4)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastInp4",
+      "default_fast_stdout": "skrFastOut4",
+      "default_out_files": "skrFiles4",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastInp4",
+        "skrFastOut4",
+        "skrFiles4"
+      ],
+      "exit_code": 0
+    },
+    "5": {
+      "run_thm": "skrRun5",
+      "real_inp_expr": "skrFastInp5",
+      "real_out_expr": ".exited 0 skrFastOut5 (filesOf skrFiles5)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "skrFastInp5",
+      "default_fast_stdout": "skrFastOut5",
+      "default_out_files": "skrFiles5",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "skrFastInp5",
+        "skrFastOut5",
+        "skrFiles5"
+      ],
+      "exit_code": 0
+    }
+  }
+}

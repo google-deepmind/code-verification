@@ -234,10 +234,15 @@ theorem collisionAtCli_append' {interp : ExternInterpretation} {r : ProtocolSetu
   obtain ⟨evs₁, ev, evs₂, g, ss, vis, heq, hrest⟩ := h
   exact ⟨evs₁, ev, evs₂ ++ more, g, ss, vis, by simp [heq], hrest⟩
 
-/-- Composed protocol refinement over guarded CLI traces with break and invert events. -/
-theorem comp_refines_cli_model_ua_b : CompRefinesCliModel := by
-  intro interp hext P hagree r hr
-  refine ⟨compSemOf (interpOfParams interp P) r, fun evs htr hg => ?_⟩
+/-- Composed protocol refinement over guarded CLI traces with break and invert events at the
+concrete `compSemOf (interpOfParams interp P) r` witness. -/
+theorem comp_refines_cli_model_ua_b_at (interp : ExternInterpretation)
+    (hext : ExternContractsHoldCli interp) (P : PEParams) (hagree : ModelAgree interp P)
+    (r : ProtocolSetup) (hr : ProtocolSetupWF r) (evs : List CliEvent)
+    (htr : CliTraces (PqModelRel interp P) interp r (CliTurn.init (initDirs interp r)) evs)
+    (hg : InvertsGuarded interp r evs) :
+    (∃ g ss vis, Explains interp r (compSemOf (interpOfParams interp P) r) g ss vis evs) ∨
+      CollisionAfterExplainedPrefix interp r (compSemOf (interpOfParams interp P) r) evs := by
   by_cases hrab : RunAfterBreak evs
   · exact refines_run_after_break interp hext P hagree r hr evs htr hg hrab
   obtain ⟨pre, qs, rfl, hbf, htr_pre, hq⟩ := passive_split htr hrab
@@ -245,5 +250,11 @@ theorem comp_refines_cli_model_ua_b : CompRefinesCliModel := by
       (cliTracesClassical_of_breakFree htr_pre hbf) with ⟨g, ss, vis, hex⟩ | hcol
   · exact Or.inl (explains_append_breakInvert hext hr qs (explains_of_classical hex) hq hg)
   · exact Or.inr (collisionAtCli_append' qs (collisionAtCli_of_classical hbf hcol))
+
+/-- Composed protocol refinement over guarded CLI traces with break and invert events. -/
+theorem comp_refines_cli_model_ua_b : CompRefinesCliModel :=
+  fun interp hext P hagree r hr =>
+    ⟨compSemOf (interpOfParams interp P) r,
+      comp_refines_cli_model_ua_b_at interp hext P hagree r hr⟩
 
 end Symbolic.Proofs.Swarm.UA.BreakInvert

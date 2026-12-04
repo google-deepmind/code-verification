@@ -47,7 +47,7 @@ on the CLI's 8 MiB stack (`processInputs`, DEV-CLI7). -/
 inputs within stack bounds exit with code `2`, empty stdout, and unchanged files. -/
 @[expose] def CliRejectsMalformedCommandLine (run : CliRun) : Prop :=
   ∀ i : Inputs, (∀ a ∈ i.argv, PrintableAsciiArg a) → ArgvFitsInitialStack i.argv → ArgvShapeOk i.argv = false →
-    (∀ d ∈ i.dirs, LoadablePath d) → (∀ f ∈ i.files, LoadablePath f.1) →
+    (∀ d ∈ i.dirs, LoadablePath d) → (∀ f ∈ i.files, LoadablePath f.1 ∧ f.2.length ≤ Arm64.MAX_LFS_FILESIZE) →
     (∀ f ∈ i.files, f.1 ∉ i.dirs) →
     run i = some (.exited 2 [] (filesOf i.files))
 

@@ -558,10 +558,10 @@ theorem explains_handshake (withOpk : Bool) :
 private theorem not_readCollisionCli_prefix2 (withOpk : Bool) :
     ¬ ReadCollisionCli myInterp (mkRecords withOpk) (mySem withOpk)
         (ghostOf withOpk) (msPrefix2 withOpk) [.run (ev0 withOpk), .run (ev1 withOpk)] := by
-  rintro ⟨_, _, _, ss₁, ss₂, m, _, _, _, _, _, _, hss, _, _, _, _, hdec, _⟩
+  rintro ⟨_, _, _, ss₁, ss₂, m, _, _, _, hss, _, _, _, hcol⟩
   have hm : m ∈ msPrefix2 withOpk := by rw [hss]; simp
   simp only [msPrefix2, List.mem_cons, List.not_mem_nil, or_false] at hm
-  rcases hm with rfl | rfl <;> cases withOpk <;> cases hdec
+  rcases hm with rfl | rfl <;> cases withOpk <;> exact hcol
 
 private theorem not_bobStartCollides_handshake (withOpk : Bool) :
     ¬ BobSessionStartCollidesOrImplicitRejectsOn myInterp (mkRecords withOpk) (mySem withOpk)

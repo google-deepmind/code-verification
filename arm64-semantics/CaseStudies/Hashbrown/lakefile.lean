@@ -32,10 +32,11 @@ elab "include_lake_file " rel:str : command => do
 include_lake_file "../../scripts/LakeExports.lean"
 
 def exportTargetSpecs : Array ExportTargetSpec := #[
-  { name := "hashbrown"
-    config := "Implementation/translation.toml"
+  { name := "hashbrown_cli"
+    config := "Proofs/Build/translation.toml"
     inputs := #[
-      "Implementation/translation.toml",
+      "Proofs/Build/translation.toml",
+      "Proofs/Build/build_atoms.sh",
       "Implementation/Cargo.toml",
       "Implementation/Cargo.lock",
       "Implementation/.cargo/config.toml",
@@ -74,15 +75,29 @@ def exportTargetSpecs : Array ExportTargetSpec := #[
       "../../../third_party/hashbrown-0.17.1/src/util.rs"
     ]
     outputs := #[
-      "Generated/HashbrownPlacedObj.lean",
-      "Generated/HashbrownPlacedObj.bin",
-      "Generated/HashbrownElfObj.lean",
-      "Generated/HashbrownElfFacts.lean",
-      "Generated/HashbrownPlacedWitness.lean"
+      "Generated/HashbrownAtoms.lean",
+      "Generated/HashbrownAtoms.bin"
     ] }
 ]
 
-def exportOutputs : Array String := exportTargetSpecs.foldl (fun acc s => acc ++ s.outputs) #[]
+def elfPlacementSpecs : Array ElfPlacementSpec := #[
+  { name := "hashbrown_cli"
+    elf := "Implementation/hashbrown_cli.elf"
+    elfSha256 := "9c0415743bb4bfd56f8166494597606ec6682f063f31acb02f27749c10089d92"
+    placementOut := "Generated/HashbrownBinPlacement.lean"
+    prefixIdent := "hashbrownBin"
+    placementNamespace := "CaseStudies.Hashbrown"
+    units := #[
+      "VerifiedLibraries/MuslRust/Implementation/translation.toml=VerifiedLibraries.MuslRust.Generated.MuslRustAtoms:VerifiedLibraries.MuslRust",
+      "VerifiedLibraries/Mallocng/Implementation/translation.toml=VerifiedLibraries.Mallocng.Generated.MallocngAtoms:VerifiedLibraries.Mallocng",
+      "VerifiedLibraries/RustStd/Implementation/translation.toml=VerifiedLibraries.RustStd.Generated.RustStdAtoms:VerifiedLibraries.RustStd",
+      "CaseStudies/Hashbrown/Proofs/Build/translation.toml=CaseStudies.Hashbrown.Generated.HashbrownAtoms:CaseStudies.Hashbrown"
+    ] }
+]
+
+def allGeneratedOutputs : Array String :=
+  exportTargetSpecs.foldl (fun acc s => acc ++ s.outputs) #[] ++
+    elfPlacementSpecs.map (·.placementOut)
 
 package «casestudy-hashbrown» where
   version := v!"0.1.0"
@@ -92,6 +107,7 @@ package «casestudy-hashbrown» where
   weakLeanArgs := leanMemoryCapArgs
   moreGlobalServerArgs := leanMemoryCapArgs
 
+require arm64 from "../../Arm64"
 require prooflib from "../../ProofLib"
 require «verified-libraries» from "../../VerifiedLibraries"
 
@@ -107,36 +123,37 @@ target rustExports pkg : Array FilePath := Job.async do
   let (depTrace, outFiles) ←
     ensureRustExports pkg.dir exportTargetSpecs "rustExports" #["none"] repoRoot genRelDir genModPrefix
   addTrace depTrace
-  cleanupStaleGeneratedFiles (pkg.dir / "Generated") genRelDir exportOutputs
-  let outTrace ← computeRelativeFilesTrace pkg.dir "outputs" exportOutputs
+  let (plTrace, plFiles) ←
+    ensureElfPlacements pkg.dir elfPlacementSpecs depTrace "rustExports" repoRoot genRelDir
+  addTrace plTrace
+  let (decTrace, decFiles, decRelOutputs) ←
+    ensureDecompiles pkg.dir "Proofs/Build/decompile.toml" (depTrace.mix plTrace) "rustExports" repoRoot genRelDir
+  addTrace decTrace
+  let knownOutputs := allGeneratedOutputs ++ decRelOutputs
+  cleanupStaleGeneratedFiles (pkg.dir / "Generated") genRelDir knownOutputs
+  let outTrace ← computeRelativeFilesTrace pkg.dir "outputs" knownOutputs
   addTrace outTrace
-  return outFiles
+  return outFiles ++ plFiles ++ decFiles
 
 @[«module_facet»] def generatedInputFacet : ModuleFacetDecl :=
   mkGeneratedInputFacet `CaseStudies.Hashbrown.Generated
 
 lean_lib Generated where
-  roots := #[`CaseStudies.Hashbrown.Generated]
-  globs := #[.one `CaseStudies.Hashbrown.Generated]
+  roots := #[`CaseStudies.Hashbrown.Generated.HashbrownAtoms,
+             `CaseStudies.Hashbrown.Generated.HashbrownBinPlacement]
+  globs := #[.submodules `CaseStudies.Hashbrown.Generated]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
 
 @[default_target]
 lean_lib «CaseStudies.Hashbrown» where
-  roots := #[]
-  globs := #[.one `CaseStudies.Hashbrown,
-             .one `CaseStudies.Hashbrown.SpecExamples,
+  roots := #[`CaseStudies.Hashbrown.Spec]
+  globs := #[.one `CaseStudies.Hashbrown.SpecExamples,
              .andSubmodules `CaseStudies.Hashbrown.Spec,
              .submodules `CaseStudies.Hashbrown.Proofs]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
 
 @[default_target]
-lean_lib Testing where
-  roots := #[]
-  globs := #[.submodules `CaseStudies.Hashbrown.Testing]
-  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
-
-@[default_target]
 lean_lib Theorems where
-  roots := #[]
+  roots := #[`CaseStudies.Hashbrown.Theorems]
   globs := #[.andSubmodules `CaseStudies.Hashbrown.Theorems]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]

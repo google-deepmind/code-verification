@@ -13,7 +13,6 @@ public import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Loop -- proof-setup: allow
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Auth
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
-public import ProofLib
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire
 
 /-!

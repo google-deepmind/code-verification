@@ -133,6 +133,10 @@ open OracleSpec OracleComp
     (a b : Expr pqxdhOps Γ (B w)) (env : Env Γ) :
     (bytesBeq w a b).eval env = (a.eval env == b.eval env) := rfl
 
+@[simp] theorem bytesBeqWM_eval {Γ : List PT} (a : Expr pqxdhOps Γ (B authMaxWireLen))
+    (b : Expr pqxdhOps Γ (B authMaxMsgLen)) (env : Env Γ) :
+    (bytesBeqWM a b).eval env = (a.eval env == b.eval env) := rfl
+
 @[simp] theorem bytesVarint_eval {Γ : List PT}
     (n : Expr pqxdhOps Γ .nat) (env : Env Γ) :
     (bytesVarint n).eval env = pbVarint (n.eval env) := rfl
@@ -297,7 +301,8 @@ theorem firstMsgAD_split (ikA ikB ephAPk pq : Bytes) :
          else (8 * 5 + 2 : Nat).toUInt8 :: (pbVarint pq.length ++ pq)) := by
   cases pq <;> rfl
 
-@[simp] theorem firstMsgADE_eval {Γ : List PT} (ikA ikB eph pq : Expr pqxdhOps Γ (B 32)) (env : Env Γ) :
+@[simp] theorem firstMsgADE_eval {Γ : List PT} (ikA ikB eph : Expr pqxdhOps Γ (B 32))
+    (pq : Expr pqxdhOps Γ (B authMaxWireLen)) (env : Env Γ) :
     (firstMsgADE ikA ikB eph pq).eval env =
       firstMsgAD (ikA.eval env) (ikB.eval env) (eph.eval env) (pq.eval env) := by
   rw [firstMsgAD_split]; rfl
@@ -1129,7 +1134,7 @@ theorem matchSentOPKC_eval (r : Var Γ₁ recvdOPKEventTy) (s : Var Γ₂ sentOP
     (matchSentOPKC r s).eval env = matchSentOPKPrim rv sv := by
   simp only [matchSentOPKC, bindV, v, roBCorr, roA0, roB0, roSb, roOb, roA1, roPk1, roCt, roM,
     soA0, soB0, soSb, soOb, soA1, soPk1, soCt, soM, soMatched,
-    Comp.eval, Expr.eval, queryPrim_eval, evalPrimQ, boolOr_eval, bytesBeq_eval,
+    Comp.eval, Expr.eval, queryPrim_eval, evalPrimQ, boolOr_eval, bytesBeq_eval, bytesBeqWM_eval,
     Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
     hr, hs, recvdOPKEventToVal, sentOPKEventToVal, matchSentOPKPrim]
 
@@ -1140,7 +1145,7 @@ theorem matchSentNoOPKC_eval (r : Var Γ₁ recvdNoOPKEventTy) (s : Var Γ₂ se
     (matchSentNoOPKC r s).eval env = matchSentNoOPKPrim rv sv := by
   simp only [matchSentNoOPKC, bindV, v, rnoBCorr, rnoA0, rnoB0, rnoSb, rnoA1, rnoPk1, rnoCt, rnoM,
     snoA0, snoB0, snoSb, snoA1, snoPk1, snoCt, snoM, snoMatched,
-    Comp.eval, Expr.eval, queryPrim_eval, evalPrimQ, boolOr_eval, bytesBeq_eval,
+    Comp.eval, Expr.eval, queryPrim_eval, evalPrimQ, boolOr_eval, bytesBeq_eval, bytesBeqWM_eval,
     Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
     hr, hs, recvdNoOPKEventToVal, sentNoOPKEventToVal, matchSentNoOPKPrim]
 

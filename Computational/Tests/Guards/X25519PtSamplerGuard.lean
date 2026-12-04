@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 public import LibsignalBinary.Specifications.CryptoGames.DH.X25519Group
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist

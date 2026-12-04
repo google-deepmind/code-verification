@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 public import Symbolic.Proofs.SpecLemmas.ExternInterpretationProofDefs
 public import Symbolic.Tests.Nonvacuity.SetupTrace
 public import Symbolic.Tests.Nonvacuity.HonestHandshakeWithoutOpk
@@ -58,8 +58,9 @@ theorem cliSpecPq_satisfiable (X : UnreachedPqxdhPrimitives) (W : CliHooks) :
 
 /-- Reachability of a symbolic trace `target` from `initDirs interp r` via exit-`0` `signal-session`
 CLI runs (and optional environment leaks) explained by `(g, ss, vis)` with `runTrace r ss = target`
-under every `CliSpecPqxdh`-compliant runner, satisfying the hypotheses of `CompRefinesCli` and
-`SignalSessionSecureFor` without triggering `CollisionAfterExplainedPrefix`. -/
+under every `CliSpecPqxdh`-compliant runner, satisfying the trace, guard, and coin-freshness
+hypotheses of `CompRefinesCli` and `SignalSessionSecureForLegacy` without
+`CollisionAfterExplainedPrefix`. -/
 def CliTraceReachable (target : ExecTrace) : Prop :=
   ∃ (interp : ExternInterpretation) (W : CliHooks)
     (r : ProtocolSetup) (S : OpaqueSymbolSemantics)

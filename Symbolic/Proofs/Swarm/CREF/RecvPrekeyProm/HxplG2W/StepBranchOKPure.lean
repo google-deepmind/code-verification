@@ -19,6 +19,7 @@ public import Symbolic.Proofs.Swarm.CREF.CBad -- proof-setup: allow-public-impor
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatementDefs
 public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.AcceptCliPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.HxplG2AdapterPure -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 
 /-!
 # Raw-Witness Branch Obligation and Three-Branch Combiner

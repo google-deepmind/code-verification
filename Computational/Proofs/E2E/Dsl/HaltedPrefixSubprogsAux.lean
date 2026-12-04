@@ -24,8 +24,8 @@ import Computational.Proofs.E2E.Dsl.M3Subprograms
 import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers
 import Computational.Proofs.E2E.Dsl.PrefixRedHaltedEval
 import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore
-public import Computational.Specifications.Reductions.ReductionDsl.AtomicOps
-public import Computational.Specifications.Reductions.ReductionDsl.TargetCodecs
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
+public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
 import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync
 
 

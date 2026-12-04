@@ -23,10 +23,11 @@ out=.lake/refinement_hygiene
 mkdir -p "$out"
 
 # `CryptoGames` primitive definitions (types, records, and reference functions, with no games,
-# advantages, or bounds) allowed in the statement closure of `compExternsSatisfiableCli` only.
-# The two `CliElfLib` headlines (`signal_session_secure`, `comp_refines_cli`) are
-# checked separately in CI after `lake build CliElfLib`; this script passes the 12 default-build
-# headlines in `default_symbolic_headlines` below.
+# advantages, or bounds) allowed in the statement closure of `compExternsSatisfiableCli` and
+# `compRefinementPreservationCli`.
+# The three `CliElfLib` headlines (`real_prims_admissible`, `comp_refines_cli`,
+# `signal_session_secure`) are checked separately in CI after `lake build CliElfLib`; this
+# script passes the 12 default-build headlines in `default_symbolic_headlines` below.
 cli_cryptogames=(
   # FIPS 197 AES-256 block cipher (`aes256Enc`, `aes256Dec`).
   LibsignalBinary/Specifications/CryptoGames/AEAD/Aes256.lean
@@ -54,28 +55,29 @@ cli_cryptogames=(
   # Kyber-1024 round 3 and FIPS 203 ML-KEM-768 incremental (`kyber1024EncapsVec`,
   # `kyber1024DecapsVec`, `mlkem768Incremental`).
   LibsignalBinary/Specifications/CryptoGames/KEM/MlKem.lean
+  LibsignalBinary/Specifications/CryptoGames/KEM/Kyber1024KeyGen.lean
+  LibsignalBinary/Specifications/CryptoGames/XEdDSA.lean
 )
 # Statement files whose source imports reach `LibsignalBinary/Specifications/` modules outside
-# the constant-level statement closure (via `ElfBinding.lean` and `CliBinaryPq.lean`). The
+# the constant-level statement closure (via `ElfBinding.lean` and `CliElfRun.lean`). The
 # import-closure check below permits extra `LibsignalBinary/Specifications/` imports only from
 # `cli_wit`.
 cli_wit=(
   Symbolic/Specifications/Refinement/ElfBinding.lean
-  # `SignalSessionSecureFor` (used by `CompRefinementPreservationCli`) lives next to the
-  # ELF-level headline, so `Binary.lean` and `RefinementPreservation.lean` import `ElfBinding.lean`.
-  Symbolic/Specifications/Security/Binary.lean
   Symbolic/Specifications/Refinement/RefinementPreservation.lean
+  Symbolic/Specifications/Security/Binary.lean
+  LibsignalBinary/Specifications/SignalSession/CliElfRun.lean
   LibsignalBinary/Specifications/SignalSession/CliRun.lean
   LibsignalBinary/Specifications/LibsignalE2E/PqxdhInputs.lean
   LibsignalBinary/Specifications/LibsignalSpqrV1/MlKem.lean
+  LibsignalBinary/Specifications/LibsignalSpqrV1/Model.lean
   "${cli_cryptogames[@]}"
 )
 cli_trusted=(
   Symbolic/Specifications/Refinement/Statement.lean
-  Symbolic/Specifications/Refinement/CliSetup.lean
+  Symbolic/Specifications/Refinement/CliAddresses.lean
   Symbolic/Specifications/Security/AsmSecure.lean
   LibsignalBinary/Specifications/SignalSession/Run.lean
-  LibsignalBinary/Specifications/RecordCodecs/Proto.lean
   "${cli_wit[@]}"
 )
 
@@ -86,16 +88,15 @@ files=(
   Symbolic/Specifications/Refinement/WireFormat.lean
   Symbolic/Specifications/Refinement/Concretization.lean
   Symbolic/Specifications/Refinement/ModelTraces.lean
-  Symbolic/Specifications/Refinement/TraceExplanation.lean
-  LibsignalBinary/Specifications/AsmConstants.lean
+  Symbolic/Specifications/Refinement/ElfBinding.lean
+  LibsignalBinary/Proofs/AsmConstants.lean
+  LibsignalBinary/Proofs/TripleRatchetReprGhostDefs.lean
   Symbolic/Specifications/Model/EquationalTheory/*.lean
   Symbolic/Specifications/Model/*.lean
   Symbolic/Specifications/Security/Model.lean
   Symbolic/Tests/**/*.lean
-  # Shared wire-format definitions (trusted) and Rust allocator contracts (scanned here; omitted
-  # from `trusted=()` because no theorem statement references them).
+  # Shared wire-format definitions (trusted).
   LibsignalBinary/Specifications/LibsignalSignalMessage.lean
-  LibsignalBinary/Specifications/RustHeap/Alloc.lean
   # Top-level composed helper and theorem modules, plus `CliElfLib` sources scanned as text
   # without a `CliElfLib` build (`Security/Binary.lean` is included via `cli_trusted`).
   Symbolic/Proofs/TopLevelHelpers/Composed/*.lean
@@ -112,8 +113,13 @@ trusted=(
   Symbolic/Specifications/Refinement/WireFormat.lean
   Symbolic/Specifications/Refinement/Concretization.lean
   Symbolic/Specifications/Refinement/ModelTraces.lean
-  Symbolic/Specifications/Refinement/TraceExplanation.lean
-  Symbolic/Specifications/Model/EquationalTheory/*.lean
+  Symbolic/Specifications/Model/EquationalTheory/Kem.lean
+  Symbolic/Specifications/Model/EquationalTheory/Representable.lean
+  Symbolic/Specifications/Model/EquationalTheory/Spqr.lean
+  Symbolic/Specifications/Model/EquationalTheory/SymEnc.lean
+  Symbolic/Specifications/Model/EquationalTheory/TrWireMsg.lean
+  Symbolic/Specifications/Model/EquationalTheory/Trunc.lean
+  Symbolic/Specifications/Model/EquationalTheory/X25519.lean
   Symbolic/Specifications/Model/*.lean
   Symbolic/Specifications/Security/Model.lean
   LibsignalBinary/Specifications/LibsignalSignalMessage.lean
@@ -121,18 +127,9 @@ trusted=(
 )
 
 # Exemption 1 (`kept_theorems`): exact `file:name` allowlist of theorems in `trusted=()`
-# (`check_spec_theorems` rejects both unlisted theorems and stale entries). All 6 live in
-# `LibsignalBinary/Specifications/` modules reached via `cli_wit` and are `sorry`-free:
-# - `MlKem.fromSeed_pk1`, `fromSeed_pk2` (used by `LibsignalSpqrV1/Hooks.lean`) and their `rfl`
-#   siblings `fromSeed_dk`, `fromSeed_hdr`, `fromSeed_ek`.
-# - `prfAdvantage_eq_boolDist` in `AEAD/EtMDefs.lean`.
+# (`check_spec_theorems` rejects both unlisted theorems and stale entries).
 kept_theorems=(
-  LibsignalBinary/Specifications/LibsignalSpqrV1/MlKem.lean:MlKem.fromSeed_dk
-  LibsignalBinary/Specifications/LibsignalSpqrV1/MlKem.lean:MlKem.fromSeed_hdr
-  LibsignalBinary/Specifications/LibsignalSpqrV1/MlKem.lean:MlKem.fromSeed_ek
-  LibsignalBinary/Specifications/LibsignalSpqrV1/MlKem.lean:MlKem.fromSeed_pk1
-  LibsignalBinary/Specifications/LibsignalSpqrV1/MlKem.lean:MlKem.fromSeed_pk2
-  LibsignalBinary/Specifications/CryptoGames/AEAD/EtMDefs.lean:prfAdvantage_eq_boolDist
+  LibsignalBinary/Specifications/SignalPqxdh/Model.lean:fitBytesRef_length
 )
 
 # Exemption 2 (`str_allow_*`): bundle file-name literals and `"/"` in `WireFormat.parseBundleFiles`
@@ -198,7 +195,7 @@ scan_spec_strings() {
       inc { if ($0 ~ /-\//) inc = 0; next }
       { sub(/--.*/, "") }
       { gsub(/"WhisperRatchet"|"WhisperMessageKeys"|"WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024"|"spec::x25519_add_eight_torsion"/, "") }
-      F == "Symbolic/Specifications/Refinement/CliSetup.lean" {
+      F == "Symbolic/Specifications/Refinement/CliAddresses.lean" {
         gsub(/"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b"|"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6"/, "") }
       F == AF && inallow && ($0 ~ /^[^[:space:]]/ || $0 ~ /^[[:space:]]*$/ || $0 ~ DECL) { inallow = 0 }
       F == AF && $0 ~ ("^[[:space:]]*((public|private|protected|noncomputable)[[:space:]]+)*def[[:space:]]+" AD "([[:space:]]|$)") { inallow = 1 }
@@ -304,10 +301,10 @@ self_test() {
     echo "FAIL: self-test could not plant the blank-line-kept control"; bad=1
   fi
   st_restore "$str_allow_file"
-  # Closure vs `trusted=()`: equal lists pass; an untrusted file (`RustHeap/Alloc.lean`) in the
+  # Closure vs `trusted=()`: equal lists pass; an untrusted file (`HkdfSalt.lean`) in the
   # closure or a missing trusted file fails.
   st_expect "closure: equal to trusted=()" pass st_closure "$scratch/st_trusted.txt"
-  g=LibsignalBinary/Specifications/RustHeap/Alloc.lean
+  g=LibsignalBinary/Specifications/HkdfSalt.lean
   if grep -qxF "$g" "$scratch/st_trusted.txt"; then
     echo "FAIL: self-test: $g is in trusted=() again (update the closure control)"; bad=1
   fi
@@ -320,7 +317,7 @@ self_test() {
 }
 if [[ "${1:-}" == "--self-test" ]]; then if self_test; then exit 0; else exit 1; fi; fi
 
-# Expected `sorry` counts (`file:count`) and `sorryAx` allowlist regex (empty: zero `sorry`s).
+# Expected `sorry` counts (`file:count`) and `sorryAx` allowlist regex (`0` sorry across all scanned files).
 intended_files=""
 intended_names='$^'
 
@@ -441,13 +438,14 @@ else
     echo "FAIL: repository files outside trusted=() in theorem-statement closure:"
     echo "$repo_tier" | sed 's/^/  /'; fail=1
   fi
-  # Allow `cli_cryptogames` only on `compExternsSatisfiableCli` rows (reached via `ElfBinding.lean`,
-  # which `check_symbolic_deps.py` checks under `HEADLINE_ROOTS` rather than `STATEMENT_ROOTS`; see
+  # Allow `cli_cryptogames` only on `compExternsSatisfiableCli` and
+  # `compRefinementPreservationCli` rows (reached via `ElfBinding.lean`, which
+  # `check_symbolic_deps.py` checks under `HEADLINE_ROOTS` rather than `STATEMENT_ROOTS`; see
   # `docs/Symbolic/PAPER_DIFFERENCES.md` §5.3 and `Computational/docs/DEVIATIONS.md`).
   forbidden_closure=$(awk -F, -v ALLOW="${cli_cryptogames[*]}" '
     BEGIN { n = split(ALLOW, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     NR > 1 && ($3 ~ /^(Computational\/(Proofs|Specifications\/CryptoGames|Tests)|LibsignalBinary\/Proofs|Symbolic\/Proofs|LibsignalBinary\/Specifications\/CryptoGames)\//) &&
-      !(($3 in ok) && $13 == "compExternsSatisfiableCli") { print $3 " (" $13 ")" }' \
+      !(($3 in ok) && ($13 == "compExternsSatisfiableCli" || $13 == "compRefinementPreservationCli")) { print $3 " (" $13 ")" }' \
     "$out/trusted_closure/trusted_closure_files.csv" | sort -u)
   if [[ -n "$forbidden_closure" ]]; then
     echo "FAIL: forbidden proof/CryptoGames files in theorem-statement closure:"
@@ -476,7 +474,7 @@ else
     echo "FAIL: statement files outside cli_wit transitively import non-statement repo modules:"
     echo "$strict_extra" | sed 's/^/  /'; fail=1
   fi
-  wit_extra=$(grep -v '^LibsignalBinary/Specifications/' "$out/stmt_import_extra.txt" || true)
+  wit_extra=$(grep -vE '^(LibsignalBinary/Specifications/|Symbolic/Specifications/Refinement/ElfBinding\.lean$)' "$out/stmt_import_extra.txt" || true)
   if [[ -n "$wit_extra" ]]; then
     echo "FAIL: cli_wit statement files transitively import repo modules outside LibsignalBinary/Specifications/:"
     echo "$wit_extra" | sed 's/^/  /'; fail=1

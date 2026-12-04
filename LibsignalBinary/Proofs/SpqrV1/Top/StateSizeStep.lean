@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeBase
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
-import ProofLib.BV.WidthNorm
 
 /-!
 # SPQR V1: `Chain`, `Authenticator`, `PolyDecoder`, and `PolyEncoder` Size Bounds

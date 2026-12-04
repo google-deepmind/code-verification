@@ -12,10 +12,10 @@ module
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.KeyInd1RealReds -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.SignedSession -- proof-setup: allow-public-import
-public import Computational.Specifications.Session.StatementComposed
-public import Computational.Specifications.Reductions.Pqxdh.StatementPqReds
+public import Computational.Proofs.LegacySpec.Session.StatementComposed
+public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
 import Computational.Proofs.SignalPqxdh.KeyInd1KeyRoSplit
-public import Computational.Specifications.Pqxdh.Security.HeadlineDelta
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import Computational.Specifications.Game.StatementPq
 public import Computational.Proofs.E2E.SpkHop2Red -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedKeyIndHop

@@ -23,15 +23,16 @@ public import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- proof-setup: allow-public
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import VCVio.Prelude.Core
-import Symbolic.DYBridge.DY.Trace.Basic
-import Symbolic.DYBridge.DY.Trace.Monad
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.ALaCarte.Basic
-import Symbolic.DYBridge.DY.Actions.Network
-import Symbolic.DYBridge.DY.Actions.PersistentLocalState
-import Symbolic.DYBridge.DY.Actions.PersistentGlobalState
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
-import Symbolic.DYBridge.DY.Actions.Random
+import DyLeanLemmas.DY.Trace.Basic
+import DyLeanLemmas.DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Actions.PersistentGlobalState
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Actions.Random
+import Symbolic.Proofs.Swarm.SharedTactics
 
 cref_hide_foreign_instances
 
@@ -77,7 +78,7 @@ private abbrev CEvEntry :=
 private theorem eventLoggedAt_append_trEntry_iff (tr : ExecTrace) (ev₀ ev : TREvent) (i : Nat) :
     (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt ev i ↔
       tr.EventLoggedAt ev i ∨ (i = tr.length ∧ ev = ev₀) := by
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1]
+  simp only [DY.Trace.EventLoggedAt_eq_1]
   by_cases hlt : i < tr.length
   · rw [at?_append_of_lt tr (⟨ev₀⟩ : TREntry) hlt]
     exact ⟨Or.inl, fun h => h.elim id (fun ⟨heq, _⟩ => absurd heq (Nat.ne_of_lt hlt))⟩
@@ -90,8 +91,8 @@ private theorem eventLoggedAt_append_trEntry_iff (tr : ExecTrace) (ev₀ ev : TR
         · rw [at?_eq_none_of_le tr (Nat.le_refl _)] at h; cases h
         · rfl
     · rw [at?_eq_none_of_le (tr.append (⟨ev₀⟩ : TREntry))
-            (by simp only [Symbolic.DYBridge.DY.Trace.append_eq_1,
-                  Symbolic.DYBridge.DY.Trace.length_eq_2]; omega),
+            (by simp only [DY.Trace.append_eq_1,
+                  DY.Trace.length_eq_2]; omega),
           at?_eq_none_of_le tr (by omega)]
       constructor
       · intro h; cases h
@@ -114,7 +115,7 @@ theorem eventLoggedAt_logSkippedKeysTr_iff (s : SessionInfo) (pk : DY.Bytes)
       tr.EventLoggedAt ev i ∨
         ∃ n' seed', ev = TREvent.SkippedKeyStored s pk n' seed' rIdx sourceStateIdx := by
   intro hev
-  simp only [Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   by_cases hlt : i < tr.length
   · left
     rw [at?_trEntry_logSkippedKeysTr_lt s pk rIdx sourceStateIdx ck n₀ k tr hlt] at hev
@@ -153,7 +154,7 @@ theorem NoNewSk.failure {α : Type} : NoNewSk (Alternative.failure : Traceful α
 
 theorem NoNewSk.getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
     NoNewSk (DY.getEntry i : Traceful E) :=
-  NoNewSk.of_id fun _ => by simp only [Symbolic.DYBridge.DY.getEntry_eq_1, DY.Traceful.run_mk]
+  NoNewSk.of_id fun _ => by simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
 
 theorem NoNewSk.getLocalState (p : Participant) (h : Nat) :
     NoNewSk (PersistentLocalState.getLocalState p h : Traceful TRState) :=
@@ -161,9 +162,9 @@ theorem NoNewSk.getLocalState (p : Participant) (h : Nat) :
 
 theorem NoNewSk.receiveMessage (h : Nat) :
     NoNewSk (Network.receiveMessage h) := by
-  simp only [Symbolic.DYBridge.DY.Network.receiveMessage_eq_1]
+  simp only [DY.Network.receiveMessage_eq_1]
   exact NoNewSk.of_id fun tr => by
-    simp only [Traceful.run_bind, Symbolic.DYBridge.DY.getEntry_eq_1, Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [Traceful.run_bind, DY.getEntry_eq_1, Traceful.run_mk, DY.Traceful.run_pure]
     split <;> rfl
 
 theorem NoNewSk.guardP (p : Prop) [Decidable p] :
@@ -214,7 +215,7 @@ theorem NoNewSk.optionCasesOn {α β : Type} (o : Option α)
 theorem NoNewSk.getLocalStatePQ (p : Participant) (h : Nat) :
     NoNewSk (PersistentLocalState.getLocalState p h :
       Traceful DY.Libsignal.PQXDH.PQXDHState) := by
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.getLocalState_eq_1, Symbolic.DYBridge.DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   refine NoNewSk.bind (NoNewSk.bind (NoNewSk.getEntry h) fun _ => NoNewSk.pure _) fun _ => ?_
   exact NoNewSk.bind (NoNewSk.guardP _) fun _ => NoNewSk.pure _
 
@@ -236,52 +237,52 @@ theorem NoNewSk.lookupIdentity (p : Participant) (h : Nat) :
 theorem NoNewSk.genRand (n : Nat) :
     NoNewSk (Random.genRand n : Traceful DY.Bytes) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [Symbolic.DYBridge.DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
-    Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
+    DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨n⟩ : Random.ExecEntryT) rfl i] at hev
 
 theorem NoNewSk.sendMessage (m : DY.Bytes) :
     NoNewSk (Network.sendMessage m) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [Symbolic.DYBridge.DY.Network.sendMessage_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk,
-    Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.Network.sendMessage_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk,
+    DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨m⟩ : Network.ExecEntryT) rfl i] at hev
 
 theorem NoNewSk.storeLocalState (p : Participant) (st : TRState) :
     NoNewSk (PersistentLocalState.storeLocalState p st) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk,
-    Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk,
+    DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨⟨p, st⟩⟩ : StEntry) rfl i] at hev
 
 theorem NoNewSk.storeLocalStatePQ (p : Participant)
     (st : DY.Libsignal.PQXDH.PQXDHState) :
     NoNewSk (PersistentLocalState.storeLocalState p st) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [Symbolic.DYBridge.DY.PersistentLocalState.storeLocalState_eq_1,
-    Symbolic.DYBridge.DY.PersistentGlobalState.storeGlobalState_eq_1,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk,
-    Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk,
+    DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨⟨p, st⟩⟩ : PQStEntry) rfl i] at hev
 
 theorem NoNewSk.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) :
     NoNewSk (DY.ProtocolEvent.logEvent ev) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
-    Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
+    DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨ev⟩ : PQEvEntry) rfl i] at hev
 
 theorem NoNewSk.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
     NoNewSk (DY.ProtocolEvent.logEvent ev) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
-    Symbolic.DYBridge.DY.Trace.EventLoggedAt_eq_1] at hev ⊢
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
+    DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨ev⟩ : CEvEntry) rfl i] at hev
 
 @[expose, reducible] def isSkippedKeyStored : TREvent → Bool
@@ -297,8 +298,8 @@ theorem NoNewSk.logEvent (ev : TREvent)
     (hne : isSkippedKeyStored ev = false) :
     NoNewSk (DY.ProtocolEvent.logEvent ev) := by
   intro tr s pk n seed rIdx src i hev
-  simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    Symbolic.DYBridge.DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure] at hev
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure] at hev
   exact eventLoggedAt_append_trEntry_ne tr ev _
     (Ne.symm (ne_skippedKeyStored_of_eq_false hne s pk n seed rIdx src)) i hev
 
@@ -326,14 +327,14 @@ theorem NoNewSk.verifyMacAndDecrypt (st : TRState)
 
 theorem NoNewSk.dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     NoNewSk (TripleRatchet.dhRatchetStep st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact NoNewSk.bind (NoNewSk.guardP _) fun _ =>
     NoNewSk.bind (NoNewSk.genRand 32) fun _ =>
       NoNewSk.pure _
 
 theorem NoNewSk.ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     NoNewSk (TripleRatchet.ensureReceiverChain st pk) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
+  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact NoNewSk.pure _
   · exact NoNewSk.bind (NoNewSk.dhRatchetStep st pk) fun _ => NoNewSk.pure _
@@ -413,7 +414,7 @@ theorem NoNewSk.aliceHandshake (a b : Participant) (idStateIdx regIdxB : Nat)
 theorem NoNewSk.aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
     (h : DY.Libsignal.PQXDH.BundleHandles) :
     NoNewSk (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
+  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   with_reducible apply NoNewSk.bind
   · exact NoNewSk.aliceHandshake a b idStateIdx regIdxB h
   · intro _; tr_nosk

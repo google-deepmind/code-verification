@@ -31,8 +31,8 @@ import Symbolic.Proofs.Swarm.UA.BI.RAB.Env
 import Symbolic.Proofs.Swarm.UA.BI.RAB.Leak
 import Symbolic.Proofs.Swarm.UA.BI.RAB.Xport
 import Symbolic.Proofs.Swarm.UA.BI.Step
-import Symbolic.DYBridge.DY.Trace.Manipulation
-import Symbolic.DYBridge.DY.Actions.ProtocolEvent
+import DyLeanLemmas.DY.Trace.Manipulation
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
 
 /-!
@@ -87,8 +87,8 @@ theorem brkMovesExist : Symbolic.Proofs.Swarm.UA.BI.G.XlateSteps.BrkMovesExist :
             unfold _root_.DY.Libsignal.Composed.Refinement.Move.next
               _root_.DY.Libsignal.Composed.Refinement.Move.act
               _root_.DY.Libsignal.PQXDH.breakDH
-            simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-              Symbolic.DYBridge.DY.appendEntry_eq_1,
+            simp only [DY.ProtocolEvent.logEvent_eq_1,
+              DY.appendEntry_eq_1,
               DY.Traceful.run_bind, DY.Traceful.run_pure, DY.Traceful.run_mk]
             exact (Symbolic.Proofs.Swarm.UA.BI.Step.next_breakDH tr).symm
           vis_nil := fun _ => Symbolic.Swarm.CREF.exposures_nil_of_not_leakKind rfl nofun
@@ -104,8 +104,8 @@ theorem brkMovesExist : Symbolic.Proofs.Swarm.UA.BI.G.XlateSteps.BrkMovesExist :
             unfold _root_.DY.Libsignal.Composed.Refinement.Move.next
               _root_.DY.Libsignal.Composed.Refinement.Move.act
               _root_.DY.Libsignal.PQXDH.breakKEM
-            simp only [Symbolic.DYBridge.DY.ProtocolEvent.logEvent_eq_1,
-              Symbolic.DYBridge.DY.appendEntry_eq_1,
+            simp only [DY.ProtocolEvent.logEvent_eq_1,
+              DY.appendEntry_eq_1,
               DY.Traceful.run_bind, DY.Traceful.run_pure, DY.Traceful.run_mk]
             exact (Symbolic.Proofs.Swarm.UA.BI.Step.next_breakKEM tr).symm
           vis_nil := fun _ => Symbolic.Swarm.CREF.exposures_nil_of_not_leakKind rfl nofun

@@ -31,8 +31,8 @@ import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
 import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepRatchetDHProvPure -- shake: keep
-import Symbolic.DYBridge.DY.Bytes.Basic
-import Symbolic.DYBridge.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.Bytes.Basic
+import DyLeanLemmas.DY.ALaCarte.Basic
 import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials
 import Symbolic.Proofs.Swarm.CREF.TR.RecvCol
 
@@ -467,7 +467,7 @@ theorem slotG2_seed_known_of_provB_variant_stage1
         have hrk_eq : DY.DiffieHellman.dhPk a' = msg₀.ratchetKey := by
           rw [ha_eq] at hrk_sh ⊢; exact TR.G1.eq_dhPk_randTerm32_of_shape_eq interpretation S g t_s hrk_sh
         have hvnone : (DY.DiffieHellman.dhPk a').view? DY.X25519.Variant.SubF = none :=
-          Symbolic.DYBridge.DY.BytesView.view?_pack_eq_none _ _
+          DY.BytesView.view?_pack_eq_none _ _
         rw [← hrk_eq, hvnone] at hVar₀; nomatch hVar₀
     · exact False.elim (attackerBuiltSeed_false_skipped_stage1 interpretation r₀ S g ms
         t₀ msg₀ (st_src.sessionInfo p_src) st_src pk seed k_own rIdx srcIdx skIdx
